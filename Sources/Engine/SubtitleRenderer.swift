@@ -724,6 +724,9 @@ enum SubtitleRenderer {
 
         let uiImage = renderer.image { context in
             let cg = context.cgContext
+            // 縁取りの角を丸くする(既定のとがった角だと、文字の端で縁がギザギザに飛び出して見える)
+            cg.setLineJoin(.round)
+            cg.setLineCap(.round)
             if !style.hasBackground && template != .outlineBig {
                 let shadowColor: UIColor = isDarkText ? UIColor.white.withAlphaComponent(0.6) : UIColor.black.withAlphaComponent(0.75)
                 let shadowOffset = CGSize(width: 0, height: fontSize * 0.04)

@@ -424,7 +424,10 @@ enum CompositionBuilder {
                         let clipVolume = clip.audio.volume.isFinite ? max(0, clip.audio.volume) : 1
                         let volume = min(snapshot.audio.originalVolume * gain * clipVolume, maxClipVolume)
                         // クリップ自身のフェード(出力の長さの半分まで)。トランジションの重なりで既にフェードしていれば長い方を使う。
-                        // 話を消さないつなぎ方では音を重ねず、切り替わりの位置でごく短いフェードで入れ替える(プツッという音を出さない)
+                        // 話を消さないつなぎ方では、映像と同じく切り替わりの前後に素材の外側の音(のりしろ)を足し、
+                        // 切り替わりを中心に前後のクリップの音を重ねて入れ替える(下の crossIn / crossOut)。
+                        // のりしろの音が無いとき・速度カーブや逆再生のときは、切り替わりの位置でごく短いフェードで入れ替える
+                        // (前は常にこちらで、映像はふわっと切り替わるのに音はブツッと切り替わっていた。1.12.114 まで)
                         let halfOut = outDuration.seconds / 2
                         let switchFadeIn = handleIn > 0.001 ? min(Self.contentSwitchFade, halfOut) : 0
                         let switchFadeOut = handleOut > 0.001 ? min(Self.contentSwitchFade, halfOut) : 0
@@ -442,16 +445,44 @@ enum CompositionBuilder {
                             let speed = max(clip.speed, 0.01)
                             let previousOut = clipIndex > 0 ? clipOutputDurations[clipIndex - 1] : 0
                             let nextOut = clipIndex + 1 < clipOutputDurations.count ? clipOutputDurations[clipIndex + 1] : 0
+                            // 音を重ねて入れ替える側(話を消さないつなぎ方で、J / L カットを付けていない側)。
+                            // のりしろの長さだけ、頭は前へ・終わりは後ろへ音を伸ばす(素材秒 = 出力秒 × 速度)
+                            let userLead = clip.audio.audioLeadIn.isFinite && clip.audio.audioLeadIn > 0.01
+                            let userTail = clip.audio.audioTailOut.isFinite && clip.audio.audioTailOut > 0.01
+                            let crossIn = handleIn > 0.001 && !userLead
+                            let crossOut = handleOut > 0.001 && !userTail
                             if let audioPlacement = clipAudioPlacement(audioRange: audioRange,
                                                                        srcStart: first.sourceRange.start,
                                                                        srcEnd: first.sourceRange.end,
                                                                        speed: speed,
-                                                                       leadIn: clip.audio.audioLeadIn,
-                                                                       tailOut: clip.audio.audioTailOut,
+                                                                       leadIn: crossIn ? handleIn * speed : clip.audio.audioLeadIn,
+                                                                       tailOut: crossOut ? handleOut * speed : clip.audio.audioTailOut,
                                                                        cursor: outStart,
                                                                        maxLeadTimeline: previousOut,
                                                                        maxTailTimeline: nextOut,
                                                                        laneEnd: lane.end) {
+                                // 実際に伸ばせた長さ(素材の外側に音が無ければ短くなる)。伸ばせた側は、切り替わりを中心に
+                                // その 2 倍の長さで重ねて入れ替える(切り替わりの位置で前後とも約 0.7 の音量)
+                                var fadeIn = clipFadeIn
+                                var fadeOut = clipFadeOut
+                                var curvedIn = false
+                                var curvedOut = false
+                                let userFadeIn = min(max(0, clip.audioFadeIn), halfOut)
+                                let userFadeOut = min(max(0, clip.audioFadeOut), halfOut)
+                                if crossIn {
+                                    let extended = (outStart - audioPlacement.at).seconds
+                                    if extended > 0.01 {
+                                        fadeIn = max(extended * 2, userFadeIn)
+                                        curvedIn = true
+                                    }
+                                }
+                                if crossOut {
+                                    let extended = ((audioPlacement.at + audioPlacement.outDuration) - outEnd).seconds
+                                    if extended > 0.01 {
+                                        fadeOut = max(extended * 2, userFadeOut)
+                                        curvedOut = true
+                                    }
+                                }
                                 compositionPad(lane.track, to: audioPlacement.at)
                                 do {
                                     try lane.track.insertTimeRange(audioPlacement.sourceRange, of: sourceAudio, at: audioPlacement.at)
@@ -463,8 +494,10 @@ enum CompositionBuilder {
                                     lane.addSegment(at: audioPlacement.at,
                                                     duration: audioPlacement.outDuration,
                                                     volume: volume,
-                                                    fadeIn: clipFadeIn,
-                                                    fadeOut: clipFadeOut)
+                                                    fadeIn: fadeIn,
+                                                    fadeOut: fadeOut,
+                                                    curvedIn: curvedIn,
+                                                    curvedOut: curvedOut)
                                 } catch {
                                     // 音声が入らなくても映像は続行
                                 }
@@ -1571,8 +1604,44 @@ enum CompositionBuilder {
             lastTime = time
         }
 
-        /// at から duration の区間を volume にし、先頭 fadeIn 秒でフェードイン・末尾 fadeOut 秒でフェードアウトする
-        func addSegment(at: CMTime, duration: CMTime, volume: Float, fadeIn: Double, fadeOut: Double) {
+        /// 等パワーの曲線を何本の直線でならすか
+        private static let curveSteps = 4
+
+        /// 等パワーのフェードイン(0...1 の進み具合 → 0...1 の音量)。重ねて入れ替える 2 つの音の大きさの和がへこまない
+        private static func equalPower(_ progress: Double) -> Float {
+            Float(sin(min(max(progress, 0), 1) * .pi / 2))
+        }
+
+        /// range を from から to へ変える。curved なら等パワーの曲線(curveSteps 本の直線)で
+        private func appendRamp(_ range: CMTimeRange, from: Float, to: Float, curved: Bool) {
+            guard curved else {
+                events.append(.ramp(range: range, from: from, to: to))
+                lastTime = range.end
+                return
+            }
+            let steps = Self.curveSteps
+            let rising = to >= from
+            let total = range.duration.seconds
+            var previousTime = range.start
+            var previousVolume = from
+            for k in 1...steps {
+                let progress = Double(k) / Double(steps)
+                let shape = rising ? Self.equalPower(progress) : Self.equalPower(1 - progress)
+                let volume = rising ? to * shape : from * shape
+                let time = k == steps ? range.end
+                    : range.start + CMTime(seconds: total * progress, preferredTimescale: CompositionBuilder.timescale)
+                guard time > previousTime else { continue }
+                events.append(.ramp(range: CMTimeRange(start: previousTime, end: time), from: previousVolume, to: volume))
+                previousTime = time
+                previousVolume = volume
+            }
+            lastTime = range.end
+        }
+
+        /// at から duration の区間を volume にし、先頭 fadeIn 秒でフェードイン・末尾 fadeOut 秒でフェードアウトする。
+        /// curvedIn / curvedOut: そのフェードを等パワーの曲線にする(前後のクリップの音を重ねて入れ替えるとき)
+        func addSegment(at: CMTime, duration: CMTime, volume: Float, fadeIn: Double, fadeOut: Double,
+                        curvedIn: Bool = false, curvedOut: Bool = false) {
             guard duration > .zero, events.isEmpty || at >= lastTime else { return }
             let durationSec = duration.seconds
             let fin = (fadeIn.isFinite && fadeIn > 0.01) ? min(fadeIn, durationSec / 2) : 0
@@ -1581,8 +1650,7 @@ enum CompositionBuilder {
 
             if fin > 0 {
                 let range = CMTimeRange(start: at, duration: CMTime(seconds: fin, preferredTimescale: CompositionBuilder.timescale))
-                events.append(.ramp(range: range, from: 0, to: volume))
-                lastTime = range.end
+                appendRamp(range, from: 0, to: volume, curved: curvedIn)
             } else {
                 events.append(.set(time: at, volume: volume))
                 lastTime = at
@@ -1590,8 +1658,7 @@ enum CompositionBuilder {
             if fout > 0 {
                 let start = end - CMTime(seconds: fout, preferredTimescale: CompositionBuilder.timescale)
                 if start >= lastTime && end > start {
-                    events.append(.ramp(range: CMTimeRange(start: start, end: end), from: volume, to: 0))
-                    lastTime = end
+                    appendRamp(CMTimeRange(start: start, end: end), from: volume, to: 0, curved: curvedOut)
                 }
             }
         }

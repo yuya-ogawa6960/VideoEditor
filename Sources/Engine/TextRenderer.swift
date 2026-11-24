@@ -926,6 +926,9 @@ enum TextRenderer {
         format.opaque = false
         let renderer = UIGraphicsImageRenderer(size: imageSize, format: format)
         let uiImage = renderer.image { context in
+            // 縁取りの角を丸くする(既定のとがった角だと、文字の端で縁がギザギザに飛び出して見える)
+            context.cgContext.setLineJoin(.round)
+            context.cgContext.setLineCap(.round)
             if shrink < 1 { context.cgContext.scaleBy(x: shrink, y: shrink) }
             if let bg = prepared.backgroundColor {
                 let box = CGRect(x: margin, y: margin, width: textSize.width + pad * 2, height: textSize.height + pad * 2)
