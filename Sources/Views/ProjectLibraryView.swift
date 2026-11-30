@@ -96,7 +96,7 @@ struct RootView: View {
                 AppleIntelligenceCheck.suppressLanguageNotice()
             }
         } message: {
-            Text("この iPhone は Apple Intelligence に対応していますが、今は使えない状態です。次の言語の設定を確かめてください。\n\n・iPhone の言語と Siri の言語を同じにする(設定 →「一般」→「言語と地域」、設定 →「Siri」→「言語」)\n・どちらも Apple Intelligence が対応している言語(日本語・英語など)にする\n\n使えるようになるまで、キャプションの AI 仕上げなど、端末内の AI を使う機能は動きません。")
+            Text("この iPhone は Apple Intelligence に対応していますが、今は使えない状態です。次の言語の設定を確かめてください。\n\n・iPhone の言語と Siri の言語を同じにする(設定 →「一般」→「言語と地域」、設定 →「Siri」→「言語」)\n・どちらも Apple Intelligence が対応している言語(日本語・英語など)にする\n\n使えるようになるまで、字幕の AI 仕上げなど、端末内の AI を使う機能は動きません。")
         }
         // 広告(トラッキングの確認 → AdMob の開始 → 広告の読み込み)
         .task {

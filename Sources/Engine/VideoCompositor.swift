@@ -31,13 +31,17 @@ struct VideoCompositorSubtitle {
     let words: [SubtitleWord]
     /// cue.text(1 行目が原文かどうかの判定に使う)
     let originalText: String
+    /// SubtitleCue.placement(この字幕だけの置き場所。nil なら字幕デザインの 上・中央・下)
+    let placement: NormalizedPoint?
 
-    init(start: Double, end: Double, lines: [String], words: [SubtitleWord] = [], originalText: String = "") {
+    init(start: Double, end: Double, lines: [String], words: [SubtitleWord] = [], originalText: String = "",
+         placement: NormalizedPoint? = nil) {
         self.start = start
         self.end = end
         self.lines = lines
         self.words = words
         self.originalText = originalText
+        self.placement = placement
     }
 }
 
@@ -719,24 +723,17 @@ final class VideoCompositor: NSObject, AVVideoCompositing, @unchecked Sendable {
             // 6. 字幕(シネスコ黒帯があるときは映像部分の内側へずらす)
             let bar = DocumentaryRenderer.letterboxBarHeight(canvasSize: size, style: documentary.style)
             for subtitle in scene.subtitles where seconds >= subtitle.start && seconds < subtitle.end {
-                if var subImage = SubtitleRenderer.image(lines: subtitle.lines,
-                                                         words: subtitle.words,
-                                                         originalText: subtitle.originalText,
-                                                         time: seconds,
-                                                         cueStart: subtitle.start,
-                                                         cueEnd: subtitle.end,
-                                                         style: scene.subtitleStyle,
-                                                         renderSize: size) {
-                    if bar > 0 {
-                        switch scene.subtitleStyle.position {
-                        case .bottom:
-                            subImage = subImage.transformed(by: CGAffineTransform(translationX: 0, y: bar))
-                        case .top:
-                            subImage = subImage.transformed(by: CGAffineTransform(translationX: 0, y: -bar))
-                        case .center:
-                            break
-                        }
-                    }
+                // 黒帯のずらしと、字幕ごとの置き場所は SubtitleRenderer.positioned にまとめた(プレビューの枠と同じ計算)
+                if let subImage = SubtitleRenderer.positioned(lines: subtitle.lines,
+                                                              words: subtitle.words,
+                                                              originalText: subtitle.originalText,
+                                                              time: seconds,
+                                                              cueStart: subtitle.start,
+                                                              cueEnd: subtitle.end,
+                                                              style: scene.subtitleStyle,
+                                                              renderSize: size,
+                                                              letterboxBar: bar,
+                                                              placement: subtitle.placement) {
                     frame = subImage.composited(over: frame)
                 }
             }

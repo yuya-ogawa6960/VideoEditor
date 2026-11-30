@@ -42,11 +42,13 @@ Apple でサインインすると、自分の API キーがなくてもポイン
 (他社のアプリ名・商標は入れない。TikTok・YouTube・Premiere などはキーワードにも説明文にも書かない)
 
 ## 新機能(このバージョン)
-次の提出(1.12.109。App Store に出ている 1.12.99 のあとの変更をまとめたもの)。4 つの言語の欄に、それぞれ貼り付ける。
+次の提出(1.12.115、ビルド 1179。App Store に出ている 1.12.99 のあとの変更をまとめたもの)。4 つの言語の欄に、それぞれ貼り付ける。
 
 日本語(ja):
 
-- トランジションで言葉が消えなくなりました。切り替わりの前後の映像を使うので、話の途中でつないでも声が途切れません。
+- トランジションで言葉が消えなくなりました。切り替わりの前後の映像と音を使い、音も映像と一緒になめらかに切り替わるので、話の途中でつないでも声が途切れません。
+- 字幕の編集をかんたんにしました。言葉をタップして 2 つに分ける、次の字幕とつなげる、帯のつまみを動かして時間を合わせる(動かしている所の映像と音が出ます)、一覧から削除して「元に戻す」で戻す、ができます。
+- AI の字幕の仕上げで、話す間で切れた文をつなぎ、文の途中の「。」を外すようにしました。聞き間違いもより積極的に直します。AI の翻訳は、途中で分かれた字幕を 1 つの文として訳してから分けます。
 - AI のツールを、全体にも、選んだクリップだけにも使えるようになりました(おまかせ編集・無音カット・言いよどみカット・文字起こし編集・オートパンチイン・スピーチを強調・オートリフレーム・字幕を翻訳・吹き替え)。
 - プロジェクト一覧に「台本から作る」を追加しました。AI で台本を作って、ナレーションやキャプションにしたり、カメラで読みながら撮ったりできます。
 - 効果音を約 290 種類に作り直しました。16 のカテゴリから選べて、名前で探せます。
@@ -54,12 +56,15 @@ Apple でサインインすると、自分の API キーがなくてもポイン
 - 画面の端に置くタイトル 18 種類、チャプターのラベル、【】で囲んだ文字の色分けなど、テキストのテンプレートを増やしました。方眼紙のスライド背景も追加しました。
 - 文字起こしで、「(音楽)」などの注釈や、音楽・雑音の所の誤認識を取り除くようにしました。軽いモデルで日本語を文字起こししたときは、精度の高いモデルで作り直す案内を出します。
 - iPhone Duo では、ツールを右の列に置いて、プレビューを大きく表示するようにしました。
+- 字幕と文字の縁取りの角を丸くしました。タイムラインのテキストの帯は 2 段になり、種類と中身が見やすくなりました。
 - Standard プランでは全画面の広告が出なくなりました(Pro は広告なし)。
 - 被写体フラッシュのプレビュー、ツールバーの表示、Apple Intelligence が使えないときの案内など、多くの点を直しました。
 
 英語(en):
 
-- Transitions no longer cut off speech. They use footage from just before and after the cut, so words aren't lost even when you cut mid-sentence.
+- Transitions no longer cut off speech. They use footage and sound from just before and after the cut, and the audio now crossfades with the picture, so words aren't lost even when you cut mid-sentence.
+- Easier caption editing: tap a word to split a caption, join it with the next one, drag the handles on a strip to adjust timing (you see and hear that spot while dragging), and delete captions from the list with Undo.
+- AI caption polish now rejoins sentences split by pauses and removes periods in the middle of a sentence. It also fixes misheard words more thoroughly. AI translation translates a split sentence as one sentence, then divides it across the captions.
 - Use the AI tools on the whole project or on just the selected clip (Auto Edit, Silence Cut, Filler Cut, Transcript Edit, Auto Punch-In, Enhance Speech, Auto Reframe, Translate Captions and Dubbing).
 - New "Start from a Script" on the project list. Write a script with AI, then turn it into narration or captions, or read it on the teleprompter while recording.
 - Rebuilt the sound effects: about 290 sounds in 16 categories, with search.
@@ -67,12 +72,15 @@ Apple でサインインすると、自分の API キーがなくてもポイン
 - More text templates: 18 edge titles, chapter labels, and color accents for text in 【】. Added a grid-paper slide background.
 - Transcription now removes notes like "(music)" and misrecognitions over music or noise. When the lightest model is used for Japanese, the app suggests redoing it with a more accurate model.
 - On iPhone Duo, the tools sit in the right column so the preview is larger.
+- Rounder outlines on captions and text. Text bars on the timeline now have two rows, so the type and content are easier to read.
 - No full-screen ads on the Standard plan (no ads on Pro).
 - Many fixes, including the subject flash preview, toolbar layout, and guidance when Apple Intelligence isn't available.
 
 スペイン語(es):
 
-- Las transiciones ya no cortan lo que se dice. Usan imágenes de justo antes y después del corte, así que no se pierden palabras aunque cortes a mitad de una frase.
+- Las transiciones ya no cortan lo que se dice. Usan imagen y sonido de justo antes y después del corte, y el audio ahora se funde junto con la imagen, así que no se pierden palabras aunque cortes a mitad de una frase.
+- Editar subtítulos es más fácil: toca una palabra para dividir un subtítulo, únelo con el siguiente, arrastra los controles de una barra para ajustar el tiempo (ves y oyes ese punto mientras arrastras) y elimina subtítulos de la lista con la opción de deshacer.
+- El pulido de subtítulos con IA ahora vuelve a unir frases cortadas por pausas y quita los puntos en medio de una frase. También corrige mejor las palabras mal reconocidas. La traducción con IA traduce una frase dividida como una sola frase y luego la reparte entre los subtítulos.
 - Usa las herramientas de IA en todo el proyecto o solo en el clip seleccionado (edición automática, corte de silencios, corte de muletillas, edición por transcripción, zoom automático, realce de voz, reencuadre automático, traducción de subtítulos y doblaje).
 - Nuevo «Empezar con un guion» en la lista de proyectos. Escribe un guion con IA y conviértelo en narración o subtítulos, o léelo en el teleprompter mientras grabas.
 - Efectos de sonido renovados: unos 290 sonidos en 16 categorías, con búsqueda.
@@ -80,12 +88,15 @@ Apple でサインインすると、自分の API キーがなくてもポイン
 - Más plantillas de texto: 18 títulos en los bordes, etiquetas de capítulo y color para el texto entre 【】. Nuevo fondo de diapositiva cuadriculado.
 - La transcripción ahora quita notas como «(música)» y errores de reconocimiento sobre música o ruido. Si se usa el modelo más ligero para japonés, la app sugiere rehacerla con un modelo más preciso.
 - En iPhone Duo, las herramientas se colocan en la columna derecha para que la vista previa sea más grande.
+- Contornos más redondeados en subtítulos y textos. Las barras de texto de la línea de tiempo ahora tienen dos filas, para leer mejor el tipo y el contenido.
 - Sin anuncios a pantalla completa en el plan Standard (sin anuncios en Pro).
 - Muchas correcciones, como la vista previa del destello del sujeto, el diseño de la barra de herramientas y los avisos cuando Apple Intelligence no está disponible.
 
 ポルトガル語・ブラジル(pt-BR):
 
-- As transições não cortam mais a fala. Elas usam imagens de logo antes e depois do corte, então nenhuma palavra se perde, mesmo cortando no meio de uma frase.
+- As transições não cortam mais a fala. Elas usam imagem e som de logo antes e depois do corte, e o áudio agora faz a transição junto com a imagem, então nenhuma palavra se perde, mesmo cortando no meio de uma frase.
+- Editar legendas ficou mais fácil: toque em uma palavra para dividir uma legenda, junte com a próxima, arraste as alças de uma faixa para ajustar o tempo (você vê e ouve aquele ponto enquanto arrasta) e apague legendas da lista com a opção de desfazer.
+- O acabamento de legendas com IA agora junta frases cortadas por pausas e tira pontos no meio de uma frase. Também corrige melhor palavras mal reconhecidas. A tradução com IA traduz uma frase dividida como uma frase só e depois a distribui entre as legendas.
 - Use as ferramentas de IA no projeto inteiro ou só no clipe selecionado (edição automática, corte de silêncios, corte de vícios de linguagem, edição pela transcrição, zoom automático, realce de fala, reenquadramento automático, tradução de legendas e dublagem).
 - Novo "Começar por um roteiro" na lista de projetos. Crie um roteiro com IA e transforme em narração ou legendas, ou leia no teleprompter enquanto grava.
 - Efeitos sonoros renovados: cerca de 290 sons em 16 categorias, com busca.
@@ -93,6 +104,7 @@ Apple でサインインすると、自分の API キーがなくてもポイン
 - Mais modelos de texto: 18 títulos nas bordas, rótulos de capítulo e cor para o texto entre 【】. Novo fundo de slide quadriculado.
 - A transcrição agora remove anotações como "(música)" e erros de reconhecimento sobre música ou ruído. Quando o modelo mais leve é usado para japonês, o app sugere refazer com um modelo mais preciso.
 - No iPhone Duo, as ferramentas ficam na coluna direita para a prévia ficar maior.
+- Contornos mais arredondados em legendas e textos. As barras de texto na linha do tempo agora têm duas linhas, para ler melhor o tipo e o conteúdo.
 - Sem anúncios em tela cheia no plano Standard (sem anúncios no Pro).
 - Muitas correções, como a prévia do destaque do sujeito, o layout da barra de ferramentas e os avisos quando o Apple Intelligence não está disponível.
 

@@ -545,7 +545,7 @@ struct TranscriptionWorkingOverlay: View {
             Color.black.opacity(0.55)
                 .ignoresSafeArea()
             WorkingCardWithAd { inlineAd in
-                AIWorkingCard(title: String(localized: "キャプションを作っています"),
+                AIWorkingCard(title: String(localized: "字幕を作っています"),
                               fraction: fraction,
                               detail: status.isEmpty ? nil : status,
                               note: BackgroundWorkNote.transcription,

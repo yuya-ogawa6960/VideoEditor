@@ -136,8 +136,10 @@ struct PreviewGestureOverlay: View {
     /// 渡すとプレビューのタップで選択を変える(nil を渡されたら選択解除)。
     /// nil のままならタップは下(プレビューの再生/停止)に通す
     var onSelect: ((EditorSelection?) -> Void)? = nil
-    /// 選択中のテキスト(ステッカー・モザイク)の枠をタップしたときに呼ぶ(文字の編集を開く)
+    /// 選択中のテキスト(ステッカー・モザイク)・字幕の枠をタップしたときに呼ぶ(文字の編集を開く)
     var onEditSelected: ((EditorSelection) -> Void)? = nil
+    /// 選択中のテキスト・ステッカーの枠の「×」を押したときに呼ぶ(その部品を消す)。nil なら「×」を出さない
+    var onDeleteSelected: ((EditorSelection) -> Void)? = nil
 
     @State private var session = PreviewGestureSession()
     /// 範囲選択中の四角(ビュー座標)
@@ -147,6 +149,10 @@ struct PreviewGestureOverlay: View {
     // モザイクの四隅のハンドル・回転のつまみ(ドラッグの始まりの状態)
     @State private var mosaicHandleStart: MosaicHandleStart? = nil
     @State private var mosaicKnobStart: MosaicHandleStart? = nil
+    /// テキスト・ステッカーの大きさのつまみ(右下)をドラッグし始めたときの値
+    @State private var textScaleStart: TextScaleStart? = nil
+    /// 字幕のドラッグを始めたときの、字幕のかたまりの中心(0〜1)
+    @State private var captionDragStart: NormalizedPoint? = nil
     /// マスクの四隅の●をドラッグし始めたときの中心と幅・高さ(短辺比)
     @State private var maskHandleStart: (center: NormalizedPoint, width: Double, height: Double)? = nil
     @State private var maskKnobActive = false
@@ -199,7 +205,7 @@ struct PreviewGestureOverlay: View {
     /// モザイクの四隅の●・回転のつまみをドラッグ中(この間はプレビュー全体のピンチ・回転を受けない。
     /// ●に置いた指から始まった 2 本指が、幅・高さと scale・角度を同時に書かないように)
     private var mosaicHandleActive: Bool {
-        mosaicHandleStart != nil || mosaicKnobStart != nil
+        mosaicHandleStart != nil || mosaicKnobStart != nil || textScaleStart != nil
     }
 
     init(project: EditorProject,
@@ -209,7 +215,8 @@ struct PreviewGestureOverlay: View {
          rectSelection: PreviewRectSelection? = nil,
          player: PlayerController? = nil,
          onSelect: ((EditorSelection?) -> Void)? = nil,
-         onEditSelected: ((EditorSelection) -> Void)? = nil) {
+         onEditSelected: ((EditorSelection) -> Void)? = nil,
+         onDeleteSelected: ((EditorSelection) -> Void)? = nil) {
         self.project = project
         self.history = history
         self.selection = selection
@@ -218,6 +225,7 @@ struct PreviewGestureOverlay: View {
         self.player = player
         self.onSelect = onSelect
         self.onEditSelected = onEditSelected
+        self.onDeleteSelected = onDeleteSelected
     }
 
     var body: some View {
@@ -247,6 +255,8 @@ struct PreviewGestureOverlay: View {
                         } else {
                             overlayFrame(binding, size: size)
                         }
+                    } else if let id = selection?.subtitleID, let binding = project.subtitleBinding(id: id) {
+                        captionFrame(binding, size: size)
                     }
                     if showsCoachMark {
                         coachMark
@@ -263,6 +273,7 @@ struct PreviewGestureOverlay: View {
         .onChange(of: isGestureLive) { _, live in
             // ジェスチャーがキャンセルされて onEnded が来ない場合でも、作り直しの停止を必ず解く
             if !live {
+                captionDragStart = nil
                 finishInteractionIfNeeded()
             }
         }
@@ -303,7 +314,9 @@ struct PreviewGestureOverlay: View {
     /// 四隅の●・回転のつまみのドラッグが取り消されて onEnded が来なかったときの後始末
     /// (残ったままだと、そのあとの編集がプレビューに出ず、次に触ると古い開始値へ飛んでいた)
     private func cancelHandlesIfNeeded() {
-        guard mosaicHandleStart != nil || mosaicKnobStart != nil || maskHandleStart != nil || maskKnobActive else { return }
+        guard mosaicHandleStart != nil || mosaicKnobStart != nil || maskHandleStart != nil || maskKnobActive
+                || textScaleStart != nil else { return }
+        textScaleStart = nil
         mosaicHandleStart = nil
         mosaicKnobStart = nil
         maskHandleStart = nil
@@ -385,6 +398,13 @@ struct PreviewGestureOverlay: View {
     /// (CompositionBuilder.sortedOverlaysByLane / sortedByLane)。上に見えている方が選ばれるよう、その逆順に調べる
     private func hitTest(at point: CGPoint, size: CGSize, time: Double) -> EditorSelection? {
         guard size.width > 0, size.height > 0 else { return nil }
+
+        // 字幕はいちばん上に描かれるので、先に調べる(1.12.116。それまでプレビューの字幕はタップで選べなかった)
+        for cue in project.subtitles where time >= cue.start && time < cue.end {
+            if let rect = captionRect(cue, size: size, time: time), Self.hit(point, rect: rect, rotation: 0) {
+                return .subtitle(cue.id)
+            }
+        }
 
         let textLanes: [UUID: Int] = TimelineMetrics.textLanes(project.textClips)
         let indexedTexts: [(offset: Int, element: TextClip)] = Array(project.textClips.enumerated())
@@ -1059,6 +1079,13 @@ struct PreviewGestureOverlay: View {
         // 選択中の枠のタップは下(再生/停止や選択解除)に通さず、文字の編集を開く
         .gesture(TapGesture().onEnded { onEditSelected?(.text(clip.id)) },
                  including: onSelect != nil ? .gesture : .none)
+        // Text / sticker handles go on top of the frame AFTER its gestures, so the gesture mask above
+        // (which can switch off gestures inside the frame) never reaches the handles' own tap / drag.
+        .overlay {
+            if !clip.isMosaic {
+                textHandles(binding, size: size, frame: frameSize)
+            }
+        }
         .rotationEffect(.degrees(placed.rotation))
         .position(x: rect.midX, y: rect.midY)
     }
@@ -1281,6 +1308,206 @@ struct PreviewGestureOverlay: View {
         contentDrag = .zero
         contentMag = 1
         contentStart = nil
+    }
+
+    // MARK: - テキスト・ステッカーのつまみ(右上の「×」で消す、右下で大きさ)
+
+    /// 大きさのつまみをドラッグし始めたときの状態(center・scale・rotation は再生位置の配置)
+    private struct TextScaleStart {
+        var scale: Double
+        var rotation: Double
+        /// 中心から右下の角へ向かう矢印(画面の向き。pt)。指の動きを足した長さの比で大きさを決める
+        var corner: CGSize
+        /// キーフレームがあれば、書く時刻と開始時の列
+        var keyed: PreviewKeyedStart?
+    }
+
+    /// 枠に重ねる(枠と一緒に回転する)。小さな枠でも枠そのもの(ドラッグ・タップ)を隠さないよう、角の少し外側に置く
+    private func textHandles(_ binding: Binding<TextClip>, size: CGSize, frame: CGSize) -> some View {
+        let clipID: UUID = binding.wrappedValue.id
+        let outset: CGFloat = 14
+        return ZStack {
+            if let onDeleteSelected, onSelect != nil {
+                Button {
+                    EditorHaptics.tap()
+                    onDeleteSelected(.text(clipID))
+                } label: {
+                    handleKnob(systemImage: "xmark")
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(String(localized: "削除"))
+                .offset(x: frame.width / 2 + outset, y: -frame.height / 2 - outset)
+            }
+            handleKnob(systemImage: "arrow.up.left.and.arrow.down.right")
+                .accessibilityLabel(String(localized: "大きさを変える"))
+                .offset(x: frame.width / 2 + outset, y: frame.height / 2 + outset)
+                .gesture(textScaleGesture(binding, size: size, frame: frame)
+                    .updating($handleLive) { _, state, _ in state = true })
+        }
+    }
+
+    /// 枠の角に置く白い丸のつまみ(見た目は 26pt、押せる範囲は 40pt)
+    private func handleKnob(systemImage: String) -> some View {
+        ZStack {
+            Circle().fill(Color.white)
+                .frame(width: 26, height: 26)
+                .shadow(color: Color.black.opacity(0.5), radius: 2)
+            Image(systemName: systemImage)
+                .font(.system(size: 12, weight: .bold))
+                .foregroundStyle(.black)
+        }
+        .frame(width: 40, height: 40)
+        .contentShape(Rectangle())
+    }
+
+    /// 右下のつまみのドラッグで大きさ(scale)を変える。中心は動かさない(2 本指のピンチと同じ結果)
+    private func textScaleGesture(_ binding: Binding<TextClip>, size: CGSize, frame: CGSize) -> some Gesture {
+        DragGesture(minimumDistance: 1, coordinateSpace: .global)
+            .onChanged { value in
+                var clip = binding.wrappedValue
+                if textScaleStart == nil {
+                    // 枠のドラッグやプレビュー全体のピンチが進んでいる間は始めない(同じ値を 2 か所から書かない)
+                    guard !session.isActive else { return }
+                    history.record(project)
+                    openInteraction()
+                    let keyed = keyedStart(for: clip)
+                    pauseIfKeyed(keyed)
+                    let placed = keyed?.value ?? Self.baseValue(clip)
+                    let r = CGFloat(placed.rotation * Double.pi / 180)
+                    let hx: CGFloat = frame.width / 2
+                    let hy: CGFloat = frame.height / 2
+                    textScaleStart = TextScaleStart(scale: placed.scale,
+                                                    rotation: placed.rotation,
+                                                    corner: CGSize(width: hx * cos(r) - hy * sin(r),
+                                                                   height: hx * sin(r) + hy * cos(r)),
+                                                    keyed: keyed)
+                }
+                guard let start = textScaleStart else { return }
+                let before: CGFloat = hypot(start.corner.width, start.corner.height)
+                guard before > 1 else { return }
+                let after: CGFloat = hypot(start.corner.width + value.translation.width,
+                                           start.corner.height + value.translation.height)
+                let scale: Double = min(max(start.scale * Double(after / before), 0.2), 6)
+                // 位置は書き換えない(端に置いたテキストは、端への固定を残したまま大きさだけ変わる)
+                let center: NormalizedPoint = start.keyed?.value.center ?? clip.center
+                writePlacement(center: center, scale: scale, rotation: start.rotation,
+                               keyed: start.keyed, to: &clip, size: size)
+                binding.wrappedValue = clip
+            }
+            .onEnded { _ in
+                // 始めなかった(ピンチ中だった)つまみは、ピンチが開いた作り直しの停止を閉じない
+                guard textScaleStart != nil else { return }
+                textScaleStart = nil
+                closeInteraction()
+            }
+    }
+
+    // MARK: - 字幕(プレビューで選ぶ・動かす・タップで文字を直す)
+
+    /// いまの時刻にこの字幕が映る範囲(ビュー座標)。映らない・大きさが分からないときは nil。
+    /// 合成と同じ SubtitleRenderer.positioned で求める(黒帯のずらし・字幕ごとの置き場所を反映)
+    private func captionRect(_ cue: SubtitleCue, size: CGSize, time: Double) -> CGRect? {
+        guard let canvas = player?.renderSize, canvas.width > 0, canvas.height > 0,
+              size.width > 0, size.height > 0 else { return nil }
+        let style: SubtitleStyle = project.subtitleStyle
+        let lines: [String] = cue.displayLines(mode: style.displayMode)
+        guard !lines.isEmpty else { return nil }
+        let bar: CGFloat = DocumentaryRenderer.letterboxBarHeight(canvasSize: canvas, style: project.documentary)
+        guard let image = SubtitleRenderer.positioned(lines: lines,
+                                                      words: cue.words,
+                                                      originalText: cue.text,
+                                                      time: time,
+                                                      cueStart: cue.start,
+                                                      cueEnd: cue.end,
+                                                      style: style,
+                                                      renderSize: canvas,
+                                                      letterboxBar: bar,
+                                                      placement: cue.placement) else { return nil }
+        let extent: CGRect = image.extent
+        guard !extent.isInfinite, !extent.isEmpty else { return nil }
+        let sx: CGFloat = size.width / canvas.width
+        let sy: CGFloat = size.height / canvas.height
+        // CoreImage は左下が原点なので、上下を返す
+        return CGRect(x: extent.minX * sx, y: (canvas.height - extent.maxY) * sy,
+                      width: extent.width * sx, height: extent.height * sy)
+    }
+
+    /// 選択中の字幕の枠。ドラッグでこの字幕だけ好きな位置へ(SubtitleCue.placement)、タップで文字を直す。
+    /// 再生位置がこの字幕の外にあるとき(映っていないとき)は出さない
+    @ViewBuilder
+    private func captionFrame(_ binding: Binding<SubtitleCue>, size: CGSize) -> some View {
+        let cue: SubtitleCue = binding.wrappedValue
+        let time: Double = player?.currentTime ?? cue.start
+        if time >= cue.start, time < cue.end,
+           let rect = captionRect(cue, size: size, time: time) ?? captionRect(cue, size: size, time: cue.end - 0.01) {
+            dashedFrame(width: rect.width, height: rect.height, badge: "arrow.up.and.down.and.arrow.left.and.right") {
+                captionProxy(cue, height: rect.height)
+            }
+            // 枠で受けるのはドラッグ(位置)とタップ(文字を直す)。大きさは字幕デザインで全体に決める
+            .gesture(captionDragGesture(binding, size: size, rect: rect).updating($gestureLive) { _, state, _ in
+                state = true
+            })
+            .gesture(TapGesture().onEnded { onEditSelected?(.subtitle(cue.id)) },
+                     including: onSelect != nil ? .gesture : .none)
+            .position(x: rect.midX, y: rect.midY)
+        }
+    }
+
+    /// 字幕の代わりの絵(ドラッグ中だけ枠の中に出す。実際の描画は指を離したあとに合成が作り直す)
+    private func captionProxy(_ cue: SubtitleCue, height: CGFloat) -> some View {
+        let lines: [String] = cue.displayLines(mode: project.subtitleStyle.displayMode)
+        let fontSize: CGFloat = max(10, height / CGFloat(max(lines.count, 1)) * 0.5)
+        return Text(lines.joined(separator: "\n"))
+            .font(.system(size: fontSize, weight: .bold))
+            .foregroundStyle(Color.white)
+            .multilineTextAlignment(.center)
+            .minimumScaleFactor(0.3)
+            .padding(2)
+            .shadow(color: Color.black.opacity(0.6), radius: 2)
+            .opacity(0.7)
+    }
+
+    /// 字幕の枠のドラッグ。この字幕だけの置き場所(かたまりの中心)を書く
+    private func captionDragGesture(_ binding: Binding<SubtitleCue>, size: CGSize, rect: CGRect) -> some Gesture {
+        DragGesture(minimumDistance: 2, coordinateSpace: .global)
+            .onChanged { value in
+                if captionDragStart == nil {
+                    history.record(project)
+                    openInteraction()
+                    session.lastWrite = 0
+                    captionDragStart = NormalizedPoint(x: Double(rect.midX / max(size.width, 1)),
+                                                       y: Double(rect.midY / max(size.height, 1)))
+                }
+                guard let start = captionDragStart else { return }
+                // 1 秒間に 30 回まで(テキストのドラッグと同じ)
+                let now = CFAbsoluteTimeGetCurrent()
+                if now - session.lastWrite < Self.minWriteInterval { return }
+                session.lastWrite = now
+                writeCaptionPlacement(binding, start: start, translation: value.translation, size: size, rect: rect)
+            }
+            .onEnded { value in
+                guard let start = captionDragStart else { return }
+                writeCaptionPlacement(binding, start: start, translation: value.translation, size: size, rect: rect)
+                captionDragStart = nil
+                closeInteraction()
+            }
+    }
+
+    private func writeCaptionPlacement(_ binding: Binding<SubtitleCue>, start: NormalizedPoint,
+                                       translation: CGSize, size: CGSize, rect: CGRect) {
+        let width: CGFloat = max(size.width, 1)
+        let height: CGFloat = max(size.height, 1)
+        var x: Double = start.x + Double(translation.width / width)
+        let y: Double = start.y + Double(translation.height / height)
+        // 左右の真ん中の近くでは真ん中に吸い付く(字幕は中央ぞろえが基本)
+        if abs(x - 0.5) * Double(width) < Double(Self.centerSnapDistance) { x = 0.5 }
+        // かたまりが映像の外へ出ないよう、中心を内側に収める
+        let halfW: Double = min(Double(rect.width / width) / 2, 0.5)
+        let halfH: Double = min(Double(rect.height / height) / 2, 0.5)
+        let placed = NormalizedPoint(x: min(max(x, halfW), 1 - halfW), y: min(max(y, halfH), 1 - halfH))
+        if binding.wrappedValue.placement != placed {
+            binding.wrappedValue.placement = placed
+        }
     }
 
     // MARK: - モザイクのハンドル(四隅で大きさ、上のつまみで回転)

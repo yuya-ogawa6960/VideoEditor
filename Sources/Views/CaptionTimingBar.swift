@@ -135,7 +135,7 @@ struct CaptionTimingBar: View {
             Button {
                 onPlay()
             } label: {
-                Label("このキャプションを再生", systemImage: "play.fill")
+                Label("この字幕を再生", systemImage: "play.fill")
             }
             .buttonStyle(.borderless)
 

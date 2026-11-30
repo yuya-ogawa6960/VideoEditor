@@ -2,6 +2,8 @@
 //   - 無料プランの試用(50pt): trialID で 1 回だけ返せる(プランの分はプランの分に戻る)・ほかの人の試用は返せない・時間切れ
 //   - クラウド文字起こし: 秒で数えて端数を持ち越す(6 秒 × 10 本 = 10pt)・OpenAI に渡す項目はサーバーで作り直す
 //   - チャット: 許可した項目だけを渡す(n=1・max_tokens の上限)・すべてのロールの文を確かめる・失敗で返すときはプランの分に戻す
+//   - 終了するモデルの読み替え(MODEL_SUCCESSORS): 後継を先に試し、使えなければ元のモデルで 1 回やり直す。ポイントは 1 回分だけ。
+//     時刻が要る文字起こし(whisper-1・diarize)と読み上げ(gpt-4o-mini-tts)は読み替えない
 //   - はじめてのボーナス: アカウントを削除して作り直しても 2 回目は付かない(同じ日の毎日ボーナスも)
 //   - /v1/me: 期限が近いセッションは新しいトークンを返す・リワード広告の ID・期限切れのプランのポイントを消す
 //   - 使い方の統計: TikTok・カメラのイベントを受け付ける
@@ -16,9 +18,11 @@ import worker from "../src/index.js";
 const SESSION_SECRET = "test-session-secret";
 const BUNDLE_ID = "com.yuyaogawa6960.videomania";
 const realFetch = globalThis.fetch;
+const realNow = Date.now;
 
 afterEach(() => {
   globalThis.fetch = realFetch;
+  Date.now = realNow;
 });
 
 function d1() {
@@ -55,8 +59,8 @@ async function sessionToken(userID, seconds = 3600) {
   return "vm1." + body + "." + Buffer.from(signature).toString("base64url");
 }
 
-async function call(env, method, path, { body, user = "apple:a", token } = {}) {
-  const headers = { authorization: "Bearer " + (token || (await sessionToken(user))) };
+async function call(env, method, path, { body, user = "apple:a", token, extraHeaders } = {}) {
+  const headers = { authorization: "Bearer " + (token || (await sessionToken(user))), ...(extraHeaders || {}) };
   let payload;
   if (body instanceof FormData) {
     payload = body;
@@ -209,6 +213,102 @@ test("長さが返らないモデルでも、音声ファイルに書かれた�
   assert.equal(row(env).points, 80); // 2 分 = 20pt(ファイルの大きさだけなら 1pt になっていた)
 });
 
+/** 本文だけを返すモデル(gpt-4o-transcribe など)の送信内容 */
+function plainTranscribeForm(model, seconds) {
+  const form = new FormData();
+  form.append("model", model);
+  form.append("language", "ja");
+  form.append("prompt", "こんにちは。");
+  form.append("file", new File([fakeM4A(seconds)], "audio.m4a", { type: "audio/m4a" }));
+  return form;
+}
+
+test("本文だけの文字起こし(gpt-4o-transcribe)は、まず後継の gpt-transcribe に送る", async () => {
+  for (const model of ["gpt-4o-transcribe", "gpt-4o-mini-transcribe"]) {
+    const env = setup({ points: 100 });
+    const sent = [];
+    globalThis.fetch = async (url, init) => {
+      sent.push(init.body);
+      return new Response(JSON.stringify({ text: "こんにちは", languages: [{ code: "ja" }] }), { status: 200 });
+    };
+    const result = await call(env, "POST", "/v1/audio/transcriptions", { body: plainTranscribeForm(model, 120) });
+    assert.equal(result.status, 200);
+    assert.equal(result.body.text, "こんにちは");
+    assert.equal(sent.length, 1);
+    // gpt-transcribe には model・file と languages[] だけ(language・prompt・response_format・chunking_strategy は送らない)
+    assert.deepEqual([...sent[0].keys()].sort(), ["file", "languages[]", "model"]);
+    assert.equal(sent[0].get("model"), "gpt-transcribe");
+    assert.deepEqual(sent[0].getAll("languages[]"), ["ja"]);
+    assert.equal(result.headers.get("x-vm-model"), "gpt-transcribe");
+    assert.equal(row(env).points, 80);
+  }
+});
+
+test("gpt-transcribe がエラーなら元のモデルで 1 回やり直し、精算は 1 回だけ", async () => {
+  const env = setup({ points: 100 });
+  const sent = [];
+  globalThis.fetch = async (url, init) => {
+    sent.push(init.body);
+    if (init.body.get("model") === "gpt-transcribe") return new Response(JSON.stringify({ error: { message: "boom" } }), { status: 400 });
+    return new Response(JSON.stringify({ text: "hello" }), { status: 200 });
+  };
+  const result = await call(env, "POST", "/v1/audio/transcriptions", { body: plainTranscribeForm("gpt-4o-transcribe", 120) });
+  assert.equal(result.status, 200);
+  assert.deepEqual(sent.map((f) => f.get("model")), ["gpt-transcribe", "gpt-4o-transcribe"]);
+  // 元のモデルには、今までと同じ項目で送る
+  assert.equal(sent[1].get("language"), "ja");
+  assert.equal(sent[1].get("prompt"), "こんにちは。");
+  assert.equal(sent[1].get("response_format"), "json");
+  assert.equal(sent[1].get("chunking_strategy"), "auto");
+  assert.equal(sent[1].get("languages[]"), null);
+  assert.equal((await sent[1].get("file").arrayBuffer()).byteLength, fakeM4A(120).length);
+  assert.equal(result.headers.get("x-vm-model"), "gpt-4o-transcribe");
+  assert.deepEqual({ points: row(env).points, carry: row(env).transcribe_carry }, { points: 80, carry: 0 });
+});
+
+test("gpt-transcribe も元のモデルも失敗したら、確保したポイントをすべて戻す", async () => {
+  const env = setup({ points: 100 });
+  let calls = 0;
+  globalThis.fetch = async () => {
+    calls += 1;
+    return new Response(JSON.stringify({ error: { message: "boom" } }), { status: 500 });
+  };
+  const result = await call(env, "POST", "/v1/audio/transcriptions", { body: plainTranscribeForm("gpt-4o-transcribe", 120) });
+  assert.equal(result.status, 500);
+  assert.equal(calls, 2);
+  assert.deepEqual({ points: row(env).points, carry: row(env).transcribe_carry }, { points: 100, carry: 0 });
+});
+
+test("時刻が要るモデル(whisper-1・gpt-4o-transcribe-diarize)は読み替えない", async () => {
+  for (const [model, format] of [["whisper-1", "verbose_json"], ["gpt-4o-transcribe-diarize", "diarized_json"]]) {
+    const env = setup({ points: 100 });
+    const sent = [];
+    globalThis.fetch = async (url, init) => {
+      sent.push(init.body);
+      return new Response(JSON.stringify({ error: { message: "boom" } }), { status: 404 });
+    };
+    const result = await call(env, "POST", "/v1/audio/transcriptions", { body: plainTranscribeForm(model, 60) });
+    assert.equal(result.status, 404);
+    assert.deepEqual(sent.map((f) => f.get("model")), [model]);
+    assert.equal(sent[0].get("response_format"), format);
+    assert.equal(row(env).points, 100);
+  }
+});
+
+test("文字起こしの元のモデルの終了日(2027-02-26)の後は、gpt-transcribe だけを使う", async () => {
+  Date.now = () => Date.UTC(2027, 2, 1);
+  const env = setup({ points: 100 });
+  const sent = [];
+  globalThis.fetch = async (url, init) => {
+    sent.push(init.body);
+    return new Response(JSON.stringify({ error: { message: "boom" } }), { status: 500 });
+  };
+  const result = await call(env, "POST", "/v1/audio/transcriptions", { body: plainTranscribeForm("gpt-4o-transcribe", 60) });
+  assert.equal(result.status, 500);
+  assert.deepEqual(sent.map((f) => f.get("model")), ["gpt-transcribe"]);
+  assert.equal(row(env).points, 100);
+});
+
 test("ポイントが足りなければ 402 で、OpenAI には送らない", async () => {
   const env = setup({ points: 5 });
   let called = false;
@@ -247,14 +347,170 @@ test("チャットは許可した項目だけを渡し、すべてのロール�
     },
   });
   assert.equal(result.status, 200);
-  assert.deepEqual(Object.keys(payload).sort(), ["max_tokens", "messages", "model", "n", "response_format", "stream", "temperature"]);
-  assert.equal(payload.model, "gpt-4o-mini");
-  assert.equal(payload.n, 1);
-  assert.equal(payload.max_tokens, 4000);
-  assert.deepEqual(payload.messages, [{ role: "system", content: "SYSTEM-TEXT" }, { role: "user", content: "USER-TEXT" }]);
+  // まず後継のモデル(gpt-6-luna)に、そのモデルの項目で送る(system → developer、max_completion_tokens、reasoning_effort: none)
+  assert.deepEqual(Object.keys(payload).sort(), ["max_completion_tokens", "messages", "model", "reasoning_effort", "response_format", "stream", "temperature"]);
+  assert.equal(payload.model, "gpt-6-luna");
+  assert.equal(payload.reasoning_effort, "none");
+  assert.equal(payload.max_completion_tokens, 4000);
+  assert.equal(payload.temperature, 0.2);
+  assert.deepEqual(payload.response_format, { type: "json_object" });
+  assert.deepEqual(payload.messages, [{ role: "developer", content: "SYSTEM-TEXT" }, { role: "user", content: "USER-TEXT" }]);
+  assert.equal(result.headers.get("x-vm-model"), "gpt-6-luna");
   assert.ok(moderated.join("\n").includes("SYSTEM-TEXT"));
   assert.ok(moderated.join("\n").includes("USER-TEXT"));
   assert.equal(row(env).points, 80);
+});
+
+/** OpenAI のチャットの代わり。モデルごとの応答(respond(model) → Response)を返し、送られた本文を sent に残す */
+function mockChat(sent, respond) {
+  globalThis.fetch = async (url, init) => {
+    if (String(url).endsWith("/v1/moderations")) return new Response(JSON.stringify({ results: [{ flagged: false }] }), { status: 200 });
+    assert.match(String(url), /\/v1\/chat\/completions$/);
+    const body = JSON.parse(init.body);
+    sent.push(body);
+    return respond(body.model);
+  };
+}
+
+const chatOK = (content = "{}") => new Response(JSON.stringify({ choices: [{ message: { content } }] }), { status: 200 });
+const chatError = (status) => new Response(JSON.stringify({ error: { message: "boom", code: "x" } }), { status });
+const chatBody = {
+  temperature: 0.2, response_format: { type: "json_object" },
+  messages: [{ role: "system", content: "SYSTEM-TEXT" }, { role: "user", content: "USER-TEXT" }],
+};
+
+test("後継のモデルがエラーなら元のモデル(gpt-4o-mini)で 1 回やり直し、ポイントは 1 回分だけ引く", async () => {
+  const env = setup({ points: 100 });
+  const sent = [];
+  mockChat(sent, (model) => (model === "gpt-6-luna" ? chatError(400) : chatOK('{"items":[]}')));
+  const result = await call(env, "POST", "/v1/chat/completions", { body: chatBody });
+  assert.equal(result.status, 200);
+  assert.deepEqual(sent.map((p) => p.model), ["gpt-6-luna", "gpt-4o-mini"]);
+  // 元のモデルには、今までと同じ項目で送る
+  assert.deepEqual(Object.keys(sent[1]).sort(), ["max_tokens", "messages", "model", "n", "response_format", "stream", "temperature"]);
+  assert.equal(sent[1].n, 1);
+  assert.equal(sent[1].max_tokens, 4000);
+  assert.deepEqual(sent[1].messages, [{ role: "system", content: "SYSTEM-TEXT" }, { role: "user", content: "USER-TEXT" }]);
+  assert.equal(result.body.choices[0].message.content, '{"items":[]}');
+  assert.equal(result.headers.get("x-vm-model"), "gpt-4o-mini");
+  assert.equal(row(env).points, 80);
+  const ledger = env.DB.raw.prepare("SELECT COUNT(*) AS n FROM ledger WHERE user_id = ?").get("apple:a");
+  assert.equal(ledger.n, 1);
+});
+
+test("後継のモデルの応答が使えない(空・JSON でない)ときも、元のモデルでやり直す", async () => {
+  for (const bad of ["", "これは JSON ではありません"]) {
+    const env = setup({ points: 100 });
+    const sent = [];
+    mockChat(sent, (model) => (model === "gpt-6-luna" ? chatOK(bad) : chatOK('{"ok":true}')));
+    const result = await call(env, "POST", "/v1/chat/completions", { body: chatBody });
+    assert.equal(result.status, 200);
+    assert.deepEqual(sent.map((p) => p.model), ["gpt-6-luna", "gpt-4o-mini"]);
+    assert.equal(result.body.choices[0].message.content, '{"ok":true}');
+    assert.equal(row(env).points, 80);
+  }
+});
+
+test("後継も元のモデルも失敗したら、返すポイントは 1 回分だけ(元のモデルの応答を返す)", async () => {
+  const env = setup({ points: 100, subPoints: 50 });
+  const sent = [];
+  mockChat(sent, (model) => chatError(model === "gpt-6-luna" ? 400 : 503));
+  const result = await call(env, "POST", "/v1/chat/completions", { body: chatBody });
+  assert.equal(result.status, 503);
+  assert.equal(sent.length, 2);
+  assert.deepEqual({ points: row(env).points, sub: row(env).sub_points }, { points: 100, sub: 50 });
+});
+
+test("サーバーのキーの問題(401)は、元のモデルでやり直さない", async () => {
+  const env = setup({ points: 100 });
+  const sent = [];
+  mockChat(sent, () => chatError(401));
+  const result = await call(env, "POST", "/v1/chat/completions", { body: chatBody });
+  assert.equal(result.status, 502);
+  assert.equal(result.body.error.code, "upstream_auth");
+  assert.equal(sent.length, 1);
+  assert.equal(row(env).points, 100);
+});
+
+test("OPENAI_SUCCESSORS が 0 なら、元のモデルだけを今までどおり使う", async () => {
+  const env = { ...setup({ points: 100 }), OPENAI_SUCCESSORS: "0" };
+  const sent = [];
+  mockChat(sent, () => chatOK());
+  const result = await call(env, "POST", "/v1/chat/completions", { body: chatBody });
+  assert.equal(result.status, 200);
+  assert.deepEqual(sent.map((p) => p.model), ["gpt-4o-mini"]);
+  assert.deepEqual(Object.keys(sent[0]).sort(), ["max_tokens", "messages", "model", "n", "response_format", "stream", "temperature"]);
+  assert.equal(result.headers.get("x-vm-model"), "gpt-4o-mini");
+});
+
+test("OPENAI_SUCCESSORS が test なら、TestFlight 版の要求(x-vm-test-build: 1)だけ後継を先に試す", async () => {
+  // App Store 版(印なし): 元のモデルだけを今までどおり使う
+  {
+    const env = { ...setup({ points: 100 }), OPENAI_SUCCESSORS: "test" };
+    const sent = [];
+    mockChat(sent, () => chatOK());
+    const result = await call(env, "POST", "/v1/chat/completions", { body: chatBody });
+    assert.equal(result.status, 200);
+    assert.deepEqual(sent.map((p) => p.model), ["gpt-4o-mini"]);
+    assert.equal(result.headers.get("x-vm-model"), "gpt-4o-mini");
+  }
+  // TestFlight 版(印あり): 後継を先に試し、使えなければ元のモデルでやり直す
+  {
+    const env = { ...setup({ points: 100 }), OPENAI_SUCCESSORS: "test" };
+    const sent = [];
+    mockChat(sent, (model) => (model === "gpt-6-luna" ? chatError(400) : chatOK('{"ok":true}')));
+    const result = await call(env, "POST", "/v1/chat/completions", { body: chatBody, extraHeaders: { "x-vm-test-build": "1" } });
+    assert.equal(result.status, 200);
+    assert.deepEqual(sent.map((p) => p.model), ["gpt-6-luna", "gpt-4o-mini"]);
+    assert.equal(row(env).points, 80);
+  }
+  {
+    const env = { ...setup({ points: 100 }), OPENAI_SUCCESSORS: "test" };
+    const sent = [];
+    mockChat(sent, () => chatOK('{"ok":true}'));
+    const result = await call(env, "POST", "/v1/chat/completions", { body: chatBody, extraHeaders: { "x-vm-test-build": "1" } });
+    assert.equal(result.status, 200);
+    assert.deepEqual(sent.map((p) => p.model), ["gpt-6-luna"]);
+    assert.equal(result.headers.get("x-vm-model"), "gpt-6-luna");
+  }
+});
+
+test("元のモデルの終了日(2027-01-14)の後は後継だけを使い、やり直さない", async () => {
+  Date.now = () => Date.UTC(2027, 0, 20);
+  // 終了日の後は、読み替えを止める設定(0)でも後継を使う(元のモデルはもう無い)
+  for (const flag of ["1", "0"]) {
+    const env = { ...setup({ points: 100 }), OPENAI_SUCCESSORS: flag };
+    const sent = [];
+    mockChat(sent, () => chatError(500));
+    const result = await call(env, "POST", "/v1/chat/completions", { body: chatBody });
+    assert.equal(result.status, 500);
+    assert.deepEqual(sent.map((p) => p.model), ["gpt-6-luna"]);
+    assert.equal(row(env).points, 100);
+  }
+});
+
+test("読み上げ: 読みの確認は後継 → 元のモデルの順に試し、声は今までどおり gpt-4o-mini-tts で作る", async () => {
+  const env = setup({ points: 100 });
+  const chatModels = [];
+  let speechPayload = null;
+  globalThis.fetch = async (url, init) => {
+    const body = JSON.parse(init.body);
+    if (String(url).endsWith("/v1/moderations")) return new Response(JSON.stringify({ results: [{ flagged: false }] }), { status: 200 });
+    if (String(url).endsWith("/v1/chat/completions")) {
+      chatModels.push(body.model);
+      if (body.model === "gpt-6-luna") return chatError(500);
+      return chatOK(JSON.stringify({ words: [{ word: "家系", reading: "いえけい" }] }));
+    }
+    assert.match(String(url), /\/v1\/audio\/speech$/);
+    speechPayload = body;
+    return new Response(new Uint8Array(200), { status: 200 });
+  };
+  const result = await call(env, "POST", "/v1/audio/speech", { body: { input: "家系ラーメンを食べた", voice: "alloy" } });
+  assert.equal(result.status, 200);
+  assert.deepEqual(chatModels, ["gpt-6-luna", "gpt-4o-mini"]);
+  assert.equal(speechPayload.model, "gpt-4o-mini-tts");
+  assert.equal(speechPayload.input, "いえけいラーメンを食べた");
+  assert.equal(row(env).points, 99); // 10 文字 = 1pt(読みの確認は追加のポイントなし)
 });
 
 test("画像や知らないロールは受け付けず、ポイントも引かない", async () => {

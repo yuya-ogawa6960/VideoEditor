@@ -751,7 +751,8 @@ enum CompositionBuilder {
             let lines = cue.displayLines(mode: snapshot.subtitleStyle.displayMode)
             guard !lines.isEmpty else { return nil }
             return VideoCompositorSubtitle(start: cue.start, end: cue.end, lines: lines,
-                                           words: cue.words, originalText: cue.text)
+                                           words: cue.words, originalText: cue.text,
+                                           placement: cue.placement)
         }
 
         // 「ビート揺れ」「ズームパルス」を BGM の拍に合わせる(拍が分からないうちは 120 BPM のまま。BeatDetector.swift)

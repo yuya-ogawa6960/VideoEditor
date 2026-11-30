@@ -74,6 +74,54 @@ enum SubtitleRenderer {
         return rendered
     }
 
+    // MARK: - 置き場所(黒帯のずらし・字幕ごとの位置)
+
+    /// image(...) に最後の置き場所まで反映した絵。合成(VideoCompositor)とプレビューの枠(PreviewGestureOverlay)が同じ計算を使う。
+    /// 字幕ごとの置き場所(SubtitleCue.placement)があればそこへ。なければ、字幕デザインの 上・下 をシネスコ黒帯の内側へずらす
+    static func positioned(lines: [String],
+                           words: [SubtitleWord],
+                           originalText: String,
+                           time: Double,
+                           cueStart: Double,
+                           cueEnd: Double,
+                           style: SubtitleStyle,
+                           renderSize: CGSize,
+                           letterboxBar: CGFloat,
+                           placement: NormalizedPoint?) -> CIImage? {
+        guard var result = image(lines: lines, words: words, originalText: originalText, time: time,
+                                 cueStart: cueStart, cueEnd: cueEnd, style: style, renderSize: renderSize) else { return nil }
+        if let placement {
+            return placed(result, at: placement, canvasSize: renderSize)
+        }
+        if letterboxBar > 0 {
+            switch style.position {
+            case .bottom:
+                result = result.transformed(by: CGAffineTransform(translationX: 0, y: letterboxBar))
+            case .top:
+                result = result.transformed(by: CGAffineTransform(translationX: 0, y: -letterboxBar))
+            case .center:
+                break
+            }
+        }
+        return result
+    }
+
+    /// 配置済みの字幕の絵を、かたまりの中心が placement(0〜1、左上が原点)に来るように動かす。映像からはみ出さないよう内側に収める
+    static func placed(_ image: CIImage, at placement: NormalizedPoint, canvasSize: CGSize) -> CIImage {
+        let extent = image.extent
+        guard !extent.isInfinite, !extent.isEmpty, canvasSize.width > 0, canvasSize.height > 0,
+              placement.x.isFinite, placement.y.isFinite else { return image }
+        let centerX: CGFloat = CGFloat(placement.x) * canvasSize.width
+        // CoreImage は左下が原点
+        let centerY: CGFloat = (1 - CGFloat(placement.y)) * canvasSize.height
+        var x: CGFloat = centerX - extent.width / 2
+        var y: CGFloat = centerY - extent.height / 2
+        x = min(max(x, 0), max(0, canvasSize.width - extent.width))
+        y = min(max(y, 0), max(0, canvasSize.height - extent.height))
+        return image.transformed(by: CGAffineTransform(translationX: x.rounded() - extent.minX,
+                                                       y: y.rounded() - extent.minY))
+    }
+
     // MARK: - 表示状態(テンプレートごとの離散的な状態)
 
     private enum WordMode {

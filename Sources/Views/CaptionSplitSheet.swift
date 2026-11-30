@@ -141,6 +141,7 @@ enum CaptionSplit {
         head.end = boundary
         var tail = SubtitleCue(start: boundary, end: c.end, text: second)
         tail.bilingual = c.bilingual
+        tail.placement = c.placement
         if !c.words.isEmpty {
             // 単語の時刻は境目で分ける(はみ出す分は境目にそろえる)
             head.words = c.words.filter { $0.start < boundary - 0.001 }.map { word in
@@ -231,7 +232,7 @@ struct CaptionSplitSheet: View {
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
                     } else {
-                        Text("このキャプションは短すぎるため分けられません。")
+                        Text("この字幕は短すぎるため分けられません。")
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                     }
@@ -239,7 +240,7 @@ struct CaptionSplitSheet: View {
                 .padding(16)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .navigationTitle("キャプションを分ける")
+            .navigationTitle("字幕を分ける")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {

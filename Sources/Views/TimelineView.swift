@@ -40,6 +40,8 @@ struct TimelineView: View {
     var onTransition: ((UUID) -> Void)? = nil
     /// カメラのトラックの区間から、マルチカメラのスイッチャーを開く(V1 のクリップの ID、作品の秒)
     var onOpenMulticam: ((UUID, Double) -> Void)? = nil
+    /// 「名前テロップ」の段のバーをタップしたとき(そのテロップの編集を開く)
+    var onOpenLowerThird: ((UUID) -> Void)? = nil
 
     /// 全トラックを並べたときの高さ(互換用の固定値。画面側は preferredHeight(for:) を使う)
     static let totalHeight: CGFloat = TimelineMetrics.totalHeight
@@ -72,7 +74,8 @@ struct TimelineView: View {
                                       cameraLanes: TimelineMetrics.cameraLaneCount(project.clips),
                                       linkedAudioTracks: TimelineMetrics.linkedAudioTrackCount(clips: project.clips,
                                                                                                overlays: project.overlays,
-                                                                                               narration: project.narration))
+                                                                                               narration: project.narration),
+                                      hasTelops: !project.lowerThirds.isEmpty)
     }
 
     static func rowPlacements(_ rows: [TimelineTrackKind]) -> [TimelineRowPlacement] {
@@ -89,7 +92,8 @@ struct TimelineView: View {
          timeline: TimelineState, selection: Binding<EditorSelection?>,
          onAdd: @escaping (TimelineAddKind) -> Void = { _ in },
          onTransition: ((UUID) -> Void)? = nil,
-         onOpenMulticam: ((UUID, Double) -> Void)? = nil) {
+         onOpenMulticam: ((UUID, Double) -> Void)? = nil,
+         onOpenLowerThird: ((UUID) -> Void)? = nil) {
         self.project = project
         self.player = player
         self.history = history
@@ -98,6 +102,7 @@ struct TimelineView: View {
         self.onAdd = onAdd
         self.onTransition = onTransition
         self.onOpenMulticam = onOpenMulticam
+        self.onOpenLowerThird = onOpenLowerThird
     }
 
     /// ジェスチャー管理(変更しても再描画しない)
@@ -458,6 +463,8 @@ struct TimelineView: View {
                       textClips: TimelineMetrics.mosaicClips(f.snapshot.textClips), mosaic: true)
         case .drawing:
             drawingTrack(width: width, originX: originX, pps: pps, drawings: f.snapshot.drawings)
+        case .telop:
+            telopTrack(width: width, originX: originX, pps: pps, items: f.snapshot.lowerThirds)
         case .effect:
             effectTrack(width: width, originX: originX, pps: pps, effects: f.snapshot.videoEffects)
         case .subtitle:
@@ -487,7 +494,7 @@ struct TimelineView: View {
             Button {
                 onAdd(.subtitle)
             } label: {
-                Label("キャプション", systemImage: "captions.bubble")
+                Label("字幕", systemImage: "captions.bubble")
             }
             Button {
                 onAdd(.overlay)
@@ -1223,8 +1230,8 @@ struct TimelineView: View {
                 selectionDecor(screenX: sel.screenX, width: sel.width,
                                visibleX: sel.visibleX, visibleWidth: sel.visibleWidth,
                                y: 0, height: h, duration: sel.clip.outputDuration,
-                               leading: clipTrimGesture(clipID: sel.id, leading: true),
-                               trailing: clipTrimGesture(clipID: sel.id, leading: false))
+                               leading: clipTrimGesture(clipID: sel.id, leading: true, width: width),
+                               trailing: clipTrimGesture(clipID: sel.id, leading: false, width: width))
             }
         }
         .frame(width: width, height: h + lane, alignment: .topLeading)
@@ -1364,6 +1371,49 @@ struct TimelineView: View {
             }
         }
         .frame(width: width, height: h, alignment: .topLeading)
+    }
+
+    // MARK: - 名前テロップのトラック(バーをタップすると編集のパネルが開く)
+
+    private func telopTrack(width: CGFloat, originX: CGFloat, pps: CGFloat, items: [LowerThird]) -> some View {
+        let h = TimelineMetrics.drawingHeight
+        return ZStack(alignment: .topLeading) {
+            ForEach(items) { item in
+                let x: CGFloat = originX + CGFloat(item.start) * pps
+                let w: CGFloat = max(CGFloat(item.duration) * pps, 6)
+                if let span = TimelineMetrics.visibleSpan(x: x, width: w, viewWidth: width) {
+                    telopBar(item, width: span.width, height: h)
+                        .timelineLaneHitArea(row: 0, rows: 1)
+                        .offset(x: span.x)
+                        .onTapGesture {
+                            if tapStopsMomentum() { return }
+                            onOpenLowerThird?(item.id)
+                        }
+                }
+            }
+        }
+        .frame(width: width, height: h, alignment: .topLeading)
+    }
+
+    /// 名前テロップ 1 件のバー(名前を出す。空なら種類の名前)
+    private func telopBar(_ item: LowerThird, width: CGFloat, height: CGFloat) -> some View {
+        let name: String = item.primary.trimmingCharacters(in: .whitespacesAndNewlines)
+        let title: String = name.isEmpty ? item.kind.displayName : name
+        return HStack(spacing: 3) {
+            Image(systemName: "person.text.rectangle")
+                .font(.system(size: 10, weight: .semibold))
+            Text(title)
+                .font(.system(size: 10, weight: .semibold))
+                .lineLimit(1)
+        }
+        .foregroundStyle(Color.white)
+        .padding(.horizontal, 5)
+        .frame(width: width, height: height, alignment: .leading)
+        .background(Color.teal.opacity(0.75), in: RoundedRectangle(cornerRadius: 4))
+        .clipped()
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(String(localized: "名前テロップ") + " " + title)
+        .accessibilityAddTraits(.isButton)
     }
 
     // MARK: - 映像エフェクトトラック
@@ -1787,6 +1837,8 @@ struct TimelineView: View {
     }
 
     private func scrollChanged(_ value: DragGesture.Value, maxVerticalOffset: CGFloat) {
+        // 触れた位置からの指の移動量(並べ替えの長押しが、指のずれか本当のスクロールかを見分けるのに使う)
+        interaction.scrollTranslation = value.translation
         if interaction.scrollBlocked { return }
         if interaction.edit != nil || interaction.pinchStartPPS != nil {
             interaction.scrollBlocked = true
@@ -2187,10 +2239,31 @@ struct TimelineView: View {
         timeline.isEditing = false
         switch edit {
         case .trimClip:
+            // 端の自動スクロールを止める
+            reorderScrollTask?.cancel()
+            reorderScrollTask = nil
+            interaction.reorderScrollFactor = 0
+            interaction.trimScrollPoints = 0
+            interaction.trimTranslation = 0
+            // 左端のトリム: 指を離しても、トリムしたクリップ(とその後ろ)が画面の同じ位置に残るように、
+            // 動かした分だけ再生位置をずらす(前のクリップのほうが寄ってくる)。ずらさないと、離した瞬間に
+            // そのクリップから後ろが全部、トリムした分だけ横へ飛ぶ(取り消したときは 0 に戻っているので何もしない)
+            let trimShift = leftTrimShiftSeconds
             leftTrimClipID = nil
             leftTrimShiftSeconds = 0
+            if abs(trimShift) > 0.0001 {
+                var target: Double = (scrubTime ?? player.currentTime) - trimShift
+                // 再生位置がトリムしたクリップの頭に来るとき(再生位置に吸い付けて切ったとき)は、ほかの「クリップの頭へ移動」と
+                // 同じく 0.02 秒だけ中へ入れる(ちょうど切れ目だと、前のクリップの最後のコマが映ることがある)
+                if abs(target - interaction.trimEdgeTime) < 0.02 {
+                    target = interaction.trimEdgeTime + 0.02
+                }
+                scrubTime = max(0, target)
+            }
             // プレビューに重ねていた端のコマを消す
             timeline.clearTrimPreview()
+            // 端の自動スクロール・左端のトリムで動いた分は、その位置を再生位置にする(動いていなければ何もしない)
+            endScrubbing()
         case .trimSubtitle, .moveSubtitle:
             project.sortSubtitles()
         case .reorder(let id):
@@ -2341,8 +2414,10 @@ struct TimelineView: View {
 
     // MARK: - クリップのトリム
 
-    private func clipTrimGesture(clipID: UUID, leading: Bool) -> some Gesture {
-        DragGesture(minimumDistance: 0, coordinateSpace: .global)
+    /// width: タイムラインの表示幅。指の位置はタイムライン全体の座標(carrySpace。スクロールしても動かない)で測り、
+    /// 指が左右の端に近づいたら自動でスクロールする(updateTrimAutoScroll)
+    private func clipTrimGesture(clipID: UUID, leading: Bool, width: CGFloat) -> some Gesture {
+        DragGesture(minimumDistance: 0, coordinateSpace: .named(TimelineView.carrySpace))
             .updating($editGestureActive) { _, state, _ in
                 state = true
             }
@@ -2361,12 +2436,37 @@ struct TimelineView: View {
                     } else {
                         interaction.trimEdgeTime = 0
                     }
+                    interaction.trimScrollPoints = 0
                 }
-                applyClipTrim(translation: value.translation.width)
+                // 自動スクロールで中身が流れた分を指の移動量に足す(端が指に付いたまま動く)
+                interaction.trimTranslation = value.translation.width
+                applyClipTrim(translation: value.translation.width + interaction.trimScrollPoints)
+                updateTrimAutoScroll(fingerX: value.location.x, translation: value.translation.width, width: width)
             }
             .onEnded { _ in
                 finishEdit()
             }
+    }
+
+    /// トリム中の指が画面の端に近づいたら、その方向へタイムラインを流す(長いクリップを 1 回のドラッグで縮め・伸ばしできるように)。
+    /// 並べ替えの自動スクロールと同じタスク・余白・速さを使う。流れた分は trimScrollPoints にためて指の移動量に足す
+    private func updateTrimAutoScroll(fingerX: CGFloat, translation: CGFloat, width: CGFloat) {
+        guard case .trimClip? = interaction.edit else { return }
+        let margin = TimelineMetrics.reorderScrollMargin
+        var factor: CGFloat = 0
+        // 限界(最短・素材の端)に達しているときは流さない(端が指に付いて来ないので、流しても離れていくだけ)。
+        // 端のほうへ動かした指だけ流す(画面の端にあるハンドルに触れただけ・反対へ動かしている指では流さない)
+        if !interaction.atTrimLimit {
+            if fingerX < margin, translation < 0 {
+                factor = -min(1, (margin - fingerX) / margin)
+            } else if fingerX > width - margin, translation > 0 {
+                factor = min(1, (fingerX - (width - margin)) / margin)
+            }
+        }
+        interaction.reorderScrollFactor = factor
+        if factor != 0, reorderScrollTask == nil {
+            startReorderAutoScroll()
+        }
     }
 
     private func applyClipTrim(translation: CGFloat) {
@@ -2377,7 +2477,14 @@ struct TimelineView: View {
         let pps = max(timeline.pointsPerSecond, 0.0001)
         // 表示上の端はタイムライン秒で translation / pps だけ動く。そこでスナップを掛ける
         let rawVisualDelta = Double(translation) / pps
-        let visualDelta = snappedDelta(rawVisualDelta, edges: [interaction.trimEdgeTime])
+        // 端の自動スクロールで流れている間は吸い付かせない(候補を通るたびに端が指から離れて、がたついて見える)
+        let autoScrolling: Bool = reorderScrollTask != nil && interaction.reorderScrollFactor != 0
+        if autoScrolling {
+            setSnapGuide(nil)
+        }
+        let visualDelta: Double = autoScrolling
+            ? rawVisualDelta
+            : snappedDelta(rawVisualDelta, edges: [interaction.trimEdgeTime])
         // Δ元素材秒 = Δタイムライン秒 × 速度
         let delta = visualDelta * speed
         let minimumLength = 0.2
@@ -2426,7 +2533,7 @@ struct TimelineView: View {
     // MARK: - クリップの並べ替え(長押し → ドラッグ)
 
     private func reorderGesture(clipID: UUID, width: CGFloat) -> some Gesture {
-        LongPressGesture(minimumDuration: 0.35)
+        LongPressGesture(minimumDuration: 0.35, maximumDistance: TimelineMetrics.reorderPressSlop)
             .sequenced(before: DragGesture(minimumDistance: 0, coordinateSpace: .named(TimelineView.carrySpace)))
             .updating($editGestureActive) { value, state, _ in
                 if case .second(true, _) = value {
@@ -2436,10 +2543,29 @@ struct TimelineView: View {
             .onChanged { value in
                 guard case .second(true, let drag) = value else { return }
                 if interaction.edit == nil {
-                    // ゆっくりスクロールしている指(長押しの許容距離の中で動いた)では並べ替えを始めない。
-                    // ピンチで取り消した(editDeclined)あとも、同じ指のドラッグで持ち上げ直さない
-                    guard interaction.scrollStartTime == nil, interaction.verticalScroll == nil,
-                          !interaction.editDeclined else { return }
+                    // ピンチで取り消した(editDeclined)あとは、同じ指のドラッグで持ち上げ直さない
+                    guard !interaction.editDeclined else { return }
+                    if interaction.pinchStartPPS != nil {
+                        // ピンチ中の指では並べ替えを始めない(持ち上げてすぐ取り消すちらつきを出さない)
+                        interaction.editDeclined = true
+                        return
+                    }
+                    if interaction.scrollStartTime != nil || interaction.verticalScroll != nil {
+                        // 長押しのあいだに同じ指でスクロールが始まっている(6pt 動くと始まる)。
+                        // 指が reorderPressSlop より動いていたら本当のスクロールなので、この指では並べ替えを始めない
+                        let moved = interaction.scrollTranslation
+                        guard max(abs(moved.width), abs(moved.height)) <= TimelineMetrics.reorderPressSlop else {
+                            interaction.editDeclined = true
+                            return
+                        }
+                        // 指が少しずれただけ: 長押し(並べ替え)を優先し、ずれた分のスクロールは元に戻す
+                        if let start = interaction.scrollStartTime {
+                            scrubTime = start
+                        }
+                        if interaction.verticalScroll == true, verticalOffset != interaction.verticalStartOffset {
+                            verticalOffset = interaction.verticalStartOffset
+                        }
+                    }
                     beginReorder(clipID: clipID)
                 }
                 guard case let .reorder(id)? = interaction.edit, id == clipID else { return }
@@ -2463,6 +2589,7 @@ struct TimelineView: View {
         beginEdit(.reorder(id: clipID), snaps: false)
         interaction.editStartClips = project.clips
         interaction.carryPressTime = scrubTime ?? player.currentTime
+        interaction.liftReference = nil
         // 複数選択中に選んだクリップを持ち上げたら、選んだクリップをひとかたまりにして一緒に動かす
         var group: [UUID] = []
         if timeline.isMultiSelecting {
@@ -2590,19 +2717,44 @@ struct TimelineView: View {
         }
     }
 
+    /// 端の自動スクロールのタスク(並べ替え中と、クリップのトリム中で共用。始めたときの編集の種類で動きを分ける)
     private func startReorderAutoScroll() {
-        // タイルの並びの端が画面の中央に来るところまでスクロールできる
         let pps = max(timeline.pointsPerSecond, 0.0001)
-        let lower = min(0, Double(reorderSlotX(0)) / pps)
-        let upper = max(timelineDuration(), Double(reorderSlotX(project.clips.count)) / pps)
+        // クリップのトリム中か(左端なら true、右端なら false。並べ替え中は nil)
+        let trimLeading: Bool?
+        if case let .trimClip(_, leading, _, _)? = interaction.edit {
+            trimLeading = leading
+        } else {
+            trimLeading = nil
+        }
+        let trimming: Bool = trimLeading != nil
+        let lower: Double
+        let upper: Double
+        if let trimLeading {
+            // トリム: 端が指に付いて来る間だけ流す(限界に達したら下のループで止める)。
+            // 左端を伸ばすときは先頭のクリップでも続けられるよう 0 秒より前も許す(離したとき再生位置をずらして戻す)
+            lower = trimLeading ? -Double.greatestFiniteMagnitude : 0
+            upper = Double.greatestFiniteMagnitude
+        } else {
+            // 並べ替え: タイルの並びの端が画面の中央に来るところまでスクロールできる
+            lower = min(0, Double(reorderSlotX(0)) / pps)
+            upper = max(timelineDuration(), Double(reorderSlotX(project.clips.count)) / pps)
+        }
         reorderScrollTask = Task { @MainActor in
             var last = CACurrentMediaTime()
             // 取り消されたときは return で抜ける(下の reorderScrollTask = nil を通らない。
-            // finishEdit が取り消したあとに始めた次の並べ替えのタスクを消さないため)
+            // finishEdit が取り消したあとに始めた次の並べ替え・トリムのタスクを消さないため)
             while true {
                 try? await Task.sleep(nanoseconds: 16_000_000)
                 if Task.isCancelled { return }
-                guard case .reorder? = interaction.edit, interaction.reorderScrollFactor != 0 else { break }
+                guard interaction.reorderScrollFactor != 0 else { break }
+                if trimming {
+                    // 限界(最短・素材の端)に達したら止める(端が指に付いて来ないので、流しても離れていくだけ)
+                    guard case let .trimClip(id, _, _, _)? = interaction.edit, project.index(of: id) != nil,
+                          !interaction.atTrimLimit else { break }
+                } else {
+                    guard case .reorder? = interaction.edit else { break }
+                }
                 let now = CACurrentMediaTime()
                 let dt = min(max(now - last, 0.001), 0.05)
                 last = now
@@ -2613,8 +2765,14 @@ struct TimelineView: View {
                 // 端まで来たら止める
                 guard abs(moved) > 0.000001 else { break }
                 scrubTime = next
-                reorderAnchorX += CGFloat(moved * pps)
-                updateReorder()
+                if trimming {
+                    // 流れた分を指の移動量に足して、指を止めたままでも端を指の下に留める
+                    interaction.trimScrollPoints += CGFloat(moved * pps)
+                    applyClipTrim(translation: interaction.trimTranslation + interaction.trimScrollPoints)
+                } else {
+                    reorderAnchorX += CGFloat(moved * pps)
+                    updateReorder()
+                }
             }
             reorderScrollTask = nil
         }
@@ -2920,7 +3078,7 @@ struct TimelineView: View {
         }
     }
 
-    /// 並べ替え中の指が V1 より上へ出たら持ち上げる(並びを元に戻し、クリップの影を指の時刻・指のある段に出す)。
+    /// 並べ替え中の指をはっきり上へ動かして V1 より上へ出したら持ち上げる(並びを元に戻し、クリップの影を指の時刻・指のある段に出す)。
     /// V1 の行へ戻したら持ち上げをやめて並べ替えに戻る
     private func updateClipCarry(clipID: UUID, drag: DragGesture.Value, width: CGFloat) {
         let startClips = interaction.editStartClips ?? project.clips
@@ -2930,7 +3088,20 @@ struct TimelineView: View {
         let point = carryPoint(drag.location, width: width)
         let videoY = videoRowY(carryRows())
         if !liftingClip {
-            guard point.rowY < videoY - 8 else { return }
+            // 横へ運んでいる指が少し上へずれただけでは持ち上げない。基準の位置から clipLiftDistance 以上、
+            // 横より縦に大きく動いたときだけ持ち上げる。下へ動いたとき・横の動きが主のときは基準を指の位置に取り直す
+            let moved = drag.translation
+            guard let reference = interaction.liftReference else {
+                interaction.liftReference = moved
+                return
+            }
+            let rise = reference.height - moved.height
+            let side = abs(moved.width - reference.width)
+            if rise <= 0 || (side > rise && side > TimelineMetrics.clipLiftSideSlop) {
+                interaction.liftReference = moved
+                return
+            }
+            guard rise >= TimelineMetrics.clipLiftDistance, point.rowY < videoY - 8 else { return }
             interaction.reorderScrollFactor = 0
             withAnimation(.easeOut(duration: 0.15)) {
                 if project.clips.map(\.id) != startClips.map(\.id) {
@@ -2950,6 +3121,8 @@ struct TimelineView: View {
             UIImpactFeedbackGenerator(style: .light).impactOccurred()
         } else if point.rowY > videoY + 8 {
             liftingClip = false
+            // もう一度持ち上げるには、ここからまたはっきり上へ動かす
+            interaction.liftReference = drag.translation
             interaction.clipToOverlay = false
             interaction.carryLane = nil
             interaction.carryStart = nil

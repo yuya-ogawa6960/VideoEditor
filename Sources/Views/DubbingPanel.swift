@@ -129,14 +129,14 @@ struct EditorDubbingPanel: View {
                 originalAudioSection
 
                 Toggle(isOn: $showTranslation) {
-                    Text("キャプションを訳文で表示")
+                    Text("字幕を訳文で表示")
                         .font(.subheadline)
                 }
                 .tint(.accentColor)
 
                 if missingCount > 0 {
                     VStack(alignment: .leading, spacing: 6) {
-                        Text("訳が無いキャプション \(missingCount) 件を先に訳します。")
+                        Text("訳が無い字幕 \(missingCount) 件を先に訳します。")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                         if aiEngine != .none {
@@ -175,7 +175,7 @@ struct EditorDubbingPanel: View {
                 pendingPoints = nil
             }
         } message: {
-            Text("キャプション 1 件ごとに声を作ります。「標準」の声ならポイントは使いません。")
+            Text("字幕 1 件ごとに声を作ります。「標準」の声ならポイントは使いません。")
         }
         .sheet(isPresented: $showsAccount) {
             AccountPointsSheet()
@@ -443,7 +443,7 @@ struct EditorDubbingPanel: View {
                 message += String(localized: "前の吹き替えは置き換えました。")
             }
             if cutCount > 0 {
-                message += String(localized: "\(cutCount) 件は次のキャプションまでに収まらないため、終わりを短くしました。")
+                message += String(localized: "\(cutCount) 件は次の字幕までに収まらないため、終わりを短くしました。")
             }
             resultText = message
             if let failure {

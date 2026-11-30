@@ -69,9 +69,16 @@ enum TimelineMetrics {
     static let snapThreshold: CGFloat = 8
     /// 選択中の部品を動かし始めるまでのドラッグ量(pt)。触れただけ・縦のドラッグでは動かさない
     static let editStartDistance: CGFloat = 6
-    /// 並べ替え中、持ち上げたクリップがこの幅まで画面の端に近づいたら自動でスクロールする(pt)と、その最高速(pt/秒)
+    /// 並べ替え中、持ち上げたクリップがこの幅まで画面の端に近づいたら自動でスクロールする(pt)と、その最高速(pt/秒)。
+    /// クリップのトリム中(指が端に近づいたとき)も同じ値を使う
     static let reorderScrollMargin: CGFloat = 44
     static let reorderScrollPointsPerSecond: Double = 360
+    /// 並べ替えの長押し(0.35 秒)のあいだに指が動いてもよい距離(pt)。これより動いた指はスクロールとして扱う
+    static let reorderPressSlop: CGFloat = 14
+    /// 並べ替え中のクリップを V2 へ持ち上げるのに要る、上向きのドラッグ量(pt)。縦の動きが横より大きいときだけ数える
+    static let clipLiftDistance: CGFloat = 32
+    /// 持ち上げの判定で、横の動きが主だとみなして基準を取り直すまでの遊び(pt)
+    static let clipLiftSideSlop: CGFloat = 12
     /// 空のトラックをまとめた「+ 追加」行の高さ
     static let addRowHeight: CGFloat = 32
     /// 左端のトラックアイコンの大きさ
@@ -89,13 +96,15 @@ enum TimelineMetrics {
     static func visibleTracks(overlayLanes: Int, textLanes: Int, hasDrawings: Bool,
                               hasSubtitles: Bool, hasBGM: Bool, narrationLanes: Int,
                               mosaicLanes: Int, effectLanes: Int = 0, cameraLanes: Int = 0,
-                              linkedAudioTracks: Int = 0) -> [TimelineTrackKind] {
+                              linkedAudioTracks: Int = 0, hasTelops: Bool = false) -> [TimelineTrackKind] {
         var rows: [TimelineTrackKind] = []
         // 映像のトラックは業務用ソフトと同じく V1 の上へ積み重ねる(上の行ほど上に重なって映る):
         // テキスト・ステッカー(いちばん上)→ 手書き → オーバーレイ → モザイク(FX)→ V1
         // モザイクは V1 の映像だけにかかる(オーバーレイより先に描く)ので、V1 の直上に置く
         if textLanes > 0 { rows.append(.text(lanes: textLanes)) }
         if hasDrawings { rows.append(.drawing) }
+        // 名前テロップは手書き・テキストの下、映像エフェクトの上に描かれる(DocumentaryRenderer.applyOverlays)
+        if hasTelops { rows.append(.telop) }
         // 映像エフェクトはオーバーレイまでを合わせた画面にかかる(テキスト・手書きにはかからない)ので、オーバーレイの上
         if effectLanes > 0 { rows.append(.effect(lanes: effectLanes)) }
         if overlayLanes > 0 { rows.append(.overlay(lanes: overlayLanes)) }
@@ -123,7 +132,8 @@ enum TimelineMetrics {
                       effectLanes: effectLaneCount(snapshot.videoEffects),
                       cameraLanes: cameraLaneCount(snapshot.clips),
                       linkedAudioTracks: linkedAudioTrackCount(clips: snapshot.clips, overlays: snapshot.overlays,
-                                                               narration: snapshot.narration))
+                                                               narration: snapshot.narration),
+                      hasTelops: !snapshot.lowerThirds.isEmpty)
     }
 
     /// 音声の段(A1 = V1、A2 = V2 …)の数。映像とリンク中の音声と、リンクを解除した音声のいちばん大きい段まで
@@ -377,7 +387,7 @@ enum TimelineMetrics {
             case .narration(let lanes): narrationLanes = lanes
             case .audio: hasAudio = true
             case .linkedAudio(let tracks): linkedTracks = tracks
-            case .video, .subtitle, .add: break
+            case .video, .subtitle, .add, .telop: break
             }
         }
         result["video"] = ["V1"]
@@ -451,6 +461,9 @@ struct TimelineSpan {
 /// タイムラインのトラック行の種類(目盛りは別扱い)
 enum TimelineTrackKind: Hashable {
     case video, drawing, subtitle, audio, add
+    /// 名前テロップ(LowerThird)。バーをタップすると編集のパネルが開く(動かす・長さを変えるのはパネルで)。
+    /// 1.12.116 で追加(それまでタイムラインに出ず、あとから選び直せなかった)
+    case telop
     /// マルチカメラのカメラのトラック(アングル 1 = V2 …)。V1 のクリップの中の切替から描く
     case camera(lanes: Int)
     /// 重なる分だけ段を増やすトラック
@@ -475,6 +488,7 @@ enum TimelineTrackKind: Hashable {
         case .text: return "text"
         case .mosaic: return "mosaic"
         case .drawing: return "drawing"
+        case .telop: return "telop"
         case .subtitle: return "subtitle"
         case .audio: return "audio"
         case .narration: return "narration"
@@ -492,6 +506,7 @@ enum TimelineTrackKind: Hashable {
         case .text(let lanes): return TimelineMetrics.textTrackHeight(lanes: lanes)
         case .mosaic(let lanes): return TimelineMetrics.textTrackHeight(lanes: lanes)
         case .drawing: return TimelineMetrics.drawingHeight
+        case .telop: return TimelineMetrics.drawingHeight
         case .subtitle: return TimelineMetrics.subtitleHeight
         case .audio: return TimelineMetrics.audioHeight
         case .narration(let lanes): return TimelineMetrics.stackedHeight(TimelineMetrics.narrationHeight, lanes: lanes)
@@ -510,6 +525,7 @@ enum TimelineTrackKind: Hashable {
         case .text: return "textformat"
         case .mosaic: return "checkerboard.rectangle"
         case .drawing: return "scribble"
+        case .telop: return "person.text.rectangle"
         case .subtitle: return "captions.bubble"
         case .audio: return "music.note"
         case .narration: return "mic.fill"
@@ -646,8 +662,17 @@ final class TimelineInteraction {
     var clipLayout: ClipLayoutSnapshot? = nil
     /// 並べ替えを始める前のクリップの並び(ピンチで取り消すときに戻す)
     var editStartClips: [Clip]? = nil
-    /// 並べ替え中の端の自動スクロールの速さ(-1 ... 1。0 で止まる)
+    /// 並べ替え中・クリップのトリム中の端の自動スクロールの速さ(-1 ... 1。0 で止まる)
     var reorderScrollFactor: CGFloat = 0
+    /// クリップのトリム中に端の自動スクロールで流れた量(pt)。指の移動量に足して、端を指に付けたままにする
+    var trimScrollPoints: CGFloat = 0
+    /// クリップのトリム中の指の最新の移動量(pt)。指を止めたまま自動スクロールしている間もトリムを進めるため
+    var trimTranslation: CGFloat = 0
+    /// スクロールのドラッグの指の最新の移動量(触れた位置から)。長押し中に指がどれだけずれたかを見る
+    var scrollTranslation: CGSize = .zero
+    /// 並べ替え中のクリップを V2 へ持ち上げる判定の基準にする指の位置(ドラッグの移動量)。
+    /// 下へ動いたとき・横の動きが主のときに取り直す。nil ならまだ決めていない
+    var liftReference: CGSize? = nil
     /// 編集中にスナップする候補の時刻(編集開始時に 1 回だけ集める)
     var snapTargets: [Double] = []
     /// 今スナップしている時刻(同じ候補で何度も振動させないため)

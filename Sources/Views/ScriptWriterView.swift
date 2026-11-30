@@ -449,7 +449,7 @@ struct ScriptWriterSheetView: View {
             Text("テーマ")
         } footer: {
             if hasEngine {
-                Text("いまの AI: \(engineName)。キャプションやマーカーも参考にします。")
+                Text("いまの AI: \(engineName)。字幕やマーカーも参考にします。")
             } else {
                 Text("「文字起こしとAI仕上げ」で AI を設定してください。")
             }
@@ -470,7 +470,7 @@ struct ScriptWriterSheetView: View {
             Button {
                 requestOutline()
             } label: {
-                Label("キャプションから構成案を作る", systemImage: "list.bullet.indent")
+                Label("字幕から構成案を作る", systemImage: "list.bullet.indent")
             }
             .disabled(project.subtitles.isEmpty || analysis.isRunning)
 
@@ -867,13 +867,13 @@ struct ScriptWriterSheetView: View {
 
     private var subtitleSection: some View {
         Section {
-            Toggle("今あるキャプションを置き換える", isOn: $replaceSubtitles)
+            Toggle("今ある字幕を置き換える", isOn: $replaceSubtitles)
                 .disabled(project.subtitles.isEmpty)
             // 入れたあとは、行を直すまで同じ内容を二重に入れないよう止める
             Button {
                 insertSubtitles()
             } label: {
-                Label("キャプションとして挿入", systemImage: "captions.bubble")
+                Label("字幕として挿入", systemImage: "captions.bubble")
             }
             .disabled(nonEmptyLines.isEmpty || analysis.isRunning || subtitleInsertedLines == nonEmptyLines)
 
@@ -883,9 +883,9 @@ struct ScriptWriterSheetView: View {
                     .foregroundStyle(.secondary)
             }
         } header: {
-            Text("キャプション")
+            Text("字幕")
         } footer: {
-            Text("各行をその時刻からのキャプションにします。次の行と重ならない長さにします。")
+            Text("各行をその時刻からの字幕にします。次の行と重ならない長さにします。")
         }
     }
 
@@ -914,7 +914,7 @@ struct ScriptWriterSheetView: View {
             project.subtitles.append(contentsOf: withWords)
         }
         project.sortSubtitles()
-        subtitleInfoText = String(localized: "\(withWords.count) 件のキャプションを追加しました。")
+        subtitleInfoText = String(localized: "\(withWords.count) 件の字幕を追加しました。")
         subtitleInsertedLines = items
     }
 
@@ -964,7 +964,7 @@ struct ScriptWriterSheetView: View {
             let suggested = try await ScriptWriter.outline(from: subtitles, settings: AppSettings.shared)
             if Task.isCancelled { return }
             guard !suggested.isEmpty else {
-                infoText = String(localized: "構成案を作れませんでした。キャプションがもう少し長いとうまくいきます。")
+                infoText = String(localized: "構成案を作れませんでした。字幕がもう少し長いとうまくいきます。")
                 return
             }
             history.record(project)
@@ -984,7 +984,7 @@ struct ScriptWriterSheetView: View {
             infoText = String(localized: "\(added) 個のチャプターを追加しました。マーカーを選ぶと名前を直せます。")
         } onError: { error in
             presentError(error,
-                         retryHint: String(localized: "もう一度「キャプションから構成案を作る」を押してください。続くときは「文字起こしとAI仕上げ」を確かめてください。"))
+                         retryHint: String(localized: "もう一度「字幕から構成案を作る」を押してください。続くときは「文字起こしとAI仕上げ」を確かめてください。"))
         }
     }
 

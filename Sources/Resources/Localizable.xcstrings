@@ -1,6 +1,1658 @@
 {
   "sourceLanguage": "ja",
   "strings": {
+    "新しく足す": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add New"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Añadir nuevo"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Adicionar novo"
+          }
+        }
+      }
+    },
+    "足したテロップを直す": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Edit Existing Lower Thirds"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Editar rótulos añadidos"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Editar tarjas adicionadas"
+          }
+        }
+      }
+    },
+    "%lld 件の字幕をすべて削除しますか?": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Delete %lld caption?"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Delete all %lld captions?"
+                }
+              }
+            }
+          }
+        },
+        "es": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "¿Eliminar %lld subtítulo?"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "¿Eliminar los %lld subtítulos?"
+                }
+              }
+            }
+          }
+        },
+        "pt-BR": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Excluir %lld legenda?"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Excluir todas as %lld legendas?"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld 件の字幕を置き換えますか?": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Replace %lld caption?"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Replace %lld captions?"
+                }
+              }
+            }
+          }
+        },
+        "es": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "¿Reemplazar %lld subtítulo?"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "¿Reemplazar %lld subtítulos?"
+                }
+              }
+            }
+          }
+        },
+        "pt-BR": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Substituir %lld legenda?"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Substituir %lld legendas?"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld 件の字幕を読み込みました。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Loaded %lld caption."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Loaded %lld captions."
+                }
+              }
+            }
+          }
+        },
+        "es": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Se cargó %lld subtítulo."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Se cargaron %lld subtítulos."
+                }
+              }
+            }
+          }
+        },
+        "pt-BR": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld legenda carregada."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld legendas carregadas."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld 件の字幕を追加しました。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Added %lld caption."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Added %lld captions."
+                }
+              }
+            }
+          }
+        },
+        "es": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Se agregó %lld subtítulo."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Se agregaron %lld subtítulos."
+                }
+              }
+            }
+          }
+        },
+        "pt-BR": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld legenda adicionada."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld legendas adicionadas."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "訳が無い字幕 %lld 件を先に訳します。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld caption without a translation will be translated first."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld captions without a translation will be translated first."
+                }
+              }
+            }
+          }
+        },
+        "es": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Primero se traducirá %lld subtítulo sin traducción."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Primero se traducirán %lld subtítulos sin traducción."
+                }
+              }
+            }
+          }
+        },
+        "pt-BR": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Primeiro será traduzida %lld legenda sem tradução."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Primeiro serão traduzidas %lld legendas sem tradução."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "この字幕を再生": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Play This Caption"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reproducir este subtítulo"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reproduzir esta legenda"
+          }
+        }
+      }
+    },
+    "この字幕は短すぎるため分けられません。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This caption is too short to split."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este subtítulo es demasiado corto para dividirlo."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta legenda é curta demais para dividir."
+          }
+        }
+      }
+    },
+    "字幕を分ける": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Split Caption"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dividir subtítulo"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dividir legenda"
+          }
+        }
+      }
+    },
+    "このテンプレートは、字幕の「えー」「あのー」も詰めます。言いよどみカットを使わずに適用することもできます。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This template also trims fillers like \"um\" and \"uh\" from the captions. You can also apply it without Filler Cut."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta plantilla también quita muletillas como «eh» y «este» de los subtítulos. También puedes aplicarla sin el corte de muletillas."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este modelo também corta vícios de linguagem como \"é…\" e \"tipo\" das legendas. Você também pode aplicá-lo sem o corte de vícios."
+          }
+        }
+      }
+    },
+    "この iPhone は Apple Intelligence に対応していますが、今は使えない状態です。次の言語の設定を確かめてください。\n\n・iPhone の言語と Siri の言語を同じにする(設定 →「一般」→「言語と地域」、設定 →「Siri」→「言語」)\n・どちらも Apple Intelligence が対応している言語(日本語・英語など)にする\n\n使えるようになるまで、字幕の AI 仕上げなど、端末内の AI を使う機能は動きません。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This iPhone supports Apple Intelligence, but it can't be used right now. Please check these language settings.\n\n• Make your iPhone's language and Siri's language the same (Settings > General > Language & Region, and Settings > Siri > Language)\n• Choose a language Apple Intelligence supports for both (such as English or Japanese)\n\nUntil it's available, features that use on-device AI, such as AI caption finishing, won't run."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este iPhone es compatible con Apple Intelligence, pero ahora no se puede usar. Revisa estos ajustes de idioma.\n\n• Usa el mismo idioma en el iPhone y en Siri (Ajustes > General > Idioma y región, y Ajustes > Siri > Idioma)\n• Elige para ambos un idioma compatible con Apple Intelligence (como inglés o japonés)\n\nHasta que esté disponible, las funciones que usan IA en el dispositivo, como el acabado de subtítulos con IA, no funcionarán."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este iPhone é compatível com o Apple Intelligence, mas ele não pode ser usado agora. Confira estes ajustes de idioma.\n\n• Use o mesmo idioma no iPhone e na Siri (Ajustes > Geral > Idioma e Região, e Ajustes > Siri > Idioma)\n• Escolha para os dois um idioma compatível com o Apple Intelligence (como inglês ou japonês)\n\nAté ele ficar disponível, os recursos que usam IA no aparelho, como o acabamento de legendas com IA, não vão funcionar."
+          }
+        }
+      }
+    },
+    "写真アプリで編集されて長さが変わった動画が %lld 本あります。カットや字幕の位置がずれていないか確かめてください。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld video(s) were edited in the Photos app and their length changed. Check that cuts and captions still line up."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld videos se editaron en la app Fotos y cambiaron de duración. Revisa que los cortes y los subtítulos sigan en su lugar."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld vídeo(s) foram editados no app Fotos e mudaram de duração. Confira se os cortes e as legendas continuam no lugar."
+          }
+        }
+      }
+    },
+    "このクリップの %lld 件の字幕を作り直しますか?": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recreate the %lld captions in this clip?"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "¿Rehacer los %lld subtítulos de este clip?"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Refazer as %lld legendas deste clipe?"
+          }
+        }
+      }
+    },
+    "手で直した字幕も置き換わります。声が見つからなかったときは、今の字幕を残します。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Captions you edited by hand will also be replaced. If no speech is found, the current captions are kept."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "También se reemplazarán los subtítulos que editaste a mano. Si no se encuentra voz, se conservan los subtítulos actuales."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "As legendas que você editou à mão também serão substituídas. Se nenhuma fala for encontrada, as legendas atuais serão mantidas."
+          }
+        }
+      }
+    },
+    "今ある字幕はそのまま残しました。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your current captions were kept as they are."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Los subtítulos actuales se conservaron tal como estaban."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "As legendas atuais foram mantidas como estavam."
+          }
+        }
+      }
+    },
+    "%lld 件の字幕に端末の翻訳で訳を付けました。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Added translations to %lld captions with on-device translation."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se agregaron traducciones a %lld subtítulos con la traducción del dispositivo."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Traduções adicionadas a %lld legendas com a tradução do dispositivo."
+          }
+        }
+      }
+    },
+    "訳文のある字幕が %lld 件あります": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld captions already have translations"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld subtítulos ya tienen traducción"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld legendas já têm tradução"
+          }
+        }
+      }
+    },
+    "%lld 件は次の字幕までに収まらないため、終わりを短くしました。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld lines didn't fit before the next caption, so their endings were shortened."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld líneas no cabían antes del siguiente subtítulo, así que se acortó su final."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld falas não cabiam antes da próxima legenda, então o final foi encurtado."
+          }
+        }
+      }
+    },
+    "字幕・テキスト・オーバーレイ・ナレーション・手書き・マーカーも一緒に消えます。消したあとは「元に戻す」で戻せます。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Captions, text, overlays, narration, drawings and markers will be removed too. You can bring them back with Undo."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "También se eliminarán los subtítulos, textos, superposiciones, narraciones, dibujos y marcadores. Puedes recuperarlos con Deshacer."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Legendas, textos, sobreposições, narrações, desenhos e marcadores também serão removidos. Você pode recuperá-los com Desfazer."
+          }
+        }
+      }
+    },
+    "話している所の %lld%% に字幕がありません。SNS では音を出さずに見る人が多いので、字幕があると最後まで見てもらいやすくなります。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld%% of the speech has no captions. Many people watch social media with the sound off, so captions help keep them watching to the end."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El %lld%% de lo que se habla no tiene subtítulos. En redes sociales mucha gente ve los videos sin sonido, así que los subtítulos ayudan a que los vean hasta el final."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld%% da fala está sem legendas. Nas redes sociais, muita gente assiste sem som, então as legendas ajudam a manter as pessoas até o fim."
+          }
+        }
+      }
+    },
+    "YouTube などにアップする字幕のファイルです。SRT / WebVTT を読み込めます。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A caption file for uploading to YouTube and more. SRT / WebVTT files can be imported."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Es un archivo de subtítulos para subir a YouTube y más. Se pueden importar archivos SRT / WebVTT."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "É um arquivo de legendas para enviar ao YouTube e mais. Arquivos SRT / WebVTT podem ser importados."
+          }
+        }
+      }
+    },
+    "「%@」を適用しました。「字幕を作成」で字幕を入れると、このテンプレの見た目で出ます。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Applied “%@”. Add captions with “Create Captions” and they'll use this template's look."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se aplicó “%@”. Si agregas subtítulos con “Crear subtítulos”, usarán el estilo de esta plantilla."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%@” aplicado. Ao adicionar legendas com “Criar legendas”, elas usarão o visual deste modelo."
+          }
+        }
+      }
+    },
+    "「字幕を作成」で作った字幕にだけ効きます": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Only affects captions made with “Create Captions”"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Solo afecta a los subtítulos creados con “Crear subtítulos”"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Só afeta as legendas criadas com “Criar legendas”"
+          }
+        }
+      }
+    },
+    "「取り込む」で前回の結果から字幕を作ります。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“Import” creates captions from the previous result."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“Importar” crea subtítulos a partir del resultado anterior."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“Importar” cria legendas a partir do resultado anterior."
+          }
+        }
+      }
+    },
+    "「取り込む」のとき、今ある字幕を置き換えるか追加するかを選べます。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "When you “Import”, you can choose to replace the existing captions or add to them."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Al “Importar”, puedes elegir reemplazar los subtítulos existentes o agregarlos."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ao “Importar”, você pode escolher substituir as legendas existentes ou acrescentar."
+          }
+        }
+      }
+    },
+    "いまの AI: %@。字幕やマーカーも参考にします。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Current AI: %@. Captions and markers are used as reference too."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "IA actual: %@. También se tienen en cuenta los subtítulos y marcadores."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "IA atual: %@. Legendas e marcadores também são usados como referência."
+          }
+        }
+      }
+    },
+    "いまのクリップと字幕は消えます。「元に戻す」で戻せます。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Current clips and captions will be removed. You can revert with Undo."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se borrarán los clips y subtítulos actuales. Puedes revertirlo con Deshacer."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Os clipes e legendas atuais serão apagados. Dá para voltar com Desfazer."
+          }
+        }
+      }
+    },
+    "いまのクリップと字幕を消して置き換えます。「元に戻す」で戻せます。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Removes the current clips and captions and replaces them. Undo to go back."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Elimina los clips y subtítulos actuales y los reemplaza. Puedes volver con “Deshacer”."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove os clipes e legendas atuais e os substitui. Dá para voltar com “Desfazer”."
+          }
+        }
+      }
+    },
+    "お店の雰囲気を 30 秒に。フィルムのような暖かく落ち着いた色、ゆっくりめのディゾルブ、細い明朝の字幕。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The café's mood in 30 seconds. Warm, calm film-like color, slow dissolves, and thin serif captions."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El ambiente del café en 30 segundos. Color cálido y sereno tipo película, fundidos lentos y subtítulos con serifa fina."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O clima do café em 30 segundos. Cor quente e calma tipo filme, dissolves lentos e legendas com serifa fina."
+          }
+        }
+      }
+    },
+    "もう一度「字幕から構成案を作る」を押してください。続くときは「文字起こしとAI仕上げ」を確かめてください。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tap “Create Outline from Captions” again. If it keeps happening, check “Transcription & AI Cleanup”."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Toca “Crear esquema desde los subtítulos” de nuevo. Si sigue pasando, revisa “Transcripción y acabado con IA”."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Toque em “Criar estrutura a partir das legendas” de novo. Se continuar, confira “Transcrição e acabamento com IA”."
+          }
+        }
+      }
+    },
+    "字幕 1 件ごとに声を作ります。「標準」の声ならポイントは使いません。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A voice clip is made for each caption. The “Standard” voice uses no points."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se crea una voz por cada subtítulo. La voz “Estándar” no usa puntos."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uma voz é criada para cada legenda. A voz “Padrão” não usa pontos."
+          }
+        }
+      }
+    },
+    "字幕%lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Caption %lld"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Subtítulo %lld"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Legenda %lld"
+          }
+        }
+      }
+    },
+    "字幕から構成案を作る": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Create Outline from Captions"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Crear esquema desde los subtítulos"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Criar estrutura a partir das legendas"
+          }
+        }
+      }
+    },
+    "字幕のスタイルも含める": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Include caption style"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Incluir estilo de subtítulos"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Incluir estilo das legendas"
+          }
+        }
+      }
+    },
+    "字幕のデザイン": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Caption Design"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diseño de subtítulos"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Design da legenda"
+          }
+        }
+      }
+    },
+    "字幕はまだありません。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No captions yet."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aún no hay subtítulos."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ainda não há legendas."
+          }
+        }
+      }
+    },
+    "字幕を一覧で直す": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Caption List"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lista de subtítulos"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lista de legendas"
+          }
+        }
+      }
+    },
+    "字幕を作成": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Auto Captions"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Crear subtítulos"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Criar legendas"
+          }
+        }
+      }
+    },
+    "字幕を訳文で表示": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show translated captions"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mostrar subtítulos traducidos"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mostrar legendas traduzidas"
+          }
+        }
+      }
+    },
+    "字幕ファイルを書き出す": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Export caption file"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Exportar archivo de subtítulos"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Exportar arquivo de legendas"
+          }
+        }
+      }
+    },
+    "今ある字幕を置き換える": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Replace existing captions"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reemplazar los subtítulos existentes"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Substituir as legendas existentes"
+          }
+        }
+      }
+    },
+    "先に字幕を作成してください": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Create captions first"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Crea los subtítulos primero"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Crie as legendas primeiro"
+          }
+        }
+      }
+    },
+    "先に字幕を作成すると、文字を読みながら不要な部分を消せます。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Create captions first, then remove unwanted parts while reading the text."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Crea subtítulos primero y luego elimina las partes innecesarias mientras lees el texto."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Crie legendas primeiro e depois remova as partes desnecessárias enquanto lê o texto."
+          }
+        }
+      }
+    },
+    "動きのあるかわいい場面をビートに合わせて 30 秒。明るく暖かい色、ときどき寄るつなぎ、手書き風のポップな字幕。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cute, lively moments cut to the beat in 30 seconds. Bright, warm color, occasional zoom-in transitions, and playful handwritten-style captions."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Momentos tiernos y con movimiento al ritmo en 30 segundos. Color cálido y luminoso, algunos acercamientos y subtítulos divertidos estilo manuscrito."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Momentos fofos e animados no ritmo em 30 segundos. Cor quente e clara, algumas transições de zoom e legendas divertidas estilo manuscrito."
+          }
+        }
+      }
+    },
+    "句読点・言いよどみ・長い字幕の分割を AI が直します。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI fixes punctuation, filler words, and splits long captions."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La IA corrige la puntuación y las muletillas, y divide los subtítulos largos."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A IA corrige pontuação e hesitações, e divide legendas longas."
+          }
+        }
+      }
+    },
+    "各行をその時刻からの字幕にします。次の行と重ならない長さにします。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Each line becomes a caption starting at its time, with a length that doesn't overlap the next line."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cada línea se convierte en un subtítulo que empieza en su tiempo, con una duración que no se superpone a la siguiente."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cada linha vira uma legenda a partir do seu tempo, com duração que não sobrepõe a próxima linha."
+          }
+        }
+      }
+    },
+    "声から字幕を作ります": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Creates captions from speech"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Crea subtítulos a partir de la voz"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cria legendas a partir da fala"
+          }
+        }
+      }
+    },
+    "声を聞き取って字幕を自動で作ります。あとから 1 件ずつ直せます。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Listens to the speech and creates captions automatically. You can fix them one by one afterwards."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Escucha la voz y crea los subtítulos automáticamente. Después puedes corregirlos uno por uno."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ouve a fala e cria as legendas automaticamente. Depois dá para corrigir uma a uma."
+          }
+        }
+      }
+    },
+    "手元の作業を 45 秒にテンポよく。おいしそうに見える暖かい色、つなぎ無しのカット、帯つきの読みやすい字幕と大きなタイトル。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hands-on steps in a snappy 45 seconds. Warm, appetizing color, straight cuts, easy-to-read boxed captions and a big title."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Los pasos en 45 segundos con ritmo. Color cálido y apetitoso, cortes directos, subtítulos con fondo fáciles de leer y un título grande."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Os passos em 45 segundos com ritmo. Cor quente e apetitosa, cortes diretos, legendas com fundo fáceis de ler e um título grande."
+          }
+        }
+      }
+    },
+    "無音と言いよどみを詰め、カットごとに寄り・引き。話題の変わり目に白飛びフラッシュ。字幕は話している言葉が黄色になる小さめの文字。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cuts silences and filler words, alternates close and wide shots at each cut, and adds an overexposure flash when the topic changes. Small captions highlight the spoken word in yellow."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recorta silencios y muletillas, alterna planos cercanos y abiertos en cada corte y agrega un destello sobreexpuesto al cambiar de tema. Subtítulos pequeños que resaltan en amarillo la palabra dicha."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corta silêncios e hesitações, alterna planos próximos e abertos a cada corte e adiciona um flash estourado na troca de assunto. Legendas pequenas destacam em amarelo a palavra falada."
+          }
+        }
+      }
+    },
+    "盛り上がって話している場面を 30 秒に。くっきりした色、ときどきグリッチのつなぎ、太い縁取りの字幕。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lively talking moments in 30 seconds. Crisp color, occasional glitch transitions, and bold outlined captions."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Los momentos de charla más animados en 30 segundos. Color nítido, algunas transiciones glitch y subtítulos con contorno grueso."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Os momentos de conversa mais animados em 30 segundos. Cor nítida, algumas transições glitch e legendas com contorno grosso."
+          }
+        }
+      }
+    },
+    "落ち着いた場面を 40 秒に。自然光のような明るくやわらかい色、ゆっくりしたディゾルブ、細い明朝のタイトルと字幕。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Calm moments in 40 seconds, with bright, soft natural-light colors, slow dissolves, and a thin serif title and captions."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Momentos tranquilos en 40 segundos, con colores suaves y luminosos como luz natural, fundidos lentos y título y subtítulos en una serif fina."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Momentos tranquilos em 40 segundos, com cores suaves e claras como luz natural, dissoluções lentas e título e legendas em serifa fina."
+          }
+        }
+      }
+    },
+    "要確認の字幕はありません。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No flagged captions."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No hay subtítulos marcados."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nenhuma legenda marcada."
+          }
+        }
+      }
+    },
+    "読み込んだ %lld 件で、今ある字幕を置き換えますか?": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Replace the existing captions with the imported ones (%lld)?"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "¿Reemplazar los subtítulos existentes con los importados (%lld)?"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Substituir as legendas existentes pelas importadas (%lld)?"
+          }
+        }
+      }
+    },
+    "閉じると、いま作っている字幕は破棄されます。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Closing discards the captions being created."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Al cerrar se descartan los subtítulos que se están creando."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fechar descarta as legendas que estão sendo criadas."
+          }
+        }
+      }
+    },
+    "音声と字幕は OpenAI に送られ、自分のキーでは OpenAI から請求されます。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Audio and captions are sent to OpenAI. With your own key, OpenAI bills you."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El audio y los subtítulos se envían a OpenAI. Con tu propia clave, OpenAI te cobra."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O áudio e as legendas são enviados à OpenAI. Com sua própria chave, a OpenAI cobra de você."
+          }
+        }
+      }
+    },
+    "音声と字幕はサーバーを通して OpenAI に送られます。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Audio and captions are sent to OpenAI through our server."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El audio y los subtítulos se envían a OpenAI a través de nuestro servidor."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O áudio e as legendas são enviados à OpenAI pelo nosso servidor."
+          }
+        }
+      }
+    },
+    "顔が映る場面と話を優先して 30 秒。肌がきれいに見える明るい色と美肌、テンポのいいフラッシュ、話している言葉に色が付く字幕。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "30 seconds favoring faces and talking. Bright, flattering color with skin smoothing, snappy flashes, and captions that color the word being spoken."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "30 segundos priorizando caras y lo que dices. Color luminoso y favorecedor con suavizado de piel, destellos con ritmo y subtítulos que colorean la palabra que se dice."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "30 segundos priorizando rostos e fala. Cor clara e favorecedora com suavização de pele, flashes com ritmo e legendas que colorem a palavra falada."
+          }
+        }
+      }
+    },
+    "前の字幕": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Previous"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Anterior"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Anterior"
+          }
+        }
+      }
+    },
+    "次の字幕": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Next"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Siguiente"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Próxima"
+          }
+        }
+      }
+    },
+    "位置を戻す": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reset Position"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restablecer posición"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Redefinir posição"
+          }
+        }
+      }
+    },
+    "字幕の位置を元に戻しました": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Caption position reset"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Posición del subtítulo restablecida"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Posição da legenda redefinida"
+          }
+        }
+      }
+    },
+    "大きさを変える": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Resize"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cambiar tamaño"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Redimensionar"
+          }
+        }
+      }
+    },
     "帯の左右のつまみで始まりと終わり、帯の真ん中で全体を前後に動かせます。動かしている間は、その位置の映像と音が出ます。": {
       "extractionState": "manual",
       "localizations": {

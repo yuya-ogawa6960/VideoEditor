@@ -204,6 +204,11 @@ struct EditorToolItem: Identifiable {
         return false
     }
 
+    /// 押すとすぐ動くのではなく、次の列(グループ)やメニューが開く項目か(ツールバーで小さな印を付ける)
+    var opensMore: Bool {
+        isGroup || (menuOnTap && !menu.isEmpty)
+    }
+
     /// 有料の機能(PlanFeature.toolbarItems)のうち、いまのプランで使えないものを「王冠付き・タップでプランの画面」に
     /// 差し替える(グループの中も)。ツールバーと「機能を探す」の両方に通す
     @MainActor
@@ -268,6 +273,10 @@ struct EditorToolbar: View {
     @State private var rowContentWidth: CGFloat = 0
     /// 右の列(縦)のスクロール部分の高さ。項目が少ないときに下へ寄せるために使う
     @State private var verticalScrollHeight: CGFloat = 0
+    /// 横スクロールが右端まで来ているか(来ていれば右の「続きがある」印を消す)
+    @State private var rowScrolledToEnd = false
+    /// 横スクロールで左に隠れた項目があるか(あれば左にも印を出す)
+    @State private var rowScrolledFromStart = false
 
     /// 開いているグループの列(見つからなくなったら、たどれたところまで)
     private var resolved: (items: [EditorToolItem], groupTitle: String?) {
@@ -312,6 +321,14 @@ struct EditorToolbar: View {
                                 .font(.system(size: 10))
                                 .lineLimit(1)
                                 .fixedSize()
+                        } else if groupPath.isEmpty {
+                            // 何かを選んでいるときの「‹」は選択を外す。印だけだと「戻る」と見分けがつかないので名前を出す
+                            Text(EditorToolLabel.wrapped(String(localized: "選択を解除")))
+                                .font(.system(size: 10))
+                                .multilineTextAlignment(.center)
+                                .lineLimit(2)
+                                .lineSpacing(-1)
+                                .fixedSize()
                         }
                     }
                     .foregroundStyle(.white)
@@ -342,6 +359,17 @@ struct EditorToolbar: View {
                 .frame(minWidth: rowWidth >= 600 ? rowWidth : 0)
                 .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { rowContentWidth = $0 }
             }
+            // いまのスクロール位置(右端まで来たか・左に隠れた項目があるか)。続きの印を出し分けるのに使う
+            .onScrollGeometryChange(for: Bool.self) { geometry in
+                geometry.contentOffset.x + geometry.containerSize.width >= geometry.contentSize.width - 4
+            } action: { _, atEnd in
+                rowScrolledToEnd = atEnd
+            }
+            .onScrollGeometryChange(for: Bool.self) { geometry in
+                geometry.contentOffset.x > 4
+            } action: { _, fromStart in
+                rowScrolledFromStart = fromStart
+            }
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { rowWidth = $0 }
             // 列に入りきらない項目が、右に固定した「その他」「設定」の上にはみ出して重なっていた(1.12.107 まで。
             // 写真のクリップの「削除」など)。左右だけ列の幅で切る(上下は王冠の印が出るので切らない)
@@ -349,17 +377,24 @@ struct EditorToolbar: View {
                 Rectangle()
                     .padding(.vertical, -16)
             }
-            // 続きがあるときは右端に黒のグラデーションを重ねて「スクロールできる」と見せる(タップは通す)
+            // 続きがあるときは端に黒のグラデーションと「›」を重ねて「スクロールできる」と見せる(タップは通す)。
+            // 1.12.115 までは右端の 16pt の影だけで、続きがあると気づかれにくかった
             .overlay(alignment: .trailing) {
-                if rowContentWidth > rowWidth + 1 {
-                    LinearGradient(colors: [Color.black.opacity(0), Color.black.opacity(0.85)],
-                                   startPoint: .leading, endPoint: .trailing)
-                        .frame(width: 16)
-                        .allowsHitTesting(false)
-                        .accessibilityHidden(true)
+                if rowContentWidth > rowWidth + 1, !rowScrolledToEnd {
+                    scrollHint(pointsRight: true)
+                }
+            }
+            .overlay(alignment: .leading) {
+                if rowContentWidth > rowWidth + 1, rowScrolledFromStart {
+                    scrollHint(pointsRight: false)
                 }
             }
             .id(groupPath.joined(separator: "/"))
+            // 列が切り替わったら(グループを開く・戻る)、新しい列は左端から始まる
+            .onChange(of: groupPath) { _, _ in
+                rowScrolledToEnd = false
+                rowScrolledFromStart = false
+            }
 
             if !pinnedItems.isEmpty {
                 Rectangle()
@@ -367,7 +402,7 @@ struct EditorToolbar: View {
                     .frame(width: 1, height: 32)
                 ForEach(pinnedItems) { item in
                     cell(item)
-                        .padding(.horizontal, 4)
+                        .padding(.horizontal, 2)
                 }
             }
         }
@@ -429,6 +464,13 @@ struct EditorToolbar: View {
                                 .lineLimit(2)
                                 .multilineTextAlignment(.center)
                                 .minimumScaleFactor(0.8)
+                        } else if groupPath.isEmpty {
+                            // 横の列と同じ: 選択を外す「‹」には名前を出す
+                            Text(String(localized: "選択を解除"))
+                                .font(.system(size: 10))
+                                .lineLimit(2)
+                                .multilineTextAlignment(.center)
+                                .minimumScaleFactor(0.8)
                         }
                     }
                     .foregroundStyle(.white)
@@ -462,6 +504,35 @@ struct EditorToolbar: View {
                 Color.black
                 BrandStyle.surface
             }
+        }
+    }
+
+    /// 横の列の端に重ねる「続きがある」印: 黒のグラデーションの上に小さな矢印。タップは下の項目に通す
+    private func scrollHint(pointsRight: Bool) -> some View {
+        LinearGradient(colors: [Color.black.opacity(0), Color.black.opacity(0.9)],
+                       startPoint: pointsRight ? .leading : .trailing,
+                       endPoint: pointsRight ? .trailing : .leading)
+            .frame(width: 30)
+            .overlay(alignment: pointsRight ? .trailing : .leading) {
+                Image(systemName: pointsRight ? "chevron.compact.right" : "chevron.compact.left")
+                    .font(.system(size: 22, weight: .semibold))
+                    .foregroundStyle(Color.white.opacity(0.9))
+                    .padding(.horizontal, 3)
+            }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+
+    /// 押すと次の列やメニューが開く項目には、アイコンの右に小さな印を付ける(すぐ動くボタンと見分けられるように)。
+    /// グループは「›」、メニューは「⌄」。王冠(有料の印)が付く項目には重ねない
+    @ViewBuilder
+    private func moreMark(_ item: EditorToolItem) -> some View {
+        if item.opensMore, item.lockedPlan == nil, item.isEnabled {
+            Image(systemName: item.isGroup ? "chevron.right" : "chevron.down")
+                .font(.system(size: 8, weight: .heavy))
+                .foregroundStyle(Color.white.opacity(0.6))
+                .offset(x: 10)
+                .accessibilityHidden(true)
         }
     }
 
@@ -626,6 +697,7 @@ struct EditorToolbar: View {
                 .font(.system(size: 20))
                 .frame(height: 26)
                 .overlay(alignment: .topTrailing) { planBadge(item) }
+                .overlay(alignment: .trailing) { moreMark(item) }
             Text(EditorToolLabel.wrapped(item.title))
                 .font(.system(size: 11))
                 .multilineTextAlignment(.center)
@@ -666,6 +738,7 @@ struct EditorToolbar: View {
                 .font(.system(size: 20))
                 .frame(height: 26)
                 .overlay(alignment: .topTrailing) { planBadge(item) }
+                .overlay(alignment: .trailing) { moreMark(item) }
             // 長い名前は区切りのよいところで 2 行にする
             Text(EditorToolLabel.wrapped(item.title))
                 .font(.system(size: 11))
@@ -679,7 +752,8 @@ struct EditorToolbar: View {
         }
         .foregroundStyle(color)
         .opacity(item.isEnabled ? 1 : 0.45)
-        .frame(minWidth: 58, minHeight: 64)
+        // 1 個の幅を 58 → 48 に細くして、一度に見える数を増やす(4 文字の名前が 1 行で入る幅。長い名前は自分の幅まで広がる)
+        .frame(minWidth: 48, minHeight: 64)
         .padding(.horizontal, 2)
         .padding(.vertical, 6)
         .contentShape(Rectangle())
@@ -911,6 +985,7 @@ enum EditorToolLabel {
         "ファイルから追加": "ファイル\nから追加",
         "BGMを置き換え": "BGMを\n置き換え",
         "文字を直す": "文字を\n直す",
+        "選択を解除": "選択を\n解除",
         "オーバーレイ": "オーバー\nレイ"
     ]
 

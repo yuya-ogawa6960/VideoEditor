@@ -379,11 +379,29 @@ struct ContentView: View {
         }
         .onChange(of: selection) { _, newValue in
             toolbarGroupPath = []
+            // 字幕を直している途中で別の字幕を選んだら、パネルは閉じずにその字幕へ切り替える(1 件ずつ開き直さなくてよいように)
+            if case .textEdit(let editingID)? = activePanel, case .subtitle(let cueID)? = newValue {
+                if cueID != editingID { activePanel = .textEdit(cueID) }
+                return
+            }
             if let panel = activePanel, !panel.isCompatible(with: newValue) {
                 activePanel = nil
             }
         }
         .onChange(of: activePanel) { oldValue, newValue in
+            // ✓ 以外の閉じ方(ほかの部品を選ぶ・前後の字幕へ移るなど)でも、文字が空のテキスト・字幕は残さない。
+            // 足す前の状態に戻っただけなら、足すときに記録した履歴も捨てる(↶ が空振りしないように)
+            if let closed = oldValue, closed != newValue {
+                let removed: Bool = removeEmptyTextOrCaption(editedIn: closed, announce: false)
+                if newValue == nil {
+                    if removed { history.discardLastIfUnchanged(project) }
+                } else if case .textEdit = closed, case .textEdit? = newValue {
+                    // 字幕から字幕へ移った: ここまでを 1 回の操作として区切る(↶ は 1 件ずつ戻る)。
+                    // ✕「キャンセル」も、いま開いている字幕だけを戻す(前に直した字幕まで戻さない)
+                    history.record(project)
+                    panelSnapshot = project.snapshot()
+                }
+            }
             // 手書きを閉じたら拡大を戻す(次に開いたときは等倍から)
             if newValue != .drawingCanvas, drawingZoom != 1 || drawingPan != .zero {
                 drawingZoom = 1
@@ -472,7 +490,7 @@ struct ContentView: View {
             }
             Button("キャンセル", role: .cancel) {}
         } message: {
-            Text("このプロジェクトのクリップ・キャプション・BGM・オーバーレイ・ナレーション・テキスト・手書き・マーカーはすべて消え、元に戻せません。プロジェクト自体は一覧に残ります。")
+            Text("このプロジェクトのクリップ・字幕・BGM・オーバーレイ・ナレーション・テキスト・手書き・マーカーはすべて消え、元に戻せません。プロジェクト自体は一覧に残ります。")
         }
         .confirmationDialog("すべてのクリップを削除しますか?",
                             isPresented: $showDeleteAllClipsConfirm,
@@ -486,7 +504,7 @@ struct ContentView: View {
                 pendingClipDelete = nil
             }
         } message: {
-            Text("キャプション・テキスト・オーバーレイ・ナレーション・手書き・マーカーも一緒に消えます。消したあとは「元に戻す」で戻せます。")
+            Text("字幕・テキスト・オーバーレイ・ナレーション・手書き・マーカーも一緒に消えます。消したあとは「元に戻す」で戻せます。")
         }
         .alert("お知らせ", isPresented: alertIsPresented) {
             if alertOffersSettings {
@@ -1300,16 +1318,9 @@ struct ContentView: View {
                                           maskTarget: previewMaskTarget,
                                           rectSelection: previewRectSelection,
                                           player: player,
-                                          onSelect: { newSelection in
-                                              // パネルを開いている間はプレビューのタップで選択を変えない(パネルが閉じて ✕「キャンセル」で戻せなくなるため)
-                                              if activePanel == nil { selection = newSelection }
-                                          },
-                                          onEditSelected: { tapped in
-                                              // 選択中のテキスト・ステッカー・モザイクの枠のタップで編集を開く(パネルを開いている間は何もしない)
-                                              guard activePanel == nil, case .text(let textID) = tapped,
-                                                    let item = project.textClips.first(where: { $0.id == textID }) else { return }
-                                              openPanel(item.isMosaic ? .mosaic(textID) : .textStyle(textID))
-                                          })
+                                          onSelect: { newSelection in handlePreviewSelect(newSelection) },
+                                          onEditSelected: { tapped in handlePreviewEdit(tapped) },
+                                          onDeleteSelected: previewDeleteAction)
                 }
             }
             // 色・ルック系のパネルを開いている間だけ、長押しで元の色を見る(LookComparePreview.swift)
@@ -1320,6 +1331,49 @@ struct ContentView: View {
                                      renderSize: player.renderSize, showsButton: !isDrawingNew,
                                      player: player)
             }
+    }
+
+    /// プレビューのタップで選択を変える。パネルを開いている間は変えない(パネルが閉じて ✕「キャンセル」で戻せなくなるため)。
+    /// ただし字幕を直している間に別の字幕をタップしたときは、パネルを開いたままその字幕へ移る
+    private func handlePreviewSelect(_ newSelection: EditorSelection?) {
+        if activePanel == nil {
+            selection = newSelection
+            return
+        }
+        if case .textEdit? = activePanel, case .subtitle? = newSelection {
+            selection = newSelection
+        }
+    }
+
+    /// 選択中のテキスト・ステッカー・モザイク・字幕の枠のタップで編集を開く(パネルを開いている間は何もしない)
+    private func handlePreviewEdit(_ tapped: EditorSelection) {
+        guard activePanel == nil else { return }
+        switch tapped {
+        case .text(let textID):
+            guard let item = project.textClips.first(where: { $0.id == textID }) else { return }
+            openPanel(item.isMosaic ? .mosaic(textID) : .textStyle(textID))
+        case .subtitle(let cueID):
+            guard project.subtitles.contains(where: { $0.id == cueID }) else { return }
+            openPanel(.textEdit(cueID))
+        default:
+            break
+        }
+    }
+
+    /// テキスト・ステッカーの枠の「×」。パネルを開いている間は出さない(開いているパネルの相手が消えてしまうため)
+    private var previewDeleteAction: ((EditorSelection) -> Void)? {
+        guard activePanel == nil else { return nil }
+        return { tapped in handlePreviewDelete(tapped) }
+    }
+
+    /// 枠の「×」で消す(ツールバーの「削除」と同じ。トーストの「元に戻す」で戻せる)
+    private func handlePreviewDelete(_ tapped: EditorSelection) {
+        guard activePanel == nil, case .text(let textID) = tapped,
+              project.textClips.contains(where: { $0.id == textID }) else { return }
+        history.record(project)
+        selection = nil
+        project.removeTextClip(id: textID)
+        showToast(String(localized: "削除しました"), undo: true)
     }
 
     /// キーボードの通知の終わりの枠が、画面の下を 80pt 以上覆っているか(外付けキーボード・小さな浮きキーボードは数えない)
@@ -1503,7 +1557,8 @@ struct ContentView: View {
                          guard activePanel == nil else { return }
                          openPanel(.transition(clipID))
                      },
-                     onOpenMulticam: openMulticamFromTimeline)
+                     onOpenMulticam: openMulticamFromTimeline,
+                     onOpenLowerThird: { itemID in openLowerThird(itemID) })
             // クリップを動かしている間は高さを変えない(終わったら新しい高さへ)
             .frame(height: frozenTimelineHeight ?? TimelineView.preferredHeight(for: project))
             // 右側(iPhone Duo のたて持ちで時刻などが出る列)の下までタイムラインを伸ばす
@@ -1622,7 +1677,7 @@ struct ContentView: View {
             CaptionTermDictionary.add(from: replacement.from, to: replacement.to)
         }
         if changed > 0 {
-            showToast(String(localized: "\(changed) 件のキャプションを直しました"), undo: true)
+            showToast(String(localized: "\(changed) 件の字幕を直しました"), undo: true)
         }
     }
 
@@ -1998,7 +2053,7 @@ struct ContentView: View {
             return String(localized: "クリップ\(i + 1)")
         case .subtitle(let cueID):
             guard let i = project.subtitles.firstIndex(where: { $0.id == cueID }) else { return nil }
-            return String(localized: "キャプション\(i + 1)")
+            return String(localized: "字幕\(i + 1)")
         case .bgm:
             return project.audio.bgmName.map { BGMTrack.displayName(forStoredName: $0) } ?? "BGM"
         case .overlay(let overlayID):
@@ -2034,6 +2089,8 @@ struct ContentView: View {
         } else {
             // 無料プランの試用(画質補正・背景を消す)は、何か変えて閉じたときだけ確定する(何も変えなければポイントを返す)
             PlanTrial.settle(panel: panel, applied: panelSnapshot.map { project.snapshot() != $0 } ?? true)
+            // 文字が空のままのテキスト・字幕は残さない(足したばかりなら、足す前の状態に戻る)
+            removeEmptyTextOrCaption(editedIn: panel, announce: true)
             activePanel = nil
             discardOpenHistoryEntryIfUnchanged(after: panel)
             rewindToText(of: panel)
@@ -2074,6 +2131,9 @@ struct ContentView: View {
         default:
             break
         }
+        // 文字が空のままのテキスト・字幕は先に消す。足したばかりなら足す前と同じになり、下の取り消しの記録も残らない
+        // (記録に残すと、「元に戻す」で見えない空の部品が戻ってしまう)
+        removeEmptyTextOrCaption(editedIn: panel, announce: false)
         if let snapshot, project.snapshot() != snapshot {
             // 取り消しも 1 回の操作として履歴に残し、トーストの「元に戻す」で取り消す前に戻せるようにする
             history.record(project)
@@ -2121,7 +2181,7 @@ struct ContentView: View {
             }
         case .textEdit(let cueID):
             if let cue = project.subtitleBinding(id: cueID) {
-                EditorTextEditPanel(cue: cue)
+                captionEditPanel(cueID: cueID, cue: cue)
             } else {
                 EditorMissingPanelContent()
             }
@@ -2809,9 +2869,19 @@ struct ContentView: View {
                                     disabledReason: String(localized: "先に「自動字幕」で字幕を作ってください")) {
             openCaptionList()
         })
-        items.append(EditorToolItem(String(localized: "名前テロップ"), systemImage: "person.text.rectangle") {
+        var nameTelop = EditorToolItem(String(localized: "名前テロップ"), systemImage: "person.text.rectangle") {
             addLowerThirdAtPlayhead()
-        })
+        }
+        // すでに足したテロップがあれば、タップで「新しく足す / 足したテロップを直す」を選ぶ
+        // (1.12.115 までは直す入口がなく、新しく足してから一覧で選ぶしかなかった)。タイムラインの「名前テロップ」の段からも開ける
+        if !project.lowerThirds.isEmpty {
+            nameTelop = nameTelop.withTapMenu([
+                EditorToolMenuEntry(String(localized: "足したテロップを直す"), systemImage: "pencil") {
+                    openNearestLowerThird()
+                },
+            ], tapTitle: String(localized: "新しく足す"))
+        }
+        items.append(nameTelop)
         // 章タイトルはテロップ(テキスト)として入れる(テキストのレーンに乗り、動かす・伸ばす・見た目を変えるが普通のテロップと同じ)。
         // 以前の黒い画面の章タイトルが残っているプロジェクトでは、長押しからそちらの編集も開ける
         var chapter = EditorToolItem(String(localized: "章タイトル"), systemImage: "text.below.photo") {
@@ -3071,8 +3141,10 @@ struct ContentView: View {
 
     // MARK: クリップ
 
-    // クリップを選んだとき(監査で決めた順): 分割 → 音量 → 速度 → カラー → モーション → トランジション → AI → 削除(赤・末尾)。
-    // 分割を戻す・置き換え・オーディオ・複製などは「その他」の中。
+    // クリップを選んだとき(1.12.116 で並べ直した): 分割 → 削除 → 速度 → 音量 → リンク解除 → オーディオ → カラー → モーション →
+    // トランジション → AI → 逆再生 → フレーム保持 → タイムリマップ。
+    // よく使う 4 つ(分割・削除・速度・音量)は、スクロールしなくても押せる先頭に置く(それまで「削除」は 10 番目、
+    // 「速度」はグループの中で 2 タップだった)。分割を戻す・置き換え・複製などは「その他」の中。
     // 同じ種類の機能はどの部品でも同じグループ名(カラー / モーション / オーディオ)
     private func clipItems(_ clipID: UUID) -> [EditorToolItem] {
         let clip = project.clips.first(where: { $0.id == clipID })
@@ -3085,7 +3157,17 @@ struct ContentView: View {
         items.append(EditorToolItem(String(localized: "分割"), systemImage: "scissors") {
             splitClip(clipID)
         })
+        // 削除(詰める挙動はそのまま)。赤。消してもトーストの「元に戻す」で戻せる
+        items.append(EditorToolItem(String(localized: "削除"), systemImage: "trash", destructive: true) {
+            deleteClip(clipID)
+        })
+        // 速度の仲間(逆再生・フレーム保持・タイムリマップ)は、列の後ろにそのまま並べる
+        var speedExtras: [EditorToolItem] = []
         if !isStill {
+            // 速度は 1 タップで開く(前は「速度」グループを開いてからもう 1 回押していた)
+            items.append(EditorToolItem(String(localized: "速度"), systemImage: "speedometer") {
+                openPanel(.speed(clipID))
+            })
             items.append(EditorToolItem(String(localized: "音量"), systemImage: "speaker.wave.2",
                                         enabled: hasAudio, disabledReason: Self.noAudioClipReason) {
                 openPanel(.volume(clipID))
@@ -3099,31 +3181,25 @@ struct ContentView: View {
             // オーディオ(音声効果・J/Lカット・ビート合わせ)。前は「その他」の中にあって見つけにくかった
             items.append(EditorToolItem.group(String(localized: "オーディオ"), systemImage: "waveform", id: "group-clip-audio",
                                               items: clipAudioItems(clipID, hasAudio: hasAudio)))
-            var speedItems: [EditorToolItem] = []
-            speedItems.append(EditorToolItem(String(localized: "速度"), systemImage: "speedometer") {
-                openPanel(.speed(clipID))
-            })
-            speedItems.append(EditorToolItem(String(localized: "タイムリマップ"), systemImage: "timeline.selection") {
-                openPanel(.speedCurve(clipID))
-            })
             // マルチカメラのクリップは逆再生にできない(合成がアングルを使わなくなり、切替が黙って消えて見えるため)。解除はいつでもできる
             let hasAngles = !(clip?.multicam.angles.isEmpty ?? true)
             let reverseBlocked = !isReversed && hasAngles
-            speedItems.append(EditorToolItem(isReversed ? String(localized: "逆再生を解除") : String(localized: "逆再生"),
-                                             systemImage: isReversed ? "arrow.uturn.backward.circle.fill" : "arrow.uturn.backward",
-                                             id: "reverse",
-                                             enabled: !busy && !reverseBlocked,
-                                             disabledReason: reverseBlocked
+            speedExtras.append(EditorToolItem(isReversed ? String(localized: "逆再生を解除") : String(localized: "逆再生"),
+                                              systemImage: isReversed ? "arrow.uturn.backward.circle.fill" : "arrow.uturn.backward",
+                                              id: "reverse",
+                                              enabled: !busy && !reverseBlocked,
+                                              disabledReason: reverseBlocked
                                                 ? String(localized: "マルチカメラのクリップは逆再生にできません")
                                                 : Self.busyReason) {
                 toggleReverse(clipID)
             })
-            speedItems.append(EditorToolItem(String(localized: "フレーム保持"), systemImage: "pause.rectangle",
-                                             enabled: !busy, disabledReason: Self.busyReason) {
+            speedExtras.append(EditorToolItem(String(localized: "フレーム保持"), systemImage: "pause.rectangle",
+                                              enabled: !busy, disabledReason: Self.busyReason) {
                 freezeFrame(clipID)
             })
-            items.append(EditorToolItem.group(String(localized: "速度"), systemImage: "speedometer", id: "group-speed",
-                                              items: speedItems))
+            speedExtras.append(EditorToolItem(String(localized: "タイムリマップ"), systemImage: "timeline.selection") {
+                openPanel(.speedCurve(clipID))
+            })
         }
         items.append(EditorToolItem.group(String(localized: "カラー"), systemImage: "circle.lefthalf.filled", id: "group-color",
                                           items: colorGroupItems(clipID)))
@@ -3134,10 +3210,7 @@ struct ContentView: View {
         })
         items.append(EditorToolItem.group("AI", systemImage: "wand.and.stars", id: "group-clip-ai",
                                           items: clipAIItems(clipID, isStill: isStill, hasAudio: hasAudio)))
-        // 削除(詰める挙動はそのまま)。赤で末尾
-        items.append(EditorToolItem(String(localized: "削除"), systemImage: "trash", destructive: true) {
-            deleteClip(clipID)
-        })
+        items.append(contentsOf: speedExtras)
 
         // ここから下は「その他」の中: 分割を戻す / 置き換え / オーディオ / 複製 ほか
         var more: [EditorToolItem] = []
@@ -3603,6 +3676,15 @@ struct ContentView: View {
         items.append(EditorToolItem(String(localized: "字幕デザイン"), systemImage: "textformat.size") {
             openPanel(.captionTemplate)
         })
+        // プレビューでドラッグして動かした字幕だけに出す: 字幕デザインの位置(上・中央・下)へ戻す
+        if project.subtitles.first(where: { $0.id == cueID })?.placement != nil {
+            items.append(EditorToolItem(String(localized: "位置を戻す"), systemImage: "arrow.uturn.backward", id: "subtitle-reset-placement") {
+                guard let index = project.subtitles.firstIndex(where: { $0.id == cueID }) else { return }
+                history.record(project)
+                project.subtitles[index].placement = nil
+                showToast(String(localized: "字幕の位置を元に戻しました"), undo: true)
+            })
+        }
         items.append(EditorToolItem(String(localized: "削除"), systemImage: "trash", destructive: true) {
             history.record(project)
             selection = nil
@@ -4733,9 +4815,68 @@ struct ContentView: View {
     }
 
     private func addSubtitleAtPlayhead() {
+        let before = project.snapshot()
         history.record(project)
-        let cue = project.addSubtitle(at: player.currentTime)
+        // 文字は空で始めて、すぐ打てるように「文字を直す」を開く(1.12.115 までは「テキストを入力」という文字が入り、
+        // 消してから打っていた)。何も打たずに閉じたら、足した字幕は残さない(removeEmptyTextOrCaption)
+        let cue = project.addSubtitle(at: player.currentTime, text: "")
         selection = .subtitle(cue.id)
+        // 履歴は追加前に記録済みなので openPanel は使わない。✕「キャンセル」で追加前に戻る
+        panelSnapshot = before
+        activePanel = .textEdit(cue.id)
+    }
+
+    /// テキストの「文字・スタイル」や字幕の「文字を直す」を閉じたとき、文字が空のままなら、その部品を消す
+    /// (見えない部品をタイムラインに残さない)。足したばかりで何も打たなかったときは、足す前の状態に戻るだけなので
+    /// 何も知らせない。前からあったものを空にして ✓ で閉じたときは「削除しました」(元に戻せる)を出す。
+    /// 消したら true
+    @discardableResult
+    private func removeEmptyTextOrCaption(editedIn panel: EditorPanel, announce: Bool) -> Bool {
+        switch panel {
+        case .textStyle(let textID):
+            guard let text = project.textClips.first(where: { $0.id == textID }),
+                  !text.isSticker, !text.isMosaic, text.vectorSticker == nil,
+                  text.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
+            let existedBefore: Bool = panelSnapshot?.textClips.contains(where: { $0.id == textID }) ?? false
+            if selection == .text(textID) { selection = nil }
+            project.removeTextClip(id: textID)
+            if announce, existedBefore { showToast(String(localized: "削除しました"), undo: true) }
+            return true
+        case .textEdit(let cueID):
+            guard let cue = project.subtitles.first(where: { $0.id == cueID }),
+                  cue.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                  (cue.translatedText ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
+            let existedBefore: Bool = panelSnapshot?.subtitles.contains(where: { $0.id == cueID }) ?? false
+            if selection == .subtitle(cueID) { selection = nil }
+            project.removeSubtitle(id: cueID)
+            if announce, existedBefore { showToast(String(localized: "削除しました"), undo: true) }
+            return true
+        default:
+            return false
+        }
+    }
+
+    /// 「文字を直す」のパネル。前後の字幕へ、パネルを開いたまま移れる
+    private func captionEditPanel(cueID: UUID, cue: Binding<SubtitleCue>) -> some View {
+        let index: Int = project.subtitles.firstIndex(where: { $0.id == cueID }) ?? 0
+        let count: Int = project.subtitles.count
+        return EditorTextEditPanel(cue: cue,
+                                   canStepBack: index > 0,
+                                   canStepForward: index < count - 1,
+                                   onStep: { delta in stepCaptionEdit(from: cueID, by: delta) })
+    }
+
+    /// 字幕を直している途中で、前(-1)・次(+1)の字幕へ移る。パネルは閉じず、再生位置もその字幕が映る所に合わせる
+    private func stepCaptionEdit(from cueID: UUID, by delta: Int) {
+        guard let index = project.subtitles.firstIndex(where: { $0.id == cueID }) else { return }
+        let target: Int = index + delta
+        guard project.subtitles.indices.contains(target) else { return }
+        let next: SubtitleCue = project.subtitles[target]
+        selection = .subtitle(next.id)
+        activePanel = .textEdit(next.id)
+        player.pause()
+        // 字幕の頭ちょうどだと、1 つ前のコマ(前の字幕)が映ることがあるので少しだけ中へ
+        player.seek(to: next.start + min(0.1, next.duration / 2))
     }
 
     // MARK: テキスト / ステッカー
@@ -4747,7 +4888,9 @@ struct ContentView: View {
         // 合成のコマに合わせる。合わせないと、いま見えているコマの時刻がテキストの開始より
         // わずかに前になり、プレビューにテキストが出ないことがある(動画の最後にいるときは中へ戻す)
         let start = placementStart(length: 3)
-        let clip = TextClip(text: String(localized: "テキスト"), start: start)
+        // 文字は空で始める(1.12.115 までは「テキスト」という文字が入り、消してから打っていた)。パネルが入力欄を選んで
+        // キーボードを出す。何も打たずに閉じたら、足したテキストは残さない(removeEmptyTextOrCaption)
+        let clip = TextClip(text: "", start: start)
         project.textClips.append(clip)
         project.sortTextClips()
         selection = .text(clip.id)
@@ -4935,6 +5078,30 @@ struct ContentView: View {
         selection = nil
         panelSnapshot = before
         activePanel = .lowerThird(item.id)
+    }
+
+    /// すでに足した名前テロップの編集を開く(再生位置に出ているもの。なければ再生位置にいちばん近いもの)。
+    /// パネルの一覧から、ほかのテロップにも移れる
+    private func openNearestLowerThird() {
+        let now: Double = player.currentTime
+        let nearest: LowerThird? = project.lowerThirds.min { a, b in
+            lowerThirdDistance(a, from: now) < lowerThirdDistance(b, from: now)
+        }
+        guard let nearest else { return }
+        openLowerThird(nearest.id)
+    }
+
+    /// 名前テロップ 1 件の編集を開く(ツールバーのメニューと、タイムラインの「名前テロップ」の段のタップから)
+    private func openLowerThird(_ itemID: UUID) {
+        guard activePanel == nil, project.lowerThirds.contains(where: { $0.id == itemID }) else { return }
+        selection = nil
+        openPanel(.lowerThird(itemID))
+    }
+
+    /// 再生位置からテロップまでの離れ具合(秒)。出ている最中なら 0
+    private func lowerThirdDistance(_ item: LowerThird, from time: Double) -> Double {
+        if time >= item.start && time < item.end { return 0 }
+        return min(abs(item.start - time), abs(item.end - time))
     }
 
     /// 章タイトルを削除。残りがあれば次のカードの編集に切り替え、なければパネルを閉じる
@@ -5945,6 +6112,14 @@ struct ContentView: View {
     }
 
     private func splitClip(_ clipID: UUID) {
+        // 再生位置が選んでいるクリップの上にないときは、再生位置にあるクリップを選び直して切る(1.12.116。
+        // それまでは注意が出るだけで切れず、何も選んでいないときの「分割」と動きが違っていた)
+        var clipID = clipID
+        if project.sourceTime(timelineTime: player.currentTime, inClip: clipID) == nil,
+           let atPlayhead = clipIDAtPlayhead, atPlayhead != clipID {
+            clipID = atPlayhead
+            selection = .clip(atPlayhead)
+        }
         // 選んでいるクリップの中で、再生位置(トランジションの重なり・速度カーブを反映)を元素材の時刻にする
         guard let clip = project.clips.first(where: { $0.id == clipID }),
               let sourceTime = project.sourceTime(timelineTime: player.currentTime, inClip: clipID) else {
@@ -6157,7 +6332,7 @@ struct ContentView: View {
             lines.append(String(localized: "iCloud から動画を \(result.offline.count) 本ダウンロードできませんでした。インターネットに接続してから、プロジェクトを開き直してください(クリップはプロジェクトに残っています)。"))
         }
         if !result.changed.isEmpty {
-            lines.append(String(localized: "写真アプリで編集されて長さが変わった動画が \(result.changed.count) 本あります。カットやキャプションの位置がずれていないか確かめてください。"))
+            lines.append(String(localized: "写真アプリで編集されて長さが変わった動画が \(result.changed.count) 本あります。カットや字幕の位置がずれていないか確かめてください。"))
         }
         if !result.missing.isEmpty {
             // 写真へのアクセスを許可していない・選んだ写真だけのときは、設定アプリへの入り口を出す

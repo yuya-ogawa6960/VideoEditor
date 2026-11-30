@@ -270,7 +270,7 @@ struct SubtitleEditorView: View {
     var body: some View {
         NavigationStack {
             editorContent
-            .navigationTitle("キャプション")
+            .navigationTitle("字幕")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -300,11 +300,11 @@ struct SubtitleEditorView: View {
                 Button("続ける", role: .cancel) { }
             } message: {
                 Text(isTranscribing
-                     ? String(localized: "閉じると、いま作っているキャプションは破棄されます。")
+                     ? String(localized: "閉じると、いま作っている字幕は破棄されます。")
                      : String(localized: "閉じると、翻訳は途中で止まります。"))
             }
             // 作り直す・取り込む前に、今あるキャプションをどうするか聞く(選んだほうを次回の既定にする)
-            .confirmationDialog("\(project.subtitles.count) 件のキャプションを置き換えますか?",
+            .confirmationDialog("\(project.subtitles.count) 件の字幕を置き換えますか?",
                                 isPresented: Binding(get: { pendingReplaceTarget != nil },
                                                      set: { if !$0 { pendingReplaceTarget = nil } }),
                                 titleVisibility: .visible,
@@ -427,7 +427,7 @@ struct SubtitleEditorView: View {
                           allowsMultipleSelection: false) { result in
                 handleSubtitleFileImport(result)
             }
-            .confirmationDialog("読み込んだ \(pendingImportedCues.count) 件で、今あるキャプションを置き換えますか?",
+            .confirmationDialog("読み込んだ \(pendingImportedCues.count) 件で、今ある字幕を置き換えますか?",
                                 isPresented: $isImportChoicePresented,
                                 titleVisibility: .visible) {
                 Button("置き換える", role: .destructive) {
@@ -440,7 +440,7 @@ struct SubtitleEditorView: View {
                     pendingImportedCues = []
                 }
             }
-            .confirmationDialog("\(project.subtitles.count) 件のキャプションをすべて削除しますか?",
+            .confirmationDialog("\(project.subtitles.count) 件の字幕をすべて削除しますか?",
                                 isPresented: $isDeleteAllPresented,
                                 titleVisibility: .visible) {
                 Button("すべて削除", role: .destructive) {
@@ -476,9 +476,9 @@ struct SubtitleEditorView: View {
                         .ignoresSafeArea()
                     VStack(spacing: 12) {
                         RobotWorkshop(clip: .subtitlesComplete)
-                        Text("キャプションができました")
+                        Text("字幕ができました")
                             .font(.headline)
-                        Text(String(localized: "\(count) 件のキャプションを作りました"))
+                        Text(String(localized: "\(count) 件の字幕を作りました"))
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                         if captionDoneRemoved > 0 {
@@ -886,7 +886,7 @@ struct SubtitleEditorView: View {
                 .scaledToFit()
                 .frame(width: 48, height: 64)
                 .accessibilityHidden(true)
-            Text("声からキャプションを作ります")
+            Text("声から字幕を作ります")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity, minHeight: 64, alignment: .leading)
@@ -898,14 +898,14 @@ struct SubtitleEditorView: View {
         Button {
             requestTranscription()
         } label: {
-            Label(isFirstTime ? String(localized: "自動でキャプションを作る") : String(localized: "自動で作り直す"), systemImage: "waveform")
+            Label(isFirstTime ? String(localized: "自動で字幕を作る") : String(localized: "自動で作り直す"), systemImage: "waveform")
                 .font(isFirstTime ? Font.headline : Font.body)
                 .frame(maxWidth: .infinity, minHeight: isFirstTime ? 44 : 32)
         }
         .buttonStyle(.borderedProminent)
         .disabled(project.isEmpty || isTranslating || isTranscribing)
         // 「選んだクリップだけ」で作り直す前の確認(その範囲のキャプションは、手で直したものも置き換わる)
-        .confirmationDialog("このクリップの \(pendingClipReplaceCount ?? 0) 件のキャプションを作り直しますか?",
+        .confirmationDialog("このクリップの \(pendingClipReplaceCount ?? 0) 件の字幕を作り直しますか?",
                             isPresented: Binding(get: { pendingClipReplaceCount != nil },
                                                  set: { if !$0 { pendingClipReplaceCount = nil } }),
                             titleVisibility: .visible) {
@@ -914,7 +914,7 @@ struct SubtitleEditorView: View {
             }
             Button("キャンセル", role: .cancel) { }
         } message: {
-            Text("手で直したキャプションも置き換わります。声が見つからなかったときは、今のキャプションを残します。")
+            Text("手で直した字幕も置き換わります。声が見つからなかったときは、今の字幕を残します。")
         }
     }
 
@@ -1100,9 +1100,9 @@ struct SubtitleEditorView: View {
                                                            "cues": placed.isEmpty ? "0" : Analytics.countBucket(placed.count)])
                 if !placed.isEmpty { Analytics.shared.captionsDone() }
                 if placed.isEmpty {
-                    let kept = project.subtitles.isEmpty ? "" : String(localized: "今あるキャプションはそのまま残しました。") + "\n"
+                    let kept = project.subtitles.isEmpty ? "" : String(localized: "今ある字幕はそのまま残しました。") + "\n"
                     showAlert(title: String(localized: "声が見つかりませんでした"),
-                              message: kept + String(localized: "話している言語が合っているか確かめて、もう一度お試しください。BGMだけの動画ではキャプションは作られません。"))
+                              message: kept + String(localized: "話している言語が合っているか確かめて、もう一度お試しください。BGMだけの動画では字幕は作られません。"))
                 } else {
                     translateUntranslatedCaptions(among: placed)
                     showCaptionDone(count: placed.count)
@@ -1122,7 +1122,7 @@ struct SubtitleEditorView: View {
                 // ミュート・リンク解除などで声が無い。方式を変えても直らないので「文字起こしとAI仕上げ」へは案内しない
                 transcriptionTask = nil
                 Analytics.shared.track("transcribe_failed", ["engine": engine, "kind": "no_audio"])
-                showAlert(title: String(localized: "キャプションを作れませんでした"),
+                showAlert(title: String(localized: "字幕を作れませんでした"),
                           message: TranscriptionError.noAudioClips.localizedDescription)
             } catch {
                 let cancelled = Task.isCancelled
@@ -1130,7 +1130,7 @@ struct SubtitleEditorView: View {
                 Analytics.shared.track(cancelled ? "transcribe_cancelled" : "transcribe_failed", ["engine": engine])
                 if !cancelled {
                     presentCloudError(error,
-                                      title: String(localized: "キャプションを作れませんでした"),
+                                      title: String(localized: "字幕を作れませんでした"),
                                       retryHint: String(localized: "もう一度「自動で作る」を押してください。続くときは「文字起こしとAI仕上げ」で方式を変えてください。"),
                                       fallbackAction: .aiSettings)
                 }
@@ -1159,7 +1159,7 @@ struct SubtitleEditorView: View {
                 // 「＋訳」の続き: 原文と訳文の 2 行で出す
                 if count > 0 { project.subtitleStyle.displayMode = .both }
                 showAlert(title: String(localized: "訳を付けました"),
-                          message: String(localized: "\(count) 件のキャプションに端末の翻訳で訳を付けました。"))
+                          message: String(localized: "\(count) 件の字幕に端末の翻訳で訳を付けました。"))
             } else {
                 // 表示モードは書き出しにも効くので勝手に切り替えず、ボタンで選べるようにする
                 showAlert(title: String(localized: "翻訳しました"),
@@ -1219,8 +1219,8 @@ struct SubtitleEditorView: View {
                 }
             } footer: {
                 Text(project.subtitles.isEmpty
-                     ? String(localized: "「取り込む」で前回の結果からキャプションを作ります。")
-                     : String(localized: "「取り込む」のとき、今あるキャプションを置き換えるか追加するかを選べます。"))
+                     ? String(localized: "「取り込む」で前回の結果から字幕を作ります。")
+                     : String(localized: "「取り込む」のとき、今ある字幕を置き換えるか追加するかを選べます。"))
             }
         }
     }
@@ -1329,7 +1329,7 @@ struct SubtitleEditorView: View {
                 }
                 .disabled(translationCues.isEmpty || isTranscribing)
                 // 訳文があるときは、訳文の無い分だけ訳すか、すべて訳し直すかを選ぶ(手で直した訳文を黙って上書きしない)
-                .confirmationDialog(String(localized: "訳文のあるキャプションが \(translatedCueCount) 件あります"),
+                .confirmationDialog(String(localized: "訳文のある字幕が \(translatedCueCount) 件あります"),
                                     isPresented: $isRetranslateChoicePresented,
                                     titleVisibility: .visible) {
                     let missing = missingTranslationIDs.count
@@ -1542,7 +1542,7 @@ struct SubtitleEditorView: View {
             Button {
                 exportSRT()
             } label: {
-                Label("キャプションファイルを書き出す", systemImage: "square.and.arrow.up")
+                Label("字幕ファイルを書き出す", systemImage: "square.and.arrow.up")
             }
             .disabled(project.subtitles.isEmpty)
 
@@ -1658,8 +1658,8 @@ struct SubtitleEditorView: View {
         appliedShift = 0
         // 文ごと翻訳する(つなげると、英語などでも最後に日本語の「。」が付いていた)
         let message = replace
-            ? String(localized: "\(cues.count) 件のキャプションを読み込みました。")
-            : String(localized: "\(cues.count) 件のキャプションを追加しました。")
+            ? String(localized: "\(cues.count) 件の字幕を読み込みました。")
+            : String(localized: "\(cues.count) 件の字幕を追加しました。")
         showAlert(title: String(localized: "読み込み完了"), message: message)
     }
 
@@ -1877,7 +1877,7 @@ struct SubtitleEditorView: View {
             }
 
             if project.subtitles.isEmpty {
-                Text("キャプションはまだありません。")
+                Text("字幕はまだありません。")
                     .font(.callout)
                     .foregroundStyle(.secondary)
             } else {
@@ -1886,7 +1886,7 @@ struct SubtitleEditorView: View {
                     // 要確認だけ(切り替えたときの行を出し続ける。直している途中で行が消えないように)
                     let flagged = project.subtitles.filter { issuesOnlyIDs.contains($0.id) }
                     if flagged.isEmpty {
-                        Text("要確認のキャプションはありません。")
+                        Text("要確認の字幕はありません。")
                             .font(.callout)
                             .foregroundStyle(.secondary)
                     }
@@ -1959,7 +1959,7 @@ struct SubtitleEditorView: View {
     private var appliedShiftText: String {
         let rounded = (appliedShift * 10).rounded() / 10
         if abs(rounded) < 0.05 {
-            return String(localized: "±0.1 秒ずつ全キャプションを前後に動かします")
+            return String(localized: "±0.1 秒ずつ全字幕を前後に動かします")
         }
         let sign = rounded > 0 ? "+" : ""
         let amount = String(format: "%.1f", rounded)
@@ -2308,11 +2308,11 @@ struct SubtitleCueEditView: View {
             if let binding = project.subtitleBinding(id: cueID) {
                 editor(binding)
             } else {
-                Text("このキャプションは削除されました。")
+                Text("この字幕は削除されました。")
                     .foregroundStyle(.secondary)
             }
         }
-        .navigationTitle("キャプションを編集")
+        .navigationTitle("字幕を編集")
         .navigationBarTitleDisplayMode(.inline)
     }
 
@@ -2380,7 +2380,7 @@ struct SubtitleCueEditView: View {
                     project.removeSubtitle(id: cueID)
                     dismiss()
                 } label: {
-                    Label("このキャプションを削除", systemImage: "trash")
+                    Label("この字幕を削除", systemImage: "trash")
                 }
             }
         }
@@ -2443,6 +2443,7 @@ struct SubtitleCueEditView: View {
         // 訳文は 2 つに分けられないので前半に残す(後半は空)
         var tail = SubtitleCue(start: boundary, end: c.end, text: second)
         tail.bilingual = c.bilingual
+        tail.placement = c.placement
         if !c.words.isEmpty {
             head.words = SubtitleWordTiming.distribute(text: first, start: head.start, end: head.end)
             tail.words = SubtitleWordTiming.distribute(text: second, start: tail.start, end: tail.end)

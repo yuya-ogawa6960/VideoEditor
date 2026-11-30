@@ -774,7 +774,7 @@ struct ExportView: View {
             // 合成(VideoCompositor)が 8bit SDR のため、HDR の印だけ付いた SDR の映像になってしまう。
             // 本当の HDR 合成ができるまで、ExportManager でも preserveHDR を常にオフにして書き出す
 
-            Toggle("キャプションを映像に入れる", isOn: $project.canvas.burnInSubtitles)
+            Toggle("字幕を映像に入れる", isOn: $project.canvas.burnInSubtitles)
         } header: {
             Text("ファイルの細かい設定")
         }
@@ -1298,7 +1298,7 @@ struct ExportView: View {
             Toggle("横 16:9", isOn: $packLandscape)
             Toggle("サムネ", isOn: $packCover)
             if !project.subtitles.isEmpty {
-                Toggle("キャプションファイル", isOn: $packSRT)
+                Toggle("字幕ファイル", isOn: $packSRT)
             }
             if hasChapters {
                 Toggle("チャプター一覧", isOn: $packChapters)

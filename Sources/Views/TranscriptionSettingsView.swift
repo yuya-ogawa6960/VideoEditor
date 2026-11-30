@@ -321,9 +321,9 @@ struct TranscriptionSettingsView: View {
             Text("クラウドAI")
         } footer: {
             if usesPoints {
-                Text("音声とキャプションはサーバーを通して OpenAI に送られます。")
+                Text("音声と字幕はサーバーを通して OpenAI に送られます。")
             } else {
-                Text("音声とキャプションは OpenAI に送られ、自分のキーでは OpenAI から請求されます。")
+                Text("音声と字幕は OpenAI に送られ、自分のキーでは OpenAI から請求されます。")
             }
         }
     }
@@ -384,7 +384,7 @@ struct TranscriptionSettingsView: View {
 
     private var polishSection: some View {
         Section {
-            Toggle("AI でキャプションを仕上げる", isOn: $settings.polishSubtitles)
+            Toggle("AI で字幕を仕上げる", isOn: $settings.polishSubtitles)
 
             Picker("仕上げに使うAI", selection: $settings.polishEngine) {
                 ForEach(PolishEngine.allCases) { engine in
@@ -411,7 +411,7 @@ struct TranscriptionSettingsView: View {
         } header: {
             Text("AI 仕上げ")
         } footer: {
-            Text("句読点・言いよどみ・長いキャプションの分割を AI が直します。")
+            Text("句読点・言いよどみ・長い字幕の分割を AI が直します。")
         }
     }
 

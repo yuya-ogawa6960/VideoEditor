@@ -39,7 +39,7 @@ enum ScriptWriterError: LocalizedError {
         case .emptyTopic:
             return String(localized: "台本のテーマを入力してください")
         case .noSubtitles:
-            return String(localized: "キャプションがありません。先に文字起こしをしてください")
+            return String(localized: "字幕がありません。先に文字起こしをしてください")
         case .invalidResponse:
             return String(localized: "AI の応答を読み取れませんでした。もう一度お試しください")
         case .sessionExpired:
@@ -493,6 +493,11 @@ enum ScriptWriter {
         request.httpMethod = "POST"
         request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        // TestFlight 版の印(ポイントのサーバーへ送るときだけ)。サーバーは、終了する AI の後継モデルをまずテスト版だけで試す
+        // (server/src/index.js の MODEL_SUCCESSORS、wrangler.toml の OPENAI_SUCCESSORS = "test")
+        if viaServer, AdsManager.usesTestAds {
+            request.setValue("1", forHTTPHeaderField: "x-vm-test-build")
+        }
         request.httpBody = body
         request.timeoutInterval = 120
 

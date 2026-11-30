@@ -568,6 +568,9 @@ struct SubtitleCue: Identifiable, Equatable {
     var issueDismissed: Bool = false
     /// 自動字幕が本文から取り除いた言いよどみの時刻(言いよどみカットの候補。プロジェクトには保存しない)
     var removedFillers: RemovedSubtitleFillers? = nil
+    /// この字幕だけの置き場所(映像の中での、字幕のかたまりの中心。0〜1、左上が原点)。nil なら字幕デザインの位置(上・中央・下)。
+    /// プレビューで字幕をドラッグすると入る(1.12.116。SubtitleRenderer.positioned が合成とプレビューの枠の両方で使う)
+    var placement: NormalizedPoint? = nil
 
     var duration: Double { max(0, end - start) }
 

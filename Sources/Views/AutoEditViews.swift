@@ -1132,7 +1132,7 @@ struct EditorAutoEditTemplatePanel: View {
             }
             Button("キャンセル", role: .cancel) { fillerChoice = nil }
         } message: {
-            Text("このテンプレートは、キャプションの「えー」「あのー」も詰めます。言いよどみカットを使わずに適用することもできます。")
+            Text("このテンプレートは、字幕の「えー」「あのー」も詰めます。言いよどみカットを使わずに適用することもできます。")
         }
         .confirmationDialog("「\(pending?.name ?? "")」を適用しますか?",
                             isPresented: confirmIsPresented,
@@ -1561,7 +1561,7 @@ struct SlideshowSheetView: View {
             Text("いまのクリップ")
         } footer: {
             if mode == .replace {
-                Text("いまのクリップとキャプションは消えます。「元に戻す」で戻せます。")
+                Text("いまのクリップと字幕は消えます。「元に戻す」で戻せます。")
             }
         }
     }

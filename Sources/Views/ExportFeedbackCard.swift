@@ -55,7 +55,7 @@ struct ExportFeedbackCard: View {
     }
 
     private let reasons: [FeedbackReason] = [
-        FeedbackReason(key: "captions", title: String(localized: "キャプション")),
+        FeedbackReason(key: "captions", title: String(localized: "字幕")),
         FeedbackReason(key: "editing", title: String(localized: "編集")),
         FeedbackReason(key: "export", title: String(localized: "書き出し")),
         FeedbackReason(key: "slow", title: String(localized: "動作が重い")),

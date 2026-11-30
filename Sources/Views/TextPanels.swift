@@ -580,9 +580,10 @@ struct EditorTextStylePanel: View {
         .onAppear {
             durationLimit = max(30, text.duration)
             syncEdgeCenter()
-            // 追加したばかり(文字が初期の「テキスト」のまま)のときだけ、すぐ打てるように入力欄を選ぶ。
+            // 追加したばかり(文字が空。1.12.115 までに足したものは初期の「テキスト」のまま)のときだけ、すぐ打てるように入力欄を選ぶ。
             // 既存のテキストを開いたときは、キーボードで画面を隠さない
-            guard !text.isSticker, tab == .text, text.text == String(localized: "テキスト") else { return }
+            let isBlank: Bool = text.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            guard !text.isSticker, tab == .text, isBlank || text.text == String(localized: "テキスト") else { return }
             Task { @MainActor in
                 // パネルが出きってからでないとフォーカスが入らないことがある
                 try? await Task.sleep(for: .milliseconds(350))
@@ -854,7 +855,8 @@ struct EditorTextStylePanel: View {
 
     /// 章ラベル: 章の区切りから「● 01 / 03 POINT」と章の名前を入れ、表示時間を章の長さに合わせる
     private func applyChapterText() {
-        let isReplaceable = text.text == String(localized: "テキスト") || text.text.hasPrefix("●")
+        let isBlank: Bool = text.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let isReplaceable = isBlank || text.text == String(localized: "テキスト") || text.text.hasPrefix("●")
         guard isReplaceable else { return }
         let chapters = (project?.markers ?? []).filter { $0.kind == .chapter }.sorted { $0.time < $1.time }
         guard !chapters.isEmpty, let project else {

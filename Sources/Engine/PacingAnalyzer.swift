@@ -691,11 +691,11 @@ enum PacingAnalyzer {
             let ratio: Double = Double(covered) / Double(speechSeconds)
             if ratio < 0.5 {
                 let missing = Int(((1 - ratio) * 100).rounded())
-                checks.append(EditingCheck(level: .dull, title: String(localized: "キャプション"),
-                                           detail: String(localized: "話している所の \(missing)% にキャプションがありません。SNS では音を出さずに見る人が多いので、キャプションがあると最後まで見てもらいやすくなります。"),
-                                           fix: .openCaptions, fixTitle: String(localized: "キャプションを作る")))
+                checks.append(EditingCheck(level: .dull, title: String(localized: "字幕"),
+                                           detail: String(localized: "話している所の \(missing)% に字幕がありません。SNS では音を出さずに見る人が多いので、字幕があると最後まで見てもらいやすくなります。"),
+                                           fix: .openCaptions, fixTitle: String(localized: "字幕を作る")))
             } else {
-                checks.append(EditingCheck(level: .good, title: String(localized: "キャプション"), detail: String(localized: "話している所にほぼキャプションが付いています。")))
+                checks.append(EditingCheck(level: .good, title: String(localized: "字幕"), detail: String(localized: "話している所にほぼ字幕が付いています。")))
             }
         }
 
@@ -848,12 +848,12 @@ enum PacingAnalyzer {
                 return lines.count > 2 || longest > (japanese ? 26 : 42)
             }
             if let first = longCues.min(by: { $0.start < $1.start }) {
-                checks.append(EditingCheck(level: .loose, title: String(localized: "キャプションの長さ"),
-                                           detail: String(localized: "\(longCues.count) 枚のキャプションが長すぎます(目安: 1 行 26 文字・2 行まで)。読み切れないので、文を分けるか短くしましょう。"),
+                checks.append(EditingCheck(level: .loose, title: String(localized: "字幕の長さ"),
+                                           detail: String(localized: "\(longCues.count) 枚の字幕が長すぎます(目安: 1 行 26 文字・2 行まで)。読み切れないので、文を分けるか短くしましょう。"),
                                            fix: .seek(first.start), fixTitle: String(localized: "最初の 1 つを見る")))
             } else if subtitleCues(snapshot).count >= 5 {
-                checks.append(EditingCheck(level: .good, title: String(localized: "キャプションの長さ"),
-                                           detail: String(localized: "キャプションは読み切れる長さに収まっています。")))
+                checks.append(EditingCheck(level: .good, title: String(localized: "字幕の長さ"),
+                                           detail: String(localized: "字幕は読み切れる長さに収まっています。")))
             }
         }
 
@@ -904,7 +904,7 @@ enum PacingAnalyzer {
             let chapters = snapshot.markers.filter { $0.kind == .chapter }
             if chapters.count < 3 {
                 checks.append(EditingCheck(level: .loose, title: String(localized: "チャプター"),
-                                           detail: String(localized: "8 分を超える動画にチャプターが \(chapters.count) 個しかありません。YouTube では 3 つ以上(最初は 0:00、各 10 秒以上)あると目次が出て、見たい所へ飛べます。キャプションがあれば AI が構成案を作ります。"),
+                                           detail: String(localized: "8 分を超える動画にチャプターが \(chapters.count) 個しかありません。YouTube では 3 つ以上(最初は 0:00、各 10 秒以上)あると目次が出て、見たい所へ飛べます。字幕があれば AI が構成案を作ります。"),
                                            fix: .openScriptWriter, fixTitle: String(localized: "構成案を作る")))
             } else {
                 checks.append(EditingCheck(level: .good, title: String(localized: "チャプター"),

@@ -60,6 +60,27 @@ const MAX_CHAT_TOKENS = 4000;
 const MAX_CHAT_MESSAGES = 40;
 const MAX_CHAT_CHARS = 60000;
 const CHAT_ROLES = ["system", "user", "assistant"];
+// ---------------------------------------------------------------------
+// OpenAI が終了するモデル → 後継モデル(2026-11-29 に https://developers.openai.com/api/docs/deprecations で確認)
+//   2027-01-06  gpt-4o-mini-tts(読み上げ。SPEECH_MODEL)
+//               … 後継の gpt-realtime-2.1-mini は /v1/audio/speech では使えない(Realtime API だけ)。ここでは読み替えない
+//   2027-01-14  gpt-4o-mini(チャット。中身は gpt-4o-mini-2024-07-18)→ gpt-6-luna
+//   2027-02-26  gpt-4o-transcribe / gpt-4o-mini-transcribe(本文だけを返す文字起こし)→ gpt-transcribe
+//   2027-02-26  whisper-1 / gpt-4o-transcribe-diarize
+//               … 後継の gpt-transcribe は単語・セグメントの時刻を返さない(字幕のタイミングに要る)。ここでは読み替えない
+// すでに入っている古いアプリは古い名前を送り続けるので、サーバーで読み替える(modelAttempts)。
+// まず後継で試し、エラーか使えない応答なら、元のモデルがまだある間(retiresOn より前)だけ元のモデルで 1 回やり直す。
+// ポイントは 1 回分だけ(確保も、失敗したときに返すのも 1 回)。
+// wrangler.toml の OPENAI_SUCCESSORS で、元のモデルがある間の読み替えを決める(successorsEnabled):
+//   "test" … TestFlight 版のアプリからの要求(x-vm-test-build: 1)だけ後継を先に試す。App Store 版の利用者は元のモデルのまま
+//   "1"    … 全員で後継を先に試す(テスト版で確かめてから切り替える)
+//   "0"    … 読み替えない(元のモデルだけを使う)
+// ---------------------------------------------------------------------
+const MODEL_SUCCESSORS = {
+  "gpt-4o-mini": { successor: "gpt-6-luna", retiresOn: "2027-01-14" },
+  "gpt-4o-transcribe": { successor: "gpt-transcribe", retiresOn: "2027-02-26" },
+  "gpt-4o-mini-transcribe": { successor: "gpt-transcribe", retiresOn: "2027-02-26" },
+};
 const SESSION_DAYS = 30;
 // セッションの残りがこれより短くなったら、/v1/me で新しいトークンを返す
 const SESSION_RENEW_DAYS = 7;
@@ -1230,6 +1251,15 @@ function buildTranscribeForm(form, model, file) {
   const out = new FormData();
   out.append("model", model);
   const language = String(form.get("language") || "").trim();
+  if (model === "gpt-transcribe") {
+    // 後継の gpt-transcribe(MODEL_SUCCESSORS): 公式の例と同じく model・file だけを基本にする。
+    // - language の代わりに languages[] を使う(両方は送れない)。形の合わない言語コードは要求ごと断られるので、ISO 639-1 の 2 文字だけを渡す
+    // - prompt は「録音の内容の説明」に変わった(アプリが送るのは文体の例)ので渡さない
+    // - response_format は既定の json(本文と languages)。chunking_strategy は公式の例に無いので送らない
+    if (/^[a-z]{2}(-[A-Za-z]{2,4})?$/.test(language)) out.append("languages[]", language.slice(0, 2));
+    out.append("file", file, (file && file.name) || "audio.m4a");
+    return out;
+  }
   if (/^[a-z]{2,3}(-[A-Za-z]{2,4})?$/.test(language)) out.append("language", language);
   const prompt = form.get("prompt");
   if (typeof prompt === "string" && prompt.trim() && !model.includes("diarize")) {
@@ -1338,6 +1368,91 @@ function sanitizeChatMessages(messages) {
   return out;
 }
 
+/** このモデルで OpenAI に試す順番(MODEL_SUCCESSORS)。後継があれば [後継, 元]。元のモデルが終了した後は [後継] だけ。
+ *  後継が無いモデルと、読み替えを止めているとき(OPENAI_SUCCESSORS = "0"。元のモデルがある間だけ効く)は [元] */
+function modelAttempts(model, env, request) {
+  if (!Object.hasOwn(MODEL_SUCCESSORS, model)) return [model];
+  const entry = MODEL_SUCCESSORS[model];
+  const originalAlive = Date.now() < Date.parse(entry.retiresOn + "T00:00:00Z");
+  if (!originalAlive) return [entry.successor];
+  return successorsEnabled(env, request) ? [entry.successor, model] : [model];
+}
+
+/** 元のモデルがまだある間に、後継のモデルを先に試すか(wrangler.toml の OPENAI_SUCCESSORS)。
+ *  "0": 試さない / "test": TestFlight 版のアプリからの要求(x-vm-test-build: 1)だけ試す(App Store 版の利用者は元のモデルのまま) /
+ *  それ以外("1"・未設定): 全員で試す。request が無い呼び出し(読み上げの読みの確認)は、"test" では元のモデルを使う */
+function successorsEnabled(env, request) {
+  if (env.OPENAI_SUCCESSORS === "0") return false;
+  if (env.OPENAI_SUCCESSORS === "test") return !!request && request.headers.get("x-vm-test-build") === "1";
+  return true;
+}
+
+/** OpenAI のチャットに渡す本文。options は { messages, maxTokens, temperature(無ければ null), format(無ければ null) }。
+ *  モデルごとの項目の違いはここで合わせる */
+function chatPayload(model, options) {
+  const payload = { model, stream: false };
+  if (model.startsWith("gpt-4")) {
+    payload.messages = options.messages;
+    payload.max_tokens = options.maxTokens;
+    payload.n = 1;
+  } else {
+    // GPT-6 系(推論モデル): system は developer に、max_tokens は max_completion_tokens にする。
+    // reasoning_effort は "none"(既定の medium だと temperature を受け付けず、推論の分のトークンも費用と上限に数える)
+    payload.messages = options.messages.map((m) => (m.role === "system" ? { role: "developer", content: m.content } : m));
+    payload.max_completion_tokens = options.maxTokens;
+    payload.reasoning_effort = "none";
+  }
+  if (options.temperature != null) payload.temperature = options.temperature;
+  if (options.format) payload.response_format = { type: options.format };
+  return payload;
+}
+
+/** チャットの応答が使えるか(本文が空でない。JSON を頼んだときは JSON として読める) */
+function chatResponseUsable(text, format) {
+  try {
+    const content = JSON.parse(text).choices[0].message.content;
+    if (typeof content !== "string" || !content.trim()) return false;
+    if (format === "json_object") JSON.parse(content);
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
+/**
+ * OpenAI のチャットを呼ぶ。CHAT_MODEL に後継があれば後継で試し、エラー(401 以外)か使えない応答なら、
+ * 元のモデルがある間だけ元のモデルで 1 回やり直す(modelAttempts)。
+ * 返すのは最後に試した結果 { ok, status, text, model }。つながらなかったときは例外をそのまま投げる(やり直さない)
+ */
+async function openAIChat(env, options, signal, request) {
+  const models = modelAttempts(CHAT_MODEL, env, request);
+  let result = null;
+  for (let i = 0; i < models.length; i++) {
+    const upstream = await fetch(OPENAI + "/v1/chat/completions", {
+      method: "POST",
+      signal,
+      headers: { authorization: "Bearer " + env.OPENAI_API_KEY, "content-type": "application/json" },
+      body: JSON.stringify(chatPayload(models[i], options)),
+    });
+    const text = await upstream.text();
+    result = { ok: upstream.ok, status: upstream.status, text, model: models[i] };
+    // 最後の候補・サーバーのキーの問題(どのモデルでも同じ)・使える応答なら、ここで終わり
+    if (i === models.length - 1 || upstream.status === 401) break;
+    if (upstream.ok && chatResponseUsable(text, options.format)) break;
+    console.warn(`chat: ${models[i]} は使えませんでした(${upstream.status})。${models[i + 1]} でやり直します`);
+  }
+  return result;
+}
+
+/** 文字起こしの応答が使えるか(JSON で、本文 text がある。無音の空の本文も使える) */
+function transcriptionUsable(text) {
+  try {
+    return typeof JSON.parse(text).text === "string";
+  } catch (_) {
+    return false;
+  }
+}
+
 async function transcribe(request, user, env) {
   const contentType = request.headers.get("content-type") || "";
   if (!contentType.includes("multipart/form-data")) return error(400, "形式が正しくありません", "bad_request");
@@ -1353,7 +1468,8 @@ async function transcribe(request, user, env) {
   const file = form.get("file");
   if (!file || typeof file === "string") return error(400, "形式が正しくありません", "bad_request");
   const audio = new Uint8Array(await file.arrayBuffer());
-  const upstreamForm = buildTranscribeForm(form, model, file);
+  // 試すモデルの順番(後継があれば後継 → 元。MODEL_SUCCESSORS)
+  const attempts = modelAttempts(model, env, request);
 
   // 使う前の見積もり(秒): アプリが伝える秒数・音声ファイルに書かれた長さ・ファイルの大きさ(256kbps として)の大きいほう
   const claimed = Math.min(Math.max(0, Number(request.headers.get("x-vm-seconds")) || 0), 3600);
@@ -1363,18 +1479,28 @@ async function transcribe(request, user, env) {
   const taken = await reserve(env, user.id, reserved, "transcribe:reserve");
   if (!taken) return insufficient(reserved, await balance(env, user.id));
 
+  // ポイントの確保は上の 1 回だけ。後継で使えなければ元のモデルで 1 回やり直し、最後に試した結果で返金・精算する
   let upstream;
-  try {
-    upstream = await fetch(OPENAI + "/v1/audio/transcriptions", {
-      method: "POST",
-      headers: { authorization: "Bearer " + env.OPENAI_API_KEY },
-      body: upstreamForm,
-    });
-  } catch (e) {
-    await refund(env, user.id, reserved, "transcribe:refund", taken.fromPlan);
-    return error(502, "文字起こしのサービスにつながりませんでした", "upstream_unreachable");
+  let text = "";
+  let usedModel = model;
+  for (let i = 0; i < attempts.length; i++) {
+    usedModel = attempts[i];
+    try {
+      upstream = await fetch(OPENAI + "/v1/audio/transcriptions", {
+        method: "POST",
+        headers: { authorization: "Bearer " + env.OPENAI_API_KEY },
+        body: buildTranscribeForm(form, usedModel, file),
+      });
+    } catch (e) {
+      await refund(env, user.id, reserved, "transcribe:refund", taken.fromPlan);
+      return error(502, "文字起こしのサービスにつながりませんでした", "upstream_unreachable");
+    }
+    text = await upstream.text();
+    // 最後の候補・サーバーのキーの問題(どのモデルでも同じ)・使える応答なら、ここで終わり
+    if (i === attempts.length - 1 || upstream.status === 401) break;
+    if (upstream.ok && transcriptionUsable(text)) break;
+    console.warn(`transcribe: ${usedModel} は使えませんでした(${upstream.status})。${attempts[i + 1]} でやり直します`);
   }
-  const text = await upstream.text();
   if (!upstream.ok) {
     await refund(env, user.id, reserved, "transcribe:refund", taken.fromPlan);
     if (upstream.status === 401 || upstream.status === 403) return upstreamAuthError();
@@ -1395,7 +1521,8 @@ async function transcribe(request, user, env) {
 
   return new Response(text, {
     status: 200,
-    headers: { "content-type": "application/json; charset=utf-8", "x-vm-points": String(await balance(env, user.id)) },
+    // x-vm-model: 実際に使ったモデル(読み替えの確認用。アプリは読まない)
+    headers: { "content-type": "application/json; charset=utf-8", "x-vm-points": String(await balance(env, user.id)), "x-vm-model": usedModel },
   });
 }
 
@@ -1519,23 +1646,18 @@ async function fixJapaneseReadings(input, env) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 8000);
   try {
-    const upstream = await fetch(OPENAI + "/v1/chat/completions", {
-      method: "POST",
-      signal: controller.signal,
-      headers: { authorization: "Bearer " + env.OPENAI_API_KEY, "content-type": "application/json" },
-      body: JSON.stringify({
-        model: CHAT_MODEL,
-        temperature: 0,
-        max_tokens: 1500,
-        response_format: { type: "json_object" },
-        messages: [
-          { role: "system", content: READING_PROMPT },
-          { role: "user", content: input },
-        ],
-      }),
-    });
+    // モデルの読み替え(後継 → 元)も同じ 8 秒のうちに行う(openAIChat)
+    const upstream = await openAIChat(env, {
+      messages: [
+        { role: "system", content: READING_PROMPT },
+        { role: "user", content: input },
+      ],
+      maxTokens: 1500,
+      temperature: 0,
+      format: "json_object",
+    }, controller.signal);
     if (!upstream.ok) return input;
-    const data = await upstream.json();
+    const data = JSON.parse(upstream.text);
     const parsed = JSON.parse((data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content) || "{}");
     const words = Array.isArray(parsed.words) ? parsed.words : [];
     const usable = words
@@ -1591,41 +1713,36 @@ async function chat(request, user, env) {
   const messages = sanitizeChatMessages(body.messages);
   if (!messages) return error(400, "形式が正しくありません", "bad_request");
   const asked = Number(body.max_tokens ?? body.max_completion_tokens);
-  const payload = {
-    model: CHAT_MODEL,
-    messages,
-    max_tokens: Number.isFinite(asked) ? Math.min(Math.max(1, Math.floor(asked)), MAX_CHAT_TOKENS) : MAX_CHAT_TOKENS,
-    n: 1,
-    stream: false,
-  };
   const temperature = Number(body.temperature);
-  if (body.temperature != null && Number.isFinite(temperature)) payload.temperature = Math.min(Math.max(0, temperature), 2);
   const format = body.response_format && typeof body.response_format === "object" ? body.response_format.type : undefined;
-  if (format === "json_object" || format === "text") payload.response_format = { type: format };
+  // モデルごとの本文(回答は 1 つ・ストリームなし)は chatPayload が作る
+  const options = {
+    messages,
+    maxTokens: Number.isFinite(asked) ? Math.min(Math.max(1, Math.floor(asked)), MAX_CHAT_TOKENS) : MAX_CHAT_TOKENS,
+    temperature: body.temperature != null && Number.isFinite(temperature) ? Math.min(Math.max(0, temperature), 2) : null,
+    format: format === "json_object" || format === "text" ? format : null,
+  };
 
   // 送るすべての文(system・assistant も)が不適切なら生成しない(ポイントを確保する前)
   if (await isContentFlagged(messages.map((m) => m.content).join("\n"), env)) return contentBlocked();
 
   const taken = await reserve(env, user.id, POINTS.chat, "chat");
   if (!taken) return insufficient(POINTS.chat, await balance(env, user.id));
+  // ポイントの確保は上の 1 回だけ。後継のモデルで使えなければ元のモデルで 1 回やり直し(openAIChat)、最後に試した結果で返す
   let upstream;
   try {
-    upstream = await fetch(OPENAI + "/v1/chat/completions", {
-      method: "POST",
-      headers: { authorization: "Bearer " + env.OPENAI_API_KEY, "content-type": "application/json" },
-      body: JSON.stringify(payload),
-    });
+    upstream = await openAIChat(env, options, undefined, request);
   } catch (e) {
     await refund(env, user.id, POINTS.chat, "chat:refund", taken.fromPlan);
     return error(502, "AI のサービスにつながりませんでした", "upstream_unreachable");
   }
-  const text = await upstream.text();
   if (!upstream.ok) {
     await refund(env, user.id, POINTS.chat, "chat:refund", taken.fromPlan);
     if (upstream.status === 401 || upstream.status === 403) return upstreamAuthError();
   }
-  return new Response(text, {
+  return new Response(upstream.text, {
     status: upstream.status,
-    headers: { "content-type": "application/json; charset=utf-8", "x-vm-points": String(await balance(env, user.id)) },
+    // x-vm-model: 実際に使ったモデル(読み替えの確認用。アプリは読まない)
+    headers: { "content-type": "application/json; charset=utf-8", "x-vm-points": String(await balance(env, user.id)), "x-vm-model": upstream.model },
   });
 }

@@ -370,8 +370,12 @@ enum EditorPanel: Hashable {
         case .formatKit:
             // ルートからも、クリップ選択中(選択範囲を保存)からも開ける
             return selection == nil || selection?.clipID != nil
+        case .sticker:
+            // ステッカーは続けて選べるように、入れたステッカー(テキストの仲間)が選択されても開いたままにする
+            // (1.12.115 までは 1 個入れるたびにパネルが閉じていた)。✓ で閉じる
+            return selection == nil || selection?.textID != nil
         case .documentary, .titleCard, .lowerThird, .narrationRecord,
-             .sticker, .colorScreen, .drawingCanvas, .watermark, .textToSpeech, .autoEditTemplates, .dubbing, .soundEffects:
+             .colorScreen, .drawingCanvas, .watermark, .textToSpeech, .autoEditTemplates, .dubbing, .soundEffects:
             // ルート(何も選択していない)ツールバーから開くパネル
             return selection == nil
         }
@@ -1073,6 +1077,12 @@ struct EditorColorAdjustPanel: View {
 
 struct EditorTextEditPanel: View {
     @Binding var cue: SubtitleCue
+    /// 前・次の字幕があるか(なければボタンを薄くして押せなくする)
+    var canStepBack: Bool = false
+    var canStepForward: Bool = false
+    /// 前(-1)・次(+1)の字幕へ移る。パネルは開いたまま、中身だけ切り替わる(1 件ずつ開き直さなくてよいように)。
+    /// nil ならボタンを出さない
+    var onStep: ((Int) -> Void)? = nil
 
     private enum Field {
         case text
@@ -1104,10 +1114,19 @@ struct EditorTextEditPanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("\(MediaTimeText.precise(cue.start)) – \(MediaTimeText.precise(cue.end))")
-                .font(.caption)
-                .monospacedDigit()
-                .foregroundStyle(.secondary)
+            HStack(spacing: 6) {
+                Text("\(MediaTimeText.precise(cue.start)) – \(MediaTimeText.precise(cue.end))")
+                    .font(.caption)
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+                Spacer(minLength: 8)
+                if let onStep {
+                    stepButton(String(localized: "前の字幕"), systemImage: "chevron.left", imageLeads: true,
+                               enabled: canStepBack) { onStep(-1) }
+                    stepButton(String(localized: "次の字幕"), systemImage: "chevron.right", imageLeads: false,
+                               enabled: canStepForward) { onStep(1) }
+                }
+            }
 
             VStack(alignment: .leading, spacing: 4) {
                 fieldHeader(String(localized: "テキスト"), field: .text)
@@ -1130,6 +1149,47 @@ struct EditorTextEditPanel: View {
             }
         }
         .padding(.top, 6)
+        .onAppear {
+            // 開いたらすぐ打てるように本文の欄を選ぶ(1.12.115 まではキーボードが自動で出ず、欄をもう 1 回押していた)
+            Task { @MainActor in
+                // パネルが出きってからでないとフォーカスが入らないことがある
+                try? await Task.sleep(for: .milliseconds(350))
+                if focusedField == nil { focusedField = .text }
+            }
+        }
+    }
+
+    /// 前・次の字幕へ移るボタン(文字つき。見た目は小さく、押せる範囲は 44pt)
+    private func stepButton(_ title: String, systemImage: String, imageLeads: Bool, enabled: Bool,
+                            action: @escaping () -> Void) -> some View {
+        Button {
+            EditorHaptics.tap()
+            action()
+        } label: {
+            HStack(spacing: 3) {
+                if imageLeads {
+                    Image(systemName: systemImage)
+                        .font(.system(size: 11, weight: .bold))
+                }
+                Text(title)
+                    .font(.caption.weight(.semibold))
+                    .lineLimit(1)
+                if !imageLeads {
+                    Image(systemName: systemImage)
+                        .font(.system(size: 11, weight: .bold))
+                }
+            }
+            .foregroundStyle(Color.white)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 5)
+            .background(Color.white.opacity(0.12), in: Capsule())
+            .padding(.vertical, 9)
+            .contentShape(Rectangle())
+            .padding(.vertical, -9)
+        }
+        .buttonStyle(.plain)
+        .disabled(!enabled)
+        .opacity(enabled ? 1 : 0.35)
     }
 
     /// 欄の見出し。入力中は右に「完了」(キーボードを閉じる)を出す

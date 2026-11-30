@@ -607,6 +607,11 @@ enum SubtitlePolisher {
             request.httpMethod = "POST"
             request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            // TestFlight 版の印(ポイントのサーバーへ送るときだけ)。サーバーは、終了する AI の後継モデルをまずテスト版だけで試す
+            // (server/src/index.js の MODEL_SUCCESSORS、wrangler.toml の OPENAI_SUCCESSORS = "test")
+            if viaServer, AdsManager.usesTestAds {
+                request.setValue("1", forHTTPHeaderField: "x-vm-test-build")
+            }
             request.httpBody = body
             request.timeoutInterval = 120
 
@@ -1001,6 +1006,7 @@ enum SubtitlePolisher {
         for (i, piece) in pieces.enumerated() {
             let pieceEnd = (i == pieces.count - 1) ? cue.end : min(cue.end, cursor + span * weights[i] / total)
             var newCue = SubtitleCue(id: i == 0 ? cue.id : UUID(), start: cursor, end: pieceEnd, text: piece)
+            newCue.placement = cue.placement
             if !cue.words.isEmpty {
                 let inRange = cue.words.filter { word in
                     let mid = (word.start + word.end) / 2
