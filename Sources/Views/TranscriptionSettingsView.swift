@@ -321,7 +321,7 @@ struct TranscriptionSettingsView: View {
             Text("クラウドAI")
         } footer: {
             if usesPoints {
-                Text("音声と字幕はサーバーを通して OpenAI に送られます。")
+                Text("音声はサーバーを通して OpenAI か Cloudflare に、字幕は OpenAI に送られます。")
             } else {
                 Text("音声と字幕は OpenAI に送られ、自分のキーでは OpenAI から請求されます。")
             }

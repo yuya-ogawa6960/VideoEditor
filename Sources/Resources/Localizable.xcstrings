@@ -1,6 +1,98 @@
 {
   "sourceLanguage": "ja",
   "strings": {
+    "クラウドの音声認識(速度優先 / 精度優先)を使います。高精度で端末の負荷も小さい反面、音声がサーバーを通して OpenAI か Cloudflare に送られ、1分 %lldpt を使います。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Runs speech recognition in the cloud (speed or accuracy). High accuracy with little load on the device, but the audio is sent to OpenAI or Cloudflare through our server and uses %lld pt per minute."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ejecuta el reconocimiento de voz en la nube (velocidad o precisión). Alta precisión y poca carga en el dispositivo, pero el audio se envía a OpenAI o a Cloudflare a través del servidor y usa %lld pt por minuto."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Executa o reconhecimento de fala na nuvem (velocidade ou precisão). Alta precisão e pouca carga no aparelho, mas o áudio é enviado à OpenAI ou à Cloudflare pelo servidor e usa %lld pt por minuto."
+          }
+        }
+      }
+    },
+    "音声と文章を外部の AI に送ります。文字起こしの音声は OpenAI(米国)か Cloudflare に、文章は OpenAI に、読み上げの文章は Google にも送ります。開発者のサーバーには保存しません。OpenAI は送った内容を不正利用の確認のため最大 30 日保管することがありますが、AI の学習には使いません。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Audio and text are sent to outside AI services. Audio for transcription goes to OpenAI (United States) or Cloudflare, text goes to OpenAI, and text for read-aloud also goes to Google. Our server does not store them. OpenAI may keep what is sent for up to 30 days to check for abuse, but does not use it to train its AI."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El audio y el texto se envían a servicios de IA externos. El audio para transcribir va a OpenAI (Estados Unidos) o a Cloudflare, el texto va a OpenAI y el texto para la lectura en voz alta también va a Google. Nuestro servidor no los guarda. OpenAI puede conservar lo enviado hasta 30 días para detectar abusos, pero no lo usa para entrenar su IA."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O áudio e o texto são enviados a serviços de IA externos. O áudio para transcrição vai para a OpenAI (Estados Unidos) ou para a Cloudflare, o texto vai para a OpenAI e o texto para a leitura em voz alta também vai para o Google. Nosso servidor não os guarda. A OpenAI pode manter o conteúdo por até 30 dias para verificar abusos, mas não o usa para treinar a IA."
+          }
+        }
+      }
+    },
+    "名前やメールアドレスは受け取りません。クラウド AI を使うとき、音声は OpenAI(米国)か Cloudflare に、文章は OpenAI に送られます(読み上げの文章は Google にも送ります)。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "We never receive your name or email address. When you use Cloud AI, audio is sent to OpenAI (United States) or Cloudflare and text is sent to OpenAI (text for read-aloud is also sent to Google)."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nunca recibimos tu nombre ni tu correo electrónico. Cuando usas la IA en la nube, el audio se envía a OpenAI (Estados Unidos) o a Cloudflare y el texto se envía a OpenAI (el texto para la lectura en voz alta también se envía a Google)."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nunca recebemos seu nome nem seu e-mail. Quando você usa a IA na nuvem, o áudio é enviado à OpenAI (Estados Unidos) ou à Cloudflare e o texto é enviado à OpenAI (o texto para a leitura em voz alta também é enviado ao Google)."
+          }
+        }
+      }
+    },
+    "音声はサーバーを通して OpenAI か Cloudflare に、字幕は OpenAI に送られます。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Through our server, audio is sent to OpenAI or Cloudflare and captions are sent to OpenAI."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A través de nuestro servidor, el audio se envía a OpenAI o a Cloudflare y los subtítulos se envían a OpenAI."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pelo nosso servidor, o áudio é enviado à OpenAI ou à Cloudflare e as legendas são enviadas à OpenAI."
+          }
+        }
+      }
+    },
     "新しく足す": {
       "extractionState": "manual",
       "localizations": {

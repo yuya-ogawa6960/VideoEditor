@@ -118,3 +118,13 @@ CREATE TABLE IF NOT EXISTS contacts (
 );
 
 CREATE INDEX IF NOT EXISTS contacts_ip_created ON contacts (ip_hash, created_at);
+
+-- AI の送り先の記録(index.js の noteBackend。/stats で見る)。日ごと(日本時間)・種類ごとの回数と、最後の失敗の理由だけ。
+-- 利用者の ID も、音声・文章の中身も入れない。name の例: transcribe:cloudflare / transcribe:cloudflare:failed / speech:google-for-openai / chat:gpt-6-luna
+CREATE TABLE IF NOT EXISTS ai_backend_log (
+  day TEXT NOT NULL,
+  name TEXT NOT NULL,
+  n INTEGER NOT NULL DEFAULT 0,
+  detail TEXT,
+  PRIMARY KEY (day, name)
+);

@@ -2218,6 +2218,12 @@ struct EditorTextToSpeechPanel: View {
         AccountService.shared.googleVoicesAvailable
     }
 
+    /// 「話し方」の指示が効くか。ポイントのサーバーが「AIボイス」を Google の声で代わりに読むときは効かないので、入力欄を出さない
+    /// (自分の OpenAI キーで直接送るときは効く)
+    private var voiceStyleAvailable: Bool {
+        !CloudAIGateway.usesPoints || AccountService.shared.voiceStyleAvailable
+    }
+
     private var rateText: String {
         if rate < 0.45 { return String(localized: "ゆっくり") }
         if rate > 0.55 { return String(localized: "速め") }
@@ -2400,7 +2406,7 @@ struct EditorTextToSpeechPanel: View {
                 if showsVoiceHelp {
                     TextPanelHint(text: String(localized: "設定 › アクセシビリティ › 読み上げコンテンツ › 声"))
                 }
-            } else if cloudVoice?.isGoogle != true {
+            } else if cloudVoice?.isGoogle != true, voiceStyleAvailable {
                 EditorTextFieldRow(title: String(localized: "話し方"),
                                    placeholder: String(localized: "例: 元気に、ささやくように"),
                                    text: $instructions)
@@ -2494,7 +2500,8 @@ struct EditorTextToSpeechPanel: View {
         let chosen = choice
         let chosenRate = rate
         let chosenPitch = pitch
-        let chosenInstructions = instructions
+        // 入力欄を出していないとき(話し方の指示が効かないとき)は、前に入れた指示を送らない
+        let chosenInstructions = voiceStyleAvailable ? instructions : ""
         let chosenEffect = voiceEffect
         let chosenLanguage = language
         // 作成中に「一覧」へ戻ると、できたナレーションが保存されないので、終わるまで閉じさせない(AudioToolPanels.swift)

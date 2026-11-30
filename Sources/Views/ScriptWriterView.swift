@@ -658,14 +658,15 @@ struct ScriptWriterSheetView: View {
                             Button(voice.name) { voiceID = voice.id; cloudVoice = nil }
                         }
                     }
-                    Section(String(localized: "クラウドの声(OpenAI)")) {
+                    // 見出しは読み上げ・吹き替えのパネルと同じ呼び方(声を作る先はサーバーが決めるので、会社の名前は出さない)
+                    Section(String(localized: "AIボイス")) {
                         ForEach(CloudVoice.openAIVoices) { voice in
                             Button(voice.displayName) { cloudVoice = voice }
                         }
                     }
                     // Google の声はサーバーで使える設定のときだけ(TextPanels の読み上げと同じ)
                     if googleVoicesAvailable {
-                        Section(String(localized: "クラウドの声(Google・日本語)")) {
+                        Section(String(localized: "AIボイス 日本語")) {
                             ForEach(CloudVoice.googleVoices) { voice in
                                 Button(voice.displayName) { cloudVoice = voice }
                             }

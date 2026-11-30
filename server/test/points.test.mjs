@@ -3,12 +3,13 @@
 //   - クラウド文字起こし: 秒で数えて端数を持ち越す(6 秒 × 10 本 = 10pt)・OpenAI に渡す項目はサーバーで作り直す
 //   - チャット: 許可した項目だけを渡す(n=1・max_tokens の上限)・すべてのロールの文を確かめる・失敗で返すときはプランの分に戻す
 //   - 終了するモデルの読み替え(MODEL_SUCCESSORS): 後継を先に試し、使えなければ元のモデルで 1 回やり直す。ポイントは 1 回分だけ。
-//     時刻が要る文字起こし(whisper-1・diarize)と読み上げ(gpt-4o-mini-tts)は読み替えない
+//     時刻が要る文字起こし(whisper-1・diarize)と読み上げ(gpt-4o-mini-tts)は、OpenAI の別のモデルには読み替えない
+//     (Cloudflare・Google への替え先は backends.test.mjs。ここの setup には env.AI も Google のキーも無いので、今までどおり OpenAI に送る)
 //   - はじめてのボーナス: アカウントを削除して作り直しても 2 回目は付かない(同じ日の毎日ボーナスも)
 //   - /v1/me: 期限が近いセッションは新しいトークンを返す・リワード広告の ID・期限切れのプランのポイントを消す
 //   - 使い方の統計: TikTok・カメラのイベントを受け付ける
 //   実行: cd server && node --test test/*.test.mjs
-import { test, afterEach } from "node:test";
+import { test, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import { readFileSync } from "node:fs";
@@ -19,6 +20,13 @@ const SESSION_SECRET = "test-session-secret";
 const BUNDLE_ID = "com.yuyaogawa6960.videomania";
 const realFetch = globalThis.fetch;
 const realNow = Date.now;
+// 時計は OpenAI のモデルの終了日より前(2026-12-01)から始める(本当の日付が終了日を過ぎても、
+// 「終了日の前」のテストが落ちてデプロイを止めないように)。終了日の後を確かめるテストは、自分で Date.now を差し替える
+const CLOCK_OFFSET = Date.UTC(2026, 11, 1) - realNow();
+
+beforeEach(() => {
+  Date.now = () => realNow() + CLOCK_OFFSET;
+});
 
 afterEach(() => {
   globalThis.fetch = realFetch;

@@ -1017,6 +1017,10 @@ final class CloudTranscriber: @unchecked Sendable {
         request.httpMethod = "POST"
         request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
         request.setValue(contentType, forHTTPHeaderField: "Content-Type")
+        // TestFlight 版の印(ポイントのサーバーに送るときだけ)。サーバーは、終了する OpenAI の文字起こしの替え先をテスト版から先に試す
+        if CloudAIGateway.usesPoints, AdsManager.usesTestAds {
+            request.setValue("1", forHTTPHeaderField: "x-vm-test-build")
+        }
         request.timeoutInterval = requestTimeout(for: model)
         return request
     }

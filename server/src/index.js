@@ -47,6 +47,44 @@ const GOOGLE_VOICES = [
 const GOOGLE_MAX_BYTES = 4500;
 const SPEECH_VOICES = ["alloy", "ash", "ballad", "coral", "echo", "fable", "onyx", "nova", "sage", "shimmer", "verse"];
 const MAX_SPEECH_CHARS = 4000;
+// ---------------------------------------------------------------------
+// OpenAI の読み上げ(gpt-4o-mini-tts)は 2027-01-06 に終了し、/v1/audio/speech で使える後継が無い。
+// そこで、OpenAI の声の名前(alloy など)で来た要求を Google の Chirp 3 HD の声で代わりに読む(openAIVoicesViaGoogle)。
+// すでに入っている古いアプリも OpenAI の声の名前を送り続けるので、サーバーで読み替える。
+// - アプリに元からある Google の声(GOOGLE_VOICES の 8 つ)とは別の声を割り当て、性別はアプリの説明(男性・女性)に合わせた
+//   (2026-11-30 に https://docs.cloud.google.com/text-to-speech/docs/chirp3-hd の表で確認。30 の声が 55 の言語に同じ名前である)
+// - 声の名前は <言語>-Chirp3-HD-<名前>。言語は文章から決める(speechLocale)。新しいアプリは吹き替えの言語を language で送るので、
+//   ラテン文字の文章ではそれを優先する。古いアプリ・読み上げのパネルは送らないので、文章と端末の言語から決める
+// - 話し方の指示(instructions)は Google の声では使えないので、Google で読むときは捨てる
+// wrangler.toml の GOOGLE_FOR_OPENAI_VOICES で、終了日の前の読み替えを決める(modeAllows):
+//   "test" … TestFlight 版のアプリからの要求(x-vm-test-build: 1)だけ Google の声で読む
+//   "1"    … 全員 Google の声で読む
+//   それ以外 … 終了日までは今までどおり OpenAI で読む
+// 終了日(UTC)になったら、設定に関係なく Google の声で読む。その前に OpenAI が「このモデルは無い」と答えたときも同じ。
+// 終了日の前に Google で作れなかったときは、今までどおり OpenAI で作る(ポイントの確保は 1 回だけ)
+// ---------------------------------------------------------------------
+const SPEECH_RETIRES_ON = "2027-01-06";
+const OPENAI_VOICE_TO_GOOGLE = {
+  alloy: "Gacrux", ash: "Schedar", ballad: "Algieba", coral: "Autonoe", echo: "Iapetus", fable: "Sadaltager",
+  onyx: "Algenib", nova: "Laomedeia", sage: "Vindemiatrix", shimmer: "Erinome", verse: "Sadachbia",
+};
+// 言語(ISO 639 の先頭の部分)→ Google の声の言語(どれも Chirp 3 HD の声がある)。アプリが送る言語と、端末の言語(Accept-Language)に使う
+const LANGUAGE_LOCALES = {
+  ja: "ja-JP", en: "en-US", es: "es-US", pt: "pt-BR", fr: "fr-FR", de: "de-DE", it: "it-IT", id: "id-ID", nl: "nl-NL", pl: "pl-PL",
+  tr: "tr-TR", vi: "vi-VN", ko: "ko-KR", zh: "cmn-CN", ru: "ru-RU", uk: "uk-UA", th: "th-TH", hi: "hi-IN", ar: "ar-XA",
+};
+// そのうち、ラテン文字で書く言語
+const LATIN_LANGUAGES = new Set(["en", "es", "pt", "fr", "de", "it", "id", "nl", "pl", "tr", "vi"]);
+// ラテン文字の文章の言語を見分ける手がかり(speechLocale)。words はよく出る短い言葉、marks はその言語らしい文字
+const LATIN_HINTS = {
+  "en-US": { words: new Set("the and is are was you this that with for of to it have what my we in on a not be can your".split(" ")) },
+  "es-US": { marks: /[ñ¿¡]/, words: new Set("el la los las y es que de en un una por con para no se lo como pero muy esta está más su al del hola gracias".split(" ")) },
+  "pt-BR": { marks: /[ãõ]/, words: new Set("o a os as e é que de em um uma por com para não se do da como mas muito está mais você isso no na olá obrigado".split(" ")) },
+  "fr-FR": { marks: /[èëîïœùû]/, words: new Set("le la les et est que de des un une pour avec pas je vous nous ce dans sur très il elle au du bonjour merci".split(" ")) },
+  "de-DE": { marks: /[äöüß]/, words: new Set("der die das und ist nicht ich sie wir mit für ein eine auf zu den von es auch dem hallo danke".split(" ")) },
+  "it-IT": { words: new Set("il lo la gli e è che di in un una per con non sono questo come ma molto più del della ciao grazie".split(" ")) },
+  "id-ID": { words: new Set("yang dan di ini itu dengan untuk tidak saya kamu ada dari ke akan juga kita halo terima kasih".split(" ")) },
+};
 
 const OPENAI = "https://api.openai.com";
 const ALLOWED_TRANSCRIBE_MODELS = ["whisper-1", "gpt-4o-transcribe", "gpt-4o-mini-transcribe", "gpt-4o-transcribe-diarize"];
@@ -54,6 +92,25 @@ const ALLOWED_TRANSCRIBE_MODELS = ["whisper-1", "gpt-4o-transcribe", "gpt-4o-min
 const TRANSCRIBE_SECONDS_PER_POINT = Math.max(1, Math.round(60 / POINTS.transcribePerMinute));
 // 文字起こしの prompt(文体の例)の長さの上限
 const MAX_TRANSCRIBE_PROMPT_CHARS = 500;
+// ---------------------------------------------------------------------
+// 時刻つきの文字起こし(whisper-1・gpt-4o-transcribe-diarize)は 2027-02-26 に終了し、OpenAI の後継(gpt-transcribe)は時刻を返さない。
+// そこで、Cloudflare の Workers AI(同じ Worker の中。wrangler.toml の [ai] binding = "AI")の Whisper に替える(transcribeAttempts)。
+// 応答は whisper-1 の verbose_json と同じ形に直して返す(whisperJSONFromCloudflare)ので、古いアプリもそのまま読める。
+// (2026-11-30 に https://developers.cloudflare.com/workers-ai/models/whisper-large-v3-turbo/ で確認。音声は base64、1 分 $0.0005 ほど、
+//  送った内容は処理のあと残さず、学習にも使わない。話者の区別は無い — アプリは diarize の応答でも話者を読んでいない)
+// wrangler.toml の CLOUDFLARE_TRANSCRIBE で、終了日の前の切り替えを決める(modeAllows):
+//   "test" … TestFlight 版のアプリからの whisper-1(速度優先)の要求だけ Cloudflare を先に試す
+//   "1"    … 全員の whisper-1 の要求で Cloudflare を先に試す
+//   それ以外 … 終了日までは今までどおり OpenAI だけ
+// 終了日の前は、Cloudflare で失敗したら OpenAI でやり直す(ポイントの確保は 1 回だけ)。diarize(精度優先)は終了日まで OpenAI のまま。
+// 終了日(UTC)になったら、whisper-1 も diarize も Cloudflare だけを使う。その前に OpenAI が whisper-1 を「このモデルは無い」と答えたときも
+// Cloudflare で試す(diarize が無いときはエラーをそのまま返す。アプリが whisper-1 で送り直す)
+// ---------------------------------------------------------------------
+const CF_TRANSCRIBE_MODEL = "@cf/openai/whisper-large-v3-turbo";
+const TIMED_TRANSCRIBE_MODELS = ["whisper-1", "gpt-4o-transcribe-diarize"];
+const TIMED_TRANSCRIBE_RETIRES_ON = "2027-02-26";
+// Cloudflare に渡す音声の大きさの上限(base64 にしてメモリに持つため。アプリのピースは約 2 分・0.5MB ほど)
+const CF_TRANSCRIBE_MAX_BYTES = 8 * 1024 * 1024;
 const CHAT_MODEL = "gpt-4o-mini";
 const MAX_CHAT_TOKENS = 4000;
 // チャットで OpenAI に渡す本文の上限(サーバーで作り直す。messages の件数と、文の合計の文字数)
@@ -63,11 +120,13 @@ const CHAT_ROLES = ["system", "user", "assistant"];
 // ---------------------------------------------------------------------
 // OpenAI が終了するモデル → 後継モデル(2026-11-29 に https://developers.openai.com/api/docs/deprecations で確認)
 //   2027-01-06  gpt-4o-mini-tts(読み上げ。SPEECH_MODEL)
-//               … 後継の gpt-realtime-2.1-mini は /v1/audio/speech では使えない(Realtime API だけ)。ここでは読み替えない
+//               … 後継の gpt-realtime-2.1-mini は /v1/audio/speech では使えない(Realtime API だけ)。
+//                 OpenAI のモデルには読み替えず、Google の声で代わりに読む(OPENAI_VOICE_TO_GOOGLE)
 //   2027-01-14  gpt-4o-mini(チャット。中身は gpt-4o-mini-2024-07-18)→ gpt-6-luna
 //   2027-02-26  gpt-4o-transcribe / gpt-4o-mini-transcribe(本文だけを返す文字起こし)→ gpt-transcribe
 //   2027-02-26  whisper-1 / gpt-4o-transcribe-diarize
-//               … 後継の gpt-transcribe は単語・セグメントの時刻を返さない(字幕のタイミングに要る)。ここでは読み替えない
+//               … 後継の gpt-transcribe は単語・セグメントの時刻を返さない(字幕のタイミングに要る)。
+//                 OpenAI のモデルには読み替えず、Cloudflare の Whisper に替える(CF_TRANSCRIBE_MODEL)
 // すでに入っている古いアプリは古い名前を送り続けるので、サーバーで読み替える(modelAttempts)。
 // まず後継で試し、エラーか使えない応答なら、元のモデルがまだある間(retiresOn より前)だけ元のモデルで 1 回やり直す。
 // ポイントは 1 回分だけ(確保も、失敗したときに返すのも 1 回)。
@@ -136,7 +195,7 @@ export default {
       const user = await authenticate(request, env);
       if (!user) return error(401, "ログインの期限が切れました。アプリの設定から、もう一度サインインしてください。", "unauthorized");
 
-      if (request.method === "GET" && path === "/v1/me") return await me(user, env);
+      if (request.method === "GET" && path === "/v1/me") return await me(user, env, request);
       if (request.method === "DELETE" && path === "/v1/me") return await deleteAccount(user, env);
       if (request.method === "POST" && path === "/v1/points/daily") return await daily(user, env);
       if (request.method === "POST" && path === "/v1/points/feature") return await featureTrial(request, user, env);
@@ -183,7 +242,7 @@ function error(status, message, code) {
 }
 
 function nowISO() {
-  return new Date().toISOString();
+  return new Date(Date.now()).toISOString();
 }
 
 function todayJST() {
@@ -467,7 +526,7 @@ async function appleRevoke(refreshToken, env) {
 // ポイント
 // ---------------------------------------------------------------------
 
-async function me(user, env) {
+async function me(user, env, request) {
   // 期限が切れたプランのポイントの残りを消してから残高を返す(src/subscriptions.js)
   await expirePlanPoints(env, user.id);
   const extra = {};
@@ -485,6 +544,8 @@ async function me(user, env) {
     prices: POINTS,
     // Google の声(日本語)が使えるか。アプリはこれが false のとき Google の声の選択肢を出さない
     googleTTS: Boolean(env.GOOGLE_TTS_API_KEY),
+    // OpenAI の声の名前(AIボイス)で「話し方」の指示が効くか。Google の声で代わりに読むときは効かないので、アプリは入力欄を出さない
+    speechInstructions: !openAIVoicesViaGoogle(env, request),
     // アプリ内課金のプラン(free / standard / pro)と期限(ミリ秒)。src/subscriptions.js
     subscription: await subscriptionState(env, user.id),
     ...(await adState(env, user.id)),
@@ -740,6 +801,11 @@ async function stats(url, env) {
     "SELECT name, json_extract(params, '$.engine') AS engine, COUNT(*) AS n FROM events WHERE created_at >= ? AND name IN ('transcribe_start','transcribe_done','transcribe_failed','transcribe_cancelled') GROUP BY name, engine ORDER BY engine, name",
     since
   );
+  // AI の送り先(noteBackend)。新しい送り先で作れた回数と、失敗した回数・最後の理由。表がまだ無ければ空
+  const backends = await q(
+    "SELECT day, name, n, COALESCE(detail, '') AS detail FROM ai_backend_log WHERE day >= ? ORDER BY day DESC, name",
+    since.slice(0, 10)
+  ).catch(() => []);
   // かかった時間: 開いてから書き出すまで・字幕を作ってから書き出すまで
   const timeToExport = await q(
     "SELECT json_extract(params, '$.since_open') AS since_open, COUNT(*) AS n FROM events WHERE created_at >= ? AND name = 'export_done' AND json_extract(params, '$.since_open') IS NOT NULL GROUP BY since_open ORDER BY n DESC",
@@ -820,6 +886,7 @@ async function stats(url, env) {
 <h2>使えないボタンを押した(理由が伝わっていない印)</h2>${table(disabledTaps, ["tool", "icon", "n", "installs"])}
 <h2>機能を探す</h2>${table(searchSummary, ["name", "n", "installs"])}${table(searchPicks, ["tool", "icon", "n"])}
 <h2>字幕の自動作成</h2>${table(transcribe, ["engine", "name", "n"])}
+<h2>AI の送り先(新しい送り先を使った回数。:failed は失敗して元の送り先でやり直した回数)</h2>${table(backends, ["day", "name", "n", "detail"])}
 <h2>開いてから書き出すまで</h2>${table(timeToExport, ["since_open", "n"])}
 <h2>字幕を作ってから書き出すまで</h2>${table(timeAfterCaptions, ["since_captions", "n"])}
 <h2>ひとことの感想</h2>${table(feedback, ["rating", "reason", "n"])}
@@ -867,11 +934,11 @@ const PAGE_STYLE = `<meta name="viewport" content="width=device-width, initial-s
 
 const PRIVACY_HTML = `<!doctype html><html lang="ja"><head><meta charset="utf-8"><title>Video Mania プライバシーポリシー</title>${PAGE_STYLE}</head><body>
 <h1>Video Mania プライバシーポリシー</h1>
-<p>最終更新日: 2026年11月10日</p>
+<p>最終更新日: 2026年11月30日</p>
 <h2>1. 動画・写真</h2>
 <p>編集する動画・写真・プロジェクトは、お使いの iPhone の中だけで処理・保存されます。開発者のサーバーに送られることはありません。</p>
 <h2>2. クラウド AI を使う場合</h2>
-<p>「クラウド AI」を選んだときだけ、文字起こしのための音声、キャプションの整え・翻訳・台本作成・編集チェックのための文章、読み上げのための文章が、米国の OpenAI, L.L.C. に送られます。読み上げで Google の声を選んだときは、その文章を Google LLC にも送ります(この場合も、不適切な内容と読み方の確認のため、文章は OpenAI に送られます)。ポイントを使う場合は開発者のサーバーを経由しますが、開発者のサーバーには内容を保存しません。OpenAI は、送られた内容を不正利用の確認のため最大 30 日保管することがありますが、AI の学習には使いません。端末内 AI(Apple 音声認識・Apple Intelligence・Whisper)を選んだ場合は送信されません。</p>
+<p>「クラウド AI」を選んだときだけ、次の内容が外部の AI に送られます。文字起こしのための音声は、米国の OpenAI, L.L.C. または Cloudflare, Inc.(Workers AI)に送られます。字幕の整え・翻訳・台本作成・編集チェックのための文章は OpenAI に送られます。読み上げのための文章は OpenAI に送られ、声を Google の AI で作るときは Google LLC にも送られます(どの声を選んでも、不適切な内容と読み方の確認のため、文章は OpenAI に送られます)。ポイントを使う場合は開発者のサーバーを経由しますが、開発者のサーバーには内容を保存しません。OpenAI は、送られた内容を不正利用の確認のため最大 30 日保管することがありますが、AI の学習には使いません。Cloudflare は、音声を処理が終わったあとは保持せず、AI の学習にも使いません。自分の OpenAI キーを使う場合は、OpenAI にだけ送られます。端末内 AI(Apple 音声認識・Apple Intelligence・Whisper)を選んだ場合は送信されません。</p>
 <h2>3. アカウントとポイント</h2>
 <p>Apple でサインインすると、Apple が発行する利用者ごとの識別子と、ポイントの残高・増減の記録を開発者のサーバー(Cloudflare)に保存します。氏名やメールアドレスは受け取りません。削除は、プロジェクト一覧の左上の星 → アカウントとポイント → アカウントを削除 から、いつでもできます(ポイントと記録はその場で消えます)。ただし、はじめてのボーナスを二度付けないために、Apple の識別子から作った元に戻せない値(ハッシュ)と、削除した日の毎日ボーナス・広告の回数だけは残します。有料プランはアカウントを削除しても解約されません(解約は iPhone の 設定 → Apple アカウント → サブスクリプション から)。</p>
 <p>有料プランを購入してサインインしている場合は、毎月のポイントを付けるために、Apple が発行する購入の番号・商品・期限を開発者のサーバーに保存します。支払いの情報(カード番号など)は Apple が扱い、開発者は受け取りません。</p>
@@ -891,7 +958,7 @@ const PRIVACY_HTML = `<!doctype html><html lang="ja"><head><meta charset="utf-8"
 <p><a href="/support#contact">問い合わせフォーム</a>からご連絡ください。データの削除依頼も同じフォームで受け付けます。</p>
 <hr>
 <h1>Privacy Policy (English)</h1>
-<p>Your videos, photos and projects are processed and stored only on your iPhone. When you choose Cloud AI, audio (for transcription) and text (for caption cleanup, translation, scripts, edit checks and speech) are sent to OpenAI in the United States. When you choose a Google voice, the text is also sent to Google, and it is still sent to OpenAI to check for inappropriate content and readings. With points, requests pass through our server, which does not store them. OpenAI may keep what is sent for up to 30 days to check for abuse, and does not use it to train its models. If you sign in with Apple, we store an Apple-issued user identifier and your points history on our server (Cloudflare); we never receive your name or email. You can delete your account in the app at any time: tap the star at the top left of the project list &rarr; Account &amp; Points &rarr; Delete account (your points and records are removed immediately). So that the sign-up bonus is given only once, we keep a one-way hash made from your Apple identifier and the daily bonus and ad counts for the day you deleted it. Deleting your account does not cancel a paid plan; cancel it in Settings &rarr; Apple Account &rarr; Subscriptions. If you buy a paid plan while signed in, we also store the Apple-issued purchase number, product and expiry date on our server so we can add your monthly points; payment details such as card numbers are handled by Apple and we never receive them. The app shows Google AdMob ads, which may use your advertising identifier (if you allow tracking) and approximate location. When you watch an ad to earn points, we give Google a random ID that is not directly linked to your account so the reward can be confirmed. Anonymous usage statistics (which features are used and where people get stuck, such as cancels and undos), app performance and crash information from Apple's MetricKit, a short record of crashes and freezes (which part of the app it happened in and a short reason), and any optional feedback you give after an export are sent to our server to improve the app and deleted after 90 days. They come with your device model, OS version, language and app version and a random per-install ID that is not linked to your account. You can turn this off in Settings &rarr; Privacy &amp; Ads &rarr; Send usage statistics (anonymous). To request deletion, send the Device ID shown on that screen through the <a href="/support#contact">contact form</a> (without it we cannot tell which records are yours). Except as described in this policy or as required by law, we do not share personal data with third parties. To measure Instagram and other ad campaigns, we use the Meta SDK to send Meta a notice that the app was installed (once, the first time you open it), the fact that the app was opened, the length of your previous session and the time between sessions, and a first purchase (amount and currency). Along with these, the SDK sends a random ID it creates for your device and device information (model, OS version, language, time zone, carrier, screen size and similar); this may happen even if you do not allow tracking. If you allow tracking, your advertising identifier is also sent. Meta may use this information to measure and deliver ads. Your videos and text are not sent. For details, see <a href="https://www.facebook.com/privacy/policy/">Meta's Privacy Policy</a>.</p>
+<p>Your videos, photos and projects are processed and stored only on your iPhone. When you choose Cloud AI, audio (for transcription) is sent to OpenAI in the United States or to Cloudflare (Workers AI), and text (for caption cleanup, translation, scripts, edit checks and speech) is sent to OpenAI. Text for speech is also sent to Google when the voice is made by Google's AI; whichever voice you choose, the text is still sent to OpenAI to check for inappropriate content and readings. With points, requests pass through our server, which does not store them. OpenAI may keep what is sent for up to 30 days to check for abuse, and does not use it to train its models. Cloudflare does not keep the audio once it has been processed and does not use it to train AI models. If you use your own OpenAI key, your audio and text are sent only to OpenAI. If you sign in with Apple, we store an Apple-issued user identifier and your points history on our server (Cloudflare); we never receive your name or email. You can delete your account in the app at any time: tap the star at the top left of the project list &rarr; Account &amp; Points &rarr; Delete account (your points and records are removed immediately). So that the sign-up bonus is given only once, we keep a one-way hash made from your Apple identifier and the daily bonus and ad counts for the day you deleted it. Deleting your account does not cancel a paid plan; cancel it in Settings &rarr; Apple Account &rarr; Subscriptions. If you buy a paid plan while signed in, we also store the Apple-issued purchase number, product and expiry date on our server so we can add your monthly points; payment details such as card numbers are handled by Apple and we never receive them. The app shows Google AdMob ads, which may use your advertising identifier (if you allow tracking) and approximate location. When you watch an ad to earn points, we give Google a random ID that is not directly linked to your account so the reward can be confirmed. Anonymous usage statistics (which features are used and where people get stuck, such as cancels and undos), app performance and crash information from Apple's MetricKit, a short record of crashes and freezes (which part of the app it happened in and a short reason), and any optional feedback you give after an export are sent to our server to improve the app and deleted after 90 days. They come with your device model, OS version, language and app version and a random per-install ID that is not linked to your account. You can turn this off in Settings &rarr; Privacy &amp; Ads &rarr; Send usage statistics (anonymous). To request deletion, send the Device ID shown on that screen through the <a href="/support#contact">contact form</a> (without it we cannot tell which records are yours). Except as described in this policy or as required by law, we do not share personal data with third parties. To measure Instagram and other ad campaigns, we use the Meta SDK to send Meta a notice that the app was installed (once, the first time you open it), the fact that the app was opened, the length of your previous session and the time between sessions, and a first purchase (amount and currency). Along with these, the SDK sends a random ID it creates for your device and device information (model, OS version, language, time zone, carrier, screen size and similar); this may happen even if you do not allow tracking. If you allow tracking, your advertising identifier is also sent. Meta may use this information to measure and deliver ads. Your videos and text are not sent. For details, see <a href="https://www.facebook.com/privacy/policy/">Meta's Privacy Policy</a>.</p>
 <h2>Google Photos</h2>
 <p>When you add media from Google Photos, you sign in with Google and the app uses the Google Photos Picker API. The app only receives the photos and videos you select in the Google Photos picker (and their file name and type); it cannot see the rest of your library or your albums. The selected items are downloaded directly from Google to your iPhone and used only for editing there. They are never sent to our server or to any third party, and are not used for advertising or AI training (the only exception: if you yourself choose a Cloud AI feature such as cloud transcription for an imported video, only its audio is sent as described above). Your Google sign-in tokens are stored only on your iPhone (in the Keychain) and are never sent to our server. You can disconnect with "Log out" in the app, and revoke access at any time in your Google Account under Security &rarr; Third-party apps &amp; services (<a href="https://myaccount.google.com/connections">myaccount.google.com/connections</a>).</p>
 <p>Video Mania's use and transfer to any other app of information received from Google APIs will adhere to <a href="https://developers.google.com/terms/api-services-user-data-policy#additional_requirements_for_specific_api_scopes">Google API Services User Data Policy</a>, including the Limited Use requirements.</p>
@@ -1387,6 +1454,203 @@ function successorsEnabled(env, request) {
   return true;
 }
 
+/** 設定の値(wrangler.toml の GOOGLE_FOR_OPENAI_VOICES・CLOUDFLARE_TRANSCRIBE)で、この要求に新しい送り先を使うか。
+ *  "1": 全員 / "test": TestFlight 版のアプリからの要求(x-vm-test-build: 1)だけ / それ以外(未設定も): 使わない */
+function modeAllows(mode, request) {
+  if (mode === "1") return true;
+  if (mode === "test") return !!request && request.headers.get("x-vm-test-build") === "1";
+  return false;
+}
+
+/** 終了日(YYYY-MM-DD。UTC の 0 時)を過ぎたか */
+function retired(day) {
+  return Date.now() >= Date.parse(day + "T00:00:00Z");
+}
+
+/** OpenAI が「このモデルはもう無い」と答えたか(終了日より前に止まったときの保険) */
+function modelGone(status, text) {
+  return status === 404 || status === 410 || String(text || "").includes("model_not_found");
+}
+
+let backendLogEnsured = false;
+
+/**
+ * AI の送り先の記録(/stats の「AI の送り先」)。日ごと・種類ごとの回数と、最後の失敗の理由だけを残す
+ * (利用者の ID も、音声・文章の中身も入れない)。記録に失敗しても要求は止めない
+ */
+async function noteBackend(env, name, detail = null) {
+  try {
+    if (!backendLogEnsured) {
+      await env.DB.prepare(
+        "CREATE TABLE IF NOT EXISTS ai_backend_log (day TEXT NOT NULL, name TEXT NOT NULL, n INTEGER NOT NULL DEFAULT 0, detail TEXT, PRIMARY KEY (day, name))"
+      ).run();
+      backendLogEnsured = true;
+    }
+    await env.DB.prepare(
+      "INSERT INTO ai_backend_log (day, name, n, detail) VALUES (?, ?, 1, ?) ON CONFLICT(day, name) DO UPDATE SET n = n + 1, detail = COALESCE(excluded.detail, detail)"
+    ).bind(todayJST(), name, detail ? String(detail).slice(0, 200) : null).run();
+  } catch (_) {}
+}
+
+/** OpenAI の声の名前で来た要求を Google の声で読むか(OPENAI_VOICE_TO_GOOGLE)。Google のキーが無ければ読み替えられない */
+function openAIVoicesViaGoogle(env, request) {
+  if (!env.GOOGLE_TTS_API_KEY) return false;
+  return retired(SPEECH_RETIRES_ON) || modeAllows(env.GOOGLE_FOR_OPENAI_VOICES, request);
+}
+
+/**
+ * 文章の言語 → Google の声の言語(BCP-47。どれも Chirp 3 HD の声がある)。かな・ハングルなど文字の種類で分かればそれ。
+ * ラテン文字の文章は、アプリが送った言語(language)があればそれ、無ければ LATIN_HINTS のはっきりした手がかりで決め、
+ * 決め手が無いときは端末の言語(Accept-Language の先頭。ラテン文字の言語でなければ英語)
+ */
+function speechLocale(text, request, language) {
+  // 文字の種類ではっきり分かる言語が先
+  if (/[぀-ヿ]/.test(text)) return "ja-JP"; // かな
+  if (/[가-힯]/.test(text)) return "ko-KR"; // ハングル
+  // アプリが送った言語(吹き替えの言語。新しいアプリだけ)。無ければ端末の言語(Accept-Language の先頭)
+  const primary = (value) => (String(value || "").trim().toLowerCase().match(/^[a-z]{2,3}/) || [""])[0];
+  const asked = Object.hasOwn(LANGUAGE_LOCALES, primary(language)) ? primary(language) : "";
+  const device = primary(request && request.headers.get("accept-language"));
+  const known = asked || device;
+  if (/[一-鿿]/.test(text)) return known === "zh" ? "cmn-CN" : "ja-JP"; // 漢字だけ
+  if (/[Ѐ-ӿ]/.test(text)) return known === "uk" ? "uk-UA" : "ru-RU"; // キリル文字
+  if (/[฀-๿]/.test(text)) return "th-TH";
+  if (/[؀-ۿ]/.test(text)) return "ar-XA";
+  if (/[ऀ-ॿ]/.test(text)) return "hi-IN";
+  // ここからはラテン文字か、文字の無い文章(数字・記号だけ)。アプリが言語を送っていれば、その言語の声で読む
+  if (asked) return LANGUAGE_LOCALES[asked];
+  const words = text.toLowerCase().match(/[a-zÀ-ɏ]+/g) || [];
+  if (words.length === 0) return LANGUAGE_LOCALES[device] || "en-US";
+  // 決め手が無いときに使う言語: 端末の言語がラテン文字の言語ならそれ、そうでなければ英語
+  const fallback = LATIN_LANGUAGES.has(device) ? LANGUAGE_LOCALES[device] : "en-US";
+  const scores = {};
+  for (const [locale, hint] of Object.entries(LATIN_HINTS)) {
+    let score = hint.marks && hint.marks.test(text.toLowerCase()) ? 3 : 0;
+    for (const word of words) if (hint.words.has(word)) score += 1;
+    scores[locale] = score;
+  }
+  const fallbackScore = scores[fallback] || 0;
+  let best = fallback;
+  let bestScore = fallbackScore;
+  for (const [locale, score] of Object.entries(scores)) {
+    if (score > bestScore) {
+      best = locale;
+      bestScore = score;
+    }
+  }
+  // ほかの言語にするのは、手がかりが 2 つ以上あり、差も 2 つ以上あるときだけ
+  // (「No problem」の no、「Do or die」の do や die のような 1 語で、別の言語の声にしない)
+  return best !== fallback && bestScore >= 2 && bestScore - fallbackScore >= 2 ? best : fallback;
+}
+
+/** OpenAI の声の名前(SPEECH_VOICES)→ 文章の言語の Google の声の名前(例: ja-JP-Chirp3-HD-Gacrux) */
+function googleVoiceForOpenAI(voice, text, request, language) {
+  const name = Object.hasOwn(OPENAI_VOICE_TO_GOOGLE, voice) ? OPENAI_VOICE_TO_GOOGLE[voice] : OPENAI_VOICE_TO_GOOGLE.alloy;
+  return speechLocale(text, request, language) + "-Chirp3-HD-" + name;
+}
+
+/** Cloudflare の文字起こし(Workers AI)が使えるか(binding があり、音声が大きすぎない) */
+function cloudflareTranscribeReady(env, audioBytes) {
+  return !!env.AI && typeof env.AI.run === "function" && audioBytes <= CF_TRANSCRIBE_MAX_BYTES;
+}
+
+/**
+ * 文字起こしで試す順番。CF_TRANSCRIBE_MODEL は Cloudflare(Workers AI)、ほかは OpenAI のモデルの名前。
+ * 時刻つきのモデル(TIMED_TRANSCRIBE_MODELS)は、終了日の後は Cloudflare だけ。その前は CLOUDFLARE_TRANSCRIBE が許す
+ * whisper-1 の要求だけ [Cloudflare, whisper-1]。本文だけのモデルは OpenAI の後継に読み替える(modelAttempts)
+ */
+function transcribeAttempts(model, env, request, audioBytes) {
+  if (!TIMED_TRANSCRIBE_MODELS.includes(model)) return modelAttempts(model, env, request);
+  if (!cloudflareTranscribeReady(env, audioBytes)) return [model];
+  if (retired(TIMED_TRANSCRIBE_RETIRES_ON)) return [CF_TRANSCRIBE_MODEL];
+  if (model === "whisper-1" && modeAllows(env.CLOUDFLARE_TRANSCRIBE, request)) return [CF_TRANSCRIBE_MODEL, model];
+  return [model];
+}
+
+function bytesToBase64(bytes) {
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  return btoa(binary);
+}
+
+// アプリ(CloudTranscriber.attachPunctuation)が単語の前に付け直す「開きかっこ」。アプリの openingMarks と同じ
+const WORD_OPENING_MARKS = /^[「『（(“‘【〔\[〈《｢]+/u;
+
+/**
+ * Cloudflare(faster-whisper)の単語を、whisper-1 と同じ「句読点なし」の形に直す。
+ * アプリはセグメントの本文から句読点を単語に付け直す(attachPunctuation)ので、句読点つきのままだと
+ * 「well-」「-known」や「50%」「%」のように二重になる。
+ * - 後ろの句読点・記号は取る(アプリが付け直す)。前の開きかっこも取る(アプリが次の語の前に付け直す)
+ * - 前の語に空白なしで続く語(attached)は、前の記号も取る(その記号はアプリが前の語の後ろに付ける)。記号だけの語は捨てる
+ * - 空白のあとにある記号だけの語(「A - B」の「-」や「5 %」の「%」)は、そのまま残す(アプリがその語として読む)
+ */
+function plainWord(raw, attached) {
+  let core = raw.trim().replace(WORD_OPENING_MARKS, "");
+  if (attached) core = core.replace(/^[\p{P}\p{S}]+/u, "");
+  const stripped = core.replace(/[\p{P}\p{S}]+$/u, "");
+  if (stripped) return stripped;
+  return attached ? "" : core;
+}
+
+/**
+ * Cloudflare の Whisper の応答を、OpenAI の whisper-1 の verbose_json と同じ形に直す(アプリが読むのは text・duration・
+ * segments[].start/end/text/no_speech_prob/avg_logprob・words[].word/start/end)。本文が無ければ null
+ */
+function whisperJSONFromCloudflare(output) {
+  if (!output || typeof output.text !== "string") return null;
+  const number = (value) => (typeof value === "number" && Number.isFinite(value) ? value : null);
+  const segments = [];
+  const words = [];
+  for (const segment of Array.isArray(output.segments) ? output.segments : []) {
+    if (!segment || typeof segment.text !== "string") continue;
+    const start = number(segment.start);
+    const end = number(segment.end);
+    if (start === null || end === null) continue;
+    const out = { id: segments.length, start, end, text: segment.text };
+    for (const key of ["temperature", "avg_logprob", "compression_ratio", "no_speech_prob"]) {
+      if (number(segment[key]) !== null) out[key] = segment[key];
+    }
+    segments.push(out);
+    let firstInSegment = true;
+    for (const word of Array.isArray(segment.words) ? segment.words : []) {
+      if (!word || typeof word.word !== "string") continue;
+      const wordStart = number(word.start);
+      const wordEnd = number(word.end);
+      if (wordStart === null || wordEnd === null) continue;
+      // 前の語に空白なしで続く語か(セグメントの最初の語は続いていない)
+      const plain = plainWord(word.word, !firstInSegment && !/^\s/.test(word.word));
+      firstInSegment = false;
+      if (plain) words.push({ word: plain, start: wordStart, end: wordEnd });
+    }
+  }
+  const body = { task: "transcribe", text: output.text, segments, words };
+  const info = output.transcription_info || {};
+  if (typeof info.language === "string") body.language = info.language;
+  if (number(info.duration) !== null && info.duration > 0) body.duration = info.duration;
+  return body;
+}
+
+/**
+ * Cloudflare の Whisper で文字起こしする(ポイントは扱わない)。言語と文体の例(prompt)はアプリが送ったものを渡す。
+ * 返すのは { ok: true, text(whisper-1 と同じ形の JSON) } か { ok: false, detail(記録用の理由) }
+ */
+async function cloudflareTranscribe(env, audio, form) {
+  let output;
+  try {
+    const input = { audio: bytesToBase64(audio), task: "transcribe" };
+    const language = String(form.get("language") || "").trim();
+    if (/^[a-z]{2,3}(-[A-Za-z]{2,4})?$/.test(language)) input.language = language.split("-")[0];
+    const prompt = form.get("prompt");
+    if (typeof prompt === "string" && prompt.trim()) input.initial_prompt = prompt.slice(0, MAX_TRANSCRIBE_PROMPT_CHARS);
+    output = await env.AI.run(CF_TRANSCRIBE_MODEL, input);
+  } catch (e) {
+    return { ok: false, detail: String((e && e.message) || e) };
+  }
+  const body = whisperJSONFromCloudflare(output);
+  if (!body) return { ok: false, detail: "応答に本文がありません" };
+  return { ok: true, text: JSON.stringify(body) };
+}
+
 /** OpenAI のチャットに渡す本文。options は { messages, maxTokens, temperature(無ければ null), format(無ければ null) }。
  *  モデルごとの項目の違いはここで合わせる */
 function chatPayload(model, options) {
@@ -1436,9 +1700,12 @@ async function openAIChat(env, options, signal, request) {
     });
     const text = await upstream.text();
     result = { ok: upstream.ok, status: upstream.status, text, model: models[i] };
+    const usable = upstream.ok && chatResponseUsable(text, options.format);
+    // 後継のモデルで試した結果を記録する(/stats の「AI の送り先」)
+    if (models[i] !== CHAT_MODEL) await noteBackend(env, "chat:" + models[i] + (usable ? "" : ":failed"), usable ? null : "HTTP " + upstream.status);
     // 最後の候補・サーバーのキーの問題(どのモデルでも同じ)・使える応答なら、ここで終わり
     if (i === models.length - 1 || upstream.status === 401) break;
-    if (upstream.ok && chatResponseUsable(text, options.format)) break;
+    if (usable) break;
     console.warn(`chat: ${models[i]} は使えませんでした(${upstream.status})。${models[i + 1]} でやり直します`);
   }
   return result;
@@ -1468,8 +1735,8 @@ async function transcribe(request, user, env) {
   const file = form.get("file");
   if (!file || typeof file === "string") return error(400, "形式が正しくありません", "bad_request");
   const audio = new Uint8Array(await file.arrayBuffer());
-  // 試すモデルの順番(後継があれば後継 → 元。MODEL_SUCCESSORS)
-  const attempts = modelAttempts(model, env, request);
+  // 試す順番(時刻つきのモデルは Cloudflare → OpenAI、本文だけのモデルは後継 → 元。transcribeAttempts)
+  const attempts = transcribeAttempts(model, env, request, audio.byteLength);
 
   // 使う前の見積もり(秒): アプリが伝える秒数・音声ファイルに書かれた長さ・ファイルの大きさ(256kbps として)の大きいほう
   const claimed = Math.min(Math.max(0, Number(request.headers.get("x-vm-seconds")) || 0), 3600);
@@ -1479,12 +1746,32 @@ async function transcribe(request, user, env) {
   const taken = await reserve(env, user.id, reserved, "transcribe:reserve");
   if (!taken) return insufficient(reserved, await balance(env, user.id));
 
-  // ポイントの確保は上の 1 回だけ。後継で使えなければ元のモデルで 1 回やり直し、最後に試した結果で返金・精算する
-  let upstream;
+  // ポイントの確保は上の 1 回だけ。先の候補で使えなければ次の候補で 1 回やり直し、最後に試した結果で返金・精算する
+  let ok = false;
+  let status = 0;
   let text = "";
+  let responseType = "application/json";
   let usedModel = model;
   for (let i = 0; i < attempts.length; i++) {
     usedModel = attempts[i];
+    if (usedModel === CF_TRANSCRIBE_MODEL) {
+      // Cloudflare の Whisper(同じ Worker の中の Workers AI)。応答は whisper-1 と同じ形に直してある
+      const made = await cloudflareTranscribe(env, audio, form);
+      await noteBackend(env, made.ok ? "transcribe:cloudflare" : "transcribe:cloudflare:failed", made.ok ? null : made.detail);
+      if (made.ok) {
+        ok = true;
+        status = 200;
+        text = made.text;
+        break;
+      }
+      if (i === attempts.length - 1) {
+        await refund(env, user.id, reserved, "transcribe:refund", taken.fromPlan);
+        return error(502, "文字起こしのサービスでエラーが起きました。時間をおいてお試しください", "upstream_unreachable");
+      }
+      console.warn(`transcribe: Cloudflare は使えませんでした(${made.detail})。${attempts[i + 1]} でやり直します`);
+      continue;
+    }
+    let upstream;
     try {
       upstream = await fetch(OPENAI + "/v1/audio/transcriptions", {
         method: "POST",
@@ -1495,16 +1782,26 @@ async function transcribe(request, user, env) {
       await refund(env, user.id, reserved, "transcribe:refund", taken.fromPlan);
       return error(502, "文字起こしのサービスにつながりませんでした", "upstream_unreachable");
     }
-    text = await upstream.text();
+    // 応答を読めなくても、下で確保したポイントを戻せるようにする
+    text = await upstream.text().catch(() => "");
+    ok = upstream.ok;
+    status = upstream.status;
+    responseType = upstream.headers.get("content-type") || "application/json";
+    // OpenAI が whisper-1 を終了していたら(終了日の前でも)、Cloudflare で試す。
+    // diarize(精度優先)が無いときは今までどおりエラーを返す(アプリが whisper-1 で送り直すので、そちらの決まりに従う)
+    if (!ok && model === "whisper-1" && modelGone(status, text)
+      && cloudflareTranscribeReady(env, audio.byteLength) && !attempts.includes(CF_TRANSCRIBE_MODEL)) {
+      attempts.push(CF_TRANSCRIBE_MODEL);
+    }
     // 最後の候補・サーバーのキーの問題(どのモデルでも同じ)・使える応答なら、ここで終わり
-    if (i === attempts.length - 1 || upstream.status === 401) break;
-    if (upstream.ok && transcriptionUsable(text)) break;
-    console.warn(`transcribe: ${usedModel} は使えませんでした(${upstream.status})。${attempts[i + 1]} でやり直します`);
+    if (i === attempts.length - 1 || status === 401) break;
+    if (ok && transcriptionUsable(text)) break;
+    console.warn(`transcribe: ${usedModel} は使えませんでした(${status})。${attempts[i + 1]} でやり直します`);
   }
-  if (!upstream.ok) {
+  if (!ok) {
     await refund(env, user.id, reserved, "transcribe:refund", taken.fromPlan);
-    if (upstream.status === 401 || upstream.status === 403) return upstreamAuthError();
-    return new Response(text, { status: upstream.status, headers: { "content-type": upstream.headers.get("content-type") || "application/json" } });
+    if (status === 401 || status === 403) return upstreamAuthError();
+    return new Response(text, { status, headers: { "content-type": responseType } });
   }
 
   // 実際の長さ(verbose_json の duration、無ければ音声ファイルに書かれた長さ)を秒で数え、端数は次に持ち越して精算する。
@@ -1540,15 +1837,45 @@ async function speech(request, user, env) {
   // 日本語の文は、声が読み間違えやすい言葉(固有名詞・読みが何通りもある熟語など)だけをひらがなにしてから渡す。
   // ポイントは元の文の長さで数える(読みの確認は追加のポイントなし)。失敗したら元の文のまま
   const spoken = body.fixReadings === false ? input : await fixJapaneseReadings(input, env);
-  if (body.provider === "google") return await googleSpeech(body, input, spoken, user, env);
+  if (body.provider === "google") {
+    const voice = GOOGLE_VOICES.includes(body.voice) ? body.voice : GOOGLE_VOICES[0];
+    return await googleSpeech(voice, body.speed, input, spoken, user, env);
+  }
   const voice = SPEECH_VOICES.includes(body.voice) ? body.voice : "alloy";
   const speed = Math.min(4, Math.max(0.25, Number(body.speed || 1)));
   const payload = { model: SPEECH_MODEL, input: spoken, voice, speed, response_format: "mp3" };
   if (typeof body.instructions === "string" && body.instructions.trim()) payload.instructions = body.instructions.trim().slice(0, 400);
 
+  // ポイントの確保はここの 1 回だけ(Google で作っても OpenAI で作っても同じ値段)
   const charge = await reserveSpeech(env, user.id, input.length, "speech");
   if (!charge.ok) return insufficient(charge.cost, await balance(env, user.id));
   const cost = charge.cost;
+  // x-vm-model: 実際に声を作った先(読み替えの確認用。アプリは読まない)
+  const finish = async (audio, madeBy) => {
+    await commitSpeechCarry(env, user.id, charge.carry);
+    return new Response(audio, {
+      status: 200,
+      headers: { "content-type": "audio/mpeg", "x-vm-points": String(await balance(env, user.id)), "x-vm-model": madeBy },
+    });
+  };
+  const fail = async (response) => {
+    await refund(env, user.id, cost, "speech:refund", charge.fromPlan);
+    return response;
+  };
+
+  // OpenAI の声の名前を Google の声で読む(OPENAI_VOICE_TO_GOOGLE)。
+  // 終了日の前に Google で作れなかったときは、下で今までどおり OpenAI で作る
+  const googleVoice = googleVoiceForOpenAI(voice, spoken, request, body.language);
+  let triedGoogle = false;
+  if (openAIVoicesViaGoogle(env, request)) {
+    triedGoogle = true;
+    const made = await googleSynthesize(googleVoice, body.speed, spoken, env);
+    await noteBackend(env, made.ok ? "speech:google-for-openai" : "speech:google-for-openai:failed", made.ok ? null : made.detail);
+    if (made.ok) return await finish(made.audio, "google:" + googleVoice);
+    if (retired(SPEECH_RETIRES_ON)) return await fail(made.response);
+    console.warn(`speech: Google の声(${googleVoice})で作れませんでした(${made.detail})。OpenAI で作ります`);
+  }
+
   let upstream;
   try {
     upstream = await fetch(OPENAI + "/v1/audio/speech", {
@@ -1557,31 +1884,47 @@ async function speech(request, user, env) {
       body: JSON.stringify(payload),
     });
   } catch (e) {
-    await refund(env, user.id, cost, "speech:refund", charge.fromPlan);
-    return error(502, "読み上げのサービスにつながりませんでした", "upstream_unreachable");
+    return await fail(error(502, "読み上げのサービスにつながりませんでした", "upstream_unreachable"));
   }
   if (!upstream.ok) {
-    await refund(env, user.id, cost, "speech:refund", charge.fromPlan);
-    if (upstream.status === 401 || upstream.status === 403) return upstreamAuthError();
-    const text = await upstream.text();
-    return new Response(text, { status: upstream.status, headers: { "content-type": upstream.headers.get("content-type") || "application/json" } });
+    const text = await upstream.text().catch(() => "");
+    // OpenAI がこのモデルを終了していたら(終了日の前でも)、Google の声で読む
+    if (!triedGoogle && env.GOOGLE_TTS_API_KEY && modelGone(upstream.status, text)) {
+      const made = await googleSynthesize(googleVoice, body.speed, spoken, env);
+      await noteBackend(env, made.ok ? "speech:google-for-openai" : "speech:google-for-openai:failed", made.ok ? null : made.detail);
+      if (made.ok) return await finish(made.audio, "google:" + googleVoice);
+    }
+    if (upstream.status === 401 || upstream.status === 403) return await fail(upstreamAuthError());
+    return await fail(new Response(text, { status: upstream.status, headers: { "content-type": upstream.headers.get("content-type") || "application/json" } }));
   }
-  const audio = await upstream.arrayBuffer();
+  return await finish(await upstream.arrayBuffer(), SPEECH_MODEL);
+}
+
+// Google の声(アプリで Google の声を選んだとき)。ポイントを確保して作り、作れなければ返す
+async function googleSpeech(voice, speedValue, input, spoken, user, env) {
+  if (!env.GOOGLE_TTS_API_KEY) return error(503, "Google の声はまだ使えません", "google_not_configured");
+  const charge = await reserveSpeech(env, user.id, input.length, "speech:google");
+  if (!charge.ok) return insufficient(charge.cost, await balance(env, user.id));
+  const made = await googleSynthesize(voice, speedValue, spoken, env);
+  if (!made.ok) {
+    await refund(env, user.id, charge.cost, "speech:google:refund", charge.fromPlan);
+    return made.response;
+  }
   await commitSpeechCarry(env, user.id, charge.carry);
-  return new Response(audio, {
+  return new Response(made.audio, {
     status: 200,
-    headers: { "content-type": "audio/mpeg", "x-vm-points": String(await balance(env, user.id)) },
+    headers: { "content-type": "audio/mpeg", "x-vm-points": String(await balance(env, user.id)), "x-vm-model": "google:" + voice },
   });
 }
 
-// Google の声。長い文章は文の切れ目で分けて順に作り、mp3 をつなげて返す
-async function googleSpeech(body, input, spoken, user, env) {
-  if (!env.GOOGLE_TTS_API_KEY) return error(503, "Google の声はまだ使えません", "google_not_configured");
-  const voice = GOOGLE_VOICES.includes(body.voice) ? body.voice : GOOGLE_VOICES[0];
-  const speakingRate = Math.min(2, Math.max(0.25, Number(body.speed || 1)));
-  const charge = await reserveSpeech(env, user.id, input.length, "speech:google");
-  if (!charge.ok) return insufficient(charge.cost, await balance(env, user.id));
-  const cost = charge.cost;
+/**
+ * Google の読み上げで mp3 を作る(ポイントは扱わない)。長い文章は文の切れ目で分けて順に作り、mp3 をつなげる。
+ * voice は Google の声の名前(<言語>-Chirp3-HD-<名前> か <言語>-Neural2-<文字>)。
+ * 返すのは { ok: true, audio } か { ok: false, response(アプリに返す応答), detail(記録用の理由。文章の中身は入れない) }
+ */
+async function googleSynthesize(voice, speedValue, spoken, env) {
+  const speakingRate = Math.min(2, Math.max(0.25, Number(speedValue || 1)));
+  const languageCode = voice.replace(/-(Chirp3-HD|Neural2)-.*$/, "");
   const chunks = [];
   for (const part of splitByBytes(spoken, GOOGLE_MAX_BYTES)) {
     let upstream;
@@ -1591,24 +1934,28 @@ async function googleSpeech(body, input, spoken, user, env) {
         headers: { "content-type": "application/json", "x-goog-api-key": env.GOOGLE_TTS_API_KEY },
         body: JSON.stringify({
           input: { text: part },
-          voice: { languageCode: voice.slice(0, 5), name: voice },
+          voice: { languageCode, name: voice },
           audioConfig: { audioEncoding: "MP3", speakingRate },
         }),
       });
     } catch (e) {
-      await refund(env, user.id, cost, "speech:google:refund", charge.fromPlan);
-      return error(502, "読み上げのサービスにつながりませんでした", "upstream_unreachable");
+      return { ok: false, response: error(502, "読み上げのサービスにつながりませんでした", "upstream_unreachable"), detail: "つながらない" };
     }
     if (!upstream.ok) {
-      await refund(env, user.id, cost, "speech:google:refund", charge.fromPlan);
-      if (upstream.status === 401 || upstream.status === 403) return upstreamAuthError();
-      const text = await upstream.text();
-      return new Response(text, { status: upstream.status, headers: { "content-type": upstream.headers.get("content-type") || "application/json" } });
+      const text = await upstream.text().catch(() => "");
+      // 記録には状態だけを残す(Google のエラーの文は、送った文章の一部を含むことがある)
+      let reason = "";
+      try {
+        reason = String(JSON.parse(text).error.status || "");
+      } catch (_) {}
+      const response = upstream.status === 401 || upstream.status === 403
+        ? upstreamAuthError()
+        : new Response(text, { status: upstream.status, headers: { "content-type": upstream.headers.get("content-type") || "application/json" } });
+      return { ok: false, response, detail: ("HTTP " + upstream.status + " " + reason).trim() };
     }
     const json = await upstream.json().catch(() => null);
     if (!json || typeof json.audioContent !== "string") {
-      await refund(env, user.id, cost, "speech:google:refund", charge.fromPlan);
-      return error(502, "読み上げの結果を読めませんでした", "upstream_bad_response");
+      return { ok: false, response: error(502, "読み上げの結果を読めませんでした", "upstream_bad_response"), detail: "応答に音声がありません" };
     }
     const binary = atob(json.audioContent);
     const bytes = new Uint8Array(binary.length);
@@ -1622,11 +1969,7 @@ async function googleSpeech(body, input, spoken, user, env) {
     audio.set(c, offset);
     offset += c.length;
   }
-  await commitSpeechCarry(env, user.id, charge.carry);
-  return new Response(audio, {
-    status: 200,
-    headers: { "content-type": "audio/mpeg", "x-vm-points": String(await balance(env, user.id)) },
-  });
+  return { ok: true, audio };
 }
 
 const READING_PROMPT = [
@@ -1678,11 +2021,12 @@ async function fixJapaneseReadings(input, env) {
   }
 }
 
-// 文の切れ目(。!? と改行)で区切り、1 つが maxBytes(UTF-8)を超えないようにまとめる
+// 文の切れ目(。!? . と改行。ヒンディー語の । とアラビア語の ؟ ۔ も)で区切り、1 つが maxBytes(UTF-8)を超えないようにまとめる。
+// 「3.14」のような . でも区切りの候補になるが、まとめ直すので、ちょうど境目に来たときしか分かれない
 function splitByBytes(text, maxBytes) {
   const encoder = new TextEncoder();
   const size = (s) => encoder.encode(s).length;
-  const sentences = text.match(/[^。！？!?\n]+[。！？!?\n]*|[。！？!?\n]+/g) || [text];
+  const sentences = text.match(/[^。！？!?.\n।؟۔]+[。！？!?.\n।؟۔]*|[。！？!?.\n।؟۔]+/g) || [text];
   const parts = [];
   let current = "";
   for (const sentence of sentences) {
@@ -1692,11 +2036,15 @@ function splitByBytes(text, maxBytes) {
     }
     if (current) parts.push(current);
     current = "";
-    // 1 文だけで長すぎるときは、文字数で切る
+    // 1 文だけで長すぎるときは、文字数で切る。近くに空白があればそこで切る(単語の途中で切らない)。絵文字などの 2 つ組の途中でも切らない
     let piece = sentence;
     while (size(piece) > maxBytes) {
       let cut = piece.length;
       while (cut > 1 && size(piece.slice(0, cut)) > maxBytes) cut = Math.floor(cut * 0.9);
+      const space = piece.slice(0, cut).search(/\s\S*$/);
+      if (space > cut / 2) cut = space + 1;
+      const last = piece.charCodeAt(cut - 1);
+      if (cut > 1 && last >= 0xd800 && last <= 0xdbff) cut -= 1;
       parts.push(piece.slice(0, cut));
       piece = piece.slice(cut);
     }

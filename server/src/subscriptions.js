@@ -29,7 +29,7 @@ const PLAN_POINTS_GRACE_MS = 28 * DAY_MS;
 const SANDBOX_GRANT_INTERVAL_MS = 30 * DAY_MS;
 
 function nowISO() {
-  return new Date().toISOString();
+  return new Date(Date.now()).toISOString();
 }
 
 let columnsEnsured = false;

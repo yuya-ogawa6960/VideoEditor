@@ -100,9 +100,10 @@ enum CloudVoice: String, CaseIterable, Identifiable {
 
 enum TextToSpeech {
     /// 読み上げの声を 1 つの入口で作る(端末 / クラウド)。instructions はクラウドのときだけ(話し方の指示)
-    /// language は端末の声の「標準の声」に使う言語(BCP-47。nil なら日本語)
+    /// language は端末の声の「標準の声」に使う言語(BCP-47。nil なら日本語)。
+    /// cloudLanguage はクラウドの声で読む文章の言語("ja" / "en" など。吹き替えのように決まっているときだけ渡す。nil ならサーバーが文章から決める)
     static func render(choice: TTSVoiceChoice, text: String, rate: Float, pitch: Float,
-                       instructions: String?, language: String? = nil) async throws -> URL {
+                       instructions: String?, language: String? = nil, cloudLanguage: String? = nil) async throws -> URL {
         // 登録した読み方に置き換えてから声に渡す(家系ラーメン → いえけいラーメン など)
         let text = ReadingDictionary.apply(to: text)
         switch choice {
@@ -111,7 +112,8 @@ enum TextToSpeech {
         case .cloud(let voice):
             // 端末の rate(0.3...0.7、標準 0.5)→ クラウドの speed(0.6...1.4)
             let speed = Double(min(max(rate, 0.3), 0.7)) * 2
-            return try await CloudTextToSpeech.render(text: text, voice: voice, speed: speed, instructions: instructions)
+            return try await CloudTextToSpeech.render(text: text, voice: voice, speed: speed, instructions: instructions,
+                                                      language: cloudLanguage)
         }
     }
 
@@ -305,7 +307,9 @@ enum CloudTextToSpeechError: LocalizedError {
 
 /// OpenAI の読み上げを、ポイント(自前サーバー経由)か自分のキーで呼び、mp3 を Media フォルダに保存する
 enum CloudTextToSpeech {
-    static func render(text: String, voice: CloudVoice, speed: Double, instructions: String?) async throws -> URL {
+    /// language は文章の言語("ja" / "en" など)。ポイントのサーバーが「AIボイス」を別の会社の声で読むときに、その言語の声を選ぶのに使う
+    static func render(text: String, voice: CloudVoice, speed: Double, instructions: String?,
+                       language: String? = nil) async throws -> URL {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { throw TextToSpeechError.emptyText }
         // どちらに送ったか(エラーの見せ方を決める。送っている間に設定が変わっても、送った宛先で判断する)
@@ -332,10 +336,18 @@ enum CloudTextToSpeech {
         } else if let instructions = instructions?.trimmingCharacters(in: .whitespacesAndNewlines), !instructions.isEmpty {
             body["instructions"] = instructions
         }
+        // 文章の言語はポイントのサーバーにだけ送る(OpenAI に直接送るときは、知らない項目として断られないように付けない)
+        if viaServer, !voice.isGoogle, let language, !language.isEmpty {
+            body["language"] = language
+        }
         var request = URLRequest(url: CloudAIGateway.speechURL)
         request.httpMethod = "POST"
         request.setValue("Bearer \(credential)", forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        // TestFlight 版の印。サーバーは、終了する OpenAI の読み上げの替え先(Google の声)をテスト版から先に試す(ScriptWriter と同じ)
+        if viaServer, AdsManager.usesTestAds {
+            request.setValue("1", forHTTPHeaderField: "x-vm-test-build")
+        }
         request.timeoutInterval = 120
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
 

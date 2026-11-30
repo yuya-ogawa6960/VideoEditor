@@ -15,6 +15,12 @@ ALLOW_CLIENT_AD_CLAIM = "0"
 #   "1":    全員で後継のモデルを先に試す(テスト版で確かめてから、ここを "1" にする)
 #   "0":    元のモデルだけを使う(後継で困ったときの戻し用)
 OPENAI_SUCCESSORS = "test"
+# OpenAI の読み上げ(2027-01-06 に終了)の代わりに、OpenAI の声の名前で来た要求を Google の声で読む(src/index.js の OPENAI_VOICE_TO_GOOGLE)。
+#   "test": TestFlight 版のアプリからの要求だけ / "1": 全員 / "0": 終了日までは今までどおり OpenAI。終了日の後は、この値に関係なく Google で読む
+GOOGLE_FOR_OPENAI_VOICES = "test"
+# OpenAI の時刻つきの文字起こし(2027-02-26 に終了)の代わりに、Cloudflare の Whisper(下の [ai])を先に試す(src/index.js の CF_TRANSCRIBE_MODEL)。
+#   "test": TestFlight 版のアプリからの要求だけ / "1": 全員 / "0": 終了日までは今までどおり OpenAI。終了日の後は、この値に関係なく Cloudflare を使う
+CLOUDFLARE_TRANSCRIBE = "test"
 
 # 毎日 18:00 UTC(日本時間 3:00)に scheduled() を動かし、90 日より古い使い方の統計(events)を消す
 [triggers]
@@ -24,6 +30,10 @@ crons = ["0 18 * * *"]
 binding = "DB"
 database_name = "videomania"
 database_id = "__D1_DATABASE_ID__"
+
+# Cloudflare の文字起こし(Workers AI。src/index.js の env.AI)。この設定つきでデプロイできないときは deploy-server.yml が外してデプロイする
+[ai]
+binding = "AI"
 
 # BGM の曲と一覧(src/bgm.js)。バケットが無いアカウントでは deploy-server.yml がこの設定を外してデプロイする
 [[r2_buckets]]

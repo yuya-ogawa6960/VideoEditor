@@ -126,6 +126,9 @@ final class AccountService {
     private(set) var isClaimingAd = false
     /// Google の声(クラウドの読み上げ)がサーバーで使えるか(/v1/me の googleTTS。わかるまでは true)
     private(set) var googleVoicesAvailable: Bool = true
+    /// 「AIボイス」(OpenAI の声の名前)で「話し方」の指示が効くか(/v1/me の speechInstructions。わかるまでは true)。
+    /// サーバーが Google の声で代わりに読むとき(OpenAI の読み上げの終了に備えた切り替え)は false
+    private(set) var voiceStyleAvailable: Bool = true
     var lastError: String?
 
     /// クラウド AI をどちらで使うか
@@ -360,6 +363,7 @@ final class AccountService {
             dailyAvailable = (json["dailyAvailable"] as? Bool) ?? false
             if let serverPrices = json["prices"] as? [String: Int] { prices = serverPrices }
             if let flag = json["googleTTS"] as? Bool { googleVoicesAvailable = flag }
+            if let flag = json["speechInstructions"] as? Bool { voiceStyleAvailable = flag }
             applyAdState(json)
         } catch {
             lastError = error.localizedDescription
@@ -732,7 +736,7 @@ extension CloudAIGateway {
         }
         let alert = UIAlertController(
             title: String(localized: "クラウド AI に送ります"),
-            message: String(localized: "音声と文章を米国の OpenAI に送ります(Google の声を選んだときは、文章を Google にも送ります)。開発者のサーバーには保存しません。OpenAI は送った内容を不正利用の確認のため最大 30 日保管することがありますが、AI の学習には使いません。"),
+            message: String(localized: "音声と文章を外部の AI に送ります。文字起こしの音声は OpenAI(米国)か Cloudflare に、文章は OpenAI に、読み上げの文章は Google にも送ります。開発者のサーバーには保存しません。OpenAI は送った内容を不正利用の確認のため最大 30 日保管することがありますが、AI の学習には使いません。"),
             preferredStyle: .alert
         )
         alert.addAction(UIAlertAction(title: String(localized: "プライバシーポリシー"), style: .default) { _ in

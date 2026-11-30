@@ -174,13 +174,15 @@ enum DubbingRenderer {
             return (cached, await audioDuration(of: cached))
         }
         var rate = fittedRate(text: text, language: language, slot: line.slot)
-        var url = try await TextToSpeech.render(choice: choice, text: text, rate: rate, pitch: 1, instructions: nil)
+        var url = try await TextToSpeech.render(choice: choice, text: text, rate: rate, pitch: 1, instructions: nil,
+                                                      cloudLanguage: language.languageCode)
         var duration = await audioDuration(of: url)
         // 作り直すときの上限は、最初に使える上限(0.5 × 1.35)と同じにする(前は 0.62 で、それ以上なら作り直さなかった)
         if !choice.isCloud, !line.isLast, duration > line.slot + 0.25, rate < 0.675 {
             try Task.checkCancellation()
             rate = min(0.675, rate * Float(duration / max(line.slot, 0.4)))
-            let retry = try await TextToSpeech.render(choice: choice, text: text, rate: rate, pitch: 1, instructions: nil)
+            let retry = try await TextToSpeech.render(choice: choice, text: text, rate: rate, pitch: 1, instructions: nil,
+                                                      cloudLanguage: language.languageCode)
             try? FileManager.default.removeItem(at: url)
             url = retry
             duration = await audioDuration(of: url)

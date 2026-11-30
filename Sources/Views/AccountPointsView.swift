@@ -149,7 +149,7 @@ struct AccountPointsView: View {
             .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 12, trailing: 16))
         } footer: {
             VStack(alignment: .leading, spacing: 6) {
-                Text("名前やメールアドレスは受け取りません。クラウド AI を使うとき、音声と文章は米国の OpenAI に送られます(Google の声を選んだときは、文章を Google にも送ります)。")
+                Text("名前やメールアドレスは受け取りません。クラウド AI を使うとき、音声は OpenAI(米国)か Cloudflare に、文章は OpenAI に送られます(読み上げの文章は Google にも送ります)。")
                 Link("プライバシーポリシー", destination: CloudAIGateway.privacyPolicyURL)
             }
         }

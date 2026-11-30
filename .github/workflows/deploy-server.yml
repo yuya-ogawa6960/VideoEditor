@@ -126,9 +126,27 @@ jobs:
             ! grep -q r2_buckets wrangler.toml
           fi
 
+      # 失敗したら同じ内容でもう 1 回試す(通信の不調など)。2 回続けて失敗したら、[ai](Cloudflare の文字起こし。Workers AI)が
+      # 原因かもしれないので(トークンに権限が無いなど)、wrangler.toml から [ai] を外してデプロイする
+      # (文字起こしは今までどおり OpenAI のまま。ほかは新しい版になる)。
+      # 外すのは OpenAI の文字起こしの終了日(2027-02-26)より前だけ。その後は Cloudflare の文字起こしが要るので、失敗のままにして気づけるようにする
       - name: Deploy
         if: steps.check.outputs.ready == 'true'
-        run: npx wrangler deploy 2>&1 | tee deploy.log
+        run: |
+          set -o pipefail
+          deploy() { npx wrangler deploy 2>&1 | tee deploy.log; }
+          if ! deploy; then
+            echo "1 回目のデプロイに失敗したので、もう一度試します"
+            if ! deploy; then
+              if grep -q '^\[ai\]' wrangler.toml && [ "$(date -u +%Y%m%d)" -lt 20270226 ]; then
+                echo "::warning::AI の設定つきでデプロイできなかったので、Cloudflare の文字起こしなしでデプロイします(文字起こしは OpenAI のまま)"
+                sed -i '/^\[ai\]$/,/^binding = "AI"$/d' wrangler.toml
+                deploy
+              else
+                exit 1
+              fi
+            fi
+          fi
 
       - name: Set secrets
         if: steps.check.outputs.ready == 'true'

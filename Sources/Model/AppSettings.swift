@@ -48,7 +48,7 @@ enum TranscriptionEngine: String, CaseIterable, Identifiable {
         case .cloud:
             // ポイントで使っているときはポイント、そうでなければ自分のキーの料金を出す
             if AccountService.shared.usesPoints {
-                return String(localized: "OpenAI の音声認識(速度優先: whisper-1 / 精度優先: gpt-4o-transcribe 系)をクラウドで実行します。高精度で端末の負荷も小さい反面、音声がサーバーを通して OpenAI に送られ、1分 \(PointPriceText.transcribePerMinute)pt を使います。")
+                return String(localized: "クラウドの音声認識(速度優先 / 精度優先)を使います。高精度で端末の負荷も小さい反面、音声がサーバーを通して OpenAI か Cloudflare に送られ、1分 \(PointPriceText.transcribePerMinute)pt を使います。")
             }
             return String(localized: "OpenAI の音声認識(速度優先: whisper-1 / 精度優先: gpt-4o-transcribe 系)をクラウドで実行します。高精度で端末の負荷も小さい反面、音声を OpenAI のサーバーへ送信し、API 利用料(目安 約0.9円/分)がかかります。")
         }
