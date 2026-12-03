@@ -194,6 +194,50 @@ jobs:
           retention-days: 90
           if-no-files-found: warn
 
+      # 中のフレームワークに arm64e が入っていたら取り除く(arm64 だけにする)。
+      # Meta の SDK 18.1.0〜19.0.1 は arm64 と arm64e の 2 つ入りで配られ、App Store から入れた iOS 17・18 では
+      # 起動の途中で読み込めずに落ちる(facebook-ios-sdk #3997。TestFlight では起きないので気づけない)。
+      # アプリ本体は arm64 だけなので、arm64e は使われない。署名は次の手順でし直す
+      - name: Strip arm64e from embedded frameworks
+        if: steps.check.outputs.ready == 'true'
+        run: |
+          APP=$(find build/VideoEditor.xcarchive/Products/Applications -maxdepth 1 -name "*.app" | head -n 1)
+          test -n "$APP"
+          [ -d "$APP/Frameworks" ] || exit 0
+          for FW in "$APP"/Frameworks/*.framework; do
+            [ -d "$FW" ] || continue
+            NAME=$(/usr/libexec/PlistBuddy -c "Print :CFBundleExecutable" "$FW/Info.plist" 2>/dev/null || basename "$FW" .framework)
+            BIN="$FW/$NAME"
+            [ -f "$BIN" ] || continue
+            ARCHS=$(lipo -archs "$BIN")
+            echo "$(basename "$FW"): $ARCHS"
+            case " $ARCHS " in
+              *" arm64e "*)
+                case " $ARCHS " in
+                  *" arm64 "*)
+                    lipo -remove arm64e "$BIN" -output "$BIN.thin"
+                    mv "$BIN.thin" "$BIN"
+                    echo "  -> $(lipo -archs "$BIN")"
+                    ;;
+                  *)
+                    echo "::error::$(basename "$FW") に arm64 が入っていません($ARCHS)"
+                    exit 1
+                    ;;
+                esac
+                ;;
+            esac
+          done
+          # 取り除けたかを確かめる(残っていたら、ここで止めて TestFlight に送らない)
+          for FW in "$APP"/Frameworks/*.framework; do
+            [ -d "$FW" ] || continue
+            NAME=$(/usr/libexec/PlistBuddy -c "Print :CFBundleExecutable" "$FW/Info.plist" 2>/dev/null || basename "$FW" .framework)
+            [ -f "$FW/$NAME" ] || continue
+            if lipo -archs "$FW/$NAME" | grep -qw arm64e; then
+              echo "::error::$(basename "$FW") に arm64e が残っています"
+              exit 1
+            fi
+          done
+
       - name: Embed entitlements (Sign in with Apple)
         if: steps.check.outputs.ready == 'true'
         run: |
