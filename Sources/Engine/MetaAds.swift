@@ -14,9 +14,12 @@ import FacebookCore
 //   - GDPR の対象地域(UMP が保存する IABTCF_gdprApplies が 1。ヨーロッパ・イギリスなど)では始めず、購入も送らない
 //     (Meta 向けの同意を取っていないため)
 //   - 広告識別子は、追跡の許可(ATT)があるときだけ SDK が使う(iOS 17 以降は SDK が ATT を直接読む)
-//   - Info.plist の自動ログの false は、SDK 18 では Meta のダッシュボードの設定に負ける。自動ログを止めるには、
-//     オーナーがダッシュボードで「アプリイベントの自動ログ」と「アプリ内購入の自動ログ」の 2 つをオフにする必要がある。
-//     オンのままだと、SDK が更新や復元を含む購入も自動で送る。実際の値はサポート用の情報(AdsManager.diagnosticSummary)で見られる
+//   - SDK は 19(project.yml)。Info.plist の自動ログの false は、SDK 19 からダッシュボードの設定より優先される
+//     (18 ではダッシュボードが勝ち、更新や復元を含む購入まで自動で送っていた)。19 で増えた画面の名前・AppLink の URL・
+//     画面の部品の並びの自動送信も、Info.plist(FBSDKAutoLogMetaDataEnabled・FBSDKAutoLogProductImprovementEnabled)で止めている。
+//     実際の値はサポート用の情報(AdsManager.diagnosticSummary)で見られる
+//   - 18.1.0〜19.0.1 の配布物に入っている arm64e は、App Store から入れた iOS 17・18 で起動を止めるので、
+//     ビルド(testflight.yml)で取り除いている
 // =====================================================================
 enum MetaAds {
     private static let loggedKey = "metaAds.loggedPurchases"

@@ -133,7 +133,7 @@ final class AdsManager: NSObject {
             String(localized: "バナー広告: ") + (BannerAds.isAvailable ? BannerAds.lastStatus : String(localized: "本番用の広告ユニットなし")),
         ]
         #if canImport(FacebookCore)
-        // Meta の自動ログの実際の値(SDK 18 では Meta のダッシュボードの設定が Info.plist より優先される)
+        // Meta の自動ログの実際の値(SDK 19 では Info.plist の false が優先されるので、ふつうは「いいえ」)
         let metaAutoLog = MetaAds.autoLogEnabled.map { $0 ? yes : no } ?? String(localized: "未完了")
         lines.append(String(localized: "Meta の自動ログ: ") + metaAutoLog)
         #endif

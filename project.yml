@@ -14,7 +14,7 @@ settings:
   base:
     SWIFT_VERSION: "5.0"
     # アプリと共有用の拡張機能で同じ番号にする(App Store の決まり)。上げるときはここだけ
-    MARKETING_VERSION: "1.12.115"
+    MARKETING_VERSION: "1.12.118"
     CURRENT_PROJECT_VERSION: "1"
     CODE_SIGN_STYLE: Manual
     CODE_SIGN_IDENTITY: ""
@@ -43,9 +43,14 @@ packages:
     url: https://github.com/tiktok/tiktok-opensdk-ios
     from: 2.5.0
   # Instagram 広告の効果測定(Sources/Engine/MetaAds.swift)
+  # - 19.0.1 から置き場が github.com/meta/facebook-ios-sdk に移った(古い URL も転送されるが、新しいほうを使う)
+  # - Meta のイベントマネージャが「iOS 14.5 以降に広告を出すには最新の SDK に」と求めている(2026-12-02 に確認)
+  # - 18.1.0〜19.0.1 の配布物は arm64 と arm64e が入った 2 つ入りで、App Store から入れた iOS 17・18 では
+  #   起動の途中で読み込めずに落ちる(GitHub の facebook-ios-sdk #3997)。testflight.yml の
+  #   「Strip arm64e from embedded frameworks」で arm64e を取り除いてから署名する。Meta が直した版を出したら、その手順は外してよい
   MetaSDK:
-    url: https://github.com/facebook/facebook-ios-sdk
-    from: 18.0.0
+    url: https://github.com/meta/facebook-ios-sdk
+    from: 19.0.1
 
 targets:
   VideoEditor:
@@ -110,9 +115,13 @@ targets:
         FacebookClientToken: "$(META_CLIENT_TOKEN)"
         FacebookDisplayName: Video Mania
         # 送るのは起動(初回はインストールの通知)・前回の利用時間・初めての購入(MetaAds.swift)。
-        # SDK 18 では、この false より Meta のダッシュボードの設定が優先される。自動ログを止めるには、
-        # オーナーがダッシュボードの「アプリイベントの自動ログ」と「アプリ内購入の自動ログ」の 2 つをオフにする
+        # SDK 19 からは、この false がダッシュボードの「アプリイベントの自動ログ」より優先される(18 ではダッシュボードが勝っていた)
         FacebookAutoLogAppEventsEnabled: false
+        # SDK 19 で増えた自動の送信を止める(プライバシーポリシーと App Store の表示は、上の 3 つだけを前提にしている)
+        # - 画面の名前と AppLink の URL をイベントに付ける(2026-10-31 から。ダッシュボードの「アプリイベントの詳細を自動で含める」)
+        FBSDKAutoLogMetaDataEnabled: false
+        # - 画面の部品の並びなどを抜き取りで送る(ダッシュボードの「アプリの情報を自動で送る」)
+        FBSDKAutoLogProductImprovementEnabled: false
         # <<< meta-sdk
         # >>> tiktok-url-scheme(TIKTOK_CLIENT_KEY が空のとき、CI はこの印のあいだを消す。空の URL スキームを入れないように)
         CFBundleURLTypes:
