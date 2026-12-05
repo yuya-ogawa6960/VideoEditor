@@ -68,6 +68,9 @@ struct BGMLibrarySection: View {
     @Bindable var project: EditorProject
     /// 試聴の再生(画面全体で持つ。Section の onDisappear は行ごとに働き、スクロールで行が見えなくなるたびに試聴が止まっていた)
     let player: BGMPreviewPlayer
+    /// 「使う」で選んだ曲(プロジェクト用にコピーしたファイルと曲名)の受け取り先。
+    /// nil なら、そのまま BGM にする(渡すと、入れ替えるか・もう 1 曲として足すかを呼び出し側で聞ける)
+    var onPick: ((URL, String) -> Void)? = nil
 
     @State private var store = BGMTrackStore.shared
     @State private var mood: BGMMood? = nil
@@ -292,6 +295,10 @@ struct BGMLibrarySection: View {
         player.stop()
         do {
             let localURL = try store.copyForProject(track)
+            if let onPick {
+                onPick(localURL, track.name)
+                return
+            }
             project.audio.bgmURL = localURL
             project.audio.bgmName = track.name
             project.audio.bgmSourceStart = 0

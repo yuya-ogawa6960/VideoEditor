@@ -107679,6 +107679,182 @@
           }
         }
       }
+    },
+    "もう 1 曲として追加(再生位置から)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add as another song (from the playhead)"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Agregar como otra canción (desde el cabezal)"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Adicionar como outra música (a partir da posição de reprodução)"
+          }
+        }
+      }
+    },
+    "今の BGM と入れ替える": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Replace the current music"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reemplazar la música actual"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Substituir a música atual"
+          }
+        }
+      }
+    },
+    "この曲をどうしますか?": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "What do you want to do with this song?"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "¿Qué quieres hacer con esta canción?"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O que você quer fazer com esta música?"
+          }
+        }
+      }
+    },
+    "別の曲を選ぶ(入れ替え・追加)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose another song (replace or add)"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Elegir otra canción (reemplazar o agregar)"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Escolher outra música (substituir ou adicionar)"
+          }
+        }
+      }
+    },
+    "2 曲目を入れるときは、もう一度曲を選んで「もう 1 曲として追加」を押します": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "To add a second song, choose a song again and tap “Add as another song”"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Para agregar una segunda canción, elige otra canción y toca «Agregar como otra canción»"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Para adicionar uma segunda música, escolha outra música e toque em “Adicionar como outra música”"
+          }
+        }
+      }
+    },
+    "追加した曲": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Added songs"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Canciones agregadas"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Músicas adicionadas"
+          }
+        }
+      }
+    },
+    "追加した曲は、タイムラインで動かしたり、端を引っぱって長さを変えたりできます。音量やフェードは、タイムラインで曲を選んで変えます": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Move added songs on the timeline or drag their edges to change the length. To change volume or fades, select the song on the timeline"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mueve las canciones agregadas en la línea de tiempo o arrastra sus bordes para cambiar la duración. Para cambiar el volumen o los fundidos, selecciona la canción en la línea de tiempo"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mova as músicas adicionadas na linha do tempo ou arraste as bordas para mudar a duração. Para mudar o volume ou os fades, selecione a música na linha do tempo"
+          }
+        }
+      }
+    },
+    "%@ から「%@」を追加しました": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Added “%2$@” from %1$@"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se agregó «%2$@» desde %1$@"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%2$@” adicionada a partir de %1$@"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

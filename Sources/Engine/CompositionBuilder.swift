@@ -1496,7 +1496,7 @@ enum CompositionBuilder {
             // 映像から分けた音声は元のクリップの音と同じ扱い(BGM を下げない)。
             // 効果音も話し声ではないので数えない(前は効果音のたびに BGM が沈んでいた)
             let isSoundEffect = clip.soundRecipeID != nil || SoundEffectLibrary.isGenerated(clip.url)
-            if clip.track == nil && !isSoundEffect {
+            if clip.track == nil && !isSoundEffect && !clip.isMusic {
                 ranges.append((start: at.seconds, end: (at + aDuration).seconds))
             }
         }

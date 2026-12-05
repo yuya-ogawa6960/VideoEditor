@@ -2748,7 +2748,10 @@ struct ContentView: View {
         case .bgm: return String(localized: "BGMの編集")
         case .overlay: return String(localized: "オーバーレイの編集")
         case .narration(let id):
-            return project.narration.first(where: { $0.id == id })?.track != nil
+            let item = project.narration.first(where: { $0.id == id })
+            // 追加の曲(2 曲目以降の BGM)は BGM として見せる
+            if item?.isMusic == true { return String(localized: "BGMの編集") }
+            return item?.track != nil
                 ? String(localized: "音声の編集") : String(localized: "ナレーションの編集")
         case .text(let id):
             return project.textClips.first(where: { $0.id == id })?.isMosaic == true ? String(localized: "モザイクの編集") : String(localized: "テキストの編集")
@@ -4601,7 +4604,7 @@ struct ContentView: View {
             SubtitleEditorView(project: project, player: player, focusClipID: selection?.clipID,
                                initialSection: subtitleSheetSection)
         case .audio:
-            AudioSettingsView(project: project)
+            AudioSettingsView(project: project, playhead: player.currentTime)
         case .export:
             // 編集画面のプレーヤーを渡す(「比較」から「この位置で編集画面に戻る」で同じ位置に戻れるように)
             ExportView(project: project, player: player, projectID: projectID)

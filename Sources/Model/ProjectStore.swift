@@ -2300,6 +2300,8 @@ private struct StoredNarration: Codable {
     var soundRecipeID: String?
     /// リンクを解除した音声の段(1 = A1 …。省略可能。nil = ナレーション)
     var track: Int?
+    /// 追加の曲(2 曲目以降の BGM。省略可能。後から追加)
+    var music: Bool?
 
     init(_ n: NarrationClip) {
         id = n.id
@@ -2316,6 +2318,7 @@ private struct StoredNarration: Codable {
         fadeOut = n.fadeOut > 0 ? n.fadeOut : nil
         soundRecipeID = n.soundRecipeID
         track = n.track
+        music = n.isMusic ? true : nil
     }
 
     /// 音声ファイルが消えていれば nil(内蔵の効果音は Caches から消えていても作り直す)
@@ -2334,6 +2337,7 @@ private struct StoredNarration: Codable {
         n.soundRecipeID = soundRecipeID
         // 壊れた値(0 以下)はナレーションに戻す(どの段にも出ず選べなくなるのを防ぐ)
         n.track = track.flatMap { $0 >= 1 ? $0 : nil }
+        n.isMusic = music ?? false
         return n
     }
 }

@@ -3,10 +3,23 @@ import Observation
 import UniformTypeIdentifiers
 import AVFoundation
 
+/// 「BGM・音量」で選んだ曲(BGM がもうあるときに、入れ替えるか・もう 1 曲として足すかを聞く間だけ持つ)
+struct PickedSong: Identifiable {
+    let id = UUID()
+    let url: URL
+    let name: String
+}
+
 struct AudioSettingsView: View {
     @Bindable var project: EditorProject
+    /// 画面を開いたときの再生位置(「もう 1 曲として追加」した曲をここから流す)
+    var playhead: Double = 0
 
     @Environment(\.dismiss) private var dismiss
+    /// 選んだ曲(BGM がもうあるとき。入れ替えるか・足すかを聞く)
+    @State private var pickedSong: PickedSong?
+    /// 「もう 1 曲として追加」したあとのお知らせ
+    @State private var addedNote: String?
 
     @State private var isImporterPresented = false
     @State private var isImporting = false
@@ -22,10 +35,26 @@ struct AudioSettingsView: View {
         NavigationStack {
             Form {
                 bgmSection
+                // 2 曲目以降(タイムラインに並ぶ。動かす・長さを変えるのはタイムラインで)
+                if !musicClips.isEmpty {
+                    extraSongsSection
+                }
                 // 音量は曲の一覧の上に置く(前は 183 曲の一覧の下で、長くスクロールしないと出てこなかった)
                 volumeSection
                 // アプリが作る曲(BGMLibrarySection.swift)
-                BGMLibrarySection(project: project, player: bgmPreview)
+                BGMLibrarySection(project: project, player: bgmPreview, onPick: { url, name in
+                    pick(url: url, name: name)
+                })
+            }
+            // BGM がもうあるときは、入れ替えるか・もう 1 曲として足すかを聞く
+            .confirmationDialog("この曲をどうしますか?",
+                                isPresented: Binding(get: { pickedSong != nil },
+                                                     set: { if !$0 { pickedSong = nil } }),
+                                titleVisibility: .visible,
+                                presenting: pickedSong) { song in
+                Button("もう 1 曲として追加(再生位置から)") { addAsExtraSong(song) }
+                Button("今の BGM と入れ替える") { useAsBGM(song) }
+                Button("キャンセル", role: .cancel) { discard(song) }
             }
             // 曲の一覧の読み込みと試聴の停止は、行ごとではなく画面全体で(BGMLibrarySection.swift)
             .task { await BGMTrackStore.shared.loadCatalog() }
@@ -75,7 +104,7 @@ struct AudioSettingsView: View {
                 Button {
                     isImporterPresented = true
                 } label: {
-                    Label("別の曲に変更", systemImage: "arrow.triangle.2.circlepath")
+                    Label("別の曲を選ぶ(入れ替え・追加)", systemImage: "plus.circle")
                 }
                 .disabled(isImporting)
             } else {
@@ -107,6 +136,12 @@ struct AudioSettingsView: View {
                 }
             }
 
+            if let addedNote {
+                Label(addedNote, systemImage: "checkmark.circle.fill")
+                    .font(.callout)
+                    .foregroundStyle(.green)
+            }
+
             if project.audio.bgmURL != nil {
                 // 曲のどこから使うか(長いクラシックの有名な部分から始めるなど。0 = 頭から)
                 if bgmDuration > 3 {
@@ -132,9 +167,99 @@ struct AudioSettingsView: View {
             VStack(alignment: .leading, spacing: 4) {
                 if project.audio.bgmURL != nil {
                     Text("動画の一部だけに流すときは、タイムラインで BGM を選んで「ここから流す」「ここで止める」を押します")
+                    Text("2 曲目を入れるときは、もう一度曲を選んで「もう 1 曲として追加」を押します")
                 }
                 Text("Apple Music の曲は使えません")
             }
+        }
+    }
+
+    // MARK: 2 曲目以降
+
+    /// 追加の曲(始まりの早い順)
+    private var musicClips: [NarrationClip] {
+        project.narration.filter { $0.isMusic }.sorted { $0.start < $1.start }
+    }
+
+    private var extraSongsSection: some View {
+        Section {
+            ForEach(musicClips) { clip in
+                HStack(spacing: 10) {
+                    Image(systemName: "music.note")
+                        .foregroundStyle(Color.accentColor)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(BGMTrack.displayName(forStoredName: clip.name))
+                            .lineLimit(2)
+                        Text(verbatim: "\(Self.timeText(clip.start)) – \(Self.timeText(clip.end))")
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Button(role: .destructive) {
+                        project.removeNarration(id: clip.id)
+                        addedNote = nil
+                    } label: {
+                        Text("削除")
+                    }
+                    .buttonStyle(.borderless)
+                }
+            }
+        } header: {
+            Text("追加した曲")
+        } footer: {
+            Text("追加した曲は、タイムラインで動かしたり、端を引っぱって長さを変えたりできます。音量やフェードは、タイムラインで曲を選んで変えます")
+        }
+    }
+
+    /// 曲を選んだ: BGM がまだ無ければそのまま BGM に、あれば入れ替えるか・足すかを聞く
+    private func pick(url: URL, name: String) {
+        addedNote = nil
+        let song = PickedSong(url: url, name: name)
+        if project.audio.bgmURL == nil {
+            useAsBGM(song)
+        } else {
+            pickedSong = song
+        }
+    }
+
+    private func useAsBGM(_ song: PickedSong) {
+        pickedSong = nil
+        project.audio.bgmURL = song.url
+        project.audio.bgmName = song.name
+        project.audio.bgmSourceStart = 0
+    }
+
+    /// 選ぶのをやめた: コピーしたファイルを消す
+    private func discard(_ song: PickedSong) {
+        pickedSong = nil
+        try? FileManager.default.removeItem(at: song.url)
+    }
+
+    /// 選んだ曲を、再生位置から「追加の曲」としてタイムラインに置く(動画の終わりまで。曲のほうが短ければ曲の長さ)
+    private func addAsExtraSong(_ song: PickedSong) {
+        pickedSong = nil
+        Task { @MainActor in
+            let loaded = try? await AVURLAsset(url: song.url).load(.duration)
+            let seconds = loaded.map { CMTimeGetSeconds($0) } ?? 0
+            guard seconds.isFinite, seconds > 0.2 else {
+                try? FileManager.default.removeItem(at: song.url)
+                errorMessage = String(localized: "この形式の音声は BGM に使えません。MP3・M4A・WAV などの曲を選んでください。")
+                return
+            }
+            let total = TimelineView.timelineDuration(for: project.snapshot())
+            // 再生位置が動画の終わりにあるときは、少し手前から(長さ 0 の曲にしない)
+            let start = max(0, min(playhead, total - 1))
+            let duration = min(seconds, max(total - start, 1))
+            var clip = NarrationClip(url: song.url, name: song.name, start: start, duration: duration)
+            clip.isMusic = true
+            clip.volume = min(max(project.audio.bgmVolume, 0), 1)
+            // 曲の始まりと終わりは、ぶつ切りにならないように少しフェードする(長さの 1/4 まで)
+            let fade = min(1.0, duration / 4)
+            clip.fadeIn = fade
+            clip.fadeOut = fade
+            project.narration.append(clip)
+            project.sortNarration()
+            addedNote = String(localized: "\(Self.timeText(start)) から「\(BGMTrack.displayName(forStoredName: song.name))」を追加しました")
         }
     }
 
@@ -253,9 +378,7 @@ struct AudioSettingsView: View {
                     let usable = await AudioFileCheck.isUsableAudio(localURL)
                     isImporting = false
                     if usable {
-                        project.audio.bgmURL = localURL
-                        project.audio.bgmName = name
-                        project.audio.bgmSourceStart = 0
+                        pick(url: localURL, name: name)
                     } else {
                         try? FileManager.default.removeItem(at: localURL)
                         errorMessage = String(localized: "この形式の音声は BGM に使えません。MP3・M4A・WAV などの曲を選んでください。")
