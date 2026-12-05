@@ -107503,6 +107503,182 @@
           }
         }
       }
+    },
+    "コピーした画像を貼り付け": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Paste copied image"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pegar imagen copiada"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Colar imagem copiada"
+          }
+        }
+      }
+    },
+    "コピーした画像": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copied image"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Imagen copiada"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Imagem copiada"
+          }
+        }
+      }
+    },
+    "画像を貼り付けられませんでした": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn't paste the image"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo pegar la imagen"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível colar a imagem"
+          }
+        }
+      }
+    },
+    "コピーした画像がありません。写真や Safari で画像をコピーしてから押してください": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No copied image. Copy an image in Photos or Safari first, then tap again"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No hay ninguna imagen copiada. Copia una imagen en Fotos o Safari y vuelve a tocar"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nenhuma imagem copiada. Copie uma imagem no Fotos ou no Safari e toque de novo"
+          }
+        }
+      }
+    },
+    "プレビューをドラッグで移動、2 本指で拡大・回転。再生位置にキーフレームが入ります": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Drag the preview to move, use two fingers to zoom and rotate. A keyframe is added at the playhead"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Arrastra la vista previa para mover y usa dos dedos para ampliar y girar. Se agrega un fotograma clave en el cabezal"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Arraste a prévia para mover e use dois dedos para ampliar e girar. Um quadro-chave é adicionado na posição de reprodução"
+          }
+        }
+      }
+    },
+    "数値で直す": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Adjust with numbers"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ajustar con números"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ajustar com números"
+          }
+        }
+      }
+    },
+    "プレビューをドラッグで移動、2 本指で拡大・回転": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Drag the preview to move, use two fingers to zoom and rotate"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Arrastra la vista previa para mover y usa dos dedos para ampliar y girar"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Arraste a prévia para mover e use dois dedos para ampliar e girar"
+          }
+        }
+      }
+    },
+    "プレビューでマスクをドラッグで移動、2 本指で大きさ・回転": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Drag the mask on the preview to move it, use two fingers to resize and rotate"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Arrastra la máscara en la vista previa para moverla y usa dos dedos para cambiar el tamaño y girar"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Arraste a máscara na prévia para movê-la e use dois dedos para redimensionar e girar"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

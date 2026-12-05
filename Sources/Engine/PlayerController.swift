@@ -493,6 +493,14 @@ final class PlayerController {
         redrawPausedFrame()
     }
 
+    /// メインクリップのキーフレームを、プレビューを指で動かして決めている間(PreviewClipKeyframeGesture.swift):
+    /// 合成を作り直さずに、いまの映像へ入れる。止めているときはいまのコマを描き直す
+    func setLiveClipKeyframes(_ track: ClipKeyframeTrack, for clipID: UUID) {
+        guard let compositor = player.currentItem?.customVideoCompositor as? VideoCompositor else { return }
+        compositor.setLiveClipKeyframes(track, for: clipID)
+        redrawPausedFrame()
+    }
+
     /// オーバーレイのカラープリセットのパネルから(setLiveFilter と同じ)
     func setLiveOverlayFilter(_ filter: FilterSettings, for overlayID: UUID) {
         guard let compositor = player.currentItem?.customVideoCompositor as? VideoCompositor else { return }

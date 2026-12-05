@@ -5,6 +5,8 @@ import QuartzCore
 /// タイムラインの「+ 追加」から追加するものの種類
 enum TimelineAddKind {
     case media, text, subtitle, overlay, bgm, narration
+    /// コピーした画像を、再生位置にオーバーレイとして貼る
+    case pasteImage
     /// いちばんの見どころを先頭にコピーして差し込む(AI)
     case coldOpen
 }
@@ -500,6 +502,11 @@ struct TimelineView: View {
                 onAdd(.overlay)
             } label: {
                 Label("オーバーレイ", systemImage: "photo.on.rectangle")
+            }
+            Button {
+                onAdd(.pasteImage)
+            } label: {
+                Label("コピーした画像を貼り付け", systemImage: "doc.on.clipboard")
             }
             Button {
                 onAdd(.bgm)

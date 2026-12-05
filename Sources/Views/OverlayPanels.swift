@@ -231,6 +231,8 @@ struct EditorOverlayPlacementPanel: View {
                 OverlayPairSection(project: project, history: history, overlay: $overlay)
             }
 
+            EditorFingerHint(text: String(localized: "プレビューをドラッグで移動、2 本指で拡大・回転"))
+
             // プリセット
             VStack(alignment: .leading, spacing: 6) {
                 OverlaySectionTitle(title: String(localized: "よく使う配置"))
@@ -268,11 +270,13 @@ struct EditorOverlayPlacementPanel: View {
                 }
             }
 
-            // サイズ
-            EditorSliderRow(title: String(localized: "サイズ"),
-                            value: sizeBinding,
-                            range: 0.2...NormalizedRect.maxOverlaySide,
-                            display: overlayPercentText(overlay.frame.width))
+            // サイズ(プレビューの 2 本指で変えるので、数値は畳んでおく)
+            EditorNumbersDisclosure {
+                EditorSliderRow(title: String(localized: "サイズ"),
+                                value: sizeBinding,
+                                range: 0.2...NormalizedRect.maxOverlaySide,
+                                display: overlayPercentText(overlay.frame.width))
+            }
 
             // 収め方
             VStack(alignment: .leading, spacing: 6) {

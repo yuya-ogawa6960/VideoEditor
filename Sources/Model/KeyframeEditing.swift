@@ -23,18 +23,26 @@ enum KeyframeEditing {
     ///   キーごとに違う(アニメーションしている)なら時刻 time のキーだけに書く。
     /// start は time での補間値(ジェスチャーの始まりの値)。何度呼んでも同じ結果になるので、
     /// ジェスチャー中は毎回 startKeyframes から作り直して渡す。
+    /// perKey: キーフレームのパネルを開いている(動きを作っている)ときは true。変わった値はすべて時刻 time のキーへ書き
+    /// (大きさ・角度も全キーにかけない。2 本指で大きさを変えると、その時刻だけ大きくなる)、キーが無ければ最初のキーを作る
     static func applying(_ value: KeyframeInterpolator.Value,
                          from start: KeyframeInterpolator.Value,
                          at time: Double,
-                         to startKeyframes: [Keyframe]) -> [Keyframe] {
+                         to startKeyframes: [Keyframe],
+                         perKey: Bool = false) -> [Keyframe] {
         var keyframes = startKeyframes.sorted { $0.time < $1.time }
-        guard !keyframes.isEmpty else { return keyframes }
+        guard !keyframes.isEmpty || perKey else { return keyframes }
 
         let centerChanged = abs(value.center.x - start.center.x) > 1e-9 || abs(value.center.y - start.center.y) > 1e-9
         let scaleRatio = value.scale / max(start.scale, 0.001)
         let scaleChanged = abs(scaleRatio - 1) > 1e-9
         let rotationDelta = value.rotation - start.rotation
         let rotationChanged = abs(rotationDelta) > 1e-9
+
+        if perKey {
+            guard centerChanged || scaleChanged || rotationChanged else { return keyframes }
+            return replacingKey(at: time, with: value, in: keyframes)
+        }
 
         // 大きさ・角度が全キーで同じなら、差分を全キーへ
         let uniformScale = isUniform(keyframes.map { $0.scale })
@@ -54,6 +62,13 @@ enum KeyframeEditing {
         // 全キーにかけただけなら、キーは増やさない(イージングの形を変えない)
         let needsKey = centerChanged || (scaleChanged && !uniformScale) || (rotationChanged && !uniformRotation)
         guard needsKey else { return keyframes }
+        return replacingKey(at: time, with: value, in: keyframes)
+    }
+
+    /// 時刻 time のキーとして value を書く。近く(sameTimeTolerance 以内)にあれば id・イージングを引き継いで置き換え、無ければ追加
+    private static func replacingKey(at time: Double, with value: KeyframeInterpolator.Value,
+                                     in startKeyframes: [Keyframe]) -> [Keyframe] {
+        var keyframes = startKeyframes
         var key = Keyframe(time: time,
                            center: value.center,
                            scale: value.scale,

@@ -1328,7 +1328,8 @@ struct ContentView: View {
                                           player: player,
                                           onSelect: { newSelection in handlePreviewSelect(newSelection) },
                                           onEditSelected: { tapped in handlePreviewEdit(tapped) },
-                                          onDeleteSelected: previewDeleteAction)
+                                          onDeleteSelected: previewDeleteAction,
+                                          keyframeMode: previewKeyframeMode)
                 }
             }
             // 色・ルック系のパネルを開いている間だけ、長押しで元の色を見る(LookComparePreview.swift)
@@ -1602,14 +1603,32 @@ struct ContentView: View {
         return id
     }
 
+    /// テキスト・オーバーレイのキーフレームのパネルを開いている(プレビューで動かすと再生位置のキーに書く)
+    private var previewKeyframeMode: Bool {
+        switch activePanel {
+        case .textKeyframes?, .overlayKeyframes?: return true
+        default: return false
+        }
+    }
+
+    /// メインクリップのキーフレームのパネルを開いている間、プレビューのドラッグ・ピンチ・回転で動かすクリップ
+    private var keyframeGestureClipID: UUID? {
+        guard !isDrawingNew, case .clipKeyframes(let id)? = activePanel,
+              project.clips.contains(where: { $0.id == id }) else { return nil }
+        return id
+    }
+
     /// プレビュー(ほかのアプリから落とした動画・写真を、再生位置からオーバーレイとして重ねる受け口つき)。
-    /// 置き場所いっぱいに広げ、クリップを選んでいれば上下・左右の黒帯でもドラッグ・ピンチで映す範囲を変えられる
+    /// 置き場所いっぱいに広げ、クリップを選んでいれば上下・左右の黒帯でもドラッグ・ピンチで映す範囲を変えられる。
+    /// キーフレームのパネルを開いている間は、ドラッグ・ピンチ・回転で再生位置のキーを決める
     private var previewBlock: some View {
         previewArea
             .background(Color.black)
             .clipFraming(project: project, history: history, player: player,
                          clipID: framingClipID,
                          showsSourceAlways: framingClipID.map { activePanel == .geometry($0) } ?? false)
+            .clipKeyframeGestures(project: project, history: history, player: player,
+                                  clipID: keyframeGestureClipID)
             .onDrop(of: MediaDrop.types, isTargeted: $previewDropTargeted) { providers in
                 handleOverlayDrop(providers)
             }
@@ -1731,6 +1750,9 @@ struct ContentView: View {
     private func mediaKindActions(_ question: MediaKindQuestion) -> some View {
         Button("動画を選ぶ") { answerMediaKind(question, .videos) }
         Button(choosePhotosTitle) { answerMediaKind(question, .photos) }
+        if question.overlay {
+            Button("コピーした画像を貼り付け") { pasteImageAsOverlay() }
+        }
         Button("キャンセル", role: .cancel) {}
     }
 
@@ -1905,6 +1927,8 @@ struct ContentView: View {
             activeSheet = .subtitles
         case .overlay:
             requestOverlayAdd()
+        case .pasteImage:
+            pasteImageAsOverlay()
         case .bgm:
             player.pause()
             activePanel = nil
@@ -2841,6 +2865,9 @@ struct ContentView: View {
             },
             EditorToolMenuEntry(choosePhotosTitle, systemImage: "photo") {
                 requestOverlayAdd(.photos)
+            },
+            EditorToolMenuEntry(String(localized: "コピーした画像を貼り付け"), systemImage: "doc.on.clipboard") {
+                pasteImageAsOverlay()
             },
         ]
         items.append(EditorToolItem(String(localized: "オーバーレイ"), systemImage: "photo.on.rectangle",
@@ -5311,6 +5338,69 @@ struct ContentView: View {
             project.placeOverlay(id: id, inLane: min(lane, others))
         }
         project.sortOverlays()
+    }
+
+    /// コピーした画像(写真アプリ・Safari・スクリーンショットなどでコピーしたもの)を、再生位置にオーバーレイとして重ねる。
+    /// 標準 4 秒(動く GIF は 1 周分)。置いたあとは写真を選んだときと同じく配置のパネルを開く(✕「キャンセル」で貼る前に戻せる)。
+    /// 読むときに iPhone が「ペーストを許可」を聞くことがある
+    private func pasteImageAsOverlay() {
+        guard !isImporting, !isLoadingPhotoMedia else {
+            showToast(Self.importingReason, style: .warning)
+            return
+        }
+        let board = UIPasteboard.general
+        // hasImages は中身を読まないので、ここでは許可を聞かれない
+        guard board.hasImages else {
+            EditorHaptics.warning()
+            showToast(String(localized: "コピーした画像がありません。写真や Safari で画像をコピーしてから押してください"), style: .warning)
+            return
+        }
+        guard let pasted = Self.pastedImageData(from: board) else {
+            EditorHaptics.warning()
+            showToast(String(localized: "画像を貼り付けられませんでした"), style: .warning)
+            return
+        }
+        let destination = MediaStore.uniqueDestination(forFileName: "pasted.\(pasted.fileExtension)")
+        do {
+            try pasted.data.write(to: destination, options: .atomic)
+            var overlay = try MediaStore.makeImageOverlay(from: destination)
+            overlay.name = String(localized: "コピーした画像")
+            overlay.duration = overlay.isAnimatedImage ? AnimatedImageCache.suggestedOverlayDuration(for: destination) : 4
+            player.pause()
+            overlay.start = max(0, player.currentTime)
+            let before = project.snapshot()
+            history.record(project)
+            project.overlays.append(overlay)
+            placeAddedOverlay(overlay.id)
+            trackMediaAdd(target: "overlay", source: "paste", count: 1)
+            selection = .overlay(overlay.id)
+            // 履歴は貼る前に記録済みなので openPanel は使わない
+            panelSnapshot = before
+            activePanel = .overlayPlacement(overlay.id)
+            EditorHaptics.success()
+        } catch {
+            try? FileManager.default.removeItem(at: destination)
+            EditorHaptics.warning()
+            showToast(String(localized: "画像を貼り付けられませんでした"), style: .warning)
+        }
+    }
+
+    /// クリップボードの画像を、なるべく元の形式のまま取り出す(動く GIF は GIF のまま)。
+    /// どの形式でも取れないときは、画像として受け取って PNG にする
+    private static func pastedImageData(from board: UIPasteboard) -> (data: Data, fileExtension: String)? {
+        let formats: [(type: UTType, fileExtension: String)] = [
+            (.gif, "gif"), (.png, "png"), (.heic, "heic"), (.jpeg, "jpg"),
+        ]
+        // contains は中身を読まない。読むのは見つかった形式の 1 回だけ
+        for format in formats where board.contains(pasteboardTypes: [format.type.identifier]) {
+            if let data = board.data(forPasteboardType: format.type.identifier), !data.isEmpty {
+                return (data, format.fileExtension)
+            }
+        }
+        if let image = board.image, let data = image.pngData(), !data.isEmpty {
+            return (data, "png")
+        }
+        return nil
     }
 
     /// 選択中のオーバーレイを複製して直後に置き、複製を選択する

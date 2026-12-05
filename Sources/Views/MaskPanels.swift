@@ -221,17 +221,9 @@ struct EditorMaskControls: View {
                         .foregroundStyle(.secondary)
                 }
 
+                EditorFingerHint(text: String(localized: "プレビューでマスクをドラッグで移動、2 本指で大きさ・回転"))
+
                 Group {
-                    if !isBand {
-                        EditorSliderRow(title: String(localized: "幅"),
-                                        value: widthBinding,
-                                        range: 0.05...2,
-                                        display: maskPanelPercent(mask.width))
-                    }
-                    EditorSliderRow(title: isBand ? String(localized: "帯の幅") : String(localized: "高さ"),
-                                    value: heightBinding,
-                                    range: 0.05...2,
-                                    display: maskPanelPercent(mask.height))
                     if !isBand {
                         HStack {
                             EditorChip(title: String(localized: "縦横を同じに"), isSelected: false) {
@@ -244,10 +236,6 @@ struct EditorMaskControls: View {
                                     value: featherBinding,
                                     range: 0...0.3,
                                     display: maskPanelPercent(mask.feather))
-                    EditorSliderRow(title: String(localized: "回転"),
-                                    value: rotationBinding,
-                                    range: -180...180,
-                                    display: String(format: "%.0f°", mask.rotation))
                     if mask.shape == .roundedRectangle {
                         EditorSliderRow(title: String(localized: "角丸"),
                                         value: cornerBinding,
@@ -256,7 +244,26 @@ struct EditorMaskControls: View {
                     }
                 }
 
-                Group {
+                Toggle("反転", isOn: invertedBinding)
+                    .font(.subheadline)
+                    .tint(.accentColor)
+
+                // 大きさ・角度・位置はプレビューを指で動かすので、数値は畳んでおく
+                EditorNumbersDisclosure {
+                    if !isBand {
+                        EditorSliderRow(title: String(localized: "幅"),
+                                        value: widthBinding,
+                                        range: 0.05...2,
+                                        display: maskPanelPercent(mask.width))
+                    }
+                    EditorSliderRow(title: isBand ? String(localized: "帯の幅") : String(localized: "高さ"),
+                                    value: heightBinding,
+                                    range: 0.05...2,
+                                    display: maskPanelPercent(mask.height))
+                    EditorSliderRow(title: String(localized: "回転"),
+                                    value: rotationBinding,
+                                    range: -180...180,
+                                    display: String(format: "%.0f°", mask.rotation))
                     EditorSliderRow(title: String(localized: "横位置"),
                                     value: centerXBinding,
                                     range: 0...1,
@@ -265,9 +272,6 @@ struct EditorMaskControls: View {
                                     value: centerYBinding,
                                     range: 0...1,
                                     display: maskPanelPercent(mask.center.y))
-                    Toggle("反転", isOn: invertedBinding)
-                        .font(.subheadline)
-                        .tint(.accentColor)
                 }
 
                 HStack {

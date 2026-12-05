@@ -140,6 +140,9 @@ struct PreviewGestureOverlay: View {
     var onEditSelected: ((EditorSelection) -> Void)? = nil
     /// 選択中のテキスト・ステッカーの枠の「×」を押したときに呼ぶ(その部品を消す)。nil なら「×」を出さない
     var onDeleteSelected: ((EditorSelection) -> Void)? = nil
+    /// テキスト・オーバーレイのキーフレームのパネルを開いている。指で動かした位置・大きさ・角度は再生位置のキーだけに書き、
+    /// キーが無ければ最初のキーを作る(KeyframeEditing.applying の perKey)
+    var keyframeMode: Bool = false
 
     @State private var session = PreviewGestureSession()
     /// 範囲選択中の四角(ビュー座標)
@@ -227,7 +230,8 @@ struct PreviewGestureOverlay: View {
          player: PlayerController? = nil,
          onSelect: ((EditorSelection?) -> Void)? = nil,
          onEditSelected: ((EditorSelection) -> Void)? = nil,
-         onDeleteSelected: ((EditorSelection) -> Void)? = nil) {
+         onDeleteSelected: ((EditorSelection) -> Void)? = nil,
+         keyframeMode: Bool = false) {
         self.project = project
         self.history = history
         self.selection = selection
@@ -237,6 +241,7 @@ struct PreviewGestureOverlay: View {
         self.onSelect = onSelect
         self.onEditSelected = onEditSelected
         self.onDeleteSelected = onDeleteSelected
+        self.keyframeMode = keyframeMode
     }
 
     var body: some View {
@@ -1855,14 +1860,16 @@ struct PreviewGestureOverlay: View {
 
     /// キーフレームのある部品なら、ジェスチャーを始めた再生位置のキーの時刻と補間値(無ければ nil)
     private func keyedStart(for clip: TextClip) -> PreviewKeyedStart? {
-        guard !clip.keyframes.isEmpty else { return nil }
+        guard !clip.keyframes.isEmpty || keyframeMode else { return nil }
         let time = keyTime(start: clip.start, duration: clip.duration)
-        let value = KeyframeInterpolator.value(at: time, keyframes: clip.keyframes, fallback: Self.baseValue(clip))
+        // キーが無いとき(キーフレームのパネルで最初のキーを作る)は、いま見えている位置(端に置いた文字は求めた位置)から
+        let value = KeyframeInterpolator.value(at: time, keyframes: clip.keyframes,
+                                               fallback: Self.baseValue(resolvingEdge(clip)))
         return PreviewKeyedStart(time: time, value: value, keyframes: clip.keyframes)
     }
 
     private func keyedStart(for overlay: OverlayClip) -> PreviewKeyedStart? {
-        guard !overlay.keyframes.isEmpty else { return nil }
+        guard !overlay.keyframes.isEmpty || keyframeMode else { return nil }
         let time = keyTime(start: overlay.start, duration: overlay.duration)
         let value = KeyframeInterpolator.value(at: time, keyframes: overlay.keyframes, fallback: Self.baseValue(overlay))
         return PreviewKeyedStart(time: time, value: value, keyframes: overlay.keyframes)
@@ -1871,7 +1878,7 @@ struct PreviewGestureOverlay: View {
     /// 別のジェスチャーが終わったあと、キーの時刻はそのままに補間値と列を今の状態に合わせ直す
     private func reseeded(_ keyed: PreviewKeyedStart?, keyframes: [Keyframe],
                           fallback: KeyframeInterpolator.Value) -> PreviewKeyedStart? {
-        guard let keyed, !keyframes.isEmpty else { return nil }
+        guard let keyed, !keyframes.isEmpty || keyframeMode else { return nil }
         let value = KeyframeInterpolator.value(at: keyed.time, keyframes: keyframes, fallback: fallback)
         return PreviewKeyedStart(time: keyed.time, value: value, keyframes: keyframes)
     }
@@ -1889,7 +1896,8 @@ struct PreviewGestureOverlay: View {
         if let keyed {
             let value = KeyframeInterpolator.Value(center: center, scale: scale, rotation: rotation,
                                                    opacity: keyed.value.opacity)
-            clip.keyframes = KeyframeEditing.applying(value, from: keyed.value, at: keyed.time, to: keyed.keyframes)
+            clip.keyframes = KeyframeEditing.applying(value, from: keyed.value, at: keyed.time, to: keyed.keyframes,
+                                                      perKey: keyframeMode)
         } else {
             clip.center = center
             clip.scale = scale
@@ -2150,7 +2158,8 @@ struct PreviewGestureOverlay: View {
     }
 
     private func endGesture(text clip: TextClip, cleanup: () -> Void) {
-        seedStart(text: clip, keyed: reseeded(session.keyed, keyframes: clip.keyframes, fallback: Self.baseValue(clip)))
+        seedStart(text: clip, keyed: reseeded(session.keyed, keyframes: clip.keyframes,
+                                              fallback: Self.baseValue(resolvingEdge(clip))))
         session.rebase()
         cleanup()
         if !session.anyActive {
@@ -2278,7 +2287,8 @@ struct PreviewGestureOverlay: View {
             let scale = min(max(session.startScale * Double(session.effectiveMagnify), 0.05), 6)
             let value = KeyframeInterpolator.Value(center: center, scale: scale, rotation: rotation,
                                                    opacity: keyed.value.opacity)
-            overlay.keyframes = KeyframeEditing.applying(value, from: keyed.value, at: keyed.time, to: keyed.keyframes)
+            overlay.keyframes = KeyframeEditing.applying(value, from: keyed.value, at: keyed.time, to: keyed.keyframes,
+                                                         perKey: keyframeMode)
         } else {
             // 「全体が見える」は枠を素材の縦横比に合わせる(前に置いた余白のある枠も、触ったときにそろう。見た目は変わらない)
             var f = session.startFrame

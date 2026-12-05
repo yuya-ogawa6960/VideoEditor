@@ -462,6 +462,9 @@ final class VideoCompositor: NSObject, AVVideoCompositing, @unchecked Sendable {
     /// プレビューのドラッグ・ピンチで動かしている途中の映す範囲(クリップごと。PreviewClipFraming.swift)。
     /// liveRetouchByClip と同じく、新しい合成に入れ替わると消える。lock で守る
     private var liveGeometryByClip: [UUID: ClipGeometry] = [:]
+    /// プレビューを指で動かして決めている途中のメインクリップのキーフレーム(PreviewClipKeyframeGesture.swift)。
+    /// liveGeometryByClip と同じく、新しい合成に入れ替わると消える。lock で守る
+    private var liveClipKeyframesByClip: [UUID: ClipKeyframeTrack] = [:]
     private var liveFilterByOverlay: [UUID: FilterSettings] = [:]
     private var liveLookIntensityValue: Double?
 
@@ -547,6 +550,19 @@ final class VideoCompositor: NSObject, AVVideoCompositing, @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         return liveGeometryByClip.isEmpty ? nil : liveGeometryByClip[clipID]
+    }
+
+    /// メインクリップのキーフレームをこの合成に直接入れる(nil で snapshot の値に戻す)
+    func setLiveClipKeyframes(_ track: ClipKeyframeTrack?, for clipID: UUID) {
+        lock.lock()
+        liveClipKeyframesByClip[clipID] = track
+        lock.unlock()
+    }
+
+    private func liveClipKeyframes(for clipID: UUID) -> ClipKeyframeTrack? {
+        lock.lock()
+        defer { lock.unlock() }
+        return liveClipKeyframesByClip.isEmpty ? nil : liveClipKeyframesByClip[clipID]
     }
 
     private func liveFilter(for clipID: UUID) -> FilterSettings? {
@@ -868,7 +884,7 @@ final class VideoCompositor: NSObject, AVVideoCompositing, @unchecked Sendable {
         }
 
         // キーフレーム(位置・大きさ・回転・不透明度。配置のあとにキャンバスの中心まわりで動かす。ClipKeyframeRenderer.swift)
-        if let keyTrack = layer.clipKeyframes {
+        if let keyTrack = liveClipKeyframes(for: layer.clipID) ?? layer.clipKeyframes {
             let keyValue = keyTrack.value(sourceTime: sourceTime, localTime: time - layer.start)
             placed = ClipKeyframeRenderer.apply(keyValue,
                                                 to: placed,

@@ -1581,3 +1581,41 @@ struct EditorBGMVolumePanel: View {
         .padding(.top, 6)
     }
 }
+
+// MARK: - 指で動かす案内と「数値で直す」(位置・大きさ・角度のパネル共通)
+
+/// プレビューを指で動かして決める、という案内(パネルの先頭に出す)。text は String(localized:) で渡す
+struct EditorFingerHint: View {
+    let text: String
+
+    var body: some View {
+        Label(text, systemImage: "hand.draw")
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// プレビューを指で動かして決められる値の数値スライダーを畳んでおく「数値で直す」。
+/// ふだんは閉じておき、開いたかどうかは覚えておく(数値で直したい人は開いたまま使える。全部のパネルで共通)
+struct EditorNumbersDisclosure<Content: View>: View {
+    @AppStorage("vm.placementNumbersOpen") private var isOpen = false
+    private let content: Content
+
+    init(@ViewBuilder content: () -> Content) {
+        self.content = content()
+    }
+
+    var body: some View {
+        DisclosureGroup(isExpanded: $isOpen) {
+            VStack(alignment: .leading, spacing: 14) {
+                content
+            }
+            .padding(.top, 8)
+        } label: {
+            Text("数値で直す")
+                .font(.subheadline)
+        }
+        .tint(.white)
+    }
+}

@@ -2,7 +2,8 @@ import SwiftUI
 
 // =====================================================================
 // メインクリップのキーフレームのパネル(クリップの「モーション」→「キーフレーム」)。
-// 再生位置にキーを置き、位置・大きさ・回転・不透明度をスライダーで決める。
+// 再生位置にキーを置き、位置・大きさ・回転はプレビューを指で動かして決める(PreviewClipKeyframeGesture.swift)。
+// 数値のスライダーは「数値で直す」に畳んである。不透明度はスライダー。
 // キーが無い位置で値を変えると、その位置にキーが自動で入る(CapCut と同じ)。
 // キーの時刻は元素材上の秒(ClipKeyframeModels.swift)。表示はクリップの先頭からの秒。
 // =====================================================================
@@ -94,11 +95,10 @@ struct EditorClipKeyframePanel: View {
                 }
             }
 
-            if visible.isEmpty {
-                Text("再生位置で値を変えると、キーフレームが自動で入ります")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            } else {
+            // いちばん分かりやすい決め方(プレビューを指で動かす)を先に出す
+            EditorFingerHint(text: String(localized: "プレビューをドラッグで移動、2 本指で拡大・回転。再生位置にキーフレームが入ります"))
+
+            if !visible.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
                         ForEach(visible) { keyframe in
@@ -109,36 +109,39 @@ struct EditorClipKeyframePanel: View {
             }
 
             // 値(キーがある位置ならそのキー、無い位置なら変えたときにキーを入れる)
-            EditorSliderRow(title: String(localized: "横位置"),
-                            value: valueBinding(range: r,
-                                                get: { $0.center.x - 0.5 },
-                                                set: { $0.center.x = min(max($1, -1), 1) + 0.5 }),
-                            range: -1...1,
-                            display: String(format: "%+.2f", value.center.x - 0.5))
-            EditorSliderRow(title: String(localized: "縦位置"),
-                            value: valueBinding(range: r,
-                                                get: { $0.center.y - 0.5 },
-                                                set: { $0.center.y = min(max($1, -1), 1) + 0.5 }),
-                            range: -1...1,
-                            display: String(format: "%+.2f", value.center.y - 0.5))
-            EditorSliderRow(title: String(localized: "大きさ"),
-                            value: valueBinding(range: r,
-                                                get: { $0.scale },
-                                                set: { $0.scale = min(max($1, 0.2), 4) }),
-                            range: 0.2...4,
-                            display: String(format: "%.2fx", value.scale))
-            EditorSliderRow(title: String(localized: "回転"),
-                            value: valueBinding(range: r,
-                                                get: { $0.rotation },
-                                                set: { $0.rotation = min(max($1, -180), 180) }),
-                            range: -180...180,
-                            display: String(format: "%.0f°", value.rotation))
             EditorSliderRow(title: String(localized: "不透明度"),
                             value: valueBinding(range: r,
                                                 get: { $0.opacity },
                                                 set: { $0.opacity = min(max($1, 0), 1) }),
                             range: 0...1,
                             display: "\(Int((value.opacity * 100).rounded()))%")
+
+            EditorNumbersDisclosure {
+                EditorSliderRow(title: String(localized: "横位置"),
+                                value: valueBinding(range: r,
+                                                    get: { $0.center.x - 0.5 },
+                                                    set: { $0.center.x = min(max($1, -1), 1) + 0.5 }),
+                                range: -1...1,
+                                display: String(format: "%+.2f", value.center.x - 0.5))
+                EditorSliderRow(title: String(localized: "縦位置"),
+                                value: valueBinding(range: r,
+                                                    get: { $0.center.y - 0.5 },
+                                                    set: { $0.center.y = min(max($1, -1), 1) + 0.5 }),
+                                range: -1...1,
+                                display: String(format: "%+.2f", value.center.y - 0.5))
+                EditorSliderRow(title: String(localized: "大きさ"),
+                                value: valueBinding(range: r,
+                                                    get: { $0.scale },
+                                                    set: { $0.scale = min(max($1, 0.2), 4) }),
+                                range: 0.2...4,
+                                display: String(format: "%.2fx", value.scale))
+                EditorSliderRow(title: String(localized: "回転"),
+                                value: valueBinding(range: r,
+                                                    get: { $0.rotation },
+                                                    set: { $0.rotation = min(max($1, -180), 180) }),
+                                range: -180...180,
+                                display: String(format: "%.0f°", value.rotation))
+            }
 
             if let atPlayhead {
                 VStack(alignment: .leading, spacing: 6) {

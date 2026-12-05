@@ -1142,6 +1142,8 @@ struct EditorTextPlacementPanel: View {
     var body: some View {
         let shown = shownValue
         VStack(alignment: .leading, spacing: 14) {
+            EditorFingerHint(text: String(localized: "プレビューをドラッグで移動、2 本指で拡大・回転"))
+
             VStack(alignment: .leading, spacing: 6) {
                 EditorSectionTitle(title: String(localized: "位置"))
                 // 長い訳でも画面からはみ出さないよう、入りきらなければ折り返す
@@ -1155,22 +1157,25 @@ struct EditorTextPlacementPanel: View {
                 }
             }
 
-            EditorSliderRow(title: keyed(String(localized: "横位置")),
-                            value: placementBinding(\.center.x),
-                            range: 0...1,
-                            display: textPanelPercent(shown.center.x))
-            EditorSliderRow(title: keyed(String(localized: "縦位置")),
-                            value: placementBinding(\.center.y),
-                            range: 0...1,
-                            display: textPanelPercent(shown.center.y))
-            EditorSliderRow(title: keyed(String(localized: "大きさ")),
-                            value: placementBinding(\.scale),
-                            range: 0.2...4,
-                            display: String(format: "%.2fx", shown.scale))
-            EditorSliderRow(title: keyed(String(localized: "回転")),
-                            value: placementBinding(\.rotation),
-                            range: -180...180,
-                            display: String(format: "%.0f°", shown.rotation))
+            // 位置・大きさ・角度はプレビューを指で動かすので、数値は畳んでおく
+            EditorNumbersDisclosure {
+                EditorSliderRow(title: keyed(String(localized: "横位置")),
+                                value: placementBinding(\.center.x),
+                                range: 0...1,
+                                display: textPanelPercent(shown.center.x))
+                EditorSliderRow(title: keyed(String(localized: "縦位置")),
+                                value: placementBinding(\.center.y),
+                                range: 0...1,
+                                display: textPanelPercent(shown.center.y))
+                EditorSliderRow(title: keyed(String(localized: "大きさ")),
+                                value: placementBinding(\.scale),
+                                range: 0.2...4,
+                                display: String(format: "%.2fx", shown.scale))
+                EditorSliderRow(title: keyed(String(localized: "回転")),
+                                value: placementBinding(\.rotation),
+                                range: -180...180,
+                                display: String(format: "%.0f°", shown.rotation))
+            }
             if !text.isSticker {
                 EditorSliderRow(title: String(localized: "折り返し幅"),
                                 value: $text.widthRatio,
@@ -1324,11 +1329,10 @@ struct EditorKeyframePanel: View {
                 }
             }
 
-            if sorted.isEmpty {
-                Text("キーフレームなし")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            } else {
+            // 位置・大きさ・角度はプレビューを指で動かして決める(PreviewGestureOverlay の keyframeMode)
+            EditorFingerHint(text: String(localized: "プレビューをドラッグで移動、2 本指で拡大・回転。再生位置にキーフレームが入ります"))
+
+            if !sorted.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
                         ForEach(sorted) { keyframe in

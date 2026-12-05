@@ -411,6 +411,8 @@ struct EditorGeometryPanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
+            EditorFingerHint(text: String(localized: "ドラッグで映す位置・2本指でズーム"))
+
             // 回転・反転
             VStack(alignment: .leading, spacing: 6) {
                 EditorSectionTitle(title: String(localized: "回転・反転"))
@@ -448,19 +450,21 @@ struct EditorGeometryPanel: View {
                 }
             }
 
-            // ズーム・位置
-            EditorSliderRow(title: String(localized: "ズーム"),
-                            value: $clip.geometry.zoom,
-                            range: 1...4,
-                            display: String(format: "%.2fx", clip.geometry.zoom))
-            EditorSliderRow(title: String(localized: "横位置"),
-                            value: $clip.geometry.offsetX,
-                            range: -0.5...0.5,
-                            display: String(format: "%+.2f", clip.geometry.offsetX))
-            EditorSliderRow(title: String(localized: "縦位置"),
-                            value: $clip.geometry.offsetY,
-                            range: -0.5...0.5,
-                            display: String(format: "%+.2f", clip.geometry.offsetY))
+            // ズーム・位置(プレビューのドラッグ・ピンチで決めるので、数値は畳んでおく)
+            EditorNumbersDisclosure {
+                EditorSliderRow(title: String(localized: "ズーム"),
+                                value: $clip.geometry.zoom,
+                                range: 1...4,
+                                display: String(format: "%.2fx", clip.geometry.zoom))
+                EditorSliderRow(title: String(localized: "横位置"),
+                                value: $clip.geometry.offsetX,
+                                range: -0.5...0.5,
+                                display: String(format: "%+.2f", clip.geometry.offsetX))
+                EditorSliderRow(title: String(localized: "縦位置"),
+                                value: $clip.geometry.offsetY,
+                                range: -0.5...0.5,
+                                display: String(format: "%+.2f", clip.geometry.offsetY))
+            }
 
             HStack {
                 Spacer()
