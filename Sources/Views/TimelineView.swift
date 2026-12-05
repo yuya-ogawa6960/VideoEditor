@@ -1616,30 +1616,47 @@ struct TimelineView: View {
         let h = TimelineMetrics.audioHeight
         let hasBGM = audio.bgmURL != nil
         let name = audio.bgmName.map { BGMTrack.displayName(forStoredName: $0) } ?? "BGM"
-        let fullWidth = max(CGFloat(total) * pps, 40)
-        let span = TimelineMetrics.visibleSpan(x: originX, width: fullWidth, viewWidth: width)
+        // BGM を流す範囲(一部だけのときは、その範囲にだけバーを描く)
+        let range = audio.bgmRange(total: total)
+        let isPartial = audio.bgmIsPartial
+        let barX = originX + CGFloat(range.start) * pps
+        let barWidth = isPartial ? max(CGFloat(range.end - range.start) * pps, 6) : max(CGFloat(total) * pps, 40)
+        let span = TimelineMetrics.visibleSpan(x: barX, width: barWidth, viewWidth: width)
         let isSelected = selection == EditorSelection.bgm
+        // 範囲の頭で曲の開始位置から鳴る(タイムライン秒 + songOffset = 曲の位置)
+        let songOffset = max(0, audio.bgmSourceStart) - range.start
 
         return ZStack(alignment: .topLeading) {
             if hasBGM, let span {
-                // 見えている範囲のタイムライン秒(BGM は 0 秒から始まりループする)
                 let visibleStart = Double((span.x - originX) / pps)
                 let visibleEnd = Double((span.x + span.width - originX) / pps)
                 TimelineAudioBar(name: name,
-                                 labelX: TimelineMetrics.stickyLabelX(trueX: originX, visibleX: span.x,
+                                 labelX: TimelineMetrics.stickyLabelX(trueX: barX, visibleX: span.x,
                                                                      visibleWidth: span.width, labelWidth: 80),
                                  visibleWidth: span.width,
                                  height: h,
                                  isSelected: isSelected,
                                  waveformURL: audio.bgmURL,
-                                 visibleStartTime: visibleStart,
-                                 visibleEndTime: visibleEnd)
+                                 visibleStartTime: max(0, visibleStart + songOffset),
+                                 visibleEndTime: max(0, visibleEnd + songOffset))
                     .timelineLaneHitArea(row: 0, rows: 1)
                     .offset(x: span.x)
                     .onTapGesture {
                         if tapStopsMomentum() { return }
                         selection = .bgm
                     }
+                    // 一部だけに流しているときは、選んだバーをつかんで横に動かせる(全体に流しているときは動かす先が無い)
+                    .gesture(bgmMoveGesture(), including: isSelected && isPartial ? .all : .subviews)
+                    .zIndex(isSelected ? 1 : 0)
+
+                // 選んだら左右の端をつまんで、流す範囲を縮めたり伸ばしたりできる
+                if isSelected {
+                    selectionDecor(screenX: barX, width: barWidth,
+                                   visibleX: span.x, visibleWidth: span.width,
+                                   y: 0, height: h, duration: range.end - range.start,
+                                   leading: bgmTrimGesture(leading: true),
+                                   trailing: bgmTrimGesture(leading: false))
+                }
             }
         }
         .frame(width: width, height: h, alignment: .topLeading)
@@ -2333,6 +2350,8 @@ struct TimelineView: View {
             project.sortVideoEffects()
         case .moveMarker:
             project.sortMarkers()
+        case .moveBGM, .trimBGM:
+            break
         }
         // V1 のトリム・並べ替えに合わせて、字幕・テキスト・モザイクなどを同じ元素材の位置へ動かす(同じ 1 回の履歴)
         if let layout = interaction.clipLayout {
@@ -2407,6 +2426,8 @@ struct TimelineView: View {
             applyEffectEdit(translation: translation)
         case .moveMarker?:
             applyMarkerEdit(translation: translation)
+        case .moveBGM?, .trimBGM?:
+            applyBGMEdit(translation: translation)
         case .reorder?, nil:
             break
         }
@@ -3278,6 +3299,80 @@ struct TimelineView: View {
             }
         default:
             break
+        }
+    }
+
+    // MARK: - BGM の範囲の移動・長さ変更
+
+    private func bgmMoveGesture() -> some Gesture {
+        DragGesture(minimumDistance: 2, coordinateSpace: .global)
+            .updating($editGestureActive) { _, state, _ in
+                state = true
+            }
+            .onChanged { value in
+                if interaction.edit == nil {
+                    guard shouldBeginEdit(value), project.audio.bgmURL != nil, project.audio.bgmIsPartial else { return }
+                    let range = project.audio.bgmRange(total: timelineDuration())
+                    beginEdit(.moveBGM(originalStart: range.start, originalEnd: range.end))
+                }
+                applyBGMEdit(translation: value.translation.width)
+            }
+            .onEnded { _ in
+                finishEdit()
+            }
+    }
+
+    private func bgmTrimGesture(leading: Bool) -> some Gesture {
+        DragGesture(minimumDistance: 0, coordinateSpace: .global)
+            .updating($editGestureActive) { _, state, _ in
+                state = true
+            }
+            .onChanged { value in
+                if interaction.edit == nil {
+                    guard shouldBeginEdit(value), project.audio.bgmURL != nil else { return }
+                    let range = project.audio.bgmRange(total: timelineDuration())
+                    beginEdit(.trimBGM(leading: leading, originalStart: range.start, originalEnd: range.end))
+                }
+                applyBGMEdit(translation: value.translation.width)
+            }
+            .onEnded { _ in
+                finishEdit()
+            }
+    }
+
+    /// 曲は範囲の頭で「曲の開始位置」から鳴る(端を動かしても、曲の頭から始まるのは変わらない)。
+    /// 動画の最後まで伸ばした終わりは「最後まで」として持つ(AudioSettings.setBGMRange)
+    private func applyBGMEdit(translation: CGFloat) {
+        let pps = max(timeline.pointsPerSecond, 0.0001)
+        let delta = Double(translation) / pps
+        let total = timelineDuration()
+        let minimumLength = AudioSettings.bgmMinimumLength
+        var updated = project.audio
+        switch interaction.edit {
+        case let .moveBGM(originalStart, originalEnd)?:
+            let length = max(minimumLength, originalEnd - originalStart)
+            let upperStart = max(0, total - length)
+            let moved = snappedDelta(delta, edges: [originalStart, originalEnd])
+            let newStart = min(max(0, originalStart + moved), upperStart)
+            updated.setBGMRange(start: newStart, end: newStart + length, total: total)
+        case let .trimBGM(leading, originalStart, originalEnd)?:
+            if leading {
+                let proposed = originalStart + snappedDelta(delta, edges: [originalStart])
+                let newStart = min(max(0, proposed), max(0, originalEnd - minimumLength))
+                noteTrimLimit(abs(newStart - proposed) > 0.0001)
+                updated.setBGMRange(start: newStart, end: originalEnd, total: total)
+            } else {
+                let proposed = originalEnd + snappedDelta(delta, edges: [originalEnd])
+                let newEnd = min(max(originalStart + minimumLength, proposed), total)
+                noteTrimLimit(abs(newEnd - proposed) > 0.0001)
+                updated.setBGMRange(start: originalStart, end: newEnd, total: total)
+            }
+        default:
+            return
+        }
+        if updated != project.audio {
+            recordEditHistory()
+            project.audio = updated
         }
     }
 

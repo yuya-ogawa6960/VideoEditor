@@ -77,7 +77,8 @@ enum SubtitleRenderer {
     // MARK: - 置き場所(黒帯のずらし・字幕ごとの位置)
 
     /// image(...) に最後の置き場所まで反映した絵。合成(VideoCompositor)とプレビューの枠(PreviewGestureOverlay)が同じ計算を使う。
-    /// 字幕ごとの置き場所(SubtitleCue.placement)があればそこへ。なければ、字幕デザインの 上・下 をシネスコ黒帯の内側へずらす
+    /// 字幕ごとの置き場所(SubtitleCue.placement)があればそこへ。なければ、字幕デザインの 上・下 をシネスコ黒帯の内側へずらし、
+    /// プレビューのドラッグで決めた字幕全体のずれ(SubtitleStyle.offsetX / offsetY)を足す(映像の外へは出さない)
     static func positioned(lines: [String],
                            words: [SubtitleWord],
                            originalText: String,
@@ -103,7 +104,24 @@ enum SubtitleRenderer {
                 break
             }
         }
+        if style.hasOffset {
+            result = shifted(result, dx: style.offsetX, dy: style.offsetY, canvasSize: renderSize)
+        }
         return result
+    }
+
+    /// 字幕の絵を映像の幅・高さの割合 (dx, dy) だけずらす(右・下が正)。かたまりが映像からはみ出さないよう内側に収める
+    static func shifted(_ image: CIImage, dx: Double, dy: Double, canvasSize: CGSize) -> CIImage {
+        let extent = image.extent
+        guard !extent.isInfinite, !extent.isEmpty, canvasSize.width > 0, canvasSize.height > 0,
+              dx.isFinite, dy.isFinite else { return image }
+        // CoreImage は左下が原点なので、下へのずれは y を減らす
+        var x: CGFloat = extent.minX + CGFloat(dx) * canvasSize.width
+        var y: CGFloat = extent.minY - CGFloat(dy) * canvasSize.height
+        x = min(max(x, 0), max(0, canvasSize.width - extent.width))
+        y = min(max(y, 0), max(0, canvasSize.height - extent.height))
+        return image.transformed(by: CGAffineTransform(translationX: x.rounded() - extent.minX,
+                                                       y: y.rounded() - extent.minY))
     }
 
     /// 配置済みの字幕の絵を、かたまりの中心が placement(0〜1、左上が原点)に来るように動かす。映像からはみ出さないよう内側に収める

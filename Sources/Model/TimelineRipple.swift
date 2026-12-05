@@ -2,7 +2,7 @@ import Foundation
 
 // =====================================================================
 // クリップ削除に合わせて、タイムライン上の部品(字幕・章タイトル・テロップ・テキスト・
-// 手書き・マーカー・重ね合わせ・ナレーション)を消したり前に詰めたりする。
+// 手書き・マーカー・重ね合わせ・ナレーション・一部だけに流す BGM の範囲)を消したり前に詰めたりする。
 //
 // これらの部品は「出力タイムライン上の秒」だけで位置を持ち、どのクリップに属するかを
 // 覚えていない。そのためクリップを消しても同じ時刻に残り、後から追加した別の動画の上に
@@ -209,6 +209,29 @@ extension EditorProject {
         }
         narration = movedNarration
         if didSplitNarration { sortNarration() }
+
+        // 一部だけに流している BGM の範囲も同じように詰める(範囲がまるごと消えたら、ほかの部品と同じく BGM も外す)
+        if audio.bgmURL != nil, audio.bgmIsPartial {
+            let start = ripple.map(audio.bgmStart)
+            if let end = audio.bgmEnd {
+                let newEnd = ripple.map(end)
+                if newEnd - start < AudioSettings.bgmMinimumLength {
+                    removeBGMForEmptyRange()
+                } else {
+                    audio.bgmStart = start
+                    audio.bgmEnd = newEnd
+                }
+            } else {
+                audio.bgmStart = start
+            }
+        }
+    }
+
+    /// 流す範囲が無くなった BGM を外す
+    private func removeBGMForEmptyRange() {
+        audio.bgmURL = nil
+        audio.bgmName = nil
+        audio.bgmSourceStart = 0
     }
 
     /// クリップを削除したときに一緒に消える(または切られる)、リンク解除した音声の数。
@@ -356,6 +379,15 @@ extension EditorProject {
             result.start += length
             return result
         }
+        // 一部だけに流している BGM: 差し込んだ所より後ろの端だけずらす(範囲がまたいでいるときは途切れさせずに延ばす)
+        if audio.bgmURL != nil, audio.bgmIsPartial {
+            if let end = audio.bgmEnd, end > edge {
+                audio.bgmEnd = end + length
+            }
+            if audio.bgmStart >= edge {
+                audio.bgmStart += length
+            }
+        }
     }
 
     /// 章ラベルの開始は、章の頭をコマの頭へ切り下げた値(applyChapterText)。
@@ -416,6 +448,8 @@ extension EditorProject {
         markers = []
         overlays = []
         narration = []
+        audio.bgmStart = 0
+        audio.bgmEnd = nil
     }
 
     /// クリップの出力タイムライン上の範囲(トランジションの重なりを考慮)
@@ -766,6 +800,24 @@ extension EditorProject {
             result.duration = span.end - span.start
             result.sourceStart = item.sourceStart + span.removedHead
             return result
+        }
+        // 一部だけに流している BGM の範囲も、同じ映像の位置に付いたまま動かす(最後までの終わりはそのまま)
+        if audio.bgmURL != nil, audio.bgmIsPartial {
+            let oldStart = audio.bgmStart
+            if let end = audio.bgmEnd {
+                if keepingAudioLength {
+                    let start = remap.map(oldStart).clamped
+                    audio.bgmStart = start
+                    audio.bgmEnd = start + max(AudioSettings.bgmMinimumLength, end - oldStart)
+                } else if let span = remap.span(oldStart, end) {
+                    audio.bgmStart = span.start
+                    audio.bgmEnd = max(span.start + AudioSettings.bgmMinimumLength, span.end)
+                } else {
+                    removeBGMForEmptyRange()
+                }
+            } else {
+                audio.bgmStart = remap.map(oldStart).clamped
+            }
         }
 
         sortSubtitles()

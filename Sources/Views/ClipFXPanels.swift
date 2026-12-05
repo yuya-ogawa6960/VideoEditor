@@ -1019,6 +1019,8 @@ struct EditorBeatDetectPanel: View {
         let sens = sensitivity
         let bgmURL = usesBGM ? project.audio.bgmURL : nil
         let bgmOffset = project.audio.bgmSourceStart
+        // BGM を一部だけに流しているときは、その範囲の中の拍だけ(曲は範囲の頭から鳴る)
+        let bgmSpan = project.audio.bgmRange(total: TimelineView.timelineDuration(for: project.snapshot()))
         let clipRange = ClipFXTimeline.range(of: clipID, in: project)
         task = Task { @MainActor in
             do {
@@ -1026,8 +1028,10 @@ struct EditorBeatDetectPanel: View {
                 let tempoSource: [Double]
                 if let bgmURL, let clipRange {
                     // BGM の拍(出力タイムライン上の秒)のうち、このクリップに重なるものを、画面に出ている元の動画の秒にする
-                    let timeline = try await BeatDetector.detectBGMBeats(url: bgmURL, covering: clipRange.upperBound + 1,
+                    let fromSong = try await BeatDetector.detectBGMBeats(url: bgmURL,
+                                                                         covering: max(1, clipRange.upperBound + 1 - bgmSpan.start),
                                                                          sourceStart: bgmOffset, sensitivity: sens)
+                    let timeline = fromSong.map { $0 + bgmSpan.start }.filter { $0 <= bgmSpan.end + 0.001 }
                     let inClip = timeline.filter { $0 >= clipRange.lowerBound && $0 <= clipRange.upperBound }
                     found = inClip.map { ClipFXTimeline.shownSourceTime(outputOffset: $0 - clipRange.lowerBound, clip: clip) }
                     tempoSource = timeline

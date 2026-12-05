@@ -1732,7 +1732,8 @@ struct SubtitleEditorView: View {
             DisclosureGroup(isExpanded: $showsStyle) {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("位置")
-                    CaptionPositionPicker(selection: $project.subtitleStyle.position)
+                    CaptionPositionPicker(selection: $project.subtitleStyle.presetPosition)
+                    CaptionShiftSlider(style: $project.subtitleStyle)
                 }
 
                 VStack(alignment: .leading, spacing: 6) {
@@ -1749,7 +1750,7 @@ struct SubtitleEditorView: View {
                             .foregroundStyle(.secondary)
                     }
                     // 編集画面のパネル(EditorPanels.swift)と同じ範囲
-                    Slider(value: $project.subtitleStyle.sizeRatio, in: 0.03...0.10)
+                    Slider(value: $project.subtitleStyle.sizeRatio, in: SubtitleStyle.sizeRange)
                 }
 
                 Toggle("背景", isOn: $project.subtitleStyle.hasBackground)

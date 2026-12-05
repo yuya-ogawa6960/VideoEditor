@@ -529,6 +529,26 @@ struct SubtitleStyle: Equatable {
     var highlightColorHex: String = "#FFD54A"
     /// nil = システムフォント
     var fontName: String? = nil
+    /// 字幕全体を 上・中央・下(position)の場所からずらす量(映像の幅・高さに対する割合。右・下が正)。
+    /// プレビューで字幕をドラッグすると入る。字幕ごとの置き場所(SubtitleCue.placement)がある字幕には効かない
+    var offsetX: Double = 0
+    var offsetY: Double = 0
+
+    /// 文字サイズ(sizeRatio)の範囲。字幕デザインのスライダーとプレビューのピンチ・つまみで同じ範囲を使う
+    static let sizeRange: ClosedRange<CGFloat> = 0.02...0.12
+
+    /// ドラッグで字幕全体をずらしているか
+    var hasOffset: Bool { abs(offsetX) > 0.0005 || abs(offsetY) > 0.0005 }
+
+    /// 上・中央・下を選び直したら、ドラッグでずらした分は戻す(選んだ場所にそのまま出るように)
+    var presetPosition: SubtitlePosition {
+        get { position }
+        set {
+            position = newValue
+            offsetX = 0
+            offsetY = 0
+        }
+    }
 
     /// 新しいプロジェクトのキャプション: 太字・白・太い縁取り・大きめ。
     /// 縦の動画では、SNS のボタンや説明文にかからない高さに出る(SubtitleRenderer の配置)。
@@ -593,9 +613,20 @@ struct SubtitleCue: Identifiable, Equatable {
 // MARK: - 音声
 
 struct AudioSettings: Equatable {
-    /// アプリ内にコピー済みの BGM ファイル
-    var bgmURL: URL? = nil
+    /// アプリ内にコピー済みの BGM ファイル。外したら流す範囲も全体に戻す(次の曲に前の範囲が残らないように)
+    var bgmURL: URL? = nil {
+        didSet {
+            if bgmURL == nil {
+                bgmStart = 0
+                bgmEnd = nil
+            }
+        }
+    }
     var bgmName: String? = nil
+    /// BGM を流し始めるタイムライン上の秒(0 = 動画の頭から)
+    var bgmStart: Double = 0
+    /// BGM を止めるタイムライン上の秒(nil = 動画の最後まで)
+    var bgmEnd: Double? = nil
     /// 0 ... 1
     var bgmVolume: Float = 0.5
     /// 0 ... 1
@@ -608,6 +639,31 @@ struct AudioSettings: Equatable {
     var bgmFadeIn: Double = 0
     /// 曲のどこから使うか(曲の中の秒、0 = 頭から)。くり返すときは 2 回目から曲の頭に戻る
     var bgmSourceStart: Double = 0
+
+    /// 流す範囲の最短の長さ(秒)
+    static let bgmMinimumLength = 0.5
+
+    /// 動画の一部だけに BGM を流しているか
+    var bgmIsPartial: Bool { bgmStart > 0.0005 || bgmEnd != nil }
+
+    /// 実際に BGM を流すタイムライン上の範囲(total = 動画の長さ)。範囲が動画の外なら長さ 0
+    func bgmRange(total: Double) -> (start: Double, end: Double) {
+        let length = max(0, total)
+        let start = min(max(0, bgmStart), length)
+        let end = min(max(start, bgmEnd ?? length), length)
+        return (start: start, end: end)
+    }
+
+    /// 流す範囲を決める(動画の最後まで届く終わりは nil = 最後まで にする。動画を伸ばしても最後まで流れるように)
+    mutating func setBGMRange(start: Double, end: Double?, total: Double) {
+        let s = max(0, start)
+        bgmStart = s < 0.05 ? 0 : s
+        if let end, end < total - 0.05 {
+            bgmEnd = max(bgmStart + Self.bgmMinimumLength, end)
+        } else {
+            bgmEnd = nil
+        }
+    }
 }
 
 // MARK: - 出力形式

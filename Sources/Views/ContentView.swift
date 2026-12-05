@@ -1262,7 +1262,15 @@ struct ContentView: View {
             range = project.drawings.first(where: { $0.id == drawingID }).map { (start: $0.start, end: $0.start + $0.duration) }
         case .videoEffect(let effectID):
             range = project.videoEffects.first(where: { $0.id == effectID }).map { (start: $0.start, end: $0.end) }
-        case .bgm, .marker:
+        case .bgm:
+            // 一部だけに流しているときは、その範囲(全体のときはシークバー全体が光るだけなので出さない)
+            if project.audio.bgmIsPartial {
+                let span = project.audio.bgmRange(total: TimelineView.timelineDuration(for: project.snapshot()))
+                range = (start: span.start, end: span.end)
+            } else {
+                range = nil
+            }
+        case .marker:
             range = nil
         }
         guard let range, range.end > range.start else { return nil }
@@ -3652,6 +3660,13 @@ struct ContentView: View {
                                     disabledReason: Self.busyReason) {
             startNormalize(clipIDs: [], narrationIDs: [narrationID])
         })
+        // 効果音・ナレーションは複製できる(映像から分けた音声は、映像と同じ所で鳴るものなので出さない)
+        if project.narration.first(where: { $0.id == narrationID })?.track == nil {
+            items.append(EditorToolItem(String(localized: "複製"), systemImage: "plus.square.on.square", id: "narration-duplicate") {
+                duplicateNarration(narrationID)
+                showToast(String(localized: "複製しました"), undo: true)
+            })
+        }
         items.append(EditorToolItem(String(localized: "削除"), systemImage: "trash", destructive: true) {
             history.record(project)
             selection = nil
@@ -3676,12 +3691,17 @@ struct ContentView: View {
         items.append(EditorToolItem(String(localized: "字幕デザイン"), systemImage: "textformat.size") {
             openPanel(.captionTemplate)
         })
-        // プレビューでドラッグして動かした字幕だけに出す: 字幕デザインの位置(上・中央・下)へ戻す
-        if project.subtitles.first(where: { $0.id == cueID })?.placement != nil {
+        // プレビューでドラッグして字幕を動かしたときに出す: 字幕デザインの位置(上・中央・下)へ戻す
+        // (字幕全部のずれと、この字幕だけ決めた置き場所の両方を外す)
+        let ownPlacement = project.subtitles.first(where: { $0.id == cueID })?.placement != nil
+        if ownPlacement || project.subtitleStyle.hasOffset {
             items.append(EditorToolItem(String(localized: "位置を戻す"), systemImage: "arrow.uturn.backward", id: "subtitle-reset-placement") {
-                guard let index = project.subtitles.firstIndex(where: { $0.id == cueID }) else { return }
                 history.record(project)
-                project.subtitles[index].placement = nil
+                if let index = project.subtitles.firstIndex(where: { $0.id == cueID }) {
+                    project.subtitles[index].placement = nil
+                }
+                project.subtitleStyle.offsetX = 0
+                project.subtitleStyle.offsetY = 0
                 showToast(String(localized: "字幕の位置を元に戻しました"), undo: true)
             })
         }
@@ -3702,6 +3722,21 @@ struct ContentView: View {
         items.append(EditorToolItem(String(localized: "音量"), systemImage: "speaker.wave.2") {
             openPanel(.bgmVolume)
         })
+        // 動画の一部だけに流す(再生位置で始まり・終わりを決める。タイムラインのバーの端をつまんでも変えられる)
+        items.append(EditorToolItem(String(localized: "ここから流す"), systemImage: "arrow.right.to.line") {
+            setBGMStartAtPlayhead()
+        })
+        items.append(EditorToolItem(String(localized: "ここで止める"), systemImage: "arrow.left.to.line") {
+            setBGMEndAtPlayhead()
+        })
+        if project.audio.bgmIsPartial {
+            items.append(EditorToolItem(String(localized: "全体に流す"), systemImage: "arrow.left.and.right") {
+                history.record(project)
+                project.audio.bgmStart = 0
+                project.audio.bgmEnd = nil
+                showToast(String(localized: "動画の全体に BGM を流します"), undo: true)
+            })
+        }
         items.append(EditorToolItem(String(localized: "BGMを置き換え"), systemImage: "arrow.triangle.2.circlepath") {
             history.record(project)
             activeSheet = .audio
@@ -3715,6 +3750,38 @@ struct ContentView: View {
             showToast(String(localized: "削除しました"), undo: true)
         })
         return items
+    }
+
+    /// 再生位置から BGM を流す。今の終わりより後ろで押したときは、終わりを動画の最後まで延ばす
+    private func setBGMStartAtPlayhead() {
+        let total = TimelineView.timelineDuration(for: project.snapshot())
+        let minimum = AudioSettings.bgmMinimumLength
+        let time = min(max(0, player.currentTime), total)
+        guard time < total - minimum else {
+            showToast(String(localized: "動画の最後より少し前で押してください"), style: .warning)
+            return
+        }
+        let range = project.audio.bgmRange(total: total)
+        let end: Double? = time < range.end - minimum ? project.audio.bgmEnd : nil
+        history.record(project)
+        project.audio.setBGMRange(start: time, end: end, total: total)
+        showToast(String(localized: "ここから BGM を流します"), undo: true)
+    }
+
+    /// 再生位置で BGM を止める。今の始まりより前で押したときは、始まりを動画の頭にする
+    private func setBGMEndAtPlayhead() {
+        let total = TimelineView.timelineDuration(for: project.snapshot())
+        let minimum = AudioSettings.bgmMinimumLength
+        let time = min(max(0, player.currentTime), total)
+        guard time > minimum else {
+            showToast(String(localized: "動画の頭より少し後ろで押してください"), style: .warning)
+            return
+        }
+        let range = project.audio.bgmRange(total: total)
+        let start = time > range.start + minimum ? range.start : 0
+        history.record(project)
+        project.audio.setBGMRange(start: start, end: time, total: total)
+        showToast(String(localized: "ここで BGM を止めます"), undo: true)
     }
 
     // MARK: テキスト・ステッカー
@@ -4863,7 +4930,8 @@ struct ContentView: View {
         return EditorTextEditPanel(cue: cue,
                                    canStepBack: index > 0,
                                    canStepForward: index < count - 1,
-                                   onStep: { delta in stepCaptionEdit(from: cueID, by: delta) })
+                                   onStep: { delta in stepCaptionEdit(from: cueID, by: delta) },
+                                   displayMode: project.subtitleStyle.displayMode)
     }
 
     /// 字幕を直している途中で、前(-1)・次(+1)の字幕へ移る。パネルは閉じず、再生位置もその字幕が映る所に合わせる
@@ -5143,6 +5211,25 @@ struct ContentView: View {
             return
         }
         showToast(String(localized: "分割しました"), undo: true)
+    }
+
+    /// 選んだ効果音・ナレーションを複製してすぐ後ろに置き、複製を選ぶ。
+    /// 後ろに置くと動画の終わりからはみ出すときは、動画の終わりにそろえて置く(重なったら別の段に並ぶ)
+    private func duplicateNarration(_ narrationID: UUID) {
+        guard let original = project.narration.first(where: { $0.id == narrationID }) else { return }
+        player.pause()
+        history.record(project)
+        var copy = original
+        copy.id = UUID()
+        let total = TimelineView.timelineDuration(for: project.snapshot())
+        var start = original.end
+        if start + original.duration > total {
+            start = max(0, total - original.duration)
+        }
+        copy.start = start
+        project.narration.append(copy)
+        project.sortNarration()
+        selection = .narration(copy.id)
     }
 
     /// 選んだオーバーレイを再生位置で切る(リンク中の音声もいっしょに切れる)

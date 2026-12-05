@@ -706,6 +706,9 @@ enum TimelineEditKind {
     case moveMarker(id: UUID, originalTime: Double)
     case moveEffect(id: UUID, originalStart: Double)
     case trimEffect(id: UUID, leading: Bool, original: VideoEffectClip)
+    /// BGM を流す範囲(タイムライン上の秒)を、長さを変えずに動かす / 端を動かす
+    case moveBGM(originalStart: Double, originalEnd: Double)
+    case trimBGM(leading: Bool, originalStart: Double, originalEnd: Double)
 }
 
 /// 映像トラック上の 1 クリップの配置
@@ -1873,7 +1876,7 @@ struct TimelineAudioBar: View {
     let isSelected: Bool
     /// 波形を描く BGM ファイル(nil なら描かない)
     var waveformURL: URL? = nil
-    /// 見えている範囲のタイムライン秒(BGM は 0 秒から全体長までループ)
+    /// 見えている範囲で鳴る曲の位置(秒。曲より長いときは頭に戻ってループする)
     var visibleStartTime: Double = 0
     var visibleEndTime: Double = 0
 

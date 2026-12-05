@@ -1083,6 +1083,8 @@ struct EditorTextEditPanel: View {
     /// 前(-1)・次(+1)の字幕へ移る。パネルは開いたまま、中身だけ切り替わる(1 件ずつ開き直さなくてよいように)。
     /// nil ならボタンを出さない
     var onStep: ((Int) -> Void)? = nil
+    /// 字幕デザインの「表示」(原文 / 訳文 / 両方)。画面に訳が出ているときは、訳の欄を先に出して選ぶ
+    var displayMode: SubtitleDisplayMode = .original
 
     private enum Field {
         case text
@@ -1112,6 +1114,55 @@ struct EditorTextEditPanel: View {
         )
     }
 
+    /// 訳があるか
+    private var hasTranslation: Bool {
+        !(cue.translatedText ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    /// 画面に出ているのが訳だけ(「表示」が訳文で、訳がある)。このときは訳の欄を上に出して選ぶ
+    /// (前は話した言葉の欄が選ばれ、訳を直したいのに元の言葉を書き換えていた)
+    private var translationFirst: Bool {
+        displayMode == .translated && hasTranslation
+    }
+
+    /// 話した言葉の欄の見出し(訳があるときは、どちらの欄か分かるように「元の言葉」)
+    private var textTitle: String {
+        hasTranslation || displayMode != .original ? String(localized: "元の言葉") : String(localized: "テキスト")
+    }
+
+    /// 訳の欄の見出し
+    private var translationTitle: String {
+        switch displayMode {
+        case .translated: return String(localized: "訳(画面に出ている文)")
+        case .both: return String(localized: "訳(2 行目)")
+        case .original: return String(localized: "訳文(任意)")
+        }
+    }
+
+    private var textField: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            fieldHeader(textTitle, field: .text)
+            TextField("字幕を入力", text: textBinding, axis: .vertical)
+                .lineLimit(1...3)
+                .focused($focusedField, equals: .text)
+                .textFieldStyle(.plain)
+                .padding(8)
+                .background(Color.white.opacity(0.1), in: RoundedRectangle(cornerRadius: 8))
+        }
+    }
+
+    private var translationField: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            fieldHeader(translationTitle, field: .translation)
+            TextField("訳を入力", text: translatedBinding, axis: .vertical)
+                .lineLimit(1...3)
+                .focused($focusedField, equals: .translation)
+                .textFieldStyle(.plain)
+                .padding(8)
+                .background(Color.white.opacity(0.1), in: RoundedRectangle(cornerRadius: 8))
+        }
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 6) {
@@ -1128,33 +1179,21 @@ struct EditorTextEditPanel: View {
                 }
             }
 
-            VStack(alignment: .leading, spacing: 4) {
-                fieldHeader(String(localized: "テキスト"), field: .text)
-                TextField("字幕を入力", text: textBinding, axis: .vertical)
-                    .lineLimit(1...3)
-                    .focused($focusedField, equals: .text)
-                    .textFieldStyle(.plain)
-                    .padding(8)
-                    .background(Color.white.opacity(0.1), in: RoundedRectangle(cornerRadius: 8))
-            }
-
-            VStack(alignment: .leading, spacing: 4) {
-                fieldHeader(String(localized: "訳文(任意)"), field: .translation)
-                TextField("Translation", text: translatedBinding, axis: .vertical)
-                    .lineLimit(1...3)
-                    .focused($focusedField, equals: .translation)
-                    .textFieldStyle(.plain)
-                    .padding(8)
-                    .background(Color.white.opacity(0.1), in: RoundedRectangle(cornerRadius: 8))
+            if translationFirst {
+                translationField
+                textField
+            } else {
+                textField
+                translationField
             }
         }
         .padding(.top, 6)
         .onAppear {
-            // 開いたらすぐ打てるように本文の欄を選ぶ(1.12.115 まではキーボードが自動で出ず、欄をもう 1 回押していた)
+            // 開いたらすぐ打てるように、画面に出ている方の欄を選ぶ(1.12.115 まではキーボードが自動で出ず、欄をもう 1 回押していた)
             Task { @MainActor in
                 // パネルが出きってからでないとフォーカスが入らないことがある
                 try? await Task.sleep(for: .milliseconds(350))
-                if focusedField == nil { focusedField = .text }
+                if focusedField == nil { focusedField = translationFirst ? .translation : .text }
             }
         }
     }
@@ -1219,6 +1258,51 @@ struct EditorTextEditPanel: View {
     }
 }
 
+// MARK: - 字幕全体を上下にずらす(上・中央・下より細かく決める)
+
+/// 字幕全部を 上・中央・下 の場所から上下にずらすスライダー(SubtitleStyle.offsetY)。右へ動かすほど上へ。
+/// プレビューで字幕をドラッグしたときと同じ値を書く(左右はドラッグで動かす)
+struct CaptionShiftSlider: View {
+    @Binding var style: SubtitleStyle
+
+    private var upBinding: Binding<Double> {
+        Binding(get: { -style.offsetY },
+                set: { style.offsetY = abs($0) < 0.005 ? 0 : -$0 })
+    }
+
+    private var amountText: String {
+        let amount = Int((-style.offsetY * 100).rounded())
+        if amount > 0 { return String(localized: "上へ \(amount)") }
+        if amount < 0 { return String(localized: "下へ \(-amount)") }
+        return "0"
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text("上下にずらす")
+                    .font(.subheadline)
+                Spacer()
+                Text(amountText)
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(.secondary)
+            }
+            HStack(spacing: 8) {
+                Image(systemName: "arrow.down")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Slider(value: upBinding, in: -0.5...0.5)
+                Image(systemName: "arrow.up")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            Text("プレビューで字幕をドラッグすると、好きな場所へ動かせます")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+    }
+}
+
 // MARK: - キャプションのデザイン(全キャプション共通)
 
 /// テンプレート → 色 → サイズ → 位置 → フォントの順に 1 つのパネルにまとめる
@@ -1269,7 +1353,7 @@ struct EditorSubtitleStylePanel: View {
 
             EditorSliderRow(title: String(localized: "文字サイズ"),
                             value: $project.subtitleStyle.sizeRatio,
-                            range: 0.03...0.10,
+                            range: SubtitleStyle.sizeRange,
                             display: "\(Int((project.subtitleStyle.sizeRatio * 1000).rounded()))")
 
             Toggle("背景をつける", isOn: $project.subtitleStyle.hasBackground)
@@ -1277,7 +1361,10 @@ struct EditorSubtitleStylePanel: View {
                 .tint(.accentColor)
 
             row(String(localized: "位置")) {
-                CaptionPositionPicker(selection: $project.subtitleStyle.position)
+                VStack(alignment: .leading, spacing: 6) {
+                    CaptionPositionPicker(selection: $project.subtitleStyle.presetPosition)
+                    CaptionShiftSlider(style: $project.subtitleStyle)
+                }
             }
 
             row(String(localized: "表示")) {

@@ -399,6 +399,9 @@ enum AutoEditor {
         if audio.bgmURL != nil {
             audio.bgmVolume = bgmVolume(for: settings.style)
             audio.bgmFadeOut = true
+            // できあがりは新しい並びなので、BGM は全体に流す(前の動画で決めた一部の範囲は合わない)
+            audio.bgmStart = 0
+            audio.bgmEnd = nil
         }
         if settings.addTitleCard {
             titleCards.insert(makeTitleCard(settings: settings), at: 0)

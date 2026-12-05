@@ -780,7 +780,8 @@ enum CompositionBuilder {
             videoEffects: snapshot.videoEffects
                 .filter { $0.duration > 0 && $0.end > 0 && $0.start < totalSeconds }
                 .sorted { $0.start < $1.start }
-                .map { BGMBeatGrid.applying(beatGrid, bgmOffset: snapshot.audio.bgmSourceStart, to: $0) })
+                .map { BGMBeatGrid.applying(beatGrid, bgmOffset: snapshot.audio.bgmSourceStart,
+                                            bgmStart: snapshot.audio.bgmRange(total: totalSeconds).start, to: $0) })
 
         // 「簡易高画質化」は書き出しの大きさで拡大かどうかを決める(プレビューは短辺 720 なので、書き出しだけ別のフィルタになっていた)
         scene.sharpenReferenceSize = renderSize(for: snapshot, purpose: .export)
@@ -806,8 +807,9 @@ enum CompositionBuilder {
             }
         }
 
-        // --- BGM(曲の開始位置から置き、動画が曲より長ければくり返す。くり返しのつなぎ目は短く重ねてクロスフェードする)
-        if let bgmURL = snapshot.audio.bgmURL {
+        // --- BGM(流す範囲の頭に曲の開始位置から置き、範囲が曲より長ければくり返す。くり返しのつなぎ目は短く重ねてクロスフェードする)
+        let bgmSpan = snapshot.audio.bgmRange(total: totalSeconds)
+        if let bgmURL = snapshot.audio.bgmURL, bgmSpan.end - bgmSpan.start > 0.1 {
             let bgmAsset = AVURLAsset(url: bgmURL)
             if let bgmSource = (try? await bgmAsset.loadTracks(withMediaType: .audio))?.first,
                let bgmRange = try? await bgmSource.load(.timeRange) {
@@ -822,11 +824,14 @@ enum CompositionBuilder {
                     let crossfade = compositionTime(min(1.5, bgmLength.seconds / 4), method: .roundTowardZero)
                     var bgmTracks: [AVMutableCompositionTrack] = []
                     var pieces: [(trackIndex: Int, start: CMTime, end: CMTime)] = []
-                    var t = CMTime.zero
+                    // 流す範囲(タイムライン上。一部だけのときは範囲の外は鳴らさない)
+                    let spanStart = bgmSpan.start > 0 ? compositionTime(bgmSpan.start, method: .roundTowardZero) : CMTime.zero
+                    let spanEnd = bgmSpan.end < totalSeconds ? compositionTime(bgmSpan.end, method: .roundTowardZero) : totalDuration
+                    var t = spanStart
                     var sourceStart = bgmStart + offset
-                    while t < totalDuration {
+                    while t < spanEnd {
                         let available = bgmEnd - sourceStart
-                        let remaining = totalDuration - t
+                        let remaining = spanEnd - t
                         let chunk = remaining < available ? remaining : available
                         guard chunk > .zero else { break }
                         let trackIndex = pieces.count % 2
@@ -846,7 +851,7 @@ enum CompositionBuilder {
                         pieces.append((trackIndex: trackIndex, start: t, end: t + chunk))
                         let next = t + chunk
                         // 次のくり返しは、つなぎ目の分だけ前から重ねて始める(前は終わりの和音のすぐあとに頭から鳴った)
-                        if next < totalDuration, next - crossfade > t {
+                        if next < spanEnd, next - crossfade > t {
                             t = next - crossfade
                         } else {
                             t = next
@@ -865,10 +870,13 @@ enum CompositionBuilder {
                         let duckIntervals: [(start: Double, end: Double)] = snapshot.documentary.autoDucking
                             ? compositionDuckIntervals(speechRanges, total: totalSeconds)
                             : []
-                        // フェードイン・フェードアウトの長さ(秒。全体の半分まで)
-                        let bgmFadeIn = min(max(0, snapshot.audio.bgmFadeIn), totalSeconds / 2)
+                        // フェードイン・フェードアウトの長さ(秒。流す範囲の半分まで)。範囲の頭と終わりに掛ける
+                        let spanStartSeconds = spanStart.seconds
+                        let spanEndSeconds = spanEnd.seconds
+                        let spanLength = max(0, spanEndSeconds - spanStartSeconds)
+                        let bgmFadeIn = min(max(0, snapshot.audio.bgmFadeIn), spanLength / 2)
                         let bgmFadeOut = snapshot.audio.bgmFadeOut
-                            ? min(max(0, snapshot.audio.bgmFadeOutSeconds), totalSeconds / 2)
+                            ? min(max(0, snapshot.audio.bgmFadeOutSeconds), spanLength / 2)
                             : 0
                         // 重なっている所(前の部品の終わり〜次の部品の頭)
                         var overlaps: [(start: Double, end: Double)] = []
@@ -911,7 +919,8 @@ enum CompositionBuilder {
                                                         volume: volume,
                                                         duckLevel: snapshot.documentary.duckingLevel,
                                                         intervals: duckIntervals,
-                                                        total: totalSeconds,
+                                                        start: spanStartSeconds,
+                                                        total: spanEndSeconds,
                                                         fadeIn: bgmFadeIn,
                                                         fadeOut: bgmFadeOut,
                                                         gain: loopGain,
@@ -1710,11 +1719,13 @@ enum CompositionBuilder {
         return result
     }
 
-    /// ダッキング(0.3 秒のランプ)と最初のフェードイン・最後のフェードアウト(秒。0 = なし)を、重ならない連続ランプとして設定する
+    /// ダッキング(0.3 秒のランプ)と最初のフェードイン・最後のフェードアウト(秒。0 = なし)を、重ならない連続ランプとして設定する。
+    /// start〜total は BGM を流す範囲(タイムライン上の秒)。フェードは範囲の頭と終わりに掛ける
     private static func compositionApplyBGMEnvelope(_ params: AVMutableAudioMixInputParameters,
                                                     volume: Float,
                                                     duckLevel: Float,
                                                     intervals: [(start: Double, end: Double)],
+                                                    start rangeStart: Double = 0,
                                                     total: Double,
                                                     fadeIn: Double,
                                                     fadeOut: Double,
@@ -1722,8 +1733,11 @@ enum CompositionBuilder {
                                                     extraPoints: [Double] = []) {
         let ramp = 0.3
         let ducked = volume * min(max(duckLevel, 0), 1)
-        let fadeInLength = fadeIn > 0.01 ? min(fadeIn, total / 2) : 0
-        let fadeLength = fadeOut > 0.01 ? min(fadeOut, total / 2) : 0
+        let rangeStart = min(max(0, rangeStart), total)
+        let rangeLength = max(0, total - rangeStart)
+        let fadeInLength = fadeIn > 0.01 ? min(fadeIn, rangeLength / 2) : 0
+        let fadeLength = fadeOut > 0.01 ? min(fadeOut, rangeLength / 2) : 0
+        let fadeInEnd = rangeStart + fadeInLength
         let fadeStart = total - fadeLength
 
         // ダッキングのみを反映した音量
@@ -1745,8 +1759,8 @@ enum CompositionBuilder {
         func finalVolume(_ t: Double) -> Float {
             // くり返しのつなぎ目のクロスフェード(gain)も掛ける
             var v = duckedVolume(t) * gain(t)
-            if fadeInLength > 0 && t < fadeInLength {
-                v *= Float(max(0, t / fadeInLength))
+            if fadeInLength > 0 && t < fadeInEnd {
+                v *= Float(max(0, (t - rangeStart) / fadeInLength))
             }
             if fadeLength > 0 && t > fadeStart {
                 v *= Float(max(0, (total - t) / fadeLength))
@@ -1754,24 +1768,24 @@ enum CompositionBuilder {
             return v
         }
 
-        var candidates: [Double] = [0, total]
+        var candidates: [Double] = [rangeStart, total]
         for iv in intervals {
             candidates.append(iv.start - ramp)
             candidates.append(iv.start)
             candidates.append(iv.end)
             candidates.append(iv.end + ramp)
         }
-        if fadeInLength > 0 { candidates.append(fadeInLength) }
+        if fadeInLength > 0 { candidates.append(fadeInEnd) }
         if fadeLength > 0 { candidates.append(fadeStart) }
         candidates.append(contentsOf: extraPoints)
-        let clampedTimes = candidates.map { min(max($0, 0), total) }.sorted()
+        let clampedTimes = candidates.map { min(max($0, rangeStart), total) }.sorted()
         var points: [Double] = []
         for t in clampedTimes {
             if let last = points.last, t - last < 0.002 { continue }
             points.append(t)
         }
 
-        params.setVolume(finalVolume(0), at: .zero)
+        params.setVolume(finalVolume(rangeStart), at: .zero)
         guard points.count >= 2 else { return }
         for i in 0..<(points.count - 1) {
             let a = points[i]

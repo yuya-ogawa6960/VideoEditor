@@ -286,12 +286,14 @@ enum BGMBeatGrid {
         return Grid(period: period, origin: phase * period)
     }
 
-    /// 合成に渡すエフェクトに拍を入れる(タイムライン t は曲の bgmOffset + t の位置)
-    static func applying(_ grid: Grid?, bgmOffset: Double, to effect: VideoEffectClip) -> VideoEffectClip {
+    /// 合成に渡すエフェクトに拍を入れる(タイムライン t は曲の bgmOffset + (t - bgmStart) の位置。
+    /// bgmStart = BGM を流し始めるタイムライン上の秒。一部だけに流すときに 0 より大きい)
+    static func applying(_ grid: Grid?, bgmOffset: Double, bgmStart: Double = 0,
+                         to effect: VideoEffectClip) -> VideoEffectClip {
         guard let grid, effect.type.followsBGMBeat else { return effect }
         var result = effect
         result.beatPeriod = grid.period
-        result.beatOrigin = grid.origin - max(0, bgmOffset)
+        result.beatOrigin = grid.origin - max(0, bgmOffset) + max(0, bgmStart)
         return result
     }
 }

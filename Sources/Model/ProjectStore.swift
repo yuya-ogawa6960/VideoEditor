@@ -1039,6 +1039,9 @@ struct StoredSubtitleStyle: Codable {
     var template: String?
     var highlightColorHex: String?
     var fontName: String?
+    /// ドラッグでずらした字幕全体の位置(後から追加したので省略可能。nil = ずらさない)
+    var offsetX: Double?
+    var offsetY: Double?
 
     init(_ s: SubtitleStyle) {
         position = s.position.rawValue
@@ -1049,6 +1052,8 @@ struct StoredSubtitleStyle: Codable {
         template = s.template.rawValue
         highlightColorHex = s.highlightColorHex
         fontName = s.fontName
+        offsetX = s.hasOffset ? s.offsetX : nil
+        offsetY = s.hasOffset ? s.offsetY : nil
     }
 
     var value: SubtitleStyle {
@@ -1062,6 +1067,8 @@ struct StoredSubtitleStyle: Codable {
         s.template = template.flatMap { CaptionTemplate(rawValue: $0) } ?? defaults.template
         s.highlightColorHex = highlightColorHex ?? defaults.highlightColorHex
         s.fontName = fontName
+        s.offsetX = (offsetX ?? 0).isFinite ? min(max(offsetX ?? 0, -1), 1) : 0
+        s.offsetY = (offsetY ?? 0).isFinite ? min(max(offsetY ?? 0, -1), 1) : 0
         return s
     }
 }
@@ -2586,6 +2593,9 @@ private struct ProjectFile: Codable {
     var bgmFadeIn: Double?
     /// BGM の曲の開始位置(秒。後から追加したので省略可能。nil = 頭から)
     var bgmSourceStart: Double?
+    /// BGM を流す範囲(タイムライン上の秒。後から追加したので省略可能。nil = 頭から / 最後まで)
+    var bgmStart: Double?
+    var bgmEnd: Double?
     // 旧形式(version 1)の出力設定。新しいファイルには書かない
     var aspect: String?
     var scaling: String?
@@ -2612,6 +2622,8 @@ private struct ProjectFile: Codable {
         bgmFadeOutSeconds = s.audio.bgmFadeOutSeconds
         bgmFadeIn = s.audio.bgmFadeIn > 0 ? s.audio.bgmFadeIn : nil
         bgmSourceStart = s.audio.bgmSourceStart > 0 ? s.audio.bgmSourceStart : nil
+        bgmStart = s.audio.bgmStart > 0 ? s.audio.bgmStart : nil
+        bgmEnd = s.audio.bgmEnd
         documentary = StoredDocumentary(s.documentary)
         titleCards = s.titleCards.map { StoredTitleCard($0) }
         lowerThirds = s.lowerThirds.map { StoredLowerThird(id: $0.id, kind: $0.kind.rawValue, start: $0.start, duration: $0.duration, primary: $0.primary, secondary: $0.secondary) }
@@ -2731,6 +2743,8 @@ private struct ProjectFile: Codable {
         audio.bgmFadeOutSeconds = bgmFadeOutSeconds ?? 2
         audio.bgmFadeIn = bgmFadeIn ?? 0
         audio.bgmSourceStart = max(0, bgmSourceStart ?? 0)
+        audio.bgmStart = max(0, bgmStart ?? 0)
+        audio.bgmEnd = bgmEnd.map { max(audio.bgmStart + AudioSettings.bgmMinimumLength, $0) }
 
         var unresolved: UnresolvedPhotoItems? = nil
         if !unresolvedClips.isEmpty || !unresolvedOverlays.isEmpty || !unresolvedNarration.isEmpty || missingBGMFile != nil {

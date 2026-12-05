@@ -112,6 +112,10 @@ struct AudioSettingsView: View {
                 if bgmDuration > 3 {
                     bgmStartRow
                 }
+                // 一部だけに流しているときは範囲を見せ、全体に戻せるようにする(範囲はタイムラインで BGM を選んで変える)
+                if project.audio.bgmIsPartial {
+                    bgmRangeRow
+                }
                 // 最初のフェードインと最後のフェードアウト(0 = しない。AudioFadePanels.swift)
                 AudioFadeSliderRow(title: String(localized: "フェードイン"),
                                    value: $project.audio.bgmFadeIn,
@@ -125,7 +129,30 @@ struct AudioSettingsView: View {
         } header: {
             Text("BGM")
         } footer: {
-            Text("Apple Music の曲は使えません")
+            VStack(alignment: .leading, spacing: 4) {
+                if project.audio.bgmURL != nil {
+                    Text("動画の一部だけに流すときは、タイムラインで BGM を選んで「ここから流す」「ここで止める」を押します")
+                }
+                Text("Apple Music の曲は使えません")
+            }
+        }
+    }
+
+    /// BGM を流す範囲(タイムライン上の秒)。一部だけのときに出す
+    private var bgmRangeRow: some View {
+        let total = TimelineView.timelineDuration(for: project.snapshot())
+        let range = project.audio.bgmRange(total: total)
+        return HStack {
+            Text("流す範囲")
+            Spacer()
+            Text(verbatim: "\(Self.timeText(range.start)) – \(Self.timeText(range.end))")
+                .font(.callout.monospacedDigit())
+                .foregroundStyle(.secondary)
+            Button("全体に流す") {
+                project.audio.bgmStart = 0
+                project.audio.bgmEnd = nil
+            }
+            .buttonStyle(.borderless)
         }
     }
 

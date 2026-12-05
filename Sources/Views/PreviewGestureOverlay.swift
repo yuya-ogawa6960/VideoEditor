@@ -151,8 +151,14 @@ struct PreviewGestureOverlay: View {
     @State private var mosaicKnobStart: MosaicHandleStart? = nil
     /// テキスト・ステッカーの大きさのつまみ(右下)をドラッグし始めたときの値
     @State private var textScaleStart: TextScaleStart? = nil
-    /// 字幕のドラッグを始めたときの、字幕のかたまりの中心(0〜1)
+    /// 字幕のドラッグを始めたときの、字幕のかたまりの中心(0〜1)。この字幕だけ置き場所を決めた字幕を動かすときに使う
     @State private var captionDragStart: NormalizedPoint? = nil
+    /// 字幕全部をずらすドラッグを始めたときの、ずれと枠(ふつうはこちら)
+    @State private var captionShiftStart: CaptionShiftStart? = nil
+    /// 字幕の大きさを 2 本指で変え始めたときの文字サイズ
+    @State private var captionPinchStart: CGFloat? = nil
+    /// 字幕の右下のつまみで大きさを変え始めたときの文字サイズと、中心から角への矢印
+    @State private var captionKnobStart: CaptionKnobStart? = nil
     /// マスクの四隅の●をドラッグし始めたときの中心と幅・高さ(短辺比)
     @State private var maskHandleStart: (center: NormalizedPoint, width: Double, height: Double)? = nil
     @State private var maskKnobActive = false
@@ -206,6 +212,11 @@ struct PreviewGestureOverlay: View {
     /// ●に置いた指から始まった 2 本指が、幅・高さと scale・角度を同時に書かないように)
     private var mosaicHandleActive: Bool {
         mosaicHandleStart != nil || mosaicKnobStart != nil || textScaleStart != nil
+    }
+
+    /// 選択中の字幕の大きさ(字幕全部)を、プレビューのどこで始めた 2 本指でも変えられる状態か
+    private var hasCaptionPinchTarget: Bool {
+        rectSelection == nil && maskTarget == nil && selection?.subtitleID != nil
     }
 
     init(project: EditorProject,
@@ -269,11 +280,18 @@ struct PreviewGestureOverlay: View {
             .simultaneousGesture(previewPinchGesture(size: size).updating($previewPinchLive) { _, state, _ in
                 state = true
             }, including: hasPinchTarget ? .all : .subviews)
+            // 字幕を選んでいるときは、2 本指で字幕全部の大きさを変えられる
+            .simultaneousGesture(captionPinchGesture().updating($previewPinchLive) { _, state, _ in
+                state = true
+            }, including: hasCaptionPinchTarget ? .all : .subviews)
         }
         .onChange(of: isGestureLive) { _, live in
             // ジェスチャーがキャンセルされて onEnded が来ない場合でも、作り直しの停止を必ず解く
             if !live {
                 captionDragStart = nil
+                captionShiftStart = nil
+                captionPinchStart = nil
+                captionKnobStart = nil
                 finishInteractionIfNeeded()
             }
         }
@@ -1443,12 +1461,21 @@ struct PreviewGestureOverlay: View {
             dashedFrame(width: rect.width, height: rect.height, badge: "arrow.up.and.down.and.arrow.left.and.right") {
                 captionProxy(cue, height: rect.height)
             }
-            // 枠で受けるのはドラッグ(位置)とタップ(文字を直す)。大きさは字幕デザインで全体に決める
+            // 枠で受けるのはドラッグ(位置。ふつうは字幕全部が一緒に動く)とタップ(文字を直す)
             .gesture(captionDragGesture(binding, size: size, rect: rect).updating($gestureLive) { _, state, _ in
                 state = true
             })
             .gesture(TapGesture().onEnded { onEditSelected?(.subtitle(cue.id)) },
                      including: onSelect != nil ? .gesture : .none)
+            // 右下のつまみで字幕全部の大きさ(2 本指のピンチと同じ。字幕デザインの文字サイズが変わる)
+            .overlay {
+                handleKnob(systemImage: "arrow.up.left.and.arrow.down.right")
+                    .accessibilityLabel(String(localized: "大きさを変える"))
+                    .offset(x: max(rect.width, 28) / 2 + 14, y: max(rect.height, 28) / 2 + 14)
+                    .gesture(captionKnobGesture(rect: rect).updating($gestureLive) { _, state, _ in
+                        state = true
+                    })
+            }
             .position(x: rect.midX, y: rect.midY)
         }
     }
@@ -1467,30 +1494,154 @@ struct PreviewGestureOverlay: View {
             .opacity(0.7)
     }
 
-    /// 字幕の枠のドラッグ。この字幕だけの置き場所(かたまりの中心)を書く
+    /// 字幕全部をずらすドラッグを始めたときの値
+    private struct CaptionShiftStart {
+        var offsetX: Double
+        var offsetY: Double
+        /// 始めたときの字幕の枠(ビュー座標)。映像の外へ出ない範囲を決める
+        var rect: CGRect
+    }
+
+    /// 字幕の大きさのつまみをドラッグし始めたときの値
+    private struct CaptionKnobStart {
+        var sizeRatio: CGFloat
+        /// 中心から右下の角へ向かう矢印(pt)。指の動きを足した長さの比で大きさを決める
+        var corner: CGSize
+    }
+
+    /// 字幕の枠のドラッグ。ふつうは字幕全部を一緒にずらす(SubtitleStyle.offsetX / offsetY)。
+    /// 1.12.116〜117 でこの字幕だけ置き場所を決めた字幕は、この字幕だけ動かす(SubtitleCue.placement。「位置を戻す」で外れる)
     private func captionDragGesture(_ binding: Binding<SubtitleCue>, size: CGSize, rect: CGRect) -> some Gesture {
         DragGesture(minimumDistance: 2, coordinateSpace: .global)
             .onChanged { value in
-                if captionDragStart == nil {
+                if captionDragStart == nil && captionShiftStart == nil {
+                    // 大きさを変えている間は始めない(同じ字幕を 2 か所から書かない)
+                    guard captionKnobStart == nil, captionPinchStart == nil else { return }
                     history.record(project)
                     openInteraction()
                     session.lastWrite = 0
-                    captionDragStart = NormalizedPoint(x: Double(rect.midX / max(size.width, 1)),
-                                                       y: Double(rect.midY / max(size.height, 1)))
+                    if binding.wrappedValue.placement != nil {
+                        captionDragStart = NormalizedPoint(x: Double(rect.midX / max(size.width, 1)),
+                                                           y: Double(rect.midY / max(size.height, 1)))
+                    } else {
+                        captionShiftStart = CaptionShiftStart(offsetX: project.subtitleStyle.offsetX,
+                                                              offsetY: project.subtitleStyle.offsetY,
+                                                              rect: rect)
+                    }
                 }
-                guard let start = captionDragStart else { return }
                 // 1 秒間に 30 回まで(テキストのドラッグと同じ)
                 let now = CFAbsoluteTimeGetCurrent()
                 if now - session.lastWrite < Self.minWriteInterval { return }
                 session.lastWrite = now
-                writeCaptionPlacement(binding, start: start, translation: value.translation, size: size, rect: rect)
+                if let start = captionDragStart {
+                    writeCaptionPlacement(binding, start: start, translation: value.translation, size: size, rect: rect)
+                } else if let start = captionShiftStart {
+                    writeCaptionShift(start, translation: value.translation, size: size)
+                }
             }
             .onEnded { value in
-                guard let start = captionDragStart else { return }
-                writeCaptionPlacement(binding, start: start, translation: value.translation, size: size, rect: rect)
+                if let start = captionDragStart {
+                    writeCaptionPlacement(binding, start: start, translation: value.translation, size: size, rect: rect)
+                } else if let start = captionShiftStart {
+                    writeCaptionShift(start, translation: value.translation, size: size)
+                } else {
+                    return
+                }
                 captionDragStart = nil
+                captionShiftStart = nil
                 closeInteraction()
             }
+    }
+
+    /// 字幕全部のずれを書く。動かしている字幕のかたまりが映像の外へ出ない範囲で、左右の真ん中の近くでは真ん中に吸い付く
+    private func writeCaptionShift(_ start: CaptionShiftStart, translation: CGSize, size: CGSize) {
+        let width: CGFloat = max(size.width, 1)
+        let height: CGFloat = max(size.height, 1)
+        let lowX: CGFloat = -start.rect.minX
+        let highX: CGFloat = max(lowX, width - start.rect.maxX)
+        let lowY: CGFloat = -start.rect.minY
+        let highY: CGFloat = max(lowY, height - start.rect.maxY)
+        var dx: CGFloat = min(max(translation.width, lowX), highX)
+        let dy: CGFloat = min(max(translation.height, lowY), highY)
+        let centerX: CGFloat = start.rect.midX + dx
+        if abs(centerX - width / 2) < Self.centerSnapDistance {
+            dx += width / 2 - centerX
+        }
+        let x: Double = start.offsetX + Double(dx / width)
+        let y: Double = start.offsetY + Double(dy / height)
+        if abs(project.subtitleStyle.offsetX - x) > 0.0001 || abs(project.subtitleStyle.offsetY - y) > 0.0001 {
+            project.subtitleStyle.offsetX = x
+            project.subtitleStyle.offsetY = y
+        }
+    }
+
+    /// 2 本指のピンチで字幕全部の大きさを変える
+    private func captionPinchGesture() -> some Gesture {
+        MagnifyGesture()
+            .onChanged { value in
+                if captionPinchStart == nil {
+                    // つまみ・ドラッグの途中で始まった 2 本指は無視する
+                    guard captionKnobStart == nil, captionDragStart == nil, captionShiftStart == nil else { return }
+                    history.record(project)
+                    openInteraction()
+                    session.lastWrite = 0
+                    captionPinchStart = project.subtitleStyle.sizeRatio
+                }
+                guard let start = captionPinchStart else { return }
+                let now = CFAbsoluteTimeGetCurrent()
+                if now - session.lastWrite < Self.minWriteInterval { return }
+                session.lastWrite = now
+                writeCaptionSize(start * value.magnification)
+            }
+            .onEnded { value in
+                guard let start = captionPinchStart else { return }
+                writeCaptionSize(start * value.magnification)
+                captionPinchStart = nil
+                closeInteraction()
+            }
+    }
+
+    /// 右下のつまみのドラッグで字幕全部の大きさを変える(枠の中心からの距離の比)
+    private func captionKnobGesture(rect: CGRect) -> some Gesture {
+        DragGesture(minimumDistance: 1, coordinateSpace: .global)
+            .onChanged { value in
+                if captionKnobStart == nil {
+                    guard captionPinchStart == nil, captionDragStart == nil, captionShiftStart == nil else { return }
+                    history.record(project)
+                    openInteraction()
+                    session.lastWrite = 0
+                    captionKnobStart = CaptionKnobStart(sizeRatio: project.subtitleStyle.sizeRatio,
+                                                        corner: CGSize(width: max(rect.width, 28) / 2,
+                                                                       height: max(rect.height, 28) / 2))
+                }
+                guard let start = captionKnobStart else { return }
+                let now = CFAbsoluteTimeGetCurrent()
+                if now - session.lastWrite < Self.minWriteInterval { return }
+                session.lastWrite = now
+                writeCaptionSize(knobSize(start, translation: value.translation))
+            }
+            .onEnded { value in
+                guard let start = captionKnobStart else { return }
+                writeCaptionSize(knobSize(start, translation: value.translation))
+                captionKnobStart = nil
+                closeInteraction()
+            }
+    }
+
+    private func knobSize(_ start: CaptionKnobStart, translation: CGSize) -> CGFloat {
+        let before: CGFloat = hypot(start.corner.width, start.corner.height)
+        guard before > 1 else { return start.sizeRatio }
+        let after: CGFloat = hypot(start.corner.width + translation.width, start.corner.height + translation.height)
+        return start.sizeRatio * after / before
+    }
+
+    /// 字幕デザインの文字サイズを書く(スライダーと同じ範囲に収める)
+    private func writeCaptionSize(_ ratio: CGFloat) {
+        guard ratio.isFinite else { return }
+        let clamped: CGFloat = min(max(ratio, SubtitleStyle.sizeRange.lowerBound), SubtitleStyle.sizeRange.upperBound)
+        if abs(project.subtitleStyle.sizeRatio - clamped) > 0.0002 {
+            project.subtitleStyle.sizeRatio = clamped
+        }
     }
 
     private func writeCaptionPlacement(_ binding: Binding<SubtitleCue>, start: NormalizedPoint,
