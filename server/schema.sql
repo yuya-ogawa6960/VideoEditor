@@ -128,3 +128,15 @@ CREATE TABLE IF NOT EXISTS ai_backend_log (
   detail TEXT,
   PRIMARY KEY (day, name)
 );
+
+-- 送り直しの印(index.js の chargedRepeat)。アプリが x-vm-request-id を付けて送った文字起こし・チャットで、ポイントを確保した要求。
+-- 同じ利用者・同じ印・同じ本文(SHA-256)の送り直しでは、1 時間のうち 2 回まで、もう一度は確保しない。
+-- 本文そのものは入れない。確保したポイントをすべて戻したときと、古くなったとき(毎日の cron)に消す
+CREATE TABLE IF NOT EXISTS charged_requests (
+  user_id TEXT NOT NULL,
+  request_id TEXT NOT NULL,
+  body_hash TEXT NOT NULL,
+  repeats INTEGER NOT NULL DEFAULT 0, -- ポイントを確保せずに通した送り直しの回数
+  created_at INTEGER NOT NULL,        -- ポイントを確保した時刻(ミリ秒)
+  PRIMARY KEY (user_id, request_id, body_hash)
+);

@@ -316,6 +316,11 @@ enum PacingAnalyzer {
             for s in 0..<seconds { timeline[s].music = max(timeline[s].music, 0.6) }
         }
         for item in snapshot.narration {
+            // 追加した曲(2 曲目以降の BGM)は音楽として数える(話し声として数えると「話している所に字幕がありません」と誤って出る)
+            if item.isMusic {
+                mark(&timeline, start: item.start, end: item.start + item.duration) { $0.music = max($0.music, 0.6) }
+                continue
+            }
             mark(&timeline, start: item.start, end: item.start + item.duration) { $0.speech = max($0.speech, 0.8) }
         }
         for cue in snapshot.subtitles {

@@ -590,6 +590,9 @@ enum SubtitlePolisher {
         // 途中でサインアウトされても、セッションの鍵を OpenAI へ送らないように
         let viaServer = CloudAIGateway.usesPoints
         let endpoint = cloudEndpoint
+        // 送り直しの印(ポイントのサーバーへ送るときだけ付ける)。このバッチを送り直す間は同じ値を使う(本文も同じ)。
+        // サーバーは、同じ印・同じ本文でもうポイントを確保していれば、二重に確保しない(server/src/index.js の chargedRepeat)
+        let requestID = UUID().uuidString
 
         while true {
             if Task.isCancelled || network.hasGivenUp { return nil }
@@ -611,6 +614,9 @@ enum SubtitlePolisher {
             // (server/src/index.js の MODEL_SUCCESSORS、wrangler.toml の OPENAI_SUCCESSORS = "test")
             if viaServer, AdsManager.usesTestAds {
                 request.setValue("1", forHTTPHeaderField: "x-vm-test-build")
+            }
+            if viaServer {
+                request.setValue(requestID, forHTTPHeaderField: "x-vm-request-id")
             }
             request.httpBody = body
             request.timeoutInterval = 120

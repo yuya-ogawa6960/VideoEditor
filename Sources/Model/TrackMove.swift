@@ -44,6 +44,14 @@ extension EditorProject {
         let keptLowerThirds = lowerThirds.filter { inside($0.start, $0.start + $0.duration) }
         let keptEffects = videoEffects.filter { inside($0.start, $0.start + $0.duration) }
         let keptMarkers = markers.filter { $0.time >= range.start - 0.0005 && $0.time < range.end - 0.0005 }
+        // 一部だけに流している BGM がこのクリップの区間に収まっているときは、ほかの部品と同じくオーバーレイと一緒に動かす
+        // (前は V1 を詰めるときに、流す所が無くなったものとして BGM ごと外れていた)
+        let keptBGM: (audio: AudioSettings, start: Double, end: Double)? = {
+            guard audio.bgmURL != nil, audio.bgmIsPartial else { return nil }
+            let end = audio.bgmEnd ?? layoutDuration
+            guard inside(audio.bgmStart, end) else { return nil }
+            return (audio: audio, start: audio.bgmStart, end: end)
+        }()
 
         let removed = removeClip(id: id)
         // 詰めた長さ(トランジションの重なりがあると区間より短い)
@@ -135,6 +143,15 @@ extension EditorProject {
         let narrationIDs = Set(movedNarration.map(\.id))
         narration.removeAll { narrationIDs.contains($0.id) }
         narration.append(contentsOf: movedNarration)
+
+        // 区間に収まっていた BGM も、同じだけずらして戻す(曲・曲の頭出しは持ち上げる前のまま)
+        if let kept = keptBGM {
+            audio.bgmURL = kept.audio.bgmURL
+            audio.bgmName = kept.audio.bgmName
+            audio.bgmSourceStart = kept.audio.bgmSourceStart
+            audio.bgmStart = max(0, kept.start + delta)
+            audio.bgmEnd = max(audio.bgmStart + AudioSettings.bgmMinimumLength, kept.end + delta)
+        }
 
         let movedOverlays = keptOverlays.map { o -> OverlayClip in
             var r = o

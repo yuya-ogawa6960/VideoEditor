@@ -638,15 +638,33 @@ test("文字起こし: Workers AI の設定が無いサーバーでは、終了�
   assert.equal(points(env), 100);
 });
 
-test("文字起こし: 本文だけのモデル(gpt-4o-transcribe)は Cloudflare に送らない", async () => {
+test("文字起こし: 本文だけのモデル(gpt-4o-transcribe)は受け付けない(Cloudflare にも OpenAI にも送らず、ポイントも引かない)", async () => {
   const runs = [];
   const env = setup({ AI: fakeAI(runs), CLOUDFLARE_TRANSCRIBE: "1" });
   const sent = [];
   mockOpenAITranscribe(sent);
   const result = await transcribe(env, "gpt-4o-transcribe", 60);
-  assert.equal(result.status, 200);
-  assert.deepEqual(sent, ["gpt-transcribe"]);
+  assert.equal(result.status, 400);
+  assert.equal(result.body.error.code, "bad_model");
+  assert.deepEqual(sent, []);
   assert.equal(runs.length, 0);
+  assert.equal(points(env), 100);
+});
+
+test("文字起こし: Cloudflare が長さを返さなかったら、確保した分をそのまま使う(音声ファイルに書かれた長さでは精算しない)", async () => {
+  const runs = [];
+  const env = setup({ AI: fakeAI(runs, { duration: 0 }), CLOUDFLARE_TRANSCRIBE: "1" });
+  const sent = [];
+  mockOpenAITranscribe(sent);
+  // 4 秒 × 3 本: 長さが返れば 12 秒 = 2pt。返らないので、1 本ごとに確保した 1pt をそのまま使う
+  for (let i = 0; i < 3; i++) {
+    const result = await transcribe(env, "whisper-1", 4);
+    assert.equal(result.status, 200);
+    assert.equal(result.body.duration, undefined);
+  }
+  assert.equal(runs.length, 3);
+  assert.deepEqual(sent, []);
+  assert.equal(points(env), 97);
 });
 
 // ---------------------------------------------------------------------

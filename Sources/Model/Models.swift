@@ -934,6 +934,8 @@ final class EditorProject {
         // トランジションの重なりがあるので、実際に短くなった長さを使う
         let removed = max(0, min(oldTotal - newTotal, range.end - range.start))
         removeTimelineRange(from: range.start, to: range.start + removed)
+        // 「最後まで」の BGM が始まる所ごと消えたときは、BGM も外す(鳴らないまま残さない)
+        removeBGMIfStartsPastEnd()
         return (from: range.start, to: range.start + removed)
     }
 

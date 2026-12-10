@@ -529,13 +529,32 @@ final class ExportManager {
             built = try await CompositionBuilder.build(buildSnapshot, purpose: .export,
                                                        duckingCaptions: canvas.burnInSubtitles ? nil : snapshot.subtitles)
         } catch {
-            let message = String(localized: "映像の構成に失敗しました: \(error.localizedDescription)")
+            let message: String
+            if let unreadableMessage = Self.unreadableMediaMessage(buildError: error) {
+                // どのクリップも読めなかった: 読めない素材として名前を伝える
+                message = unreadableMessage
+            } else {
+                message = String(localized: "映像の構成に失敗しました: \(error.localizedDescription)")
+            }
             let kind = ExportFailureKind(error: error)
             await MainActor.run {
                 if self.cancelRequested {
                     self.finishCancelled(outputURL: outputURL)
                 } else {
                     self.finishFailed(message, outputURL: outputURL, kind: kind)
+                }
+            }
+            return
+        }
+
+        // 読めない素材(開いたあとに写真アプリで元の動画を消したなど)があれば、黒い画面・重ねた素材や音の抜けた動画を
+        // 「書き出し完了」にしないよう、書き出す前に止める(縦横同時・SNS パックも同じ。残りの 1 本も始めない)
+        if let message = Self.unreadableMediaMessage(built.unreadableMedia) {
+            await MainActor.run {
+                if self.cancelRequested {
+                    self.finishCancelled(outputURL: outputURL)
+                } else {
+                    self.finishFailed(message, outputURL: outputURL)
                 }
             }
             return
@@ -661,13 +680,31 @@ final class ExportManager {
                 try await CompositionBuilder.build(snapshot, purpose: .preview)
             }
         } catch {
-            let message = String(localized: "音声の構成に失敗しました: \(error.localizedDescription)")
+            let message: String
+            if let unreadableMessage = Self.unreadableMediaMessage(buildError: error) {
+                // どのクリップも読めなかった: 読めない素材として名前を伝える
+                message = unreadableMessage
+            } else {
+                message = String(localized: "音声の構成に失敗しました: \(error.localizedDescription)")
+            }
             let kind = ExportFailureKind(error: error)
             await MainActor.run {
                 if self.cancelRequested {
                     self.finishCancelled(outputURL: outputURL)
                 } else {
                     self.finishFailed(message, outputURL: outputURL, kind: kind)
+                }
+            }
+            return
+        }
+
+        // 音が鳴るはずの素材を読めないときは、音の抜けた音声を「完了」にしないよう、書き出す前に止める
+        if let message = Self.unreadableMediaMessage(built.unreadableMedia, audioOnly: true) {
+            await MainActor.run {
+                if self.cancelRequested {
+                    self.finishCancelled(outputURL: outputURL)
+                } else {
+                    self.finishFailed(message, outputURL: outputURL)
                 }
             }
             return
@@ -827,6 +864,26 @@ final class ExportManager {
         case .mp4: return .mp4
         case .mov: return .mov
         }
+    }
+
+    /// 読めない素材があるときに、失敗として出す文(なければ nil)。件数は部品の数、名前は最初の 1 つ
+    /// (同じ素材を分割した切れ端は同じ名前。ほかの名前の素材もあるときは「など」を付ける)。
+    /// audioOnly: 音声だけの書き出しでは、音が鳴るはずだった素材だけを数える
+    private static func unreadableMediaMessage(_ items: [UnreadableMedia], audioOnly: Bool = false) -> String? {
+        let counted = audioOnly ? items.filter({ $0.affectsAudio }) : items
+        guard let name = counted.first?.name else { return nil }
+        let count = counted.count
+        if counted.contains(where: { $0.name != name }) {
+            return String(localized: "読めない素材が \(count) 件あります(「\(name)」など)。編集画面でその素材を置き換えるか削除してから、もう一度書き出してください。")
+        }
+        return String(localized: "読めない素材が \(count) 件あります(「\(name)」)。編集画面でその素材を置き換えるか削除してから、もう一度書き出してください。")
+    }
+
+    /// 合成を作れなかった理由が「どのクリップも読めない」なら、読めない素材の文(それ以外は nil)
+    private static func unreadableMediaMessage(buildError error: Error) -> String? {
+        guard let builderError = error as? CompositionBuilderError,
+              case .unreadableMedia(let items) = builderError else { return nil }
+        return unreadableMediaMessage(items)
     }
 
     // MARK: - Finish (main)

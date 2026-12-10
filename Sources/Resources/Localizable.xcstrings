@@ -107855,6 +107855,402 @@
           }
         }
       }
+    },
+    "読めない素材が %lld 件あります(「%@」など)。編集画面でその素材を置き換えるか削除してから、もう一度書き出してください。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Media that can't be read: %lld (“%@” and others). Replace or delete them in the editor, then export again."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Material que no se puede leer: %lld (“%@” y otros). Reemplázalos o elimínalos en el editor y vuelve a exportar."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mídia que não pode ser lida: %lld (“%@” e outras). Substitua ou apague no editor e exporte de novo."
+          }
+        }
+      }
+    },
+    "読めない素材が %lld 件あります(「%@」)。編集画面でその素材を置き換えるか削除してから、もう一度書き出してください。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Media that can't be read: %lld (“%@”). Replace or delete it in the editor, then export again."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Material que no se puede leer: %lld (“%@”). Reemplázalo o elimínalo en el editor y vuelve a exportar."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mídia que não pode ser lida: %lld (“%@”). Substitua ou apague no editor e exporte de novo."
+          }
+        }
+      }
+    },
+    "ここからは追加できません": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Can't Add From Here"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se puede agregar desde aquí"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não dá para adicionar a partir daqui"
+          }
+        }
+      }
+    },
+    "再生位置が動画の終わりにあります。2 曲目を始めたい所へ再生位置を動かしてから、もう一度曲を選んでください。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The playhead is at the end of the video. Move it to where the second song should start, then choose the song again."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El cabezal está al final del video. Muévelo a donde quieras que empiece la segunda canción y vuelve a elegirla."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O cursor está no fim do vídeo. Mova-o para onde a segunda música deve começar e escolha a música de novo."
+          }
+        }
+      }
+    },
+    "再生位置が今の BGM の始まりにあります。2 曲目を始めたい所へ再生位置を動かしてから、もう一度曲を選んでください。同じ所から別の曲にするときは「今の BGM と入れ替える」を選びます。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The playhead is at the start of the current music. Move it to where the second song should start, then choose the song again. To use a different song from the same spot, choose “Replace the current music”."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El cabezal está al inicio de la música actual. Muévelo a donde quieras que empiece la segunda canción y vuelve a elegirla. Para usar otra canción desde el mismo punto, elige “Reemplazar la música actual”."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O cursor está no início da música atual. Mova-o para onde a segunda música deve começar e escolha a música de novo. Para usar outra música a partir do mesmo ponto, escolha “Substituir a música atual”."
+          }
+        }
+      }
+    },
+    "%@ から「%@」を追加しました。前の曲はそこで終わります(重ねたいときは、タイムラインで前の曲のバーを伸ばします)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Added “%2$@” from %1$@. The previous song ends there (to overlap them, lengthen the previous song's bar on the timeline)"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se agregó “%2$@” desde %1$@. La canción anterior termina ahí (para superponerlas, alarga la barra de la canción anterior en la línea de tiempo)"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%2$@” adicionada a partir de %1$@. A música anterior termina ali (para sobrepor, alongue a barra da música anterior na linha do tempo)"
+          }
+        }
+      }
+    },
+    "オートリフレームを使っている間は、映す位置は自動で決まります(指では動かせません)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "While Auto Reframe is on, the framing is set automatically (you can't move it by hand)"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mientras el Reencuadre automático esté activo, el encuadre se decide solo (no se puede mover con los dedos)"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enquanto o Reenquadramento automático estiver ativo, o enquadramento é definido sozinho (não dá para mover com os dedos)"
+          }
+        }
+      }
+    },
+    "2本指で大きくすると、ドラッグで映す位置を動かせます": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pinch to zoom in, then drag to reframe"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pellizca para ampliar y luego arrastra para encuadrar"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Faça pinça para ampliar e depois arraste para enquadrar"
+          }
+        }
+      }
+    },
+    "この曲の後ろに、複製を置く場所がありません": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No room after this song for a copy"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No hay espacio después de esta canción para la copia"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não há espaço depois desta música para a cópia"
+          }
+        }
+      }
+    },
+    "この字幕だけ動かす": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Move Only This Caption"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mover solo este subtítulo"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mover só esta legenda"
+          }
+        }
+      }
+    },
+    "この字幕だけ動かせます。プレビューでドラッグしてください": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You can now move just this caption. Drag it on the preview"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ahora puedes mover solo este subtítulo. Arrástralo en la vista previa"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Agora dá para mover só esta legenda. Arraste na prévia"
+          }
+        }
+      }
+    },
+    "この字幕を、ほかの字幕と同じ位置に戻しました": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This caption is back in line with the others"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este subtítulo volvió a la misma posición que los demás"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta legenda voltou à mesma posição das outras"
+          }
+        }
+      }
+    },
+    "プレビューで線をドラッグで移動、2 本指で向き": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Drag the line on the preview to move it, use two fingers to turn it"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Arrastra la línea en la vista previa para moverla y usa dos dedos para girarla"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Arraste a linha na prévia para movê-la e use dois dedos para girá-la"
+          }
+        }
+      }
+    },
+    "ドラッグで字幕全部を移動・2本指で大きさ": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Drag to move all captions · pinch to resize"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Arrastra para mover todos los subtítulos · pellizca para cambiar el tamaño"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Arraste para mover todas as legendas · pinça para redimensionar"
+          }
+        }
+      }
+    },
+    "消したあとも、右上の「元に戻す」で戻せます。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You can bring them back with Undo at the top right."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Puedes recuperarlos con Deshacer, arriba a la derecha."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Você pode recuperá-las com Desfazer, no canto superior direito."
+          }
+        }
+      }
+    },
+    "文字起こしが途中で止まりました": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Transcription Stopped Partway"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La transcripción se detuvo a medias"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A transcrição parou no meio"
+          }
+        }
+      }
+    },
+    "%lld 個のうち %lld 個まで文字起こしして止まりました。できた分の字幕は残します。もう一度作ると、途中だったクリップから作り直します。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stopped after transcribing %2$lld of %1$lld parts. The captions made so far are kept. Create them again to redo the unfinished clips."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se detuvo tras transcribir %2$lld de %1$lld partes. Se conservan los subtítulos ya creados. Vuelve a crearlos para rehacer los clips sin terminar."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Parou depois de transcrever %2$lld de %1$lld partes. As legendas já feitas são mantidas. Crie de novo para refazer os clipes que ficaram pela metade."
+          }
+        }
+      }
+    },
+    "止まった理由: %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reason: %@"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Motivo: %@"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Motivo: %@"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

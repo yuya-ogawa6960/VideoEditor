@@ -87,7 +87,11 @@ const LATIN_HINTS = {
 };
 
 const OPENAI = "https://api.openai.com";
-const ALLOWED_TRANSCRIBE_MODELS = ["whisper-1", "gpt-4o-transcribe", "gpt-4o-mini-transcribe", "gpt-4o-transcribe-diarize"];
+// アプリが送るのは whisper-1(速度優先)と gpt-4o-transcribe-diarize(精度優先)だけ(App Store に出したどの版も同じ)。
+// 本文だけを返す gpt-4o-transcribe / gpt-4o-mini-transcribe は受け付けない: 長さ(duration)を返さないので、
+// 送った側が決められる値(音声ファイルに書かれた長さ・ファイルの大きさ)でしか精算できず、実際の長さより安く使えてしまう。
+// (そのため、下の MODEL_SUCCESSORS の文字起こしの 2 つと buildTranscribeForm の gpt-transcribe の分岐は、今は通らない)
+const ALLOWED_TRANSCRIBE_MODELS = ["whisper-1", "gpt-4o-transcribe-diarize"];
 // 文字起こしは何秒で 1pt か(1 分 POINTS.transcribePerMinute pt。端数の秒は users.transcribe_carry に持ち越す)
 const TRANSCRIBE_SECONDS_PER_POINT = Math.max(1, Math.round(60 / POINTS.transcribePerMinute));
 // 文字起こしの prompt(文体の例)の長さの上限
@@ -145,6 +149,10 @@ const SESSION_DAYS = 30;
 const SESSION_RENEW_DAYS = 7;
 // 無料プランの試用(50pt)を返せる時間。アプリは結果が出なかった・キャンセルした・失敗したときに返す
 const FEATURE_TRIAL_REFUND_MS = 6 * 3600 * 1000;
+// 送り直しの印(x-vm-request-id。chargedRepeat): ポイントを確保してからこの時間のうち、1 つの印につきこの回数までは、
+// 同じ本文の送り直しでもう一度は確保しない
+const REQUEST_REPEAT_MS = 3600 * 1000;
+const REQUEST_REPEAT_LIMIT = 2;
 const MODERATION_MODEL = "omni-moderation-latest";
 const MODERATION_MAX_CHARS = 20000;
 // 使い方の統計(events)を残す日数。cron(wrangler.toml の [triggers])で古い行を消す
@@ -214,15 +222,23 @@ export default {
     }
   },
 
-  /** 毎日(wrangler.toml の crons)。90 日より古い使い方の統計を消す */
+  /** 毎日(wrangler.toml の crons)。90 日より古い使い方の統計と、使い終わった送り直しの印を消す */
   async scheduled(event, env, ctx) {
     ctx.waitUntil(purgeOldEvents(env));
+    ctx.waitUntil(purgeOldChargedRequests(env));
   },
 };
 
 async function purgeOldEvents(env) {
   const cutoff = new Date(Date.now() - EVENTS_RETENTION_DAYS * 86400 * 1000).toISOString();
   await env.DB.prepare("DELETE FROM events WHERE created_at < ?").bind(cutoff).run();
+}
+
+/** 送り直しの印(charged_requests)のうち、もう使わない古い行を消す(表がまだ無い DB では何もしない) */
+async function purgeOldChargedRequests(env) {
+  try {
+    await env.DB.prepare("DELETE FROM charged_requests WHERE created_at <= ?").bind(Date.now() - REQUEST_REPEAT_MS).run();
+  } catch (_) {}
 }
 
 // ---------------------------------------------------------------------
@@ -923,6 +939,10 @@ async function deleteAccount(user, env) {
     env.DB.prepare("DELETE FROM reward_ids WHERE user_id = ?").bind(user.id),
     env.DB.prepare("DELETE FROM users WHERE id = ?").bind(user.id),
   ]);
+  // 送り直しの印も消す(表がまだ無い DB でも、削除は終わらせる)
+  try {
+    await env.DB.prepare("DELETE FROM charged_requests WHERE user_id = ?").bind(user.id).run();
+  } catch (_) {}
   return json({ deleted: true });
 }
 
@@ -1202,6 +1222,68 @@ async function chargeExtra(env, userID, amount, reason) {
     .bind(amount, amount, userID)
     .run();
   await addLedger(env, userID, -amount, reason);
+}
+
+// ---------------------------------------------------------------------
+// 送り直しの印(x-vm-request-id)
+// アプリは、応答が届かなかった文字起こしのピース・字幕の仕上げのバッチを、同じ印・同じ本文で送り直す。
+// 1 回目でポイントを確保してあれば、送り直しでは確保しない(届かなかった応答の分を二重に引かないように)。
+// - 見分けるのは「利用者・印・本文の SHA-256」の 3 つ(charged_requests)。本文が違えば別の要求として確保する
+// - 確保しないのは、確保してから REQUEST_REPEAT_MS のうち、1 つの印につき REQUEST_REPEAT_LIMIT 回まで(何度も送り直して使えないように)
+// - 確保したポイントをすべて戻すとき(AI の失敗など)は印を消す。次の送り直しでは、もう一度確保する
+// - 印の無い要求(古いアプリ)と、記録を使えないときは、今までどおり毎回確保する
+// ---------------------------------------------------------------------
+
+let chargedRequestsEnsured = false;
+
+/**
+ * 送り直しの印を読む。印が無い・形が違う・記録を使えないときは null(今までどおり確保する)。
+ * 返すのは { userID, id, hash, free }。free が true なら、同じ印・同じ本文でもうポイントを確保してあるので、今回は確保しない
+ * (ここで送り直しを 1 回と数える)。body は要求の本文(ArrayBuffer か文字列)
+ */
+async function chargedRepeat(request, userID, body, env) {
+  const id = (request.headers.get("x-vm-request-id") || "").trim();
+  if (!/^[A-Za-z0-9-]{16,64}$/.test(id)) return null;
+  try {
+    // 既存の DB に表を足す(schema.sql にもある。isolate ごとに 1 回)
+    if (!chargedRequestsEnsured) {
+      await env.DB.prepare(
+        "CREATE TABLE IF NOT EXISTS charged_requests (user_id TEXT NOT NULL, request_id TEXT NOT NULL, body_hash TEXT NOT NULL, repeats INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, PRIMARY KEY (user_id, request_id, body_hash))"
+      ).run();
+      chargedRequestsEnsured = true;
+    }
+    const digest = await crypto.subtle.digest("SHA-256", typeof body === "string" ? new TextEncoder().encode(body) : body);
+    const hash = Array.from(new Uint8Array(digest)).map((b) => b.toString(16).padStart(2, "0")).join("");
+    const used = await env.DB.prepare(
+      "UPDATE charged_requests SET repeats = repeats + 1 WHERE user_id = ? AND request_id = ? AND body_hash = ? AND repeats < ? AND created_at > ?"
+    ).bind(userID, id, hash, REQUEST_REPEAT_LIMIT, Date.now() - REQUEST_REPEAT_MS).run();
+    return { userID, id, hash, free: Boolean(used.meta && used.meta.changes > 0) };
+  } catch (_) {
+    return null;
+  }
+}
+
+/** ポイントを確保した要求の印を覚える(repeat が null なら何もしない)。REQUEST_REPEAT_MS より前の同じ印は数え直す。
+ *  それより新しい印はそのまま残す(上限まで送り直した印の回数を、0 に戻さない) */
+async function noteCharged(env, repeat) {
+  if (!repeat) return;
+  try {
+    const now = Date.now();
+    await env.DB.prepare(
+      `INSERT INTO charged_requests (user_id, request_id, body_hash, repeats, created_at) VALUES (?, ?, ?, 0, ?)
+       ON CONFLICT(user_id, request_id, body_hash) DO UPDATE SET repeats = 0, created_at = excluded.created_at
+       WHERE charged_requests.created_at <= ?`
+    ).bind(repeat.userID, repeat.id, repeat.hash, now, now - REQUEST_REPEAT_MS).run();
+  } catch (_) {}
+}
+
+/** 確保したポイントをすべて戻す前に呼ぶ: 印を消す(戻したあとの送り直しでは、もう一度確保する)。消せなくても、戻すのは続ける */
+async function forgetCharged(env, repeat) {
+  if (!repeat) return;
+  try {
+    await env.DB.prepare("DELETE FROM charged_requests WHERE user_id = ? AND request_id = ? AND body_hash = ?")
+      .bind(repeat.userID, repeat.id, repeat.hash).run();
+  } catch (_) {}
 }
 
 let speechCarryColumnEnsured = false;
@@ -1743,8 +1825,21 @@ async function transcribe(request, user, env) {
   const container = mp4DurationSeconds(audio) || 0;
   const estimateSeconds = Math.max(claimed, container, audio.byteLength / 32000, 1);
   const reserved = Math.ceil(estimateSeconds / TRANSCRIBE_SECONDS_PER_POINT);
-  const taken = await reserve(env, user.id, reserved, "transcribe:reserve");
-  if (!taken) return insufficient(reserved, await balance(env, user.id));
+  // 送り直し(同じ x-vm-request-id・同じ本文)で、もうポイントを確保してあれば、今回は確保しない(chargedRepeat)。
+  // そのとき taken は null のままで、下の返金・精算もしない(1 回目の確保の分で済んでいる)
+  const repeat = await chargedRepeat(request, user.id, bodyBytes, env);
+  let taken = null;
+  if (!repeat || !repeat.free) {
+    taken = await reserve(env, user.id, reserved, "transcribe:reserve");
+    if (!taken) return insufficient(reserved, await balance(env, user.id));
+    await noteCharged(env, repeat);
+  }
+  // 確保したポイントをすべて戻す(送り直しの印も消す。次の送り直しでは、もう一度確保する)
+  const giveBack = async () => {
+    if (!taken) return;
+    await forgetCharged(env, repeat);
+    await refund(env, user.id, reserved, "transcribe:refund", taken.fromPlan);
+  };
 
   // ポイントの確保は上の 1 回だけ。先の候補で使えなければ次の候補で 1 回やり直し、最後に試した結果で返金・精算する
   let ok = false;
@@ -1765,7 +1860,7 @@ async function transcribe(request, user, env) {
         break;
       }
       if (i === attempts.length - 1) {
-        await refund(env, user.id, reserved, "transcribe:refund", taken.fromPlan);
+        await giveBack();
         return error(502, "文字起こしのサービスでエラーが起きました。時間をおいてお試しください", "upstream_unreachable");
       }
       console.warn(`transcribe: Cloudflare は使えませんでした(${made.detail})。${attempts[i + 1]} でやり直します`);
@@ -1779,7 +1874,7 @@ async function transcribe(request, user, env) {
         body: buildTranscribeForm(form, usedModel, file),
       });
     } catch (e) {
-      await refund(env, user.id, reserved, "transcribe:refund", taken.fromPlan);
+      await giveBack();
       return error(502, "文字起こしのサービスにつながりませんでした", "upstream_unreachable");
     }
     // 応答を読めなくても、下で確保したポイントを戻せるようにする
@@ -1799,22 +1894,31 @@ async function transcribe(request, user, env) {
     console.warn(`transcribe: ${usedModel} は使えませんでした(${status})。${attempts[i + 1]} でやり直します`);
   }
   if (!ok) {
-    await refund(env, user.id, reserved, "transcribe:refund", taken.fromPlan);
+    await giveBack();
     if (status === 401 || status === 403) return upstreamAuthError();
     return new Response(text, { status, headers: { "content-type": responseType } });
   }
 
-  // 実際の長さ(verbose_json の duration、無ければ音声ファイルに書かれた長さ)を秒で数え、端数は次に持ち越して精算する。
-  // 1 回の文字起こしが何ピースに分かれても、合計の長さどおり(1 分 POINTS.transcribePerMinute pt)になる
-  let actualSeconds = 0;
-  try {
-    const parsed = JSON.parse(text);
-    if (typeof parsed.duration === "number" && parsed.duration > 0) actualSeconds = parsed.duration;
-  } catch (_) {}
-  if (!(actualSeconds > 0)) actualSeconds = container > 0 ? container : estimateSeconds;
-  const cost = await settleTranscribeSeconds(env, user.id, Math.max(1, Math.round(actualSeconds)));
-  if (cost < reserved) await refund(env, user.id, reserved - cost, "transcribe:settle", planShare(taken, reserved, reserved - cost));
-  if (cost > reserved) await chargeExtra(env, user.id, cost - reserved, "transcribe:settle");
+  // 文字起こしのサービスが返した実際の長さ(応答の duration。無ければ usage の秒数)を秒で数え、端数は次に持ち越して精算する。
+  // 1 回の文字起こしが何ピースに分かれても、合計の長さどおり(1 分 POINTS.transcribePerMinute pt)になる。
+  // 長さが返らなかったときは、確保した分をそのまま使う(戻さない)。音声ファイルに書かれた長さ・ファイルの大きさ・
+  // アプリが伝える秒数は送った側が決められるので、精算には使わない
+  if (taken) {
+    let actualSeconds = 0;
+    try {
+      const parsed = JSON.parse(text);
+      if (typeof parsed.duration === "number" && parsed.duration > 0) {
+        actualSeconds = parsed.duration;
+      } else if (parsed.usage && parsed.usage.type === "duration" && typeof parsed.usage.seconds === "number" && parsed.usage.seconds > 0) {
+        actualSeconds = parsed.usage.seconds;
+      }
+    } catch (_) {}
+    if (actualSeconds > 0) {
+      const cost = await settleTranscribeSeconds(env, user.id, Math.max(1, Math.round(actualSeconds)));
+      if (cost < reserved) await refund(env, user.id, reserved - cost, "transcribe:settle", planShare(taken, reserved, reserved - cost));
+      if (cost > reserved) await chargeExtra(env, user.id, cost - reserved, "transcribe:settle");
+    }
+  }
 
   return new Response(text, {
     status: 200,
@@ -2055,7 +2159,12 @@ function splitByBytes(text, maxBytes) {
 }
 
 async function chat(request, user, env) {
-  const body = await request.json().catch(() => null);
+  // 本文は文字のまま読んでから JSON にする(送り直しの印があるとき、同じ本文かをハッシュで確かめるため。chargedRepeat)
+  const raw = await request.text().catch(() => "");
+  let body = null;
+  try {
+    body = JSON.parse(raw);
+  } catch (_) {}
   if (!body || !Array.isArray(body.messages)) return error(400, "形式が正しくありません", "bad_request");
   // OpenAI に渡す本文はサーバーで作り直す(許可した項目だけ。モデル・長さ・回答の数はサーバーで決める)
   const messages = sanitizeChatMessages(body.messages);
@@ -2074,18 +2183,31 @@ async function chat(request, user, env) {
   // 送るすべての文(system・assistant も)が不適切なら生成しない(ポイントを確保する前)
   if (await isContentFlagged(messages.map((m) => m.content).join("\n"), env)) return contentBlocked();
 
-  const taken = await reserve(env, user.id, POINTS.chat, "chat");
-  if (!taken) return insufficient(POINTS.chat, await balance(env, user.id));
+  // 送り直し(同じ x-vm-request-id・同じ本文)で、もうポイントを確保してあれば、今回は確保しない(chargedRepeat)。
+  // そのとき taken は null のままで、失敗しても戻さない(1 回目の確保の分で済んでいる)
+  const repeat = await chargedRepeat(request, user.id, raw, env);
+  let taken = null;
+  if (!repeat || !repeat.free) {
+    taken = await reserve(env, user.id, POINTS.chat, "chat");
+    if (!taken) return insufficient(POINTS.chat, await balance(env, user.id));
+    await noteCharged(env, repeat);
+  }
+  // 確保したポイントを戻す(送り直しの印も消す。次の送り直しでは、もう一度確保する)
+  const giveBack = async () => {
+    if (!taken) return;
+    await forgetCharged(env, repeat);
+    await refund(env, user.id, POINTS.chat, "chat:refund", taken.fromPlan);
+  };
   // ポイントの確保は上の 1 回だけ。後継のモデルで使えなければ元のモデルで 1 回やり直し(openAIChat)、最後に試した結果で返す
   let upstream;
   try {
     upstream = await openAIChat(env, options, undefined, request);
   } catch (e) {
-    await refund(env, user.id, POINTS.chat, "chat:refund", taken.fromPlan);
+    await giveBack();
     return error(502, "AI のサービスにつながりませんでした", "upstream_unreachable");
   }
   if (!upstream.ok) {
-    await refund(env, user.id, POINTS.chat, "chat:refund", taken.fromPlan);
+    await giveBack();
     if (upstream.status === 401 || upstream.status === 403) return upstreamAuthError();
   }
   return new Response(upstream.text, {

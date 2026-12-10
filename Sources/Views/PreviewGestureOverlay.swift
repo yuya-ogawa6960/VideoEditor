@@ -185,6 +185,8 @@ struct PreviewGestureOverlay: View {
     @State private var safeAreaWarning = false
     /// 「ドラッグで移動・2本指で拡大/回転」の案内を出し終えたか(初回だけ出す)
     @AppStorage("ux15.previewGestureCoachShown") private var coachShown = false
+    /// 「ドラッグで字幕全部を移動・2本指で大きさ」の案内を出し終えたか(初回だけ出す)
+    @AppStorage("ux19.captionGestureCoachShown") private var captionCoachShown = false
 
     /// 1 秒間に 30 回まで
     private static let minWriteInterval: CFAbsoluteTime = 1.0 / 30.0
@@ -219,7 +221,21 @@ struct PreviewGestureOverlay: View {
 
     /// 選択中の字幕の大きさ(字幕全部)を、プレビューのどこで始めた 2 本指でも変えられる状態か
     private var hasCaptionPinchTarget: Bool {
-        rectSelection == nil && maskTarget == nil && selection?.subtitleID != nil
+        guard rectSelection == nil, maskTarget == nil, selection?.subtitleID != nil else { return false }
+        // 字幕が映っていない所では受けない(前は何も出ていないのに、2 本指で字幕の大きさだけが変わっていた)
+        guard let time = player?.currentTime else { return true }
+        return project.subtitles.contains { time >= $0.start && time < $0.end }
+    }
+
+    /// 枠を出す字幕。選んでいる字幕が再生位置に映っていればそれ、映っていなければ、いま映っている字幕。
+    /// 位置・大きさは字幕全部で共通なので、どの字幕からでも動かせるようにする
+    /// (前は最初に選んだ字幕が映っている間しか枠が出ず、別の字幕まで進むとドラッグできなかった)
+    private func captionFrameID(selected id: UUID) -> UUID {
+        guard let time = player?.currentTime else { return id }
+        if let cue = project.subtitles.first(where: { $0.id == id }), time >= cue.start, time < cue.end {
+            return id
+        }
+        return project.subtitles.first(where: { time >= $0.start && time < $0.end })?.id ?? id
     }
 
     init(project: EditorProject,
@@ -271,11 +287,15 @@ struct PreviewGestureOverlay: View {
                         } else {
                             overlayFrame(binding, size: size)
                         }
-                    } else if let id = selection?.subtitleID, let binding = project.subtitleBinding(id: id) {
+                    } else if let id = selection?.subtitleID,
+                              let binding = project.subtitleBinding(id: captionFrameID(selected: id)) {
                         captionFrame(binding, size: size)
                     }
                     if showsCoachMark {
                         coachMark
+                            .frame(width: size.width, height: size.height, alignment: .bottom)
+                    } else if showsCaptionCoachMark {
+                        captionCoachMark
                             .frame(width: size.width, height: size.height, alignment: .bottom)
                     }
                 }
@@ -320,7 +340,10 @@ struct PreviewGestureOverlay: View {
     // MARK: - 合成の作り直しの停止(player.beginInteraction / endInteraction)
 
     private func openInteraction() {
-        if !coachShown {
+        // 動かし始めたら案内は消す(字幕は字幕用の案内、それ以外はテキスト・オーバーレイ用の案内)
+        if selection?.subtitleID != nil {
+            if !captionCoachShown { captionCoachShown = true }
+        } else if !coachShown {
             coachShown = true
         }
         guard !session.interactionOpen else { return }
@@ -364,10 +387,27 @@ struct PreviewGestureOverlay: View {
     }
 
     private var coachMark: some View {
+        coachBubble(Text("ドラッグで移動・2本指で拡大/回転")) { coachShown = true }
+    }
+
+    /// 字幕の案内を出すか: 字幕を選んでいて、字幕が映っていて、その字幕が「この字幕だけ」の置き場所を持っていないとき
+    /// (ドラッグ・ピンチが字幕全部に効くことは、やってみるまで分からないので、初回だけ知らせる)
+    private var showsCaptionCoachMark: Bool {
+        guard !captionCoachShown, hasCaptionPinchTarget, let id = selection?.subtitleID else { return false }
+        let framed = captionFrameID(selected: id)
+        return project.subtitles.first(where: { $0.id == framed })?.placement == nil
+    }
+
+    private var captionCoachMark: some View {
+        coachBubble(Text("ドラッグで字幕全部を移動・2本指で大きさ")) { captionCoachShown = true }
+    }
+
+    /// 初回の案内の吹き出し。5 秒たったら done を呼んで消す
+    private func coachBubble(_ text: Text, done: @escaping () -> Void) -> some View {
         HStack(spacing: 6) {
             Image(systemName: "hand.draw")
                 .font(.system(size: 15, weight: .semibold))
-            Text("ドラッグで移動・2本指で拡大/回転")
+            text
                 .font(.footnote.weight(.semibold))
         }
         .foregroundStyle(.white)
@@ -381,7 +421,7 @@ struct PreviewGestureOverlay: View {
             try? await Task.sleep(nanoseconds: 5_000_000_000)
             if Task.isCancelled { return }
             withAnimation(.easeOut(duration: 0.3)) {
-                coachShown = true
+                done()
             }
         }
     }
@@ -644,9 +684,11 @@ struct PreviewGestureOverlay: View {
             let center = CGPoint(x: container.minX + CGFloat(mask.center.x) * container.width,
                                  y: container.minY + CGFloat(mask.center.y) * container.height)
             let frameSize = Self.maskFrameSize(mask, short: short)
+            // 直線・細い帯は見た目の高さが 10pt ほどしか無く、指でつかみにくいので、触れる範囲だけ 44pt まで広げる
+            let hitPad: CGFloat = max(0, (44 - frameSize.height) / 2)
             maskShapeView(mask, size: frameSize, short: short)
                 .frame(width: frameSize.width, height: frameSize.height)
-                .contentShape(Rectangle())
+                .contentShape(Rectangle().inset(by: -hitPad))
                 // モザイクと同じ: 四隅の●で大きさ、上のつまみで回転(枠と一緒に回る)
                 .overlay {
                     maskHandles(binding, frame: frameSize, short: short, container: container, frameRotation: frameRotation)
@@ -1429,10 +1471,11 @@ struct PreviewGestureOverlay: View {
 
     /// いまの時刻にこの字幕が映る範囲(ビュー座標)。映らない・大きさが分からないときは nil。
     /// 合成と同じ SubtitleRenderer.positioned で求める(黒帯のずらし・字幕ごとの置き場所を反映)
-    private func captionRect(_ cue: SubtitleCue, size: CGSize, time: Double) -> CGRect? {
+    private func captionRect(_ cue: SubtitleCue, size: CGSize, time: Double,
+                             style override: SubtitleStyle? = nil) -> CGRect? {
         guard let canvas = player?.renderSize, canvas.width > 0, canvas.height > 0,
               size.width > 0, size.height > 0 else { return nil }
-        let style: SubtitleStyle = project.subtitleStyle
+        let style: SubtitleStyle = override ?? project.subtitleStyle
         let lines: [String] = cue.displayLines(mode: style.displayMode)
         guard !lines.isEmpty else { return nil }
         let bar: CGFloat = DocumentaryRenderer.letterboxBarHeight(canvasSize: canvas, style: project.documentary)
@@ -1529,9 +1572,23 @@ struct PreviewGestureOverlay: View {
                         captionDragStart = NormalizedPoint(x: Double(rect.midX / max(size.width, 1)),
                                                            y: Double(rect.midY / max(size.height, 1)))
                     } else {
-                        captionShiftStart = CaptionShiftStart(offsetX: project.subtitleStyle.offsetX,
-                                                              offsetY: project.subtitleStyle.offsetY,
-                                                              rect: rect)
+                        // 始めの値は、いま実際に映っている場所から求める。保存してある値は、映像の外へ出ない範囲より
+                        // 大きいことがある(スライダーで大きく下げたときなど)。そのまま使うと、戻す向きにドラッグしても
+                        // その差の分だけ字幕が動かなかった
+                        var offsetX: Double = project.subtitleStyle.offsetX
+                        var offsetY: Double = project.subtitleStyle.offsetY
+                        var unshifted: SubtitleStyle = project.subtitleStyle
+                        unshifted.offsetX = 0
+                        unshifted.offsetY = 0
+                        let cue: SubtitleCue = binding.wrappedValue
+                        let playhead: Double = player?.currentTime ?? cue.start
+                        let time: Double = min(max(playhead, cue.start), max(cue.start, cue.end - 0.01))
+                        if size.width > 0, size.height > 0,
+                           let base = captionRect(cue, size: size, time: time, style: unshifted) {
+                            offsetX = Double((rect.midX - base.midX) / size.width)
+                            offsetY = Double((rect.midY - base.midY) / size.height)
+                        }
+                        captionShiftStart = CaptionShiftStart(offsetX: offsetX, offsetY: offsetY, rect: rect)
                     }
                 }
                 // 1 秒間に 30 回まで(テキストのドラッグと同じ)
@@ -1920,7 +1977,8 @@ struct PreviewGestureOverlay: View {
         if let id = selection?.textID {
             return project.textClips.first(where: { $0.id == id })?.isMosaic == false
         }
-        return selection?.overlayID != nil
+        // 字幕も、SNS のボタンや説明文に隠れやすい範囲を見ながら動かせるようにする
+        return selection?.overlayID != nil || selection?.subtitleID != nil
     }
 
     /// 隠れやすい範囲を薄く塗る(中心が入ると少し濃く、黄色寄りにする)
@@ -2037,6 +2095,26 @@ struct PreviewGestureOverlay: View {
     /// 2 本指の回転の角度を決める。6° 未満は無視し(一度超えたら以後は指に付いてくる)、
     /// 0 / ±90 / 180 の 4° 以内は吸い付く(吸い付いた瞬間に 1 回だけ振動)
     private func rotationWithSnap(start: Double, delta: Double) -> Double {
+        // キーフレームのパネルでは、角度を回した向きのまま持つ(−180…180 に折り返さない)。キーの間は角度をそのまま
+        // 足し引きして動かすので、折り返すと、時計回りに半回転させたのに再生では反対向きに回っていた。範囲は ±180 まで
+        if keyframeMode {
+            let base = min(max(start, -180), 180)
+            if !session.rotateUnlocked {
+                if abs(delta) < Self.rotationDeadZone { return base }
+                session.rotateUnlocked = true
+            }
+            var turned = min(max(base + delta, -180), 180)
+            var snappedTurn: Double? = nil
+            for target in [-180.0, -90.0, 0.0, 90.0, 180.0] where abs(turned - target) < Self.rotationSnap {
+                turned = target
+                snappedTurn = turned
+            }
+            if let snappedTurn, snappedTurn != session.snappedRotation {
+                UISelectionFeedbackGenerator().selectionChanged()
+            }
+            session.snappedRotation = snappedTurn
+            return turned
+        }
         if !session.rotateUnlocked {
             if abs(delta) < Self.rotationDeadZone { return KeyframeEditing.normalizedDegrees(start) }
             session.rotateUnlocked = true

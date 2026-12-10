@@ -130,6 +130,26 @@ struct SubtitleEditorView: View {
         let replace: Bool
     }
 
+    /// 「元に戻す」で、続けて行う同じ操作を 1 手にまとめる単位
+    private enum CueUndoGroup: Equatable {
+        /// 一覧でそのまま直す行への入力(その字幕)。1 文字ごとではなく、打ち始めに 1 回だけ取っておく
+        case typing(UUID)
+        /// タイミングの一括ずらし(0.1 秒ずつ押した分をまとめる)
+        case shift
+    }
+
+    /// 一覧でそのまま直す行の入力欄(どの字幕の、本文か訳文か)
+    private struct InlineCueField: Hashable {
+        let cueID: UUID
+        let isTranslation: Bool
+    }
+
+    /// 端末の翻訳を始めたときのキャプションと、訳す対象(nil なら全部)
+    private struct DeviceTranslationUndoBase {
+        let cues: [SubtitleCue]
+        let targets: Set<UUID>?
+    }
+
     /// アラートに付ける追加のボタン
     private enum AlertAction {
         /// システム設定(音声認識の許可)
@@ -194,9 +214,17 @@ struct SubtitleEditorView: View {
     @State private var editingCueID: UUID?
     /// 一覧の「分ける」で分けるキャプション(CaptionSplitSheet)
     @State private var splitRequest: CaptionSplitRequest?
-    /// この画面の「元に戻す」用。一覧で 分ける / つなげる / 削除 / 問題なし をする前のキャプション(新しいものが最後)。
+    /// この画面の「元に戻す」用。この画面でキャプションを変える操作(文の直し・翻訳・作り直し・読み込み・一括ずらし・
+    /// 分ける / つなげる / 削除 / 問題なし など)をする前のキャプション(新しいものが最後)。
     /// 編集画面の「元に戻す」は字幕の画面を開く前まで全部戻してしまうので、1 手ずつ戻せるようにここで持つ
     @State private var cueUndoStack: [[SubtitleCue]] = []
+    /// 続けて行う同じ操作を 1 手にまとめるための印(いま続いている操作。ほかの操作をするか「元に戻す」で nil に戻る)
+    @State private var cueUndoGroup: CueUndoGroup?
+    /// 一覧でそのまま直す行の、いま入力している欄(欄を移った・離れたら、次に打つ分は別の 1 手にする)
+    @FocusState private var focusedInlineField: InlineCueField?
+    /// 端末の翻訳を始めたときのキャプション。訳文を書き込むのは TranslationSupport.swift なので、
+    /// 終わったときにここから「訳文を入れる直前のキャプション」を作って「元に戻す」に積む
+    @State private var deviceTranslationUndoBase: DeviceTranslationUndoBase?
     /// 字幕 1 件の編集を開いたときの文(閉じたときに、ほかの字幕の同じ言葉も直すか聞くため)
     @State private var editStartText: String?
     @State private var termReplacement: CaptionTermReplacement?
@@ -276,7 +304,7 @@ struct SubtitleEditorView: View {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("閉じる") { requestClose() }
                 }
-                // 一覧での 分ける / つなげる / 削除 / 問題なし を 1 手ずつ戻す
+                // この画面でキャプションを変えた操作(文の直し・翻訳・作り直し・読み込み・削除など)を 1 手ずつ戻す
                 ToolbarItem(placement: .primaryAction) {
                     Button {
                         undoCueChange()
@@ -397,8 +425,11 @@ struct SubtitleEditorView: View {
                    (cue.translatedText ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     project.removeSubtitle(id: oldID)
                     editStartText = nil
+                    dropUnchangedCueUndo()
                     return
                 }
+                // 何も変えずに戻ったときは、開く前に取っておいた分を捨てる
+                dropUnchangedCueUndo()
                 // 変えた言葉がほかの字幕にもあれば、まとめて直すか聞く
                 if let oldID, let before = editStartText,
                    let after = project.subtitles.first(where: { $0.id == oldID })?.text {
@@ -412,10 +443,12 @@ struct SubtitleEditorView: View {
                                         set: { if !$0 { termReplacement = nil } }),
                    presenting: termReplacement) { replacement in
                 Button(replacement.confirmTitle) {
+                    recordCueUndo()
                     CaptionTermReplace.apply(replacement, to: project)
                     termReplacement = nil
                 }
                 Button(replacement.rememberTitle) {
+                    recordCueUndo()
                     CaptionTermReplace.apply(replacement, to: project)
                     CaptionTermDictionary.add(from: replacement.from, to: replacement.to)
                     termReplacement = nil
@@ -444,12 +477,13 @@ struct SubtitleEditorView: View {
                                 isPresented: $isDeleteAllPresented,
                                 titleVisibility: .visible) {
                 Button("すべて削除", role: .destructive) {
+                    recordCueUndo()
                     project.subtitles.removeAll()
                     appliedShift = 0
                 }
                 Button("キャンセル", role: .cancel) { }
             } message: {
-                Text("この操作は取り消せません。")
+                Text("消したあとも、右上の「元に戻す」で戻せます。")
             }
         }
         // 字幕の自動作成中は、見どころ探しなどと同じ作業カードを画面全体に重ねる
@@ -602,6 +636,10 @@ struct SubtitleEditorView: View {
         }
         .onDisappear {
             IdleTimerGuard.set(false, for: "transcription")
+        }
+        // 一覧の入力欄を移った・離れたら、次に打つ分は「元に戻す」の別の 1 手にする
+        .onChange(of: focusedInlineField) { _, _ in
+            cueUndoGroup = nil
         }
         // 前回の文字起こし結果のバナー: 開いたとき・前面に戻ったときに読み直す
         .onAppear {
@@ -1080,6 +1118,8 @@ struct SubtitleEditorView: View {
                 }
                 // 声が見つからなかったときは、今あるキャプション(手で入れたものも)を消さずに残す
                 if !placed.isEmpty {
+                    // 入れ替える直前のキャプションを取っておく(「元に戻す」で、作り直す前に戻せる)
+                    recordCueUndo()
                     if let clipRange {
                         project.subtitles.removeAll { SubtitleEditorView.isInside($0, clipRange) }
                         project.subtitles.append(contentsOf: placed)
@@ -1145,16 +1185,21 @@ struct SubtitleEditorView: View {
         let added = Set(cues.map { $0.id })
         guard let pending = transcriber.lastUntranslated.first(where: { !$0.cueIDs.isDisjoint(with: added) }) else { return }
         translatingUntranslatedCaptions = true
+        let targets = pending.cueIDs.intersection(added)
+        deviceTranslationUndoBase = DeviceTranslationUndoBase(cues: project.subtitles, targets: targets)
         translationRequest = TranslationRequest(source: pending.source, targetIsEnglish: pending.toEnglish,
-                                                cueIDs: pending.cueIDs.intersection(added))
+                                                cueIDs: targets)
     }
 
     /// 端末の翻訳が終わったとき
     private func handleTranslationFinish(_ result: Result<Int, Error>) {
         let afterCaptions = translatingUntranslatedCaptions
         translatingUntranslatedCaptions = false
+        let undoBase = deviceTranslationUndoBase
+        deviceTranslationUndoBase = nil
         switch result {
         case .success(let count):
+            recordDeviceTranslationUndo(from: undoBase)
             if afterCaptions {
                 // 「＋訳」の続き: 原文と訳文の 2 行で出す
                 if count > 0 { project.subtitleStyle.displayMode = .both }
@@ -1170,6 +1215,27 @@ struct SubtitleEditorView: View {
             showAlert(title: String(localized: "翻訳できませんでした"),
                       message: String(localized: "もう一度お試しください。続くときは「AIで自然に」をオンにしてください。\n\n詳細: ") + error.localizedDescription)
         }
+    }
+
+    /// 端末の翻訳で訳文が入った直後に呼ぶ。訳文を入れる直前のキャプションを「元に戻す」に積む。
+    /// 訳文を書き込むのは TranslationSupport.swift で、書き込む直前にはここを呼べないので、今のキャプションのうち
+    /// 訳した字幕の訳文だけを、翻訳を始めたときのものに戻して作る(待つ間に直した文や時刻はそのまま残る)
+    private func recordDeviceTranslationUndo(from base: DeviceTranslationUndoBase?) {
+        guard let base else { return }
+        var oldCues: [UUID: SubtitleCue] = [:]
+        for cue in base.cues {
+            oldCues[cue.id] = cue
+        }
+        var before = project.subtitles
+        for i in before.indices {
+            let id = before[i].id
+            if let targets = base.targets, !targets.contains(id) { continue }
+            guard let old = oldCues[id] else { continue }
+            before[i].translatedText = old.translatedText
+        }
+        // 訳文が変わらなかったときは積まない
+        guard before != project.subtitles else { return }
+        recordCueUndo(captions: before)
     }
 
     private func cancelTranscription() {
@@ -1264,6 +1330,8 @@ struct SubtitleEditorView: View {
                 }
                 // 声が無かったときは、今あるキャプションを消さずに残す(「置き換える」でも)
                 if !cues.isEmpty {
+                    // 入れ替える直前のキャプションを取っておく
+                    recordCueUndo()
                     if replace {
                         project.subtitles = cues
                     } else {
@@ -1422,6 +1490,7 @@ struct SubtitleEditorView: View {
         if useAITranslation, canUseAITranslation {
             requestAITranslation(only: targets)
         } else {
+            deviceTranslationUndoBase = DeviceTranslationUndoBase(cues: project.subtitles, targets: targets)
             translationRequest = TranslationRequest(source: selectedLanguage,
                                                     targetIsEnglish: selectedLanguage != .english,
                                                     cueIDs: targets)
@@ -1498,6 +1567,8 @@ struct SubtitleEditorView: View {
                     count += 1
                 }
             }
+            // 訳文を入れる直前のキャプションを取っておく(翻訳を待つ間に直した分は残したまま、訳文だけ戻せる)
+            if count > 0 { recordCueUndo() }
             project.subtitles = updated
             // 表示モードは書き出しにも効くので勝手に切り替えず、ボタンで選べるようにする
             showAlert(title: String(localized: "AI翻訳しました"),
@@ -1649,6 +1720,7 @@ struct SubtitleEditorView: View {
         let cues = pendingImportedCues
         pendingImportedCues = []
         guard !cues.isEmpty else { return }
+        recordCueUndo()
         if replace {
             project.subtitles = cues
         } else {
@@ -1732,7 +1804,15 @@ struct SubtitleEditorView: View {
             DisclosureGroup(isExpanded: $showsStyle) {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("位置")
-                    CaptionPositionPicker(selection: $project.subtitleStyle.presetPosition)
+                    // 上・中央・下を選び直したら、1 件ずつ決めた置き場所も外す(全部の字幕が選んだ場所に出るように)。
+                    // 外す分は、この画面の「元に戻す」で戻せるように取っておく
+                    CaptionPositionPicker(selection: Binding(
+                        get: { project.subtitleStyle.position },
+                        set: { newValue in
+                            if project.subtitles.contains(where: { $0.placement != nil }) { recordCueUndo() }
+                            project.subtitleStyle.presetPosition = newValue
+                            project.clearSubtitlePlacements()
+                        }))
                     CaptionShiftSlider(style: $project.subtitleStyle)
                 }
 
@@ -1840,7 +1920,8 @@ struct SubtitleEditorView: View {
         let issues = CaptionIssueCheck.issues(in: project.subtitles)
         return Section {
             Button {
-                // 空で入れて編集を開く(何も書かずに戻ったら消す)
+                // 空で入れて編集を開く(何も書かずに戻ったら消す)。入れる前のキャプションを取っておく
+                recordCueUndo()
                 let cue = project.addSubtitle(at: player.currentTime, text: "")
                 editingCueID = cue.id
             } label: {
@@ -1870,6 +1951,8 @@ struct SubtitleEditorView: View {
                         Button("閉じる") {
                             showsShiftTool = false
                             appliedShift = 0
+                            // 次に開いてずらす分は「元に戻す」の別の 1 手にする
+                            cueUndoGroup = nil
                         }
                         .font(.caption)
                         .buttonStyle(.borderless)
@@ -1936,6 +2019,7 @@ struct SubtitleEditorView: View {
                         Button {
                             appliedShift = 0
                             showsShiftTool = true
+                            cueUndoGroup = nil
                         } label: {
                             Label("タイミングを一括ずらす", systemImage: "arrow.left.and.right")
                         }
@@ -1976,6 +2060,8 @@ struct SubtitleEditorView: View {
             effective = max(delta, -minStart)
         }
         guard abs(effective) > 0.0001 else { return }
+        // 続けて押した分は 1 手にまとめる(0.1 秒ごとに積むと「元に戻す」の 30 手がすぐ埋まる)
+        recordCueUndo(group: .shift)
         var cues = project.subtitles
         for i in cues.indices {
             let oldStart = cues[i].start
@@ -2031,16 +2117,38 @@ struct SubtitleEditorView: View {
         EditorHaptics.success()
     }
 
-    /// 一覧の操作の前のキャプションを取っておく(ナビゲーションバーの「元に戻す」で戻す)
-    private func recordCueUndo() {
-        cueUndoStack.append(project.subtitles)
+    /// キャプションを変える操作の前のキャプションを取っておく(ナビゲーションバーの「元に戻す」で戻す)。
+    /// group: 続けて行う同じ操作(同じ字幕への入力・一括ずらし)は、最初の 1 回だけ取っておく。
+    /// captions: 取っておくキャプション(省くと今のもの。あとから「書き込む直前」を作って渡すときに使う)
+    private func recordCueUndo(group: CueUndoGroup? = nil, captions: [SubtitleCue]? = nil) {
+        if let group, group == cueUndoGroup { return }
+        cueUndoGroup = group
+        let state = captions ?? project.subtitles
+        // いちばん新しい分と同じなら積まない(同じものを 2 回戻すことになるため)
+        guard cueUndoStack.last != state else { return }
+        cueUndoStack.append(state)
         if cueUndoStack.count > 30 { cueUndoStack.removeFirst(cueUndoStack.count - 30) }
     }
 
+    /// 取っておいた分が今のキャプションと同じなら捨てる(何も変えずに 1 件の編集から戻ったときなど。
+    /// 残すと「元に戻す」を押しても何も変わらない)
+    private func dropUnchangedCueUndo() {
+        while let last = cueUndoStack.last, last == project.subtitles {
+            cueUndoStack.removeLast()
+        }
+    }
+
     private func undoCueChange() {
-        guard let previous = cueUndoStack.popLast() else { return }
-        project.subtitles = previous
-        EditorHaptics.tap()
+        cueUndoGroup = nil
+        // 今と同じものは飛ばして、変わる所まで戻す(1 回押したら必ず何かが戻るように)
+        while let previous = cueUndoStack.popLast() {
+            if previous == project.subtitles { continue }
+            project.subtitles = previous
+            // 一括ずらしの合計は、戻したあとは合わなくなるので 0 から数え直す
+            appliedShift = 0
+            EditorHaptics.tap()
+            return
+        }
     }
 
     private func deleteCue(_ id: UUID) {
@@ -2106,6 +2214,39 @@ struct SubtitleEditorView: View {
         return needsSpace ? a + " " + b : a + b
     }
 
+    /// 1 件の編集画面を開く。その画面(文・訳文・時刻・分ける・削除)は自分では取っておけないので、開く前のキャプションを
+    /// ここで取っておく(何も変えずに戻ったら editingCueID の onChange で捨てる)
+    private func openCueEditor(_ id: UUID) {
+        recordCueUndo()
+        editingCueID = id
+    }
+
+    /// その場で直す行の本文。打ち始めに 1 回だけ、直す前のキャプションを取っておく(1 文字ごとには積まない)
+    private func inlineTextBinding(_ binding: Binding<SubtitleCue>, cueID: UUID) -> Binding<String> {
+        Binding<String>(
+            get: { binding.wrappedValue.text },
+            set: { newValue in
+                if newValue != binding.wrappedValue.text {
+                    recordCueUndo(group: .typing(cueID))
+                }
+                binding.wrappedValue = SubtitleWordTiming.retexted(binding.wrappedValue, newText: newValue)
+            }
+        )
+    }
+
+    /// その場で直す行の訳文。本文と同じく、打ち始めに 1 回だけ取っておく
+    private func inlineTranslationBinding(_ binding: Binding<SubtitleCue>, cueID: UUID) -> Binding<String> {
+        Binding<String>(
+            get: { binding.wrappedValue.translatedText ?? "" },
+            set: { newValue in
+                if newValue != (binding.wrappedValue.translatedText ?? "") {
+                    recordCueUndo(group: .typing(cueID))
+                }
+                binding.wrappedValue.translatedText = newValue
+            }
+        )
+    }
+
     /// issue: 要確認の理由(赤い背景と「!」。CaptionIssues.swift)
     @ViewBuilder
     private func cueRow(_ cue: SubtitleCue, isCurrent: Bool, issue: CaptionIssue?) -> some View {
@@ -2153,7 +2294,7 @@ struct SubtitleEditorView: View {
                     .accessibilityLabel("問題なし")
                 }
                 Button {
-                    editingCueID = cue.id
+                    openCueEditor(cue.id)
                 } label: {
                     Image(systemName: "slider.horizontal.3")
                         .font(.title3)
@@ -2162,19 +2303,17 @@ struct SubtitleEditorView: View {
                 .accessibilityLabel("時刻や分割を直す")
             }
             // 文を直したら単語ごとの時刻(カラオケ・ポップ・マーカー・タイプ)も合わせ直す(古いままだと直す前の言葉が出ていた)
-            TextField("テキストを入力",
-                      text: Binding(get: { binding.wrappedValue.text },
-                                    set: { binding.wrappedValue = SubtitleWordTiming.retexted(binding.wrappedValue, newText: $0) }),
-                      axis: .vertical)
+            TextField("テキストを入力", text: inlineTextBinding(binding, cueID: cue.id), axis: .vertical)
                 .lineLimit(1...4)
                 .textFieldStyle(.plain)
+                .focused($focusedInlineField, equals: InlineCueField(cueID: cue.id, isTranslation: false))
             if cue.translatedText != nil {
-                TextField("訳文", text: Binding(get: { binding.wrappedValue.translatedText ?? "" },
-                                               set: { binding.wrappedValue.translatedText = $0 }), axis: .vertical)
+                TextField("訳文", text: inlineTranslationBinding(binding, cueID: cue.id), axis: .vertical)
                     .lineLimit(1...3)
                     .font(.subheadline)
                     .foregroundStyle(Color.secondary)
                     .textFieldStyle(.plain)
+                    .focused($focusedInlineField, equals: InlineCueField(cueID: cue.id, isTranslation: true))
             }
             cueActions(cue, issue: issue)
         }
@@ -2237,7 +2376,7 @@ struct SubtitleEditorView: View {
             .buttonStyle(.borderless)
 
             Button {
-                editingCueID = cue.id
+                openCueEditor(cue.id)
             } label: {
                 Image(systemName: "pencil.circle")
                     .font(.title3)

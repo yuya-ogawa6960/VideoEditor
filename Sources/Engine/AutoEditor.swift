@@ -340,7 +340,17 @@ enum AutoEditor {
         }
         var narration: [NarrationClip] = []
         for item in snapshot.narration {
-            guard let time = mapper.map(item.start) else { continue }
+            var mapped = mapper.map(item.start)
+            // 追加した曲(2 曲目以降の BGM)は、始まりがカットされた所にあっても消さない(前は曲ごと消えていた)。
+            // その後ろで最初に残った所から鳴らす
+            if mapped == nil, item.isMusic {
+                var probe = item.start + 0.25
+                while mapped == nil, probe < item.end {
+                    mapped = mapper.map(probe)
+                    probe += 0.25
+                }
+            }
+            guard let time = mapped else { continue }
             var moved = item
             moved.start = time
             narration.append(moved)

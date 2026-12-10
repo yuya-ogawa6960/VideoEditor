@@ -200,7 +200,8 @@ extension EditorProject {
             let end = ripple.map(item.start + item.duration)
             guard end - start >= minimumLength else { continue }
             var result = item
-            if ripple.isInside(item.start) {
+            // 追加した曲は、頭が消えた区間に入っていても曲の頭から鳴らす(BGM と同じ。声は映像に合わせて頭を飛ばす)
+            if ripple.isInside(item.start), !item.isMusic {
                 result.sourceStart = item.sourceStart + (to - item.start)
             }
             result.start = start
@@ -234,6 +235,17 @@ extension EditorProject {
         audio.bgmSourceStart = 0
     }
 
+    /// 「最後まで」流す BGM の始まりが、動画の終わり(か、そのすぐ手前)まで来ていたら外す。
+    /// クリップを消した・縮めた・並べ替えたあとに呼ぶ(前は鳴らない BGM がタイムラインの端に細く残り、
+    /// あとでクリップを足すと、そこから鳴り出していた)。
+    /// removeTimelineRange の中では呼ばない(無音カットは区間ごとに何回も詰めるので、途中の長さと比べてしまう)
+    func removeBGMIfStartsPastEnd() {
+        guard audio.bgmURL != nil, audio.bgmIsPartial, audio.bgmEnd == nil else { return }
+        if audio.bgmStart > layoutDuration - AudioSettings.bgmMinimumLength {
+            removeBGMForEmptyRange()
+        }
+    }
+
     /// クリップを削除したときに一緒に消える(または切られる)、リンク解除した音声の数。
     /// 削除のお知らせに「分けた音声も消えた」ことを書くのに使う(削除する前に呼ぶ)
     func detachedAudioCount(overlappingClip id: UUID) -> Int {
@@ -248,7 +260,8 @@ extension EditorProject {
     /// ナレーション・効果音・リンク解除した音声が鳴っている所(出力タイムラインの秒。前後に pad を足してまとめたもの)。
     /// 音量 0 のものは数えない
     static func narrationBusyRanges(_ items: [NarrationClip], pad: Double = 0.1) -> [(start: Double, end: Double)] {
-        let raw = items.filter { $0.duration > 0.01 && $0.volume > 0.001 }
+        // 追加した曲(2 曲目以降の BGM)は数えない(BGM と同じ。数えると、曲が鳴っている間の無音がどこも詰められなくなる)
+        let raw = items.filter { $0.duration > 0.01 && $0.volume > 0.001 && !$0.isMusic }
             .map { (start: max(0, $0.start - pad), end: $0.end + pad) }
             .sorted { $0.start < $1.start }
         var merged: [(start: Double, end: Double)] = []
@@ -381,7 +394,9 @@ extension EditorProject {
         }
         // 一部だけに流している BGM: 差し込んだ所より後ろの端だけずらす(範囲がまたいでいるときは途切れさせずに延ばす)
         if audio.bgmURL != nil, audio.bgmIsPartial {
-            if let end = audio.bgmEnd, end > edge {
+            // 終わりがちょうど差し込んだ所(クリップの切れ目に合わせた終わり)なら延ばさない
+            // (前は edge = time - 0.001 と比べていたので、切れ目で終わる BGM が差し込んだクリップの上まで伸びていた)
+            if let end = audio.bgmEnd, end > time + 0.001 {
                 audio.bgmEnd = end + length
             }
             if audio.bgmStart >= edge {
@@ -798,7 +813,10 @@ extension EditorProject {
             var result = item
             result.start = span.start
             result.duration = span.end - span.start
-            result.sourceStart = item.sourceStart + span.removedHead
+            // 追加した曲は、頭の映像を縮めても曲の頭から鳴らす(前はイントロが欠けた)
+            if !item.isMusic {
+                result.sourceStart = item.sourceStart + span.removedHead
+            }
             return result
         }
         // 一部だけに流している BGM の範囲も、同じ映像の位置に付いたまま動かす(最後までの終わりはそのまま)
@@ -817,6 +835,7 @@ extension EditorProject {
                 }
             } else {
                 audio.bgmStart = remap.map(oldStart).clamped
+                removeBGMIfStartsPastEnd()
             }
         }
 

@@ -342,6 +342,8 @@ struct EditorNarrationRecordPanel: View {
 
 struct EditorNarrationVolumePanel: View {
     @Binding var narration: NarrationClip
+    /// 「リセット」で戻す音量。追加した曲(2 曲目以降の BGM)は、足したときの音量(BGM の音量)に戻す
+    var resetVolume: Float = 1
 
     private var gainText: String {
         let db = LoudnessAnalyzer.decibels(fromGain: narration.gain)
@@ -361,7 +363,7 @@ struct EditorNarrationVolumePanel: View {
             HStack {
                 Spacer()
                 EditorChip(title: String(localized: "リセット"), isSelected: false) {
-                    narration.volume = 1
+                    narration.volume = resetVolume
                 }
             }
 

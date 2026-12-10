@@ -221,7 +221,10 @@ struct EditorMaskControls: View {
                         .foregroundStyle(.secondary)
                 }
 
-                EditorFingerHint(text: String(localized: "プレビューでマスクをドラッグで移動、2 本指で大きさ・回転"))
+                // 直線は大きさが無い(線の片側を隠すだけ)ので、できることだけを書く
+                EditorFingerHint(text: mask.shape == .linear
+                                 ? String(localized: "プレビューで線をドラッグで移動、2 本指で向き")
+                                 : String(localized: "プレビューでマスクをドラッグで移動、2 本指で大きさ・回転"))
 
                 Group {
                     if !isBand {
@@ -256,10 +259,13 @@ struct EditorMaskControls: View {
                                         range: 0.05...2,
                                         display: maskPanelPercent(mask.width))
                     }
-                    EditorSliderRow(title: isBand ? String(localized: "帯の幅") : String(localized: "高さ"),
-                                    value: heightBinding,
-                                    range: 0.05...2,
-                                    display: maskPanelPercent(mask.height))
+                    // 直線は幅を使わない(動かしても何も変わらなかった)ので、出さない
+                    if mask.shape != .linear {
+                        EditorSliderRow(title: isBand ? String(localized: "帯の幅") : String(localized: "高さ"),
+                                        value: heightBinding,
+                                        range: 0.05...2,
+                                        display: maskPanelPercent(mask.height))
+                    }
                     EditorSliderRow(title: String(localized: "回転"),
                                     value: rotationBinding,
                                     range: -180...180,

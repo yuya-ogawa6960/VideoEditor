@@ -1183,8 +1183,9 @@ final class TranscriptionService {
         for item in snapshot.narration {
             // 吹き替えの音声はファイル名の終わりに「_vmdub」が付く(DubbingRenderer.isDubbing と同じ判定。あちらは MainActor なので呼ばない)
             let isDubbing = item.url.deletingPathExtension().lastPathComponent.hasSuffix("_vmdub")
+            // 追加した曲(2 曲目以降の BGM)は話し声ではないので、文字起こししない(歌詞やでたらめな字幕ができ、ポイントも使っていた)
             guard item.soundRecipeID == nil, !SoundEffectLibrary.isGenerated(item.url),
-                  !isDubbing, item.duration >= 0.3 else { continue }
+                  !isDubbing, !item.isMusic, item.duration >= 0.3 else { continue }
             let middle = (item.start + item.end) / 2
             if audibleClips.contains(where: { $0.url == item.url && middle >= $0.start && middle < $0.end }) { continue }
             var ranges: [(start: Double, end: Double)] = []

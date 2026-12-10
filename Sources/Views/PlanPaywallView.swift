@@ -64,7 +64,10 @@ enum PlanPaywall {
 enum PlanTrial {
     /// ポイントを引いている途中(確認が閉じたあとにもう一度押されて、二重に引かないように)
     private static var isSpending = false
-    /// ポイントを引いて、結果がまだ決まっていない試用(機能 → サーバーの trialID)
+    /// ポイントを引いて、結果がまだ決まっていない試用(機能 → サーバーの trialID)。
+    /// 同じ trialID を AccountService が UserDefaults にも控えている(spendForFeature)。結果の前にアプリが終了したら、
+    /// 次の起動で返す(AccountService.refundLeftoverTrials)。結果が決まったら、ここと控えの両方から外す(commit / refund)。
+    /// パネルで使う試用(usesPanel)だけは、払ったときに控えから外す(次の起動では返さない)
     private static var pending: [PlanFeature: String] = [:]
 
     static func offer(_ feature: PlanFeature, run: @escaping () -> Void) {
@@ -95,7 +98,17 @@ enum PlanTrial {
                     defer { isSpending = false }
                     do {
                         let trialID = try await account.spendForFeature(feature)
-                        if let trialID { pending[feature] = trialID }
+                        if let trialID {
+                            // 同じ機能の前の試用が決まらないまま残っていたら、控えから外す(今までどおり、返さない)
+                            if let previous = pending.updateValue(trialID, forKey: feature) {
+                                account.closeFeatureTrial(previous)
+                            }
+                            // パネルで使う試用は、次の起動では返さない(今までどおり)。パネルの中で変えた内容は開いている間も
+                            // 自動で保存されるので、アプリを終了するだけで「効果は残ってポイントも戻る」にならないように
+                            if usesPanel(feature) {
+                                account.closeFeatureTrial(trialID)
+                            }
+                        }
                         run()
                     } catch {
                         showFailure(error, feature: feature)
@@ -121,9 +134,10 @@ enum PlanTrial {
         presenter.present(alert, animated: true)
     }
 
-    /// 試用の結果を使った(適用した)。もう返さない
+    /// 試用の結果を使った(適用した)。もう返さない(次の起動でも返さないよう、AccountService の控えからも外す)
     static func commit(_ feature: PlanFeature) {
-        pending[feature] = nil
+        guard let trialID = pending.removeValue(forKey: feature) else { return }
+        AccountService.shared.closeFeatureTrial(trialID)
     }
 
     /// 試用の結果が出なかった(見つからない・キャンセル・失敗)。払ったポイントを返す。返す試用があれば true
@@ -155,6 +169,11 @@ enum PlanTrial {
         case .backgroundRemoval, .overlayBackgroundRemoval: return .backgroundRemoval
         default: return nil
         }
+    }
+
+    /// パネルで使う試用の機能か(trialFeature(for:) が返す機能と同じ)
+    private static func usesPanel(_ feature: PlanFeature) -> Bool {
+        feature == .aiQuality || feature == .backgroundRemoval
     }
 
     /// ポイントを引けなかった(足りない・通信エラーなど)。実行はしない

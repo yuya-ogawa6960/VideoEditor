@@ -1225,9 +1225,31 @@ struct ContentView: View {
             return
         }
         guard history.canUndo else { return }
-        activePanel = nil
+        // キーフレームのパネルは、指で 1 手ずつ決めては戻す、を繰り返す所。戻すたびにパネルを閉じると、毎回
+        // 「モーション → キーフレーム」と開き直すことになるので、パネルを開いてから変えた分を戻す間は開いたままにする
+        // (開いたときの状態まで戻りきったら、次の ↶ は今までどおりパネルを閉じて、その前の操作を戻す)
+        let isKeyframePanel: Bool
+        switch activePanel {
+        case .clipKeyframes?, .textKeyframes?, .overlayKeyframes?: isKeyframePanel = true
+        default: isKeyframePanel = false
+        }
+        let changedInPanel = panelSnapshot.map { project.snapshot() != $0 } ?? false
+        if !(isKeyframePanel && changedInPanel) {
+            activePanel = nil
+        }
         Analytics.shared.trackUndo(source: "button")
         history.undo(project)
+        // 戻した結果、パネルの相手(クリップ・テキスト・オーバーレイ)が無くなっていたら閉じる
+        switch activePanel {
+        case .clipKeyframes(let id)?:
+            if !project.clips.contains(where: { $0.id == id }) { activePanel = nil }
+        case .textKeyframes(let id)?:
+            if !project.textClips.contains(where: { $0.id == id }) { activePanel = nil }
+        case .overlayKeyframes(let id)?:
+            if !project.overlays.contains(where: { $0.id == id }) { activePanel = nil }
+        default:
+            break
+        }
     }
 
     /// 再生の行の ↷(パネルを開いている間は出さない)
@@ -2059,8 +2081,9 @@ struct ContentView: View {
 
     /// 全クリップとナレーションの音量をそろえる(確認なし。トーストの「元に戻す」で戻せる)
     private func normalizeAll() {
+        // 追加した曲(2 曲目以降の BGM)は入れない(声の大きさにそろえると、曲が大きくなりすぎる)
         startNormalize(clipIDs: project.clips.map { $0.id },
-                       narrationIDs: project.narration.map { $0.id })
+                       narrationIDs: project.narration.filter { !$0.isMusic }.map { $0.id })
     }
 
     /// 選択中なら「‹」で選択解除
@@ -2093,6 +2116,8 @@ struct ContentView: View {
             return String(localized: "オーバーレイ\(i + 1)")
         case .narration(let narrationID):
             guard let item = project.narration.first(where: { $0.id == narrationID }) else { return nil }
+            // 追加した曲(2 曲目以降の BGM)は、用意された曲の名前をその言語で出す(BGM と同じ)
+            if item.isMusic, !item.name.isEmpty { return BGMTrack.displayName(forStoredName: item.name) }
             return item.name.isEmpty ? String(localized: "ナレーション") : item.name
         case .text(let textID):
             guard let item = project.textClips.first(where: { $0.id == textID }) else { return nil }
@@ -2276,7 +2301,10 @@ struct ContentView: View {
             }
         case .geometry(let clipID):
             if let clip = project.clipBinding(id: clipID) {
-                EditorGeometryPanel(clip: clip)
+                EditorGeometryPanel(clip: clip,
+                                    canvasAspect: player.renderSize.height > 0
+                                        ? Double(player.renderSize.width / player.renderSize.height) : 0,
+                                    scaling: project.canvas.scaling)
             } else {
                 EditorMissingPanelContent()
             }
@@ -2435,7 +2463,9 @@ struct ContentView: View {
         // ---- ナレーション ----
         case .narrationVolume(let narrationID):
             if let narration = project.narrationBinding(id: narrationID) {
-                EditorNarrationVolumePanel(narration: narration)
+                EditorNarrationVolumePanel(narration: narration,
+                                           resetVolume: narration.wrappedValue.isMusic
+                                               ? min(max(project.audio.bgmVolume, 0), 1) : 1)
             } else {
                 EditorMissingPanelContent()
             }
@@ -3244,7 +3274,15 @@ struct ContentView: View {
         items.append(EditorToolItem.group(String(localized: "モーション"), systemImage: "crop.rotate", id: "group-motion",
                                           items: clipMotionItems(clipID, isStill: isStill)))
         items.append(EditorToolItem(String(localized: "トランジション"), systemImage: "arrow.left.arrow.right.square") {
-            openPanel(.transition(clipID))
+            // 最後のクリップには次のクリップが無い。前は「設定できません」のパネルが開くだけの行き止まりだったので、
+            // 1 つ前のクリップとのつなぎ目(最後のクリップへ切り替わるところ)を開く
+            if project.clips.count > 1, project.clips.last?.id == clipID {
+                let previousID = project.clips[project.clips.count - 2].id
+                selection = .clip(previousID)
+                openPanel(.transition(previousID))
+            } else {
+                openPanel(.transition(clipID))
+            }
         })
         items.append(EditorToolItem.group("AI", systemImage: "wand.and.stars", id: "group-clip-ai",
                                           items: clipAIItems(clipID, isStill: isStill, hasAudio: hasAudio)))
@@ -3676,25 +3714,36 @@ struct ContentView: View {
     // 音量 → 音声効果 → 音量そろえ → 削除(赤・末尾)
     private func narrationItems(_ narrationID: UUID) -> [EditorToolItem] {
         var items: [EditorToolItem] = []
+        let narrationItem = project.narration.first(where: { $0.id == narrationID })
+        // 追加した曲(2 曲目以降の BGM)には、声のための道具(音声効果・音量そろえ)を出さない
+        let isMusic = narrationItem?.isMusic == true
         items.append(EditorToolItem(String(localized: "音量"), systemImage: "speaker.wave.2") {
             openPanel(.narrationVolume(narrationID))
         })
-        items.append(EditorToolItem(String(localized: "音声効果"), systemImage: "waveform.and.magnifyingglass", id: "narration-audio-effects") {
-            openPanel(.narrationEffects(narrationID))
-        })
+        if !isMusic {
+            items.append(EditorToolItem(String(localized: "音声効果"), systemImage: "waveform.and.magnifyingglass", id: "narration-audio-effects") {
+                openPanel(.narrationEffects(narrationID))
+            })
+        }
         items.append(EditorToolItem(String(localized: "分割"), systemImage: "scissors") {
             splitNarration(narrationID)
         })
-        items.append(EditorToolItem(String(localized: "音量そろえ"), systemImage: "waveform", id: "narration-loudness",
-                                    enabled: audioToolProgress == nil,
-                                    disabledReason: Self.busyReason) {
-            startNormalize(clipIDs: [], narrationIDs: [narrationID])
-        })
+        if !isMusic {
+            items.append(EditorToolItem(String(localized: "音量そろえ"), systemImage: "waveform", id: "narration-loudness",
+                                        enabled: audioToolProgress == nil,
+                                        disabledReason: Self.busyReason) {
+                startNormalize(clipIDs: [], narrationIDs: [narrationID])
+            })
+        }
         // 効果音・ナレーションは複製できる(映像から分けた音声は、映像と同じ所で鳴るものなので出さない)
-        if project.narration.first(where: { $0.id == narrationID })?.track == nil {
+        if narrationItem?.track == nil {
             items.append(EditorToolItem(String(localized: "複製"), systemImage: "plus.square.on.square", id: "narration-duplicate") {
-                duplicateNarration(narrationID)
-                showToast(String(localized: "複製しました"), undo: true)
+                // 追加した曲は、後ろに置く場所が無ければ複製しない(前は同じ場所に重なって、音が 2 倍になっていた)
+                if duplicateNarration(narrationID) {
+                    showToast(String(localized: "複製しました"), undo: true)
+                } else {
+                    showToast(String(localized: "この曲の後ろに、複製を置く場所がありません"), style: .warning)
+                }
             })
         }
         items.append(EditorToolItem(String(localized: "削除"), systemImage: "trash", destructive: true) {
@@ -3721,18 +3770,30 @@ struct ContentView: View {
         items.append(EditorToolItem(String(localized: "字幕デザイン"), systemImage: "textformat.size") {
             openPanel(.captionTemplate)
         })
-        // プレビューでドラッグして字幕を動かしたときに出す: 字幕デザインの位置(上・中央・下)へ戻す
-        // (字幕全部のずれと、この字幕だけ決めた置き場所の両方を外す)
         let ownPlacement = project.subtitles.first(where: { $0.id == cueID })?.placement != nil
+        // プレビューのドラッグは字幕全部を動かす。1 件だけ別の場所に置きたいときの入口
+        // (押すと、この字幕だけの置き場所を今の場所で持たせる。そのあとのドラッグはこの字幕だけを動かす)
+        if !ownPlacement {
+            items.append(EditorToolItem(String(localized: "この字幕だけ動かす"), systemImage: "hand.point.up.left", id: "subtitle-own-placement") {
+                guard let index = project.subtitles.firstIndex(where: { $0.id == cueID }) else { return }
+                history.record(project)
+                project.subtitles[index].placement = captionCenter(of: project.subtitles[index]) ?? NormalizedPoint(x: 0.5, y: 0.8)
+                showToast(String(localized: "この字幕だけ動かせます。プレビューでドラッグしてください"), undo: true)
+            })
+        }
+        // 動かした字幕に出す: 元の場所へ戻す。この字幕だけの置き場所があるときは、それだけを外す(ほかの字幕と同じ場所に戻る)。
+        // 無いときは、字幕全部のずれを外す(前は両方いっぺんに外していたので、1 件を戻すとほかの字幕まで全部戻っていた)
         if ownPlacement || project.subtitleStyle.hasOffset {
             items.append(EditorToolItem(String(localized: "位置を戻す"), systemImage: "arrow.uturn.backward", id: "subtitle-reset-placement") {
                 history.record(project)
-                if let index = project.subtitles.firstIndex(where: { $0.id == cueID }) {
+                if ownPlacement, let index = project.subtitles.firstIndex(where: { $0.id == cueID }) {
                     project.subtitles[index].placement = nil
+                    showToast(String(localized: "この字幕を、ほかの字幕と同じ位置に戻しました"), undo: true)
+                } else {
+                    project.subtitleStyle.offsetX = 0
+                    project.subtitleStyle.offsetY = 0
+                    showToast(String(localized: "字幕の位置を元に戻しました"), undo: true)
                 }
-                project.subtitleStyle.offsetX = 0
-                project.subtitleStyle.offsetY = 0
-                showToast(String(localized: "字幕の位置を元に戻しました"), undo: true)
             })
         }
         items.append(EditorToolItem(String(localized: "削除"), systemImage: "trash", destructive: true) {
@@ -3742,6 +3803,33 @@ struct ContentView: View {
             showToast(String(localized: "削除しました"), undo: true)
         })
         return items
+    }
+
+    /// 字幕がいま映っている場所の中心(画面比。左上が 0,0)。字幕デザインの位置・字幕全部のずらし・黒帯を入れた場所
+    /// (プレビューの枠と同じ求め方。PreviewGestureOverlay.captionRect)。大きさが分からないときは nil
+    private func captionCenter(of cue: SubtitleCue) -> NormalizedPoint? {
+        let canvas = player.renderSize
+        guard canvas.width > 0, canvas.height > 0 else { return nil }
+        let style = project.subtitleStyle
+        let lines = cue.displayLines(mode: style.displayMode)
+        guard !lines.isEmpty else { return nil }
+        let bar = DocumentaryRenderer.letterboxBarHeight(canvasSize: canvas, style: project.documentary)
+        let time = min(max(player.currentTime, cue.start), max(cue.start, cue.end - 0.01))
+        guard let image = SubtitleRenderer.positioned(lines: lines,
+                                                      words: cue.words,
+                                                      originalText: cue.text,
+                                                      time: time,
+                                                      cueStart: cue.start,
+                                                      cueEnd: cue.end,
+                                                      style: style,
+                                                      renderSize: canvas,
+                                                      letterboxBar: bar,
+                                                      placement: nil) else { return nil }
+        let extent = image.extent
+        guard !extent.isInfinite, !extent.isEmpty else { return nil }
+        // CoreImage は左下が原点なので、上下を返す
+        return NormalizedPoint(x: Double(extent.midX / canvas.width),
+                               y: Double(1 - extent.midY / canvas.height))
     }
 
     // MARK: BGM
@@ -5245,21 +5333,30 @@ struct ContentView: View {
 
     /// 選んだ効果音・ナレーションを複製してすぐ後ろに置き、複製を選ぶ。
     /// 後ろに置くと動画の終わりからはみ出すときは、動画の終わりにそろえて置く(重なったら別の段に並ぶ)
-    private func duplicateNarration(_ narrationID: UUID) {
-        guard let original = project.narration.first(where: { $0.id == narrationID }) else { return }
+    /// 追加した曲(2 曲目以降の BGM)は、後ろに空きがある分だけの長さで置く。空きが 0.5 秒も無ければ複製せずに false を返す
+    /// (曲は動画の終わりまで伸びていることが多く、終わりにそろえると元の曲と同じ場所に重なって、音が 2 倍になっていた)
+    @discardableResult
+    private func duplicateNarration(_ narrationID: UUID) -> Bool {
+        guard let original = project.narration.first(where: { $0.id == narrationID }) else { return false }
+        let total = TimelineView.timelineDuration(for: project.snapshot())
+        if original.isMusic, total - original.end < 0.5 { return false }
         player.pause()
         history.record(project)
         var copy = original
         copy.id = UUID()
-        let total = TimelineView.timelineDuration(for: project.snapshot())
         var start = original.end
-        if start + original.duration > total {
+        if original.isMusic {
+            copy.duration = min(original.duration, total - original.end)
+            copy.fadeIn = min(original.fadeIn, copy.duration / 4)
+            copy.fadeOut = min(original.fadeOut, copy.duration / 4)
+        } else if start + original.duration > total {
             start = max(0, total - original.duration)
         }
         copy.start = start
         project.narration.append(copy)
         project.sortNarration()
         selection = .narration(copy.id)
+        return true
     }
 
     /// 選んだオーバーレイを再生位置で切る(リンク中の音声もいっしょに切れる)
@@ -5358,19 +5455,51 @@ struct ContentView: View {
             showToast(String(localized: "コピーした画像がありません。写真や Safari で画像をコピーしてから押してください"), style: .warning)
             return
         }
+        // 読むのはこの場で(クリップボードは画面と同じ所でしか読めない)。「ペーストを許可」の確認もここで出る
         guard let pasted = Self.pastedImageData(from: board) else {
             EditorHaptics.warning()
             showToast(String(localized: "画像を貼り付けられませんでした"), style: .warning)
             return
         }
-        let destination = MediaStore.uniqueDestination(forFileName: "pasted.\(pasted.fileExtension)")
-        do {
-            try pasted.data.write(to: destination, options: .atomic)
-            var overlay = try MediaStore.makeImageOverlay(from: destination)
+        player.pause()
+        // 保存と読み込みは裏で行う(大きな画像だと、その間は画面が止まっていた)。
+        // 終わるまでにもう一度押されないよう、先に読み込み中にする
+        isImporting = true
+        importTotal = 1
+        importDone = 0
+        importFraction = nil
+        importIsDownloading = false
+        let pastedData: Data? = pasted.data
+        let pastedImage: UIImage? = pasted.image
+        let destination: URL = MediaStore.uniqueDestination(forFileName: "pasted.\(pasted.fileExtension)")
+        importTask = Task { @MainActor in
+            let made: OverlayClip? = await Task.detached(priority: .userInitiated) { () -> OverlayClip? in
+                // どの形式でも取れなかった画像は、ここで PNG にする(大きい写真だと 1 秒ほどかかる)
+                guard let data = pastedData ?? pastedImage?.pngData(), !data.isEmpty else { return nil }
+                do {
+                    try data.write(to: destination, options: .atomic)
+                    return try MediaStore.makeImageOverlay(from: destination)
+                } catch {
+                    try? FileManager.default.removeItem(at: destination)
+                    return nil
+                }
+            }.value
+            let cancelled = Task.isCancelled
+            isImporting = false
+            importFraction = nil
+            importTask = nil
+            guard var overlay = made, !cancelled else {
+                // 途中でやめたときは、保存した画像を残さない
+                if made != nil { try? FileManager.default.removeItem(at: destination) }
+                if !cancelled {
+                    EditorHaptics.warning()
+                    showToast(String(localized: "画像を貼り付けられませんでした"), style: .warning)
+                }
+                return
+            }
             overlay.name = String(localized: "コピーした画像")
             overlay.duration = overlay.isAnimatedImage ? AnimatedImageCache.suggestedOverlayDuration(for: destination) : 4
-            player.pause()
-            overlay.start = max(0, player.currentTime)
+            setAddedOverlayStart(&overlay)
             let before = project.snapshot()
             history.record(project)
             project.overlays.append(overlay)
@@ -5380,28 +5509,56 @@ struct ContentView: View {
             // 履歴は貼る前に記録済みなので openPanel は使わない
             panelSnapshot = before
             activePanel = .overlayPlacement(overlay.id)
+            revealAddedOverlay(overlay.id)
             EditorHaptics.success()
-        } catch {
-            try? FileManager.default.removeItem(at: destination)
-            EditorHaptics.warning()
-            showToast(String(localized: "画像を貼り付けられませんでした"), style: .warning)
+        }
+    }
+
+    /// 足すオーバーレイの始まりを再生位置(合成のコマに合わせる)にする。写真は、動画の終わりからはみ出さない長さにする
+    /// (はみ出した分は、動画の後ろに黒い画面として足されていた)。動画の最後(残り 0.5 秒未満)にいるときは、
+    /// 写真が動画の中に収まる所へ戻す。動画のオーバーレイの長さは変えない
+    private func setAddedOverlayStart(_ overlay: inout OverlayClip) {
+        overlay.start = frameAligned(max(0, player.currentTime))
+        guard overlay.isImage else { return }
+        let total = project.layoutDuration
+        guard total > 0.5 else { return }
+        if overlay.start > total - 0.5 {
+            overlay.start = frameAligned(max(0, total - overlay.duration))
+        }
+        if overlay.start + overlay.duration > total {
+            overlay.duration = max(0.5, total - overlay.start)
+        }
+    }
+
+    /// 足したオーバーレイが映る所へ再生位置を進める(置いた所ちょうどはフェードインの始まりで、まだ透明。
+    /// 貼ったのにプレビューに何も出ないように見えていた)
+    private func revealAddedOverlay(_ id: UUID) {
+        guard !player.isPlaying, let overlay = project.overlays.first(where: { $0.id == id }) else { return }
+        let lead: Double = overlay.transitionIn.isActive ? overlay.transitionIn.duration : overlay.fadeIn
+        let frame: Double = 1.0 / Double(min(max(project.canvas.frameRate, 1), 120))
+        let visibleFrom: Double = overlay.start + min(max(0, lead) + frame, overlay.duration / 2)
+        let now: Double = player.currentTime
+        if now < visibleFrom - 0.001 || now >= overlay.start + overlay.duration {
+            player.seek(to: visibleFrom)
         }
     }
 
     /// クリップボードの画像を、なるべく元の形式のまま取り出す(動く GIF は GIF のまま)。
     /// どの形式でも取れないときは、画像として受け取って PNG にする
-    private static func pastedImageData(from board: UIPasteboard) -> (data: Data, fileExtension: String)? {
+    private static func pastedImageData(from board: UIPasteboard) -> (data: Data?, image: UIImage?, fileExtension: String)? {
         let formats: [(type: UTType, fileExtension: String)] = [
             (.gif, "gif"), (.png, "png"), (.heic, "heic"), (.jpeg, "jpg"),
         ]
-        // contains は中身を読まない。読むのは見つかった形式の 1 回だけ
-        for format in formats where board.contains(pasteboardTypes: [format.type.identifier]) {
-            if let data = board.data(forPasteboardType: format.type.identifier), !data.isEmpty {
-                return (data, format.fileExtension)
-            }
+        // contains は中身を読まない。読むのは見つかった形式の 1 回だけ。
+        // 読めなかったとき(「ペーストを許可しない」を選んだときなど)は、ほかの形式で読み直さない
+        // (前は形式を変えて読み直していたので、同じ確認が何度も出ていた)
+        if let format = formats.first(where: { board.contains(pasteboardTypes: [$0.type.identifier]) }) {
+            guard let data = board.data(forPasteboardType: format.type.identifier), !data.isEmpty else { return nil }
+            return (data: data, image: nil, fileExtension: format.fileExtension)
         }
-        if let image = board.image, let data = image.pngData(), !data.isEmpty {
-            return (data, "png")
+        // どの形式でも無いとき(TIFF・WebP など)は画像として受け取る。PNG にするのは、呼んだ側が裏で行う
+        if let image = board.image {
+            return (data: nil, image: image, fileExtension: "png")
         }
         return nil
     }
@@ -5470,7 +5627,7 @@ struct ContentView: View {
                     importDone += 1
                     continue
                 }
-                added.start = max(0, player.currentTime)
+                setAddedOverlayStart(&added)
                 if !recorded {
                     before = project.snapshot()
                     history.record(project)
@@ -5497,6 +5654,7 @@ struct ContentView: View {
             // 履歴は追加前に記録済みなので openPanel は使わない。✕「キャンセル」で追加前に戻せる
             panelSnapshot = before
             activePanel = .overlayPlacement(lastAdded)
+            revealAddedOverlay(lastAdded)
         }
         if !failures.isEmpty, !cancelled {
             alertOffersSettings = needsPhotoSettings
@@ -7131,7 +7289,7 @@ struct ContentView: View {
                     overlay = try MediaStore.makeImageOverlay(from: destination)
                     overlay.duration = overlay.isAnimatedImage ? AnimatedImageCache.suggestedOverlayDuration(for: destination) : 4
                 }
-                overlay.start = max(0, player.currentTime)
+                setAddedOverlayStart(&overlay)
                 if !recorded {
                     before = project.snapshot()
                     history.record(project)
@@ -7161,6 +7319,7 @@ struct ContentView: View {
             // 履歴は追加前に記録済みなので openPanel は使わない。✕「キャンセル」で追加前に戻せる
             panelSnapshot = before
             activePanel = .overlayPlacement(lastAdded)
+            revealAddedOverlay(lastAdded)
         }
         if !failures.isEmpty, !cancelled {
             alertMessage = Self.importResultMessage(added: lastAdded == nil ? 0 : importDone - failures.count, failures: failures)

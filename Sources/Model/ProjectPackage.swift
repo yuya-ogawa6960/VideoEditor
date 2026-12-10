@@ -301,6 +301,8 @@ enum ProjectPackage {
         let projectURL = root.appendingPathComponent(ProjectStore.projectFileName)
         guard fm.fileExists(atPath: projectURL.path) else { throw ProjectPackageError.notAPackage }
         let projectData = try Data(contentsOf: projectURL)
+        // 新しいバージョンのアプリで作ったパッケージは取り込まない(知らない項目を落としたまま保存してしまうので)
+        if ProjectStore.projectFileIsFromNewerApp(projectData) { throw ProjectPackageError.invalidProjectFile }
         let references: ProjectStore.MediaReferences
         do {
             references = try ProjectStore.mediaReferences(inProjectFileData: projectData)

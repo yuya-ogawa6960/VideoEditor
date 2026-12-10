@@ -10,6 +10,11 @@ struct PickedSong: Identifiable {
     let name: String
 }
 
+/// 追加・入れ替え・キャンセルのどれかを済ませた曲の id(AudioSettingsView.dialogClosed が、何も選ばずに閉じた曲だけを消すのに使う)
+private final class SettledSongs {
+    var ids: Set<UUID> = []
+}
+
 struct AudioSettingsView: View {
     @Bindable var project: EditorProject
     /// 画面を開いたときの再生位置(「もう 1 曲として追加」した曲をここから流す)
@@ -20,6 +25,11 @@ struct AudioSettingsView: View {
     @State private var pickedSong: PickedSong?
     /// 「もう 1 曲として追加」したあとのお知らせ
     @State private var addedNote: String?
+    /// 「もう 1 曲として追加」できなかった理由(再生位置が動画の終わり・今の BGM の始まりにあるとき)
+    @State private var placementMessage: String?
+    /// 追加・入れ替え・キャンセルのどれかを済ませた曲(吹き出しを外側のタップで閉じたときだけ、コピーしたファイルを消すため)。
+    /// 画面を閉じたあとでも読めるように、値ではなく入れ物で持つ
+    @State private var settledSongs = SettledSongs()
 
     @State private var isImporterPresented = false
     @State private var isImporting = false
@@ -49,7 +59,7 @@ struct AudioSettingsView: View {
             // BGM がもうあるときは、入れ替えるか・もう 1 曲として足すかを聞く
             .confirmationDialog("この曲をどうしますか?",
                                 isPresented: Binding(get: { pickedSong != nil },
-                                                     set: { if !$0 { pickedSong = nil } }),
+                                                     set: { if !$0 { dialogClosed() } }),
                                 titleVisibility: .visible,
                                 presenting: pickedSong) { song in
                 Button("もう 1 曲として追加(再生位置から)") { addAsExtraSong(song) }
@@ -80,6 +90,15 @@ struct AudioSettingsView: View {
             } message: {
                 Text(errorMessage ?? "")
             }
+        }
+        // 上の読み込み失敗のお知らせとは別の所に付ける(同じ所に 2 つ付けると片方が出ないことがある)
+        .alert("ここからは追加できません", isPresented: Binding(
+            get: { placementMessage != nil },
+            set: { if !$0 { placementMessage = nil } }
+        )) {
+            Button("OK", role: .cancel) { }
+        } message: {
+            Text(placementMessage ?? "")
         }
     }
 
@@ -223,6 +242,7 @@ struct AudioSettingsView: View {
     }
 
     private func useAsBGM(_ song: PickedSong) {
+        settledSongs.ids.insert(song.id)
         pickedSong = nil
         project.audio.bgmURL = song.url
         project.audio.bgmName = song.name
@@ -231,13 +251,46 @@ struct AudioSettingsView: View {
 
     /// 選ぶのをやめた: コピーしたファイルを消す
     private func discard(_ song: PickedSong) {
+        settledSongs.ids.insert(song.id)
         pickedSong = nil
         try? FileManager.default.removeItem(at: song.url)
     }
 
-    /// 選んだ曲を、再生位置から「追加の曲」としてタイムラインに置く(動画の終わりまで。曲のほうが短ければ曲の長さ)
-    private func addAsExtraSong(_ song: PickedSong) {
+    /// 「この曲をどうしますか?」が閉じた。iPad では吹き出しの外をタップして閉じられ、そのときは「キャンセル」の処理が走らない
+    /// (前はコピーした曲のファイルが残り続けていた)。ボタンを押したときは、その処理がこの後に走ることがあるので、
+    /// 少し待ってから、追加・入れ替え・キャンセルのどれも済んでいなければファイルを消す
+    private func dialogClosed() {
+        guard let song = pickedSong else { return }
         pickedSong = nil
+        let settled = settledSongs
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(1))
+            if !settled.ids.contains(song.id) {
+                try? FileManager.default.removeItem(at: song.url)
+            }
+        }
+    }
+
+    /// 選んだ曲を、再生位置から「追加の曲」としてタイムラインに置く(動画の終わりまで。曲のほうが短ければ曲の長さ)。
+    /// そこで鳴っている BGM・前に追加した曲は、その位置で終わらせる(前は鳴り続けて、2 曲が重なっていた)
+    private func addAsExtraSong(_ song: PickedSong) {
+        settledSongs.ids.insert(song.id)
+        pickedSong = nil
+        let total = TimelineView.timelineDuration(for: project.snapshot())
+        let bgm = project.audio.bgmRange(total: total)
+        let bgmSounding = project.audio.bgmURL != nil && playhead >= bgm.start - 0.001 && playhead < bgm.end
+        // 動画の終わりぎわでは足さない(前は 1 秒だけの曲になっていた)。再生位置を動かしてもらう
+        if total > 0, total - playhead < min(3, total / 2) {
+            try? FileManager.default.removeItem(at: song.url)
+            placementMessage = String(localized: "再生位置が動画の終わりにあります。2 曲目を始めたい所へ再生位置を動かしてから、もう一度曲を選んでください。")
+            return
+        }
+        // 今の BGM の始まりぎわでも足さない(BGM をそこで終わらせると、ほとんど鳴らなくなる)
+        if bgmSounding, playhead - bgm.start < 1 {
+            try? FileManager.default.removeItem(at: song.url)
+            placementMessage = String(localized: "再生位置が今の BGM の始まりにあります。2 曲目を始めたい所へ再生位置を動かしてから、もう一度曲を選んでください。同じ所から別の曲にするときは「今の BGM と入れ替える」を選びます。")
+            return
+        }
         Task { @MainActor in
             let loaded = try? await AVURLAsset(url: song.url).load(.duration)
             let seconds = loaded.map { CMTimeGetSeconds($0) } ?? 0
@@ -246,7 +299,6 @@ struct AudioSettingsView: View {
                 errorMessage = String(localized: "この形式の音声は BGM に使えません。MP3・M4A・WAV などの曲を選んでください。")
                 return
             }
-            let total = TimelineView.timelineDuration(for: project.snapshot())
             // 再生位置が動画の終わりにあるときは、少し手前から(長さ 0 の曲にしない)
             let start = max(0, min(playhead, total - 1))
             let duration = min(seconds, max(total - start, 1))
@@ -257,9 +309,26 @@ struct AudioSettingsView: View {
             let fade = min(1.0, duration / 4)
             clip.fadeIn = fade
             clip.fadeOut = fade
+            // そこで鳴っている曲は、新しい曲のフェードインが終わる所で終わらせる(入れ替わるように聞こえる)
+            var endedPrevious = false
+            if bgmSounding {
+                project.audio.setBGMRange(start: bgm.start, end: start + fade, total: total)
+                endedPrevious = true
+            }
+            for i in project.narration.indices where project.narration[i].isMusic {
+                let other = project.narration[i]
+                guard other.start < start - 1, other.end > start + fade else { continue }
+                project.narration[i].duration = start + fade - other.start
+                project.narration[i].fadeOut = max(other.fadeOut, fade)
+                endedPrevious = true
+            }
             project.narration.append(clip)
             project.sortNarration()
-            addedNote = String(localized: "\(Self.timeText(start)) から「\(BGMTrack.displayName(forStoredName: song.name))」を追加しました")
+            let time = Self.timeText(start)
+            let name = BGMTrack.displayName(forStoredName: song.name)
+            addedNote = endedPrevious
+                ? String(localized: "\(time) から「\(name)」を追加しました。前の曲はそこで終わります(重ねたいときは、タイムラインで前の曲のバーを伸ばします)")
+                : String(localized: "\(time) から「\(name)」を追加しました")
         }
     }
 

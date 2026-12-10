@@ -139,7 +139,8 @@ struct EditorTransitionPanel: View {
     }
 
     var body: some View {
-        // 最後のクリップには次のクリップが無いので、種類と長さは変えられない(「全クリップに適用」だけ使える)
+        // 最後のクリップには次のクリップが無いので、何も変えられない。「全クリップに適用」も押せなくする
+        // (前は押せて、最後のクリップの設定=ふつうは「なし」を全クリップへ写し、付けたトランジションを全部消していた)
         let isNone = clip.transition.type == .none
         VStack(alignment: .leading, spacing: 14) {
             if isLast {
@@ -186,6 +187,8 @@ struct EditorTransitionPanel: View {
                 EditorPillButton(title: String(localized: "全クリップに適用"), systemImage: "square.stack.3d.down.right", prominent: true) {
                     showApplyAllConfirm = true
                 }
+                .disabled(isLast)
+                .opacity(isLast ? 0.4 : 1)
             }
         }
         .padding(.top, 6)
@@ -347,6 +350,9 @@ struct EditorClipAnimationPanel: View {
 
 struct EditorGeometryPanel: View {
     @Binding var clip: Clip
+    /// 作品の縦横比(幅 ÷ 高さ。分からないときは 0)と、作品の収め方。指の案内を出し分けるのに使う
+    var canvasAspect: Double = 0
+    var scaling: ScalingMode = .fit
 
     private enum CropPreset: String, CaseIterable, Identifiable {
         case free, square, portrait4x5, portrait9x16, landscape16x9
@@ -409,9 +415,30 @@ struct EditorGeometryPanel: View {
         "\((clip.geometry.rotationQuarterTurns % 4) * 90)°"
     }
 
+    /// プレビューの指でできることの案内。できないことは書かない
+    /// (前は自動リフレームを使っているクリップや、動かす余地が無いときにも「ドラッグで映す位置」と出ていて、
+    /// ドラッグしても何も起きなかった)
+    private var fingerHint: String {
+        if clip.reframe.isActive {
+            return String(localized: "オートリフレームを使っている間は、映す位置は自動で決まります(指では動かせません)")
+        }
+        if canvasAspect > 0 {
+            let window = ClipFramingMath.visibleWindow(
+                clip.geometry,
+                source: ClipFramingMath.sourceSize(of: clip),
+                canvasAspect: ClipFramingMath.paneAspect(clip.geometry, canvasAspect: canvasAspect),
+                scaling: ClipFramingMath.paneScaling(clip.geometry, scaling: scaling))
+            // 元の絵が全部映っている間は、ずらす余地が無い
+            if window.width > 0.999, window.height > 0.999 {
+                return String(localized: "2本指で大きくすると、ドラッグで映す位置を動かせます")
+            }
+        }
+        return String(localized: "ドラッグで映す位置・2本指でズーム")
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            EditorFingerHint(text: String(localized: "ドラッグで映す位置・2本指でズーム"))
+            EditorFingerHint(text: fingerHint)
 
             // 回転・反転
             VStack(alignment: .leading, spacing: 6) {

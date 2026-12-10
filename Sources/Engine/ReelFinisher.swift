@@ -187,7 +187,8 @@ enum ReelFinisher {
         style.color = .white
         style.highlightColorHex = "#FFD54A"
         style.sizeRatio = 0.042
-        style.position = .top
+        // presetPosition: ドラッグ・スライダーでずらした分も戻す(ずれが残ったままだと、仕上げで決めた場所からずれて出る)
+        style.presetPosition = .top
         style.hasBackground = false
         project.subtitleStyle = style
         progress?(1)
@@ -249,7 +250,7 @@ enum ReelFinisher {
         style.fontName = "HiraMinProN-W3"
         style.color = .white
         style.sizeRatio = 0.032
-        style.position = .bottom
+        style.presetPosition = .bottom
         style.hasBackground = false
         project.subtitleStyle = style
 
@@ -521,7 +522,7 @@ enum ReelFinisher {
         style.color = .white
         if let highlight { style.highlightColorHex = highlight }
         style.sizeRatio = size
-        style.position = position
+        style.presetPosition = position
         style.hasBackground = background
         project.subtitleStyle = style
     }

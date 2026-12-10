@@ -226,11 +226,6 @@ struct EditorOverlayPlacementPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
 
-            // V1 と 1 つの画面に並べる(動画のとき。手元と表情など)
-            if !overlay.isImage {
-                OverlayPairSection(project: project, history: history, overlay: $overlay)
-            }
-
             EditorFingerHint(text: String(localized: "プレビューをドラッグで移動、2 本指で拡大・回転"))
 
             // プリセット
@@ -292,6 +287,12 @@ struct EditorOverlayPlacementPanel: View {
                     }
                     Spacer()
                 }
+            }
+
+            // V1 と 1 つの画面に並べる(動画のとき。手元と表情など)。
+            // 前はいちばん上にあり、動画を重ねるたびに、指のヒントと「よく使う配置」「位置」が画面の下へ押し出されていた
+            if !overlay.isImage {
+                OverlayPairSection(project: project, history: history, overlay: $overlay)
             }
 
             // キーフレーム(トラッキング)があれば、各キーの不透明度も直す(描画はキーの値を使うため)

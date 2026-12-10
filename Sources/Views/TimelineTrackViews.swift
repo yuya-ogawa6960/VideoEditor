@@ -1624,9 +1624,10 @@ struct TimelineNarrationBar: View {
                     .frame(width: visibleWidth, height: max(1, height - 6))
             }
             HStack(spacing: 4) {
-                Image(systemName: iconName)
+                // 追加した曲(2 曲目以降の BGM)は、マイクではなく音符の絵と、その言語の曲名で出す
+                Image(systemName: clip.isMusic ? "music.note" : iconName)
                     .font(.system(size: 9, weight: .bold))
-                Text(clip.name.isEmpty ? " " : clip.name)
+                Text(clip.name.isEmpty ? " " : (clip.isMusic ? BGMTrack.displayName(forStoredName: clip.name) : clip.name))
                     .font(.system(size: 10, weight: .semibold))
                     .lineLimit(1)
             }

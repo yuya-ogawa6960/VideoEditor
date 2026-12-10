@@ -1,6 +1,8 @@
 // ポイントの精算(src/index.js)のテスト。D1 の代わりに Node の SQLite(node:sqlite)、OpenAI・Apple の代わりに fetch の差し替えを使う。
 //   - 無料プランの試用(50pt): trialID で 1 回だけ返せる(プランの分はプランの分に戻る)・ほかの人の試用は返せない・時間切れ
-//   - クラウド文字起こし: 秒で数えて端数を持ち越す(6 秒 × 10 本 = 10pt)・OpenAI に渡す項目はサーバーで作り直す
+//   - クラウド文字起こし: 秒で数えて端数を持ち越す(6 秒 × 10 本 = 10pt)・OpenAI に渡す項目はサーバーで作り直す・
+//     長さが返らなければ確保した分をそのまま使う・本文だけのモデル(gpt-4o-transcribe など)は受け付けない
+//   - 送り直しの印(x-vm-request-id): 同じ印・同じ本文の送り直しは 2 回までポイントを引かない(文字起こし・チャット)
 //   - チャット: 許可した項目だけを渡す(n=1・max_tokens の上限)・すべてのロールの文を確かめる・失敗で返すときはプランの分に戻す
 //   - 終了するモデルの読み替え(MODEL_SUCCESSORS): 後継を先に試し、使えなければ元のモデルで 1 回やり直す。ポイントは 1 回分だけ。
 //     時刻が要る文字起こし(whisper-1・diarize)と読み上げ(gpt-4o-mini-tts)は、OpenAI の別のモデルには読み替えない
@@ -210,18 +212,31 @@ test("OpenAI に渡す文字起こしの項目はサーバーで決める(whispe
   assert.equal(row(env).points, 95);
 });
 
-test("長さが返らないモデルでも、音声ファイルに書かれた長さで精算する", async () => {
+test("長さが返らなかったら、確保した分をそのまま使う(音声ファイルに書かれた長さ・アプリが伝える秒数では精算しない)", async () => {
   const env = setup({ points: 100 });
   globalThis.fetch = async () => new Response(JSON.stringify({ text: "hello" }), { status: 200 });
-  const form = new FormData();
-  form.append("model", "gpt-4o-transcribe");
-  form.append("file", new File([fakeM4A(120)], "audio.m4a", { type: "audio/m4a" }));
-  const result = await call(env, "POST", "/v1/audio/transcriptions", { body: form });
-  assert.equal(result.status, 200);
-  assert.equal(row(env).points, 80); // 2 分 = 20pt(ファイルの大きさだけなら 1pt になっていた)
+  // 4 秒 × 3 本: 長さが返れば 12 秒 = 2pt。返らないので、1 本ごとに確保した 1pt をそのまま使う(端数も持ち越さない)
+  for (let i = 0; i < 3; i++) {
+    const result = await call(env, "POST", "/v1/audio/transcriptions", { body: transcribeForm(4) });
+    assert.equal(result.status, 200);
+  }
+  assert.deepEqual({ points: row(env).points, carry: row(env).transcribe_carry }, { points: 97, carry: 0 });
+
+  // 2 分の音声は、確保した 20pt のまま(戻さない)
+  const long = await call(env, "POST", "/v1/audio/transcriptions", { body: transcribeForm(120) });
+  assert.equal(long.status, 200);
+  assert.deepEqual({ points: row(env).points, carry: row(env).transcribe_carry }, { points: 77, carry: 0 });
 });
 
-/** 本文だけを返すモデル(gpt-4o-transcribe など)の送信内容 */
+test("duration が無くても、usage に秒数(type: duration)があればその長さで精算する", async () => {
+  const env = setup({ points: 100 });
+  globalThis.fetch = async () => new Response(JSON.stringify({ text: "hello", usage: { type: "duration", seconds: 30 } }), { status: 200 });
+  const result = await call(env, "POST", "/v1/audio/transcriptions", { body: transcribeForm(120) });
+  assert.equal(result.status, 200);
+  assert.equal(row(env).points, 95); // 20pt を確保して、30 秒 = 5pt で精算
+});
+
+/** language と prompt だけを付けた送信内容(モデルを選んで送る) */
 function plainTranscribeForm(model, seconds) {
   const form = new FormData();
   form.append("model", model);
@@ -231,60 +246,20 @@ function plainTranscribeForm(model, seconds) {
   return form;
 }
 
-test("本文だけの文字起こし(gpt-4o-transcribe)は、まず後継の gpt-transcribe に送る", async () => {
-  for (const model of ["gpt-4o-transcribe", "gpt-4o-mini-transcribe"]) {
+test("本文だけの文字起こしのモデル(gpt-4o-transcribe・gpt-4o-mini-transcribe・gpt-transcribe)は受け付けない", async () => {
+  for (const model of ["gpt-4o-transcribe", "gpt-4o-mini-transcribe", "gpt-transcribe"]) {
     const env = setup({ points: 100 });
-    const sent = [];
-    globalThis.fetch = async (url, init) => {
-      sent.push(init.body);
-      return new Response(JSON.stringify({ text: "こんにちは", languages: [{ code: "ja" }] }), { status: 200 });
+    let called = false;
+    globalThis.fetch = async () => {
+      called = true;
+      return new Response(JSON.stringify({ text: "hello" }), { status: 200 });
     };
     const result = await call(env, "POST", "/v1/audio/transcriptions", { body: plainTranscribeForm(model, 120) });
-    assert.equal(result.status, 200);
-    assert.equal(result.body.text, "こんにちは");
-    assert.equal(sent.length, 1);
-    // gpt-transcribe には model・file と languages[] だけ(language・prompt・response_format・chunking_strategy は送らない)
-    assert.deepEqual([...sent[0].keys()].sort(), ["file", "languages[]", "model"]);
-    assert.equal(sent[0].get("model"), "gpt-transcribe");
-    assert.deepEqual(sent[0].getAll("languages[]"), ["ja"]);
-    assert.equal(result.headers.get("x-vm-model"), "gpt-transcribe");
-    assert.equal(row(env).points, 80);
+    assert.equal(result.status, 400, model);
+    assert.equal(result.body.error.code, "bad_model", model);
+    assert.equal(called, false, model);
+    assert.equal(row(env).points, 100, model);
   }
-});
-
-test("gpt-transcribe がエラーなら元のモデルで 1 回やり直し、精算は 1 回だけ", async () => {
-  const env = setup({ points: 100 });
-  const sent = [];
-  globalThis.fetch = async (url, init) => {
-    sent.push(init.body);
-    if (init.body.get("model") === "gpt-transcribe") return new Response(JSON.stringify({ error: { message: "boom" } }), { status: 400 });
-    return new Response(JSON.stringify({ text: "hello" }), { status: 200 });
-  };
-  const result = await call(env, "POST", "/v1/audio/transcriptions", { body: plainTranscribeForm("gpt-4o-transcribe", 120) });
-  assert.equal(result.status, 200);
-  assert.deepEqual(sent.map((f) => f.get("model")), ["gpt-transcribe", "gpt-4o-transcribe"]);
-  // 元のモデルには、今までと同じ項目で送る
-  assert.equal(sent[1].get("language"), "ja");
-  assert.equal(sent[1].get("prompt"), "こんにちは。");
-  assert.equal(sent[1].get("response_format"), "json");
-  assert.equal(sent[1].get("chunking_strategy"), "auto");
-  assert.equal(sent[1].get("languages[]"), null);
-  assert.equal((await sent[1].get("file").arrayBuffer()).byteLength, fakeM4A(120).length);
-  assert.equal(result.headers.get("x-vm-model"), "gpt-4o-transcribe");
-  assert.deepEqual({ points: row(env).points, carry: row(env).transcribe_carry }, { points: 80, carry: 0 });
-});
-
-test("gpt-transcribe も元のモデルも失敗したら、確保したポイントをすべて戻す", async () => {
-  const env = setup({ points: 100 });
-  let calls = 0;
-  globalThis.fetch = async () => {
-    calls += 1;
-    return new Response(JSON.stringify({ error: { message: "boom" } }), { status: 500 });
-  };
-  const result = await call(env, "POST", "/v1/audio/transcriptions", { body: plainTranscribeForm("gpt-4o-transcribe", 120) });
-  assert.equal(result.status, 500);
-  assert.equal(calls, 2);
-  assert.deepEqual({ points: row(env).points, carry: row(env).transcribe_carry }, { points: 100, carry: 0 });
 });
 
 test("時刻が要るモデル(whisper-1・gpt-4o-transcribe-diarize)は読み替えない", async () => {
@@ -303,20 +278,6 @@ test("時刻が要るモデル(whisper-1・gpt-4o-transcribe-diarize)は読み�
   }
 });
 
-test("文字起こしの元のモデルの終了日(2027-02-26)の後は、gpt-transcribe だけを使う", async () => {
-  Date.now = () => Date.UTC(2027, 2, 1);
-  const env = setup({ points: 100 });
-  const sent = [];
-  globalThis.fetch = async (url, init) => {
-    sent.push(init.body);
-    return new Response(JSON.stringify({ error: { message: "boom" } }), { status: 500 });
-  };
-  const result = await call(env, "POST", "/v1/audio/transcriptions", { body: plainTranscribeForm("gpt-4o-transcribe", 60) });
-  assert.equal(result.status, 500);
-  assert.deepEqual(sent.map((f) => f.get("model")), ["gpt-transcribe"]);
-  assert.equal(row(env).points, 100);
-});
-
 test("ポイントが足りなければ 402 で、OpenAI には送らない", async () => {
   const env = setup({ points: 5 });
   let called = false;
@@ -328,6 +289,131 @@ test("ポイントが足りなければ 402 で、OpenAI には送らない", as
   assert.equal(result.status, 402);
   assert.equal(called, false);
   assert.equal(row(env).points, 5);
+});
+
+// ---------------------------------------------------------------------
+// 送り直しの印(x-vm-request-id)
+// ---------------------------------------------------------------------
+
+const REQUEST_ID = "0123456789abcdef0123456789abcdef";
+
+/** アプリと同じように、決まった boundary で multipart を組み立てる(FormData は要求ごとに boundary が変わり、同じ本文にならない)。
+ *  アプリは boundary の中の ID を x-vm-request-id に使う(CloudTranscriber.makeUploadRequest) */
+function rawPiece(seconds, id = REQUEST_ID) {
+  const boundary = "VideoManiaBoundary" + id;
+  const head =
+    `--${boundary}\r\nContent-Disposition: form-data; name="model"\r\n\r\nwhisper-1\r\n` +
+    `--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="audio.m4a"\r\nContent-Type: audio/m4a\r\n\r\n`;
+  const data = Buffer.concat([Buffer.from(head, "utf8"), fakeM4A(seconds), Buffer.from(`\r\n--${boundary}--\r\n`, "utf8")]);
+  return { id, contentType: "multipart/form-data; boundary=" + boundary, data };
+}
+
+/** ピースを送る(id が null なら印を付けない = 古いアプリ)。返すのは HTTP の状態 */
+async function sendPiece(env, piece, { user = "apple:a", id = piece.id } = {}) {
+  const headers = { authorization: "Bearer " + (await sessionToken(user)), "content-type": piece.contentType };
+  if (id) headers["x-vm-request-id"] = id;
+  const response = await worker.fetch(
+    new Request("https://videomania.test/v1/audio/transcriptions", { method: "POST", headers, body: piece.data }),
+    env
+  );
+  await response.text();
+  return response.status;
+}
+
+test("文字起こしの送り直し(同じ印・同じ本文)は 2 回までポイントを引かず、3 回目からは今までどおり引く", async () => {
+  const env = setup({ points: 100 });
+  const sent = [];
+  mockTranscriptions(sent);
+  const piece = rawPiece(60);
+  assert.equal(await sendPiece(env, piece), 200);
+  assert.equal(row(env).points, 90);
+  // 応答が届かなかったアプリが送り直す: 2 回までは引かない(文字起こしはして、結果を返す)
+  assert.equal(await sendPiece(env, piece), 200);
+  assert.equal(await sendPiece(env, piece), 200);
+  assert.equal(sent.length, 3);
+  assert.deepEqual({ points: row(env).points, carry: row(env).transcribe_carry }, { points: 90, carry: 0 });
+  // 3 回目の送り直しからは引く(何度も送り直して使えない)
+  assert.equal(await sendPiece(env, piece), 200);
+  assert.equal(row(env).points, 80);
+  assert.equal(await sendPiece(env, piece), 200);
+  assert.equal(row(env).points, 70);
+});
+
+test("印が無い要求・本文が違う要求・ほかの利用者の要求は、今までどおり引く", async () => {
+  const env = setup({ points: 100 });
+  const sent = [];
+  mockTranscriptions(sent);
+  const piece = rawPiece(60);
+  // 印が無い(古いアプリ): 毎回引く
+  assert.equal(await sendPiece(env, piece, { id: null }), 200);
+  assert.equal(await sendPiece(env, piece, { id: null }), 200);
+  assert.equal(row(env).points, 80);
+  // 印を付けた 1 回目は引く(印の無い要求は覚えていない)
+  assert.equal(await sendPiece(env, piece), 200);
+  assert.equal(row(env).points, 70);
+  // 同じ印でも本文が違えば、別の要求として引く
+  assert.equal(await sendPiece(env, rawPiece(30)), 200);
+  assert.equal(row(env).points, 65);
+  // ほかの利用者が同じ印・同じ本文を送っても、その人の分は引く
+  assert.equal(await sendPiece(env, piece, { user: "apple:b" }), 200);
+  assert.equal(row(env, "apple:b").points, 90);
+  assert.equal(row(env).points, 65);
+  // 形の合わない印(短すぎる・記号入り)は無いものとして扱う
+  assert.equal(await sendPiece(env, piece, { id: "short" }), 200);
+  assert.equal(await sendPiece(env, piece, { id: "bad id; DROP TABLE users" }), 200);
+  assert.equal(row(env).points, 45);
+});
+
+test("失敗してポイントを戻した要求の送り直しは、もう一度引く。引いていない送り直しが失敗しても、ポイントは戻さない", async () => {
+  const env = setup({ points: 100 });
+  let fail = true;
+  globalThis.fetch = async () =>
+    fail
+      ? new Response(JSON.stringify({ error: { message: "boom" } }), { status: 500 })
+      : new Response(JSON.stringify({ text: "こんにちは", duration: 60 }), { status: 200 });
+  const piece = rawPiece(60);
+  // 1 回目は OpenAI の失敗: 確保した分をすべて戻す(印も消す)
+  assert.equal(await sendPiece(env, piece), 500);
+  assert.equal(row(env).points, 100);
+  // 送り直しはもう一度確保する(戻したのに無料にはならない)
+  fail = false;
+  assert.equal(await sendPiece(env, piece), 200);
+  assert.equal(row(env).points, 90);
+  // 次の送り直し(引かない)が失敗しても、戻すポイントは無い(増えない)
+  fail = true;
+  assert.equal(await sendPiece(env, piece), 500);
+  assert.equal(row(env).points, 90);
+  fail = false;
+  assert.equal(await sendPiece(env, piece), 200);
+  assert.equal(row(env).points, 90);
+});
+
+test("送り直しでポイントを引かないのは 1 時間のうちだけ。過ぎたら引いて、そこから数え直す", async () => {
+  const env = setup({ points: 100 });
+  const sent = [];
+  mockTranscriptions(sent);
+  const piece = rawPiece(60);
+  assert.equal(await sendPiece(env, piece), 200);
+  assert.equal(row(env).points, 90);
+  const earlier = Date.now;
+  Date.now = () => earlier() + 61 * 60 * 1000;
+  assert.equal(await sendPiece(env, piece), 200);
+  assert.equal(row(env).points, 80);
+  assert.equal(await sendPiece(env, piece), 200);
+  assert.equal(row(env).points, 80);
+});
+
+test("送り直しの記録(charged_requests)を使えなくても、文字起こしは止めない(今までどおり引く)", async () => {
+  const env = setup({ points: 100 });
+  const sent = [];
+  mockTranscriptions(sent);
+  env.DB.raw.exec("DROP TABLE charged_requests");
+  const piece = rawPiece(60);
+  assert.equal(await sendPiece(env, piece), 200);
+  assert.equal(row(env).points, 90);
+  assert.equal(await sendPiece(env, piece), 200);
+  // 表を作り直せたら(この isolate で最初の要求)引かず、作り直せなければ今までどおり引く
+  assert.ok([80, 90].includes(row(env).points));
 });
 
 // ---------------------------------------------------------------------
@@ -545,6 +631,49 @@ test("AI の失敗で返すポイントは、引いたときと同じくプラ�
   const result = await call(env, "POST", "/v1/chat/completions", { body: { messages: [{ role: "user", content: "hi" }] } });
   assert.equal(result.status, 500);
   assert.deepEqual({ points: row(env).points, sub: row(env).sub_points }, { points: 100, sub: 50 });
+});
+
+test("チャットの送り直し(同じ x-vm-request-id・同じ本文)はポイントを引かない。本文が違う・印が無いときは引く", async () => {
+  const env = setup({ points: 100, subPoints: 50 });
+  const sent = [];
+  let fail = false;
+  mockChat(sent, () => (fail ? chatError(500) : chatOK('{"items":[]}')));
+  // アプリ(SubtitlePolisher)はバッチごとに UUID を作り、送り直しでは同じ値を付ける
+  const marked = { "x-vm-request-id": "8E0F4A52-6C1B-4D39-9A7E-2B5C1D3F4A60" };
+  const first = await call(env, "POST", "/v1/chat/completions", { body: chatBody, extraHeaders: marked });
+  assert.equal(first.status, 200);
+  assert.deepEqual({ points: row(env).points, sub: row(env).sub_points }, { points: 80, sub: 30 });
+  // 送り直し: 引かない(答えは作って返す)。失敗しても、戻すポイントは無い
+  const again = await call(env, "POST", "/v1/chat/completions", { body: chatBody, extraHeaders: marked });
+  assert.equal(again.status, 200);
+  fail = true;
+  const failed = await call(env, "POST", "/v1/chat/completions", { body: chatBody, extraHeaders: marked });
+  assert.equal(failed.status, 500);
+  fail = false;
+  assert.deepEqual({ points: row(env).points, sub: row(env).sub_points }, { points: 80, sub: 30 });
+  // 同じ印でも本文が違えば引く
+  const other = await call(env, "POST", "/v1/chat/completions", { body: { ...chatBody, temperature: 0.3 }, extraHeaders: marked });
+  assert.equal(other.status, 200);
+  assert.equal(row(env).points, 60);
+  // 印が無い(今までのアプリ・ほかの機能)ときは毎回引く
+  await call(env, "POST", "/v1/chat/completions", { body: chatBody });
+  await call(env, "POST", "/v1/chat/completions", { body: chatBody });
+  assert.equal(row(env).points, 20);
+});
+
+test("チャットが失敗してポイントを戻したら、同じ印の送り直しはもう一度引く(プランの分はプランの分に戻る)", async () => {
+  const env = setup({ points: 100, subPoints: 50 });
+  const sent = [];
+  let fail = true;
+  mockChat(sent, () => (fail ? chatError(500) : chatOK('{"items":[]}')));
+  const marked = { "x-vm-request-id": "8E0F4A52-6C1B-4D39-9A7E-2B5C1D3F4A60" };
+  const failed = await call(env, "POST", "/v1/chat/completions", { body: chatBody, extraHeaders: marked });
+  assert.equal(failed.status, 500);
+  assert.deepEqual({ points: row(env).points, sub: row(env).sub_points }, { points: 100, sub: 50 });
+  fail = false;
+  const again = await call(env, "POST", "/v1/chat/completions", { body: chatBody, extraHeaders: marked });
+  assert.equal(again.status, 200);
+  assert.deepEqual({ points: row(env).points, sub: row(env).sub_points }, { points: 80, sub: 30 });
 });
 
 // ---------------------------------------------------------------------

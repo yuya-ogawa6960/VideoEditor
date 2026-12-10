@@ -22,6 +22,8 @@ final class ClipKeyframeGestureSession {
     var keyTime: Double = 0
     /// 置き換えるキー(同じ時刻のキー。id・イージングを引き継ぐ)
     var existing: Keyframe?
+    /// 再生位置にキーが無いときに作るキーの id(1 回の操作の間は同じ id を使う。書くたびに変えると、同じ値でも「変わった」と数えてしまう)
+    var newKeyID = UUID()
     /// 始めたときのキーの列と、書く時刻の補間値
     var startKeyframes: [Keyframe] = []
     var startValue = ClipKeyframeTrack.identity
@@ -77,6 +79,10 @@ struct ClipKeyframeGestureModifier: ViewModifier {
                 if let clipID {
                     ClipKeyframeOutline(project: project, player: player, clipID: clipID,
                                         liveValue: liveValue, canvas: canvasRect(in: size))
+                        // 点線の枠は、大きくした・端へ寄せたクリップではプレビューの外(シークバーなど)まで
+                        // はみ出していたので、プレビューの置き場所で切る
+                        .frame(width: size.width, height: size.height)
+                        .clipped()
                         .allowsHitTesting(false)
                 }
             }
@@ -120,8 +126,9 @@ struct ClipKeyframeGestureModifier: ViewModifier {
                 let magnification = value.first?.second?.magnification
                 let rotation = value.second?.rotation.degrees
                 let twoFingers = magnification != nil || rotation != nil
-                if let magnification { session.magnify = magnification }
-                if let rotation { session.rotate = rotation }
+                // 数として使えない値(無限大など)は捨てる(キーに入ると、そのプロジェクトが保存できなくなる)
+                if let magnification, magnification.isFinite, magnification > 0 { session.magnify = magnification }
+                if let rotation, rotation.isFinite { session.rotate = rotation }
                 if let translation = value.first?.first?.translation {
                     // 2 本指の間の指の動きは足さない(つまんだだけで位置がずれないように)
                     let last = session.lastTranslation ?? (twoFingers ? translation : .zero)
@@ -150,9 +157,12 @@ struct ClipKeyframeGestureModifier: ViewModifier {
         let clip = project.clips[i]
         if player.isPlaying { player.pause() }
         let r = range(of: clip)
-        // パネルの playheadOffset と同じ丸め方
-        let offset = min(max(player.currentTime - r.lowerBound, 0), max(0, clip.outputDuration))
-        if player.currentTime < r.lowerBound || player.currentTime > r.upperBound {
+        // パネルの playheadOffset と同じ丸め方。ただしクリップの終わりちょうどには置かず、1 コマ手前まで
+        // (終わりちょうどは次のクリップが映っている時刻。前はそこへ動かしていたので、点線の枠だけ動いて絵は動かず、
+        // 見えないままキーだけが入っていた)
+        let lastInside = max(0, clip.outputDuration - 1.0 / 30.0)
+        let offset = min(max(player.currentTime - r.lowerBound, 0), lastInside)
+        if player.currentTime < r.lowerBound || player.currentTime > r.lowerBound + offset + 0.0005 {
             player.seek(to: r.lowerBound + offset)
         }
         let source = min(max(clip.sourceTime(atOutputOffset: offset), clip.startTime), clip.endTime)
@@ -164,6 +174,7 @@ struct ClipKeyframeGestureModifier: ViewModifier {
         session.clipID = clipID
         session.keyTime = existing?.time ?? source
         session.existing = existing
+        session.newKeyID = UUID()
         session.startKeyframes = clip.keyframes
         session.startValue = clip.keyframeValue(atSourceTime: session.keyTime)
         session.currentValue = session.startValue
@@ -219,7 +230,16 @@ struct ClipKeyframeGestureModifier: ViewModifier {
         value.rotation = rotationWithSnap(start: session.startValue.rotation, delta: session.rotate)
 
         session.currentValue = value
-        let keys = Self.writing(value, at: session.keyTime, replacing: session.existing, in: session.startKeyframes)
+        // 再生位置にキーが無く、値も始めたときのままなら、キーは作らない(始めたときの列に戻す)。
+        // 前は 2 本指を置いただけ・少し動かして元に吸い付いただけでも、キーと「元に戻す」の 1 手が増えていた
+        let unchanged = session.existing == nil
+            && value.center == session.startValue.center
+            && abs(value.scale - session.startValue.scale) < 1e-9
+            && abs(value.rotation - session.startValue.rotation) < 1e-9
+        let keys = unchanged
+            ? session.startKeyframes
+            : Self.writing(value, at: session.keyTime, replacing: session.existing,
+                           newID: session.newKeyID, in: session.startKeyframes)
         guard project.clips[i].keyframes != keys else { return }
         if !session.historyRecorded {
             history.record(project)
@@ -247,7 +267,7 @@ struct ClipKeyframeGestureModifier: ViewModifier {
     /// keys に、元素材上の秒 time のキーとして value を書く(existing があれば id・イージングを引き継いで置き換える)。
     /// 0.05 秒以内のキーも同じ時刻とみなして置き換える(パネルの edit と同じ)
     static func writing(_ value: KeyframeInterpolator.Value, at time: Double, replacing existing: Keyframe?,
-                        in keys: [Keyframe]) -> [Keyframe] {
+                        newID: UUID, in keys: [Keyframe]) -> [Keyframe] {
         var out = keys
         var key = Keyframe(time: time,
                            center: value.center,
@@ -258,6 +278,9 @@ struct ClipKeyframeGestureModifier: ViewModifier {
             key.id = existing.id
             key.easing = existing.easing
             out.removeAll { $0.id == existing.id }
+        } else {
+            // 新しく作るキーは、1 回の操作の間ずっと同じ id にする
+            key.id = newID
         }
         out.append(key)
         out.sort { $0.time < $1.time }
@@ -266,22 +289,24 @@ struct ClipKeyframeGestureModifier: ViewModifier {
 
     // MARK: - 角度の吸い付き
 
-    /// ちょうど 0 / ±90 / 180 にあるならその角度(吸い付き済みとして扱う)
+    /// ちょうど 0 / ±90 / ±180 にあるならその角度(吸い付き済みとして扱う)
     private static func snapTarget(near rotation: Double) -> Double? {
-        let r = KeyframeEditing.normalizedDegrees(rotation)
-        return [-180.0, -90.0, 0.0, 90.0, 180.0].first { abs(r - $0) < 0.001 }
+        [-180.0, -90.0, 0.0, 90.0, 180.0].first { abs(rotation - $0) < 0.001 }
     }
 
-    /// 6° 未満は無視し(一度超えたら以後は指に付いてくる)、0 / ±90 / 180 の 4° 以内は吸い付く
+    /// 6° 未満は無視し(一度超えたら以後は指に付いてくる)、0 / ±90 / ±180 の 4° 以内は吸い付く。
+    /// 角度は回した向きのまま持つ(−180…180 に折り返さない。キーの間は角度をそのまま足し引きして動かすので、
+    /// 折り返すと、時計回りに半回転させたのに再生では反対向きに回っていた)。範囲はスライダーと同じ ±180 まで
     private func rotationWithSnap(start: Double, delta: Double) -> Double {
+        let base = min(max(start, -180), 180)
         if !session.rotateUnlocked {
-            if abs(delta) < Self.rotationDeadZone { return KeyframeEditing.normalizedDegrees(start) }
+            if abs(delta) < Self.rotationDeadZone { return base }
             session.rotateUnlocked = true
         }
-        var rotation = KeyframeEditing.normalizedDegrees(start + delta)
+        var rotation = min(max(base + delta, -180), 180)
         var snapped: Double? = nil
         for target in [-180.0, -90.0, 0.0, 90.0, 180.0] where abs(rotation - target) < Self.rotationSnap {
-            rotation = target == 180 ? -180 : target
+            rotation = target
             snapped = rotation
         }
         if let snapped, snapped != session.snappedRotation {

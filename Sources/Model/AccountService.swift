@@ -76,6 +76,11 @@ final class AccountService {
     private static let sourceKey = "vm.cloudAISource"
     /// 送れなかった試用(50pt)の返金(サーバーの trialID)。次に残高を取り直すときに送る
     private static let pendingTrialRefundsKey = "vm.pendingTrialRefunds"
+    /// ポイントを引いて、結果がまだ決まっていない試用(サーバーの trialID → 引いた時刻。1970 年からの秒)。
+    /// 結果の前にアプリが終了しても、次の起動で返せるように残す(refundLeftoverTrials)
+    private static let openTrialsKey = "vm.openFeatureTrials"
+    /// サーバーが試用を返せる時間(server/src/index.js の FEATURE_TRIAL_REFUND_MS と同じ 6 時間)
+    private static let trialRefundWindow: TimeInterval = 6 * 3600
     /// セッションの残りがこれより短くなったら、サーバーで延ばしてもらう(/v1/me が新しいトークンを返す)
     private static let sessionRenewSeconds: Double = 7 * 86400
     /// 「Apple でサインイン」の利用者 ID(やめられていないかを確かめるのに使う)
@@ -141,12 +146,17 @@ final class AccountService {
     @ObservationIgnored private var cachedToken: String
     private(set) var isSignedIn: Bool
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
+    /// 前回までの起動で結果が決まらないまま残った試用(起動時に 1 回だけ読む。この起動で引いた試用は入らない)
+    @ObservationIgnored private var leftoverTrialIDs: [String] = []
+    /// 残った試用を返している途中(起動時と前面に戻ったときが重なっても、二重に送らないように)
+    @ObservationIgnored private var isRefundingLeftoverTrials = false
 
     private init() {
         let token = KeychainStore.get(Self.tokenKey) ?? ""
         cachedToken = token
         isSignedIn = !token.isEmpty
         source = CloudAISource(rawValue: UserDefaults.standard.string(forKey: Self.sourceKey) ?? "") ?? .points
+        leftoverTrialIDs = Array(Self.openTrials().keys)
 
         let center = NotificationCenter.default
         // 設定 → Apple アカウント で「Apple でサインイン」をやめられたら、すぐにサインアウトする
@@ -293,6 +303,8 @@ final class AccountService {
                 await refresh()
             }
         }
+        // 前回までの起動で、ポイントを引いたあと結果の前にアプリが終了した試用(50pt)を返す(残っていなければ何もしない)
+        await refundLeftoverTrials()
         guard isSignedIn else { return }
         let token = sessionToken
         let claims = Self.sessionClaims(token)
@@ -370,6 +382,8 @@ final class AccountService {
             return
         }
         await retryPendingTrialRefunds()
+        // サインインし直したあとなど、起動時に返せなかった分もここで返す
+        await refundLeftoverTrials()
     }
 
     @MainActor
@@ -474,24 +488,76 @@ final class AccountService {
     }
 
     /// 有料プランの機能を 1 回だけポイントで使う(無料プラン向け。サーバーが PlanFeature.trialPoints を引く。PlanTrial)。
-    /// 返り値はサーバーの trialID(結果が出なかったときに refundFeatureTrial で返す。古いサーバーでは nil)
+    /// 返り値はサーバーの trialID(結果が出なかったときに refundFeatureTrial で返す。古いサーバーでは nil)。
+    /// trialID は結果が決まるまで控えておく(結果を使ったら closeFeatureTrial、返すなら refundFeatureTrial を呼ぶこと)
     @MainActor
     @discardableResult
     func spendForFeature(_ feature: PlanFeature) async throws -> String? {
         let body = try JSONSerialization.data(withJSONObject: ["feature": feature.rawValue])
         let json = try await request("v1/points/feature", method: "POST", body: body, authorized: true)
         if let value = json["points"] as? Int { points = value }
-        return json["trialID"] as? String
+        let trialID = json["trialID"] as? String
+        if let trialID {
+            // 結果の前にアプリが終了しても、次の起動で返せるように覚える
+            var open = Self.openTrials()
+            open[trialID] = Date().timeIntervalSince1970
+            UserDefaults.standard.set(open, forKey: Self.openTrialsKey)
+        }
+        return trialID
     }
 
     /// 試用のポイントを返す(結果が出なかった・キャンセルした・失敗した)。
     /// 通信できなければ覚えておき、次に残高を取り直すとき(refresh)に送る
     @MainActor
     func refundFeatureTrial(_ trialID: String) async {
-        guard await sendTrialRefund(trialID) == false else { return }
-        var queued = UserDefaults.standard.stringArray(forKey: Self.pendingTrialRefundsKey) ?? []
-        if !queued.contains(trialID) { queued.append(trialID) }
-        UserDefaults.standard.set(Array(queued.suffix(20)), forKey: Self.pendingTrialRefundsKey)
+        if await sendTrialRefund(trialID) == false {
+            var queued = UserDefaults.standard.stringArray(forKey: Self.pendingTrialRefundsKey) ?? []
+            if !queued.contains(trialID) { queued.append(trialID) }
+            UserDefaults.standard.set(Array(queued.suffix(20)), forKey: Self.pendingTrialRefundsKey)
+        }
+        // 返した(または送り直しの列に入れた)ので、結果待ちの控えから外す
+        closeFeatureTrial(trialID)
+    }
+
+    /// 結果がまだ決まっていない試用の控え(trialID → ポイントを引いた時刻)
+    private static func openTrials() -> [String: Double] {
+        (UserDefaults.standard.dictionary(forKey: openTrialsKey) as? [String: Double]) ?? [:]
+    }
+
+    /// 試用の結果が決まった(結果を使った・返した): 控えから外す
+    @MainActor
+    func closeFeatureTrial(_ trialID: String) {
+        var open = Self.openTrials()
+        guard open.removeValue(forKey: trialID) != nil else { return }
+        UserDefaults.standard.set(open, forKey: Self.openTrialsKey)
+    }
+
+    /// 前回までの起動で結果が決まらないまま残った試用(ポイントを引いたあと、結果の前にアプリが終了した)を返す。
+    /// サーバーが返せるのは引いてから 6 時間(trialRefundWindow)なので、それより古いものは送らずに控えから外す。
+    /// 送れなかったもの(通信できない・サインインしていない)は残し、次に呼ばれたときにもう一度送る。
+    /// 起動時とアプリが前面に戻るたび(verifyAppleCredential)、残高を取り直したとき(refresh)に呼ぶ
+    @MainActor
+    func refundLeftoverTrials() async {
+        guard !leftoverTrialIDs.isEmpty, !isRefundingLeftoverTrials else { return }
+        isRefundingLeftoverTrials = true
+        defer { isRefundingLeftoverTrials = false }
+        var remaining: [String] = []
+        for trialID in leftoverTrialIDs {
+            // もう片付いている(送り直しの列から返したなど)
+            guard let chargedAt = Self.openTrials()[trialID] else { continue }
+            if Date().timeIntervalSince1970 - chargedAt > Self.trialRefundWindow {
+                closeFeatureTrial(trialID)
+                continue
+            }
+            let sent = await sendTrialRefund(trialID)
+            // ログインの期限切れ(401)でサインアウトされたときは返せていないので、残しておく
+            if sent, isSignedIn {
+                closeFeatureTrial(trialID)
+            } else {
+                remaining.append(trialID)
+            }
+        }
+        leftoverTrialIDs = remaining
     }
 
     /// 送れた・送っても意味が無い(サーバーが断った)なら true、通信できなかったなら false

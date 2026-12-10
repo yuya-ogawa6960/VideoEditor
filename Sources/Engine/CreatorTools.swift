@@ -335,5 +335,10 @@ extension EditorProject {
         for i in markers.indices { markers[i].time = move(markers[i].time) }
         for i in titleCards.indices { titleCards[i].start = move(titleCards[i].start) }
         for i in lowerThirds.indices { lowerThirds[i].start = move(lowerThirds[i].start) }
+        // 一部だけに流している BGM の範囲も同じだけずらす(前はここだけ動かず、合わせた映像より早く鳴り始めていた)
+        if audio.bgmURL != nil, audio.bgmIsPartial {
+            audio.bgmStart = move(audio.bgmStart)
+            if let end = audio.bgmEnd { audio.bgmEnd = move(end) }
+        }
     }
 }

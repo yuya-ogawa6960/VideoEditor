@@ -16,7 +16,9 @@ import Photos
 // 旧バージョンの単一ファイル Documents/Projects/current.json は、一覧が空のときに
 // ProjectLibrary が 1 回だけ取り込んで削除する(importLegacyProject)。
 //
-// 保存形式(project.json)は version 2。第3弾で増えた項目(トランジション、アニメーション、
+// 保存形式(project.json)は version 3(ProjectFile.supportedVersion。これより新しい番号のファイルは、古いアプリが
+// 知らない項目を消してしまわないよう開かない。項目を増やして古いアプリで消えると困るときは番号を上げる)。
+// version 2 まで: 第3弾で増えた項目(トランジション、アニメーション、
 // 切り抜き、速度カーブ、逆再生、静止画、HSL/LUT、字幕テンプレート、単語タイミング、
 // 音声エフェクト、キーフレーム、テキスト、手書き、マーカー、透かし、サムネ設定)は
 // すべて省略可能で、旧ファイル(version 1)はそのまま読み込める。
@@ -260,8 +262,11 @@ enum ProjectStore {
             setUnreadable(false, projectID: projectID)
             return .notFound
         }
+        // 新しいバージョンのアプリが保存したファイル(version がこのアプリの知っている番号より大きい)も「読めない」扱いにする。
+        // 読めてしまうと、このアプリの知らない項目(あとから増えた設定)を落としたまま保存し直して、黙って消してしまう
         guard let data = try? Data(contentsOf: url),
-              let file = try? JSONDecoder().decode(ProjectFile.self, from: data) else {
+              let file = try? JSONDecoder().decode(ProjectFile.self, from: data),
+              file.version <= ProjectFile.supportedVersion else {
             // 前は「保存ファイルが無い」と同じ扱いで空のまま開き、閉じるときの保存で中身を消していた
             print("ProjectStore: project file is unreadable (\(projectID))")
             setHeldUnresolvedItems(nil, projectID: projectID)
@@ -537,9 +542,17 @@ enum ProjectStore {
 
     /// 控え(project.json.bak)が読めれば、その中身
     private static func readableBackupData(projectID: UUID) -> Data? {
+        // 控えも、新しいバージョンのアプリが書いたものは「読めない」扱い(戻しても開けないので、戻せると案内しない)
         guard let data = try? Data(contentsOf: backupURL(projectID: projectID)),
-              (try? JSONDecoder().decode(ProjectFile.self, from: data)) != nil else { return nil }
+              let file = try? JSONDecoder().decode(ProjectFile.self, from: data),
+              file.version <= ProjectFile.supportedVersion else { return nil }
         return data
+    }
+
+    /// project.json のデータが、このアプリより新しいバージョンのアプリで保存されたものか(パッケージの取り込みで確かめる)
+    static func projectFileIsFromNewerApp(_ data: Data) -> Bool {
+        guard let file = try? JSONDecoder().decode(ProjectFile.self, from: data) else { return false }
+        return file.version > ProjectFile.supportedVersion
     }
 
     /// 読めなかった project.json を project.json.unreadable-<日時> として残してから、控えの中身を project.json に戻す。
@@ -1993,9 +2006,11 @@ private struct StoredClip: Codable {
             clip.isReversed = isReversed ?? false
         } else {
             // 逆再生ファイルが無い(iCloud バックアップに入れていないので、別の iPhone に移したときなど)。
-            // 逆再生の指定は残し、編集画面を開いたときに作り直す(作り終わるまでは通常再生で映る)
+            // 逆再生の指定は残し、編集画面を開いたときに作り直す(作り終わるまでは通常再生で映る)。
+            // ファイル名が保存されていなくても指定は残す: 作り直しの途中で一覧へ戻ると、ファイルが無いまま保存されて
+            // reversedFile が nil になる。前はここで指定まで外していたので、次に開くと黙って通常再生に戻っていた
             clip.reversedURL = nil
-            clip.isReversed = reversedFile != nil && (isReversed ?? false)
+            clip.isReversed = isReversed ?? false
         }
         clip.stillImageURL = stillURL
         clip.mask = mask?.value ?? MaskSettings()
@@ -2562,7 +2577,11 @@ private func reinsertingHeldItems<T>(_ held: [T], originalOrder: [UUID], into cu
 
 /// project.json 全体。version 1(旧形式)も読める
 private struct ProjectFile: Codable {
-    var version = 2
+    /// このアプリが読み書きできる保存形式の番号。保存する項目を増やしたら、ここと下の version を 1 つ上げる
+    /// (古いアプリが新しいファイルを開いて、知らない項目を落としたまま保存し直さないようにするため。open で比べる)。
+    /// 3: 一部だけの BGM(bgmStart / bgmEnd)・字幕の位置ずらし(offsetX / offsetY)・追加した曲(music)
+    static let supportedVersion = 3
+    var version = 3
     var documentary: StoredDocumentary?
     var titleCards: [StoredTitleCard]?
     var lowerThirds: [StoredLowerThird]?

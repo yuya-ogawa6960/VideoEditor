@@ -34,6 +34,18 @@ struct BuiltComposition {
     let duration: CMTime
     /// マルチカメラのアングルの区間を合成に入れられなかった数(0 でなければメインの映像で代わりに映る)
     var angleInsertFailures: Int = 0
+    /// 読めなかった素材(メインの動画・重ねた動画や写真・ナレーション / 効果音 / 追加の曲・BGM のファイル)。
+    /// 黒い画面や音の抜けた動画を「書き出し完了」にしないよう、書き出しはこれが空でなければ始める前に止める(ExportManager)。
+    /// プレビューでは使わない
+    var unreadableMedia: [UnreadableMedia] = []
+}
+
+/// 合成に入れられなかった(読めなかった)素材 1 件
+struct UnreadableMedia: Sendable {
+    /// 画面に出す名前(クリップ・重ねた素材・ナレーション / 効果音 / 曲の名前)
+    let name: String
+    /// 音が鳴るはずだった素材か(音声だけの書き出しでは、これが true のものだけを数える)
+    let affectsAudio: Bool
 }
 
 /// 出力タイムライン上のクリップの位置(トランジションの重なりを反映した後の秒)
@@ -48,11 +60,13 @@ enum CompositionBuilderError: LocalizedError {
     case noClips
     case noVideo
     case cannotCreateTrack
+    /// どのクリップの映像も読めなかった(文言は noVideo と同じ。書き出しは、読めなかった素材の名前を伝える)
+    case unreadableMedia([UnreadableMedia])
 
     var errorDescription: String? {
         switch self {
         case .noClips: return String(localized: "クリップがありません")
-        case .noVideo: return String(localized: "再生できる映像トラックがありません")
+        case .noVideo, .unreadableMedia: return String(localized: "再生できる映像トラックがありません")
         case .cannotCreateTrack: return String(localized: "合成トラックを作成できませんでした")
         }
     }
@@ -220,6 +234,8 @@ enum CompositionBuilder {
         var nextAngleTrackIndex = 0
         var angleCache: [URL: CompositionAngleSource] = [:]
         var angleInsertFailures = 0
+        // 読めなかった素材(書き出しが止めて知らせる。プレビューでは使わない)
+        var unreadable: [UnreadableMedia] = []
         var placeholder: CompositionAngleSource? = nil
         // 挿入に使う AVAssetTrack は元の AVAsset を弱くしか持たない。asset が先に解放されると挿入に失敗するので、
         // 作り終えるまでここで持っておく(なめらかスローのファイルなど、CompositionAngleSource に入らないもの)
@@ -293,6 +309,7 @@ enum CompositionBuilder {
             guard let sourceVideo = videoTracks.first,
                   let loaded = try? await sourceVideo.load(.timeRange, .preferredTransform) else {
                 // 読めないクリップ: 黒
+                unreadable.append(unreadableClip(clip, audio: snapshot.audio))
                 if !placeholderLoaded {
                     placeholderLoaded = true
                     placeholder = await loadPlaceholderSource()
@@ -369,12 +386,14 @@ enum CompositionBuilder {
 
             // --- メイン映像(等速区間ごとに挿入して長さを合わせる)
             var insertedAny = false
+            var insertFailed = false
             for segment in videoPlan {
                 if trackEnd(track) > segment.outRange.start { continue }
                 compositionPad(track, to: segment.outRange.start)
                 do {
                     try track.insertTimeRange(segment.sourceRange, of: videoSource, at: segment.outRange.start)
                 } catch {
+                    insertFailed = true
                     continue
                 }
                 if segment.outRange.duration != segment.sourceRange.duration {
@@ -384,6 +403,10 @@ enum CompositionBuilder {
                 insertedAny = true
             }
             guard insertedAny else {
+                // 映像を 1 つも入れられなかった(黒になる)。素材の映像を取り出せなかったときだけ、読めない素材として数える
+                if insertFailed {
+                    unreadable.append(unreadableClip(clip, audio: snapshot.audio))
+                }
                 if !placeholderLoaded {
                     placeholderLoaded = true
                     placeholder = await loadPlaceholderSource()
@@ -634,7 +657,11 @@ enum CompositionBuilder {
             pictureCount += 1
         }
 
-        guard pictureCount > 0 else { throw CompositionBuilderError.noVideo }
+        guard pictureCount > 0 else {
+            // どのクリップも読めなかったときは、読めなかった素材を持たせる(書き出しが名前を伝える。文言は noVideo と同じ)
+            if !unreadable.isEmpty { throw CompositionBuilderError.unreadableMedia(unreadable) }
+            throw CompositionBuilderError.noVideo
+        }
 
         // トランジションで前後と重なる側のイン / アウトの動き(ふわっと・スライドなど)は描かない。
         // 重なりの間に「ふわっと」が黒へ溶けて、トランジションの途中で一度暗くなっていた。
@@ -723,7 +750,8 @@ enum CompositionBuilder {
         let overlayInfos = await insertOverlays(snapshot.overlays,
                                                 into: composition,
                                                 totalSeconds: totalSeconds,
-                                                audioLanes: &overlayLanes)
+                                                audioLanes: &overlayLanes,
+                                                unreadable: &unreadable)
 
         // --- ナレーション
         var narrationLanes: [AudioLane] = []
@@ -731,7 +759,8 @@ enum CompositionBuilder {
                                                     into: composition,
                                                     totalSeconds: totalSeconds,
                                                     purpose: purpose,
-                                                    lanes: &narrationLanes)
+                                                    lanes: &narrationLanes,
+                                                    unreadable: &unreadable)
 
         // --- ドキュメンタリー風の仕上げ(全命令で共通のプレーンデータ)
         let documentaryInfo = DocumentaryRenderInfo(
@@ -810,6 +839,8 @@ enum CompositionBuilder {
         // --- BGM(流す範囲の頭に曲の開始位置から置き、範囲が曲より長ければくり返す。くり返しのつなぎ目は短く重ねてクロスフェードする)
         let bgmSpan = snapshot.audio.bgmRange(total: totalSeconds)
         if let bgmURL = snapshot.audio.bgmURL, bgmSpan.end - bgmSpan.start > 0.1 {
+            // BGM のファイルを読めなかった・1 つも入れられなかった(下で読めない素材として数える)
+            var bgmUnreadable = false
             let bgmAsset = AVURLAsset(url: bgmURL)
             if let bgmSource = (try? await bgmAsset.loadTracks(withMediaType: .audio))?.first,
                let bgmRange = try? await bgmSource.load(.timeRange) {
@@ -846,6 +877,8 @@ enum CompositionBuilder {
                             try track.insertTimeRange(CMTimeRange(start: sourceStart, duration: chunk),
                                                       of: bgmSource, at: t)
                         } catch {
+                            // 最初の 1 つも入れられなかった(BGM が鳴らない)
+                            if pieces.isEmpty { bgmUnreadable = true }
                             break
                         }
                         pieces.append((trackIndex: trackIndex, start: t, end: t + chunk))
@@ -933,6 +966,12 @@ enum CompositionBuilder {
                         }
                     }
                 }
+            } else {
+                bgmUnreadable = true
+            }
+            // 音量を 0 にしているときは、鳴らないのは同じなので数えない
+            if bgmUnreadable, snapshot.audio.bgmVolume > 0.001 {
+                unreadable.append(UnreadableMedia(name: mediaName(snapshot.audio.bgmName, fallback: "BGM"), affectsAudio: true))
             }
         }
 
@@ -971,7 +1010,23 @@ enum CompositionBuilder {
                                 audioMix: audioMix,
                                 renderSize: size,
                                 duration: finalDuration,
-                                angleInsertFailures: angleInsertFailures)
+                                angleInsertFailures: angleInsertFailures,
+                                unreadableMedia: unreadable)
+    }
+
+    // MARK: - 読めなかった素材
+
+    /// 読めなかった素材の名前(付けた名前が空なら fallback)
+    private static func mediaName(_ name: String?, fallback: String) -> String {
+        let trimmed = (name ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? fallback : trimmed
+    }
+
+    /// 読めなかったメインのクリップ。ミュート・音量 0・音声のないクリップは、音声だけの書き出しでは数えない(鳴らないのは同じ)
+    private static func unreadableClip(_ clip: Clip, audio: AudioSettings) -> UnreadableMedia {
+        UnreadableMedia(name: mediaName(clip.name, fallback: clip.url.lastPathComponent),
+                        affectsAudio: !clip.isMuted && clip.hasAudio
+                            && audio.originalVolume > 0.001 && clip.audio.volume > 0.001)
     }
 
     // MARK: - 速度(等速 / 速度カーブ)の区間計画
@@ -1303,11 +1358,12 @@ enum CompositionBuilder {
     // MARK: - オーバーレイ
 
     /// オーバーレイをコンポジションへ入れる(動画: 映像トラック + 音量 > 0 なら音声レーン。写真: トラックなし)。
-    /// 戻り値はコンポジタ命令に渡すプレーンデータ(開始時刻順)
+    /// 戻り値はコンポジタ命令に渡すプレーンデータ(開始時刻順)。読めなかった素材は unreadable に足す
     private static func insertOverlays(_ overlays: [OverlayClip],
                                        into composition: AVMutableComposition,
                                        totalSeconds: Double,
-                                       audioLanes: inout [AudioLane]) async -> [VideoCompositorOverlay] {
+                                       audioLanes: inout [AudioLane],
+                                       unreadable: inout [UnreadableMedia]) async -> [VideoCompositorOverlay] {
         guard !overlays.isEmpty, totalSeconds > 0 else { return [] }
         var videoTracks: [AVMutableCompositionTrack] = []
         var result: [VideoCompositorOverlay] = []
@@ -1328,7 +1384,15 @@ enum CompositionBuilder {
             let timelineDuration = timelineEnd - timelineStart
             guard timelineDuration > 0.01 else { continue }
 
+            // 読めなかったときに知らせる内容(音は動画で volume > 0 のときだけ鳴る)
+            let unreadableOverlay = UnreadableMedia(name: mediaName(overlay.name, fallback: overlay.url.lastPathComponent),
+                                                    affectsAudio: !overlay.isImage && overlay.volume > 0.001)
+
             if overlay.isImage {
+                // 写真はここでは読まない(描くときにコンポジタが読む)。ファイルが無ければ映らないので、読めない素材として数える
+                if overlay.url.isFileURL, !FileManager.default.fileExists(atPath: overlay.url.path) {
+                    unreadable.append(unreadableOverlay)
+                }
                 result.append(VideoCompositorOverlay(overlay: overlay, trackID: nil))
                 continue
             }
@@ -1337,6 +1401,7 @@ enum CompositionBuilder {
             let asset = AVURLAsset(url: overlay.url)
             guard let sourceVideo = (try? await asset.loadTracks(withMediaType: .video))?.first,
                   let loaded = try? await sourceVideo.load(.timeRange, .preferredTransform) else {
+                unreadable.append(unreadableOverlay)
                 continue
             }
             let (trackRange, transform) = loaded
@@ -1363,6 +1428,7 @@ enum CompositionBuilder {
                 try track.insertTimeRange(CMTimeRange(start: oSrcStart, duration: oSrcDuration),
                                           of: sourceVideo, at: outStart)
             } catch {
+                unreadable.append(unreadableOverlay)
                 continue
             }
             if outDuration != oSrcDuration {
@@ -1433,12 +1499,13 @@ enum CompositionBuilder {
     // MARK: - ナレーション
 
     /// ナレーションを音声レーンへ入れる(音声エフェクトは処理済みファイルがあればそれを使う)。
-    /// 戻り値はダッキング用の区間(タイムライン秒)
+    /// 戻り値はダッキング用の区間(タイムライン秒)。読めなかった音声(ナレーション・効果音・追加の曲)は unreadable に足す
     private static func insertNarration(_ clips: [NarrationClip],
                                         into composition: AVMutableComposition,
                                         totalSeconds: Double,
                                         purpose: RenderPurpose,
-                                        lanes: inout [AudioLane]) async -> [(start: Double, end: Double)] {
+                                        lanes: inout [AudioLane],
+                                        unreadable: inout [UnreadableMedia]) async -> [(start: Double, end: Double)] {
         guard !clips.isEmpty, totalSeconds > 0 else { return [] }
         var ranges: [(start: Double, end: Double)] = []
         let sorted = clips.sorted { $0.start < $1.start }
@@ -1460,9 +1527,14 @@ enum CompositionBuilder {
                let processed = await processedAudioURL(for: clip.url, effects: clip.effects, purpose: purpose) {
                 url = processed
             }
+            // 読めなかったときに知らせる内容(音量を 0 にしているものは、鳴らないのは同じなので数えない)
+            let unreadableSound = UnreadableMedia(name: mediaName(clip.name, fallback: clip.url.lastPathComponent),
+                                                  affectsAudio: true)
+            let countsIfUnreadable = !(clip.effectiveVolume.isFinite && clip.effectiveVolume <= 0.001)
             let asset = AVURLAsset(url: url)
             guard let sourceAudio = (try? await asset.loadTracks(withMediaType: .audio))?.first,
                   let audioRange = try? await sourceAudio.load(.timeRange) else {
+                if countsIfUnreadable { unreadable.append(unreadableSound) }
                 continue
             }
             let requested = CMTimeRange(start: compositionTime(sourceStartSec, method: .roundTowardPositiveInfinity),
@@ -1484,6 +1556,7 @@ enum CompositionBuilder {
             do {
                 try lane.track.insertTimeRange(CMTimeRange(start: aStart, duration: aDuration), of: sourceAudio, at: at)
             } catch {
+                if countsIfUnreadable { unreadable.append(unreadableSound) }
                 continue
             }
             let volume = clip.effectiveVolume

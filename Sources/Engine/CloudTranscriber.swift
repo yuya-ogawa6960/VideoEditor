@@ -34,7 +34,10 @@ import UIKit
 // - API キーはログに出さない(ジョブの記録にも保存しない)
 // - ポイントで使うときは(transcribeClips)、送る前に声のある部分の合計の長さから目安のポイントを見せる。
 //   サーバーは秒で数えて端数を持ち越すので、ピースが何本でも合計の長さどおりになる。
-//   途中でポイントが足りなくなったら(402)、終わったピースの字幕は残し、途中だったクリップは TranscriptCache に残さない
+//   途中で止まったら(ポイント不足の 402・通信エラー・サーバーの障害など)、終わったピースの字幕は残し、
+//   途中だったクリップは TranscriptCache に残さない(利用者が中止したときは何も残さない)
+// - ポイントのサーバーへ送るときは、送信内容ごとに送り直しの印(x-vm-request-id)を付ける。応答が届かずに同じ内容を
+//   送り直しても、サーバーはポイントを二重に引かない(server/src/index.js の chargedRepeat)
 // =====================================================================
 
 enum CloudTranscriptionError: LocalizedError {
@@ -114,7 +117,7 @@ final class CloudTranscriber: @unchecked Sendable {
     /// バックグラウンドへ入った間に失敗した切り出しをやり直す回数の上限(1 ピースあたり。最初の 1 回を含む)
     static let maxExtractionAttempts = 3
 
-    /// ポイントが足りなくなって途中までしか文字起こしできなかったクリップ(TranscriptionService が取り出し、TranscriptCache に残さない)
+    /// 途中で止まって(ポイント不足・通信エラーなど)一部しか文字起こしできなかったクリップ(TranscriptionService が取り出し、TranscriptCache に残さない)
     private static let incompleteLock = NSLock()
     private static var incompleteClipIDs: Set<UUID> = []
 
@@ -400,8 +403,9 @@ final class CloudTranscriber: @unchecked Sendable {
                     progress(BatchProgress(phase: .transcribing, completed: done, total: total, inBackgroundSession: true))
                 }
             } catch let error as CloudTranscriptionError {
-                // ポイントが足りなくなって止まった: 終わったピースの字幕は残す(使ったポイントの分が 1 つも残らないことがないように)
-                guard case .server(let status, _) = error, status == 402,
+                // 途中で止まった(ポイント不足・通信エラー・サーバーの障害など): 終わったピースの字幕は残す
+                // (使ったポイントの分が 1 つも残らないことがないように)。利用者が中止したときは、今までどおり何も残さない
+                guard !Task.isCancelled,
                       let stopped = uploader.job(withID: jobID),
                       let partial = uploader.results(for: jobID) else { throw error }
                 var parsed: [Int: ParsedTranscription] = [:]
@@ -423,9 +427,8 @@ final class CloudTranscriber: @unchecked Sendable {
             progress(BatchProgress(phase: .transcribing, completed: done, total: total, inBackgroundSession: false))
         }
         try Task.checkCancellation()
-        if uploaded.outOfPoints {
-            return try Self.partialResult(job: manifest, parsed: uploaded.parsed,
-                                          error: .server(status: 402, message: CloudAIGateway.insufficientPointsMessage))
+        if let failure = uploaded.stoppedBy {
+            return try Self.partialResult(job: manifest, parsed: uploaded.parsed, error: failure)
         }
         return try Self.assembleTokens(job: manifest, parsed: uploaded.parsed)
     }
@@ -442,28 +445,42 @@ final class CloudTranscriber: @unchecked Sendable {
         return await CloudAIGateway.confirmPoints(points, title: String(localized: "クラウド文字起こし"), detail: detail)
     }
 
-    /// ポイントが足りなくなって途中で止まった: 終わったピースだけでトークンを作り、途中だったクリップを覚えて(キャッシュに残さない)知らせる。
-    /// 1 つも終わっていなければ error をそのまま投げる
+    /// 途中で止まった(ポイント不足・通信エラー・サーバーの障害など): 終わったピースだけでトークンを作り、
+    /// 途中だったクリップを覚えて(キャッシュに残さない)知らせる。1 つも終わっていなければ error をそのまま投げる
     private static func partialResult(job: CloudJobManifest, parsed: [Int: ParsedTranscription],
                                       error: CloudTranscriptionError) throws -> [[TimedToken]] {
         guard !parsed.isEmpty else { throw error }
         markIncomplete(Set(job.pieces.filter { parsed[$0.index] == nil }.map { $0.clipID }))
         let done = parsed.count
         let total = job.pieces.count
+        // ポイント不足(402)のときは今までどおりの文。それ以外は止まった理由(エラーの文)も知らせる
+        let reason: String?
+        if case .server(let status, _) = error, status == 402 {
+            reason = nil
+        } else {
+            reason = error.localizedDescription
+        }
         Task { @MainActor in
-            CloudTranscriber.notifyStoppedForPoints(done: done, total: total)
+            CloudTranscriber.notifyStopped(done: done, total: total, reason: reason)
         }
         return try assembleTokens(job: job, parsed: parsed, skipMissing: true)
     }
 
-    /// 途中で止まったことを知らせる(できた分の字幕は残る)
+    /// 途中で止まったことを知らせる(できた分の字幕は残る)。reason が nil ならポイント不足、そうでなければ止まった理由
     @MainActor
-    private static func notifyStoppedForPoints(done: Int, total: Int) {
+    private static func notifyStopped(done: Int, total: Int, reason: String?) {
         guard let presenter = AdsManager.presentingViewController() else { return }
-        let alert = UIAlertController(
-            title: String(localized: "ポイントが足りなくなりました"),
-            message: String(localized: "\(total) 個のうち \(done) 個まで文字起こしして止めました。できた分の字幕は残します。ポイントを増やしてもう一度作ると、途中だったクリップから作り直します。"),
-            preferredStyle: .alert)
+        let title: String
+        let message: String
+        if let reason {
+            title = String(localized: "文字起こしが途中で止まりました")
+            message = String(localized: "\(total) 個のうち \(done) 個まで文字起こしして止まりました。できた分の字幕は残します。もう一度作ると、途中だったクリップから作り直します。")
+                + "\n\n" + String(localized: "止まった理由: \(reason)")
+        } else {
+            title = String(localized: "ポイントが足りなくなりました")
+            message = String(localized: "\(total) 個のうち \(done) 個まで文字起こしして止めました。できた分の字幕は残します。ポイントを増やしてもう一度作ると、途中だったクリップから作り直します。")
+        }
+        let alert = UIAlertController(title: title, message: message, preferredStyle: .alert)
         alert.addAction(UIAlertAction(title: String(localized: "OK"), style: .default))
         presenter.present(alert, animated: true)
     }
@@ -530,14 +547,15 @@ final class CloudTranscriber: @unchecked Sendable {
         let pieces: [PreparedPiece]
     }
 
-    /// parsed が nil = ポイントが足りずに送れなかった(402)
+    /// parsed が nil = 結果が出なかった(failure がその理由。ポイント不足の 402・通信エラー・サーバーの障害など)
     private struct ParsedPiece: Sendable {
         let index: Int
         let parsed: ParsedTranscription?
+        let failure: CloudTranscriptionError?
     }
 
-    /// uploadInProcess の結果(ピース番号 → 解析結果と、ポイントが足りなくなって途中で止まったか)
-    private typealias UploadOutcome = (parsed: [Int: ParsedTranscription], outOfPoints: Bool)
+    /// uploadInProcess の結果(ピース番号 → 解析結果と、途中で止まったときは最初に止まった理由)
+    private typealias UploadOutcome = (parsed: [Int: ParsedTranscription], stoppedBy: CloudTranscriptionError?)
 
     /// plans をすべて切り出す(最大 maxConcurrentPieces 本ずつ)。plans と同じ順に返す
     private func prepareAll(_ plans: [PiecePlan], clips: [ClipSource], directory: URL,
@@ -618,7 +636,9 @@ final class CloudTranscriber: @unchecked Sendable {
     }
 
     /// 切り出し済みのピースをこのプロセスから送る(最大 maxConcurrentPieces 本ずつ。再試行・フォールバックは transcribePiece)。
-    /// ポイントが足りなくなったら(402)新しいピースは送らず、送っていた分の結果を待ってから outOfPoints = true で返す
+    /// どれかのピースで結果が出なかったら(ポイント不足の 402・通信エラー・サーバーの障害など)新しいピースは送らず、
+    /// 送っていた分の結果を待ってから、最初に止まった理由を stoppedBy に入れて返す(終わったピースの結果は残る)。
+    /// 利用者の中止(キャンセル)は今までどおりそのまま投げる
     private func uploadInProcess(_ pieces: [CloudJobManifest.Piece], directory: URL, language: String, apiKey: String,
                                  firstModel: String, pauseReporter: BackgroundPauseReporter?,
                                  progress: @escaping (Int, Int) -> Void) async throws -> UploadOutcome {
@@ -630,43 +650,45 @@ final class CloudTranscriber: @unchecked Sendable {
             var collected: [Int: ParsedTranscription] = [:]
             var launched = 0
             var finished = 0
-            var outOfPoints = false
+            var stoppedBy: CloudTranscriptionError? = nil
             while finished < total {
                 try Task.checkCancellation()
-                while !outOfPoints, launched < total, launched - finished < maxInFlight {
+                while stoppedBy == nil, launched < total, launched - finished < maxInFlight {
                     let pieceIndex = pieces[launched].index
                     let fileURL = directory.appendingPathComponent(pieces[launched].audioFileName)
                     group.addTask {
-                        let fileData: Data
                         do {
-                            fileData = try Data(contentsOf: fileURL)
-                        } catch {
-                            throw CloudTranscriptionError.network(error.localizedDescription)
-                        }
-                        do {
+                            let fileData: Data
+                            do {
+                                fileData = try Data(contentsOf: fileURL)
+                            } catch {
+                                throw CloudTranscriptionError.network(error.localizedDescription)
+                            }
                             let parsed = try await self.transcribePiece(fileData: fileData, language: language,
                                                                         apiKey: apiKey, firstModel: firstModel,
                                                                         fallback: fallback, pauseReporter: pauseReporter)
-                            return ParsedPiece(index: pieceIndex, parsed: parsed)
-                        } catch CloudTranscriptionError.server(let status, _) where status == 402 {
-                            // ポイントが足りない: ここで止める(終わったピースの結果は残す)
-                            return ParsedPiece(index: pieceIndex, parsed: nil)
+                            return ParsedPiece(index: pieceIndex, parsed: parsed, failure: nil)
+                        } catch let error as CloudTranscriptionError {
+                            // 結果が出なかった(ポイント不足・通信エラー・サーバーの障害など): ここで止める(終わったピースの結果は残す)。
+                            // キャンセル(CancellationError)はここでは受けず、そのまま投げる
+                            return ParsedPiece(index: pieceIndex, parsed: nil, failure: error)
                         }
                     }
                     launched += 1
                 }
-                // ポイントが足りなくなったら、送っていた分がそろったところで終える
-                if outOfPoints, finished >= launched { break }
+                // 止まったら、送っていた分がそろったところで終える
+                if stoppedBy != nil, finished >= launched { break }
                 guard let result = try await group.next() else { break }
                 if let parsed = result.parsed {
                     collected[result.index] = parsed
-                } else {
-                    outOfPoints = true
+                } else if stoppedBy == nil {
+                    // 最初に止まった理由を覚える(これより後は新しいピースを送らない)
+                    stoppedBy = result.failure ?? .badResponse
                 }
                 finished += 1
                 progress(finished, total)
             }
-            return (parsed: collected, outOfPoints: outOfPoints)
+            return (parsed: collected, stoppedBy: stoppedBy)
         }
     }
 
@@ -830,6 +852,9 @@ final class CloudTranscriber: @unchecked Sendable {
                                  pauseReporter: BackgroundPauseReporter?) async throws -> ParsedTranscription {
         // 他のピースですでにフォールバックしていれば、最初からフォールバックモデルを使う
         var model = fallback.isOn ? Self.fallbackModel : firstModel
+        // 送信内容(multipart)はモデルごとに 1 回だけ作り、送り直しでは同じものを送る。
+        // boundary が同じなので、送り直しの印(x-vm-request-id)も本文も同じになり、サーバーがポイントを二重に引かない
+        var body = Self.multipartBody(audioData: fileData, model: model, language: language)
         /// HTTP 応答を受け取った回数(429 / 5xx の再試行判定用)
         var attempt = 0
         /// フォアグラウンドで起きた一時的な通信エラーの回数
@@ -842,7 +867,7 @@ final class CloudTranscriber: @unchecked Sendable {
 
             // 送信のたびに読み直す(前後で変わったら、この送信の間にバックグラウンドへ入った)
             let epochBefore = BackgroundEpoch.current
-            let outcome = try await send(fileData: fileData, model: model, language: language, apiKey: apiKey)
+            let outcome = try await send(body: body, model: model, apiKey: apiKey)
             let status: Int
             let data: Data
             switch outcome {
@@ -901,8 +926,9 @@ final class CloudTranscriber: @unchecked Sendable {
                 throw CloudTranscriptionError.rateLimited(detail)
             case 400, 404, 415, 422:
                 if model != Self.fallbackModel, Self.isModelCompatibilityError(apiError) {
-                    // モデルが使えない/形式非対応 → フォールバックへ(以降に送るピースもこちら)
+                    // モデルが使えない/形式非対応 → フォールバックへ(以降に送るピースもこちら)。送信内容も作り直す
                     model = Self.fallbackModel
+                    body = Self.multipartBody(audioData: fileData, model: model, language: language)
                     fallback.turnOn()
                     attempt = 0
                     continue
@@ -929,15 +955,15 @@ final class CloudTranscriber: @unchecked Sendable {
     }
 
     /// multipart POST。リクエストは呼ぶたびに作り直す(再試行のたびにアップロードし直す)。
+    /// body は multipartBody で作った送信内容(送り直しでは同じものを渡す)。
     /// 一時的な通信エラーは .transientFailure で返し、それ以外の通信エラーは CloudTranscriptionError に変換して投げる。
     /// こちらからのキャンセル(Task のキャンセル)は CancellationError
-    private func send(fileData: Data, model: String, language: String, apiKey: String) async throws -> SendOutcome {
+    private func send(body: (contentType: String, data: Data), model: String, apiKey: String) async throws -> SendOutcome {
         // 送り先が OpenAI なのに、手元の鍵が自分の OpenAI キーでない = 途中でサインアウトされた(ログインの期限切れなど)。
         // セッションの鍵を OpenAI へ送らずに止める(ポイントを使う設定なら「ログインの期限切れ」と表示される)
         if !CloudAIGateway.usesPoints, apiKey != AppSettings.shared.openAIKey {
             throw CloudTranscriptionError.invalidAPIKey
         }
-        let body = Self.multipartBody(audioData: fileData, model: model, language: language)
         let request = Self.makeUploadRequest(apiKey: apiKey, contentType: body.contentType, model: model)
 
         do {
@@ -1021,8 +1047,22 @@ final class CloudTranscriber: @unchecked Sendable {
         if CloudAIGateway.usesPoints, AdsManager.usesTestAds {
             request.setValue("1", forHTTPHeaderField: "x-vm-test-build")
         }
+        // 送り直しの印(ポイントのサーバーに送るときだけ)。送信内容(multipart)を作るたびに変わる boundary の中の ID を使うので、
+        // 同じ送信内容を送り直す間は同じ値になる(背景セッションの送り直しは、元のリクエストのヘッダーと body-<i>.bin をそのまま使う)。
+        // サーバーは、同じ印・同じ本文でもうポイントを確保していれば、二重に確保しない(server/src/index.js の chargedRepeat)
+        if CloudAIGateway.usesPoints, let resendID = Self.requestID(forContentType: contentType) {
+            request.setValue(resendID, forHTTPHeaderField: "x-vm-request-id")
+        }
         request.timeoutInterval = requestTimeout(for: model)
         return request
+    }
+
+    /// multipart の Content-Type の boundary(MultipartBody.boundaryPrefix + 32 桁の ID)から、送り直しの印に使う ID を取り出す。
+    /// 形が違えば nil(印を付けない。サーバーは今までどおり扱う)
+    static func requestID(forContentType contentType: String) -> String? {
+        guard let marker = contentType.range(of: "boundary=" + MultipartBody.boundaryPrefix) else { return nil }
+        let id = String(contentType[marker.upperBound...])
+        return id.isEmpty ? nil : id
     }
 
     // MARK: - 背景セッションの応答の判定(CloudBackgroundUploader から使う)
@@ -1385,7 +1425,9 @@ final class CloudTranscriber: @unchecked Sendable {
 // MARK: - multipart/form-data
 
 private struct MultipartBody {
-    let boundary = "VideoManiaBoundary" + UUID().uuidString.replacingOccurrences(of: "-", with: "")
+    /// boundary の先頭。続く 32 桁(UUID からハイフンを除いたもの)は、送り直しの印(x-vm-request-id)にも使う
+    static let boundaryPrefix = "VideoManiaBoundary"
+    let boundary = MultipartBody.boundaryPrefix + UUID().uuidString.replacingOccurrences(of: "-", with: "")
     private(set) var data = Data()
 
     mutating func addField(_ name: String, _ value: String) {

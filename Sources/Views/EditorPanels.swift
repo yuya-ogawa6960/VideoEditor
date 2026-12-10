@@ -714,6 +714,13 @@ extension EditorProject {
         if markers != snapshot.markers { markers = snapshot.markers }
         if overlays != snapshot.overlays { overlays = snapshot.overlays }
         if narration != snapshot.narration { narration = snapshot.narration }
+        // 一部だけに流している BGM の範囲も rippleTimelineItems が動かす(流す所が無くなれば曲ごと外す)ので、一緒に戻す。
+        // 前は戻していなかったので、速度のスライダーを動かすたびに、もう動いた範囲がさらに動いてずれていった
+        if audio.bgmURL != snapshot.audio.bgmURL { audio.bgmURL = snapshot.audio.bgmURL }
+        if audio.bgmName != snapshot.audio.bgmName { audio.bgmName = snapshot.audio.bgmName }
+        if audio.bgmSourceStart != snapshot.audio.bgmSourceStart { audio.bgmSourceStart = snapshot.audio.bgmSourceStart }
+        if audio.bgmStart != snapshot.audio.bgmStart { audio.bgmStart = snapshot.audio.bgmStart }
+        if audio.bgmEnd != snapshot.audio.bgmEnd { audio.bgmEnd = snapshot.audio.bgmEnd }
     }
 }
 
@@ -1125,6 +1132,10 @@ struct EditorTextEditPanel: View {
         displayMode == .translated && hasTranslation
     }
 
+    /// 欄の並び(訳が上か)。パネルを開いたとき・別の字幕へ移ったときにだけ決める。
+    /// 打っている途中で決め直すと、訳を全部消して打ち直すときに 2 つの欄が入れ替わり、続きの文字が元の言葉の欄に入っていた
+    @State private var pinnedTranslationFirst: Bool?
+
     /// 話した言葉の欄の見出し(訳があるときは、どちらの欄か分かるように「元の言葉」)
     private var textTitle: String {
         hasTranslation || displayMode != .original ? String(localized: "元の言葉") : String(localized: "テキスト")
@@ -1179,7 +1190,7 @@ struct EditorTextEditPanel: View {
                 }
             }
 
-            if translationFirst {
+            if pinnedTranslationFirst ?? translationFirst {
                 translationField
                 textField
             } else {
@@ -1189,12 +1200,18 @@ struct EditorTextEditPanel: View {
         }
         .padding(.top, 6)
         .onAppear {
+            pinnedTranslationFirst = translationFirst
             // 開いたらすぐ打てるように、画面に出ている方の欄を選ぶ(1.12.115 まではキーボードが自動で出ず、欄をもう 1 回押していた)
             Task { @MainActor in
                 // パネルが出きってからでないとフォーカスが入らないことがある
                 try? await Task.sleep(for: .milliseconds(350))
-                if focusedField == nil { focusedField = translationFirst ? .translation : .text }
+                if focusedField == nil { focusedField = (pinnedTranslationFirst ?? translationFirst) ? .translation : .text }
             }
+        }
+        // 前・次の字幕へ移ったら、その字幕に合わせて並びと選ぶ欄を決め直す(訳の無い字幕に移ると、訳の欄が選ばれたままだった)
+        .onChange(of: cue.id) { _, _ in
+            pinnedTranslationFirst = translationFirst
+            if focusedField != nil { focusedField = translationFirst ? .translation : .text }
         }
     }
 
@@ -1255,6 +1272,16 @@ struct EditorTextEditPanel: View {
                 .buttonStyle(.plain)
             }
         }
+    }
+}
+
+extension EditorProject {
+    /// 1 件ずつ決めた字幕の置き場所(SubtitleCue.placement)を全部外す(変わるものがあるときだけ書く)
+    func clearSubtitlePlacements() {
+        guard subtitles.contains(where: { $0.placement != nil }) else { return }
+        var cues = subtitles
+        for i in cues.indices { cues[i].placement = nil }
+        subtitles = cues
     }
 }
 
@@ -1362,7 +1389,14 @@ struct EditorSubtitleStylePanel: View {
 
             row(String(localized: "位置")) {
                 VStack(alignment: .leading, spacing: 6) {
-                    CaptionPositionPicker(selection: $project.subtitleStyle.presetPosition)
+                    // 上・中央・下を選び直したら、1 件ずつ決めた置き場所も外す(全部の字幕が選んだ場所に出るように。
+                    // 前は 1 件ずつ置いた字幕だけ、選び直しても動かなかった)
+                    CaptionPositionPicker(selection: Binding(
+                        get: { project.subtitleStyle.position },
+                        set: { newValue in
+                            project.subtitleStyle.presetPosition = newValue
+                            project.clearSubtitlePlacements()
+                        }))
                     CaptionShiftSlider(style: $project.subtitleStyle)
                 }
             }
