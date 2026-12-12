@@ -7,7 +7,7 @@ import CoreGraphics
 // =====================================================================
 
 extension EditorProject {
-    /// V2 へ持ち上げられるクリップか(V1 が空にならない、マルチカメラ・逆再生・速度カーブを使っていない)。
+    /// V2 へ持ち上げられるクリップか(V1 が空にならない、マルチカメラ・逆再生・速度カーブ・4x より速い速度を使っていない)。
     /// 最後のクリップも持ち上げられる(V1 より後ろへはみ出したオーバーレイは黒の上に映る。CompositionBuilder.playbackDuration)
     func canLiftClipToOverlay(id: UUID) -> Bool {
         Self.canLiftClipToOverlay(id: id, in: clips)
@@ -17,7 +17,8 @@ extension EditorProject {
     static func canLiftClipToOverlay(id: UUID, in clips: [Clip]) -> Bool {
         guard clips.count > 1, let i = clips.firstIndex(where: { $0.id == id }) else { return false }
         let clip = clips[i]
-        return !clip.multicam.isActive && !clip.isReversed && !clip.speedCurve.enabled
+        // オーバーレイの速度は 4x までなので、それより速いクリップは持ち上げない(V1 は 100x まで)
+        return !clip.multicam.isActive && !clip.isReversed && !clip.speedCurve.enabled && clip.speed <= 4.001
     }
 
     /// V1 のクリップをオーバーレイにする。V1 は削除と同じく詰める。
@@ -198,7 +199,8 @@ extension EditorProject {
         videoEffects.removeAll { effectIDs.contains($0.id) }
         videoEffects.append(contentsOf: movedEffects)
 
-        let movedMarkers = keptMarkers.map { m -> TimelineMarker in
+        // BGM の拍のマーカーは、その BGM を一緒に動かすときだけ付いて行く(動かさない BGM の拍は曲に付いたまま)
+        let movedMarkers = keptMarkers.filter { !$0.fromBGM || keptBGM != nil }.map { m -> TimelineMarker in
             var r = m
             r.time += delta
             return r
@@ -276,6 +278,8 @@ extension EditorProject {
             clip.filter = o.filter
             clip.mask = o.mask
             clip.backgroundRemoval = o.backgroundRemoval
+            // 左右反転も写す(写さないと、V1 に入れたとたんに向きが戻る)
+            clip.geometry.flipHorizontal = o.flipHorizontal
             return clip
         }
         guard var clip = try? await MediaStore.makeClip(from: o.url) else { return nil }
@@ -287,6 +291,7 @@ extension EditorProject {
         clip.filter = o.filter
         clip.mask = o.mask
         clip.backgroundRemoval = o.backgroundRemoval
+        clip.geometry.flipHorizontal = o.flipHorizontal
         return clip
     }
 

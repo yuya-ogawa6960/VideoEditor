@@ -75,6 +75,39 @@ test("正しい購入でプランが有効になり、毎月のポイントは 1
   assert.equal(points(env, "apple:a"), 1530);
 });
 
+test("サインインせずに買い、あとからサインインして送っても、その期間のポイントが 1 回だけ付く", async () => {
+  const env = setup();
+  // 買ってすぐの更新の通知は、まだどのアカウントにも結びついていないので何も付けない
+  const early = await applyUnknown(env);
+  assert.equal(early.ok, false);
+  assert.equal(points(env, "apple:a"), 30);
+
+  // 20 日後にサインインして、アプリが同じ購入の記録を送る
+  const late = { ...options, nowMs: NOW + 20 * DAY };
+  const first = await syncSubscriptions({ transactions: [transaction()] }, "apple:a", env, late);
+  assert.equal(first.plan, "standard");
+  assert.equal(first.granted, 1500);
+  assert.equal(points(env, "apple:a"), 1530);
+  // 何度送り直しても(サインインし直し・起動のたび)、同じ期間の分は二度と付かない
+  for (let i = 0; i < 3; i++) {
+    const again = await syncSubscriptions({ transactions: [transaction()] }, "apple:a", env, late);
+    assert.equal(again.granted, 0);
+  }
+  assert.equal(points(env, "apple:a"), 1530);
+  // 期限が切れたあとに送っても付かない(過ぎた月の分は付けない)
+  const expired = await syncSubscriptions({ transactions: [transaction({ transactionId: "999", originalTransactionId: "999", expiresDate: NOW - DAY })] },
+    "apple:b", env, late);
+  assert.equal(expired.granted, 0);
+  assert.equal(points(env, "apple:b"), 0);
+});
+
+/** まだどのアカウントにも結びついていない購入を、サーバー通知と同じ形(利用者なし)で反映する */
+async function applyUnknown(env) {
+  const { applyTransaction, verifyTransaction } = await import("../src/subscriptions.js");
+  const tx = await verifyTransaction(transaction(), env, options);
+  return await applyTransaction(env, null, tx, NOW);
+}
+
 test("ほかのアカウントに結びついた購入は使えない", async () => {
   const env = setup();
   await syncSubscriptions({ transactions: [transaction()] }, "apple:a", env, options);

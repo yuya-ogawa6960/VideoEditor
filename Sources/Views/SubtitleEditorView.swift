@@ -279,8 +279,13 @@ struct SubtitleEditorView: View {
     @State private var captionDoneCount: Int?
     /// そのとき取り除いた、続く同じ文・音声のない所の定型文の数(0 なら出さない)
     @State private var captionDoneRemoved = 0
+    /// そのとき AI 仕上げが最後までできなかった理由(ポイント不足・通信エラーなど。nil なら出さない)
+    @State private var captionDonePolishFailure: String?
     /// いちばん軽い Whisper(base)で日本語のキャプションを作ったあと、精度の高いモデルで作り直す案内を出す
     @State private var suggestsBetterModel = false
+    /// 再生位置にある字幕(一覧で色を付ける行)。この画面の body で再生時刻を読むと、再生中は 1 コマごとに
+    /// 画面全体を作り直すので、時刻は小さな View(SubtitleCurrentCueTracker)で読んで、行が変わったときだけここへ入れる
+    @State private var highlightedCueID: UUID?
 
     private var isTranslating: Bool {
         translationRequest != nil || aiTranslationTask != nil
@@ -298,6 +303,8 @@ struct SubtitleEditorView: View {
     var body: some View {
         NavigationStack {
             editorContent
+            // 再生位置の字幕を見張る(見えない小さな View。再生時刻で描き直すのはこの View だけ)
+            .background(SubtitleCurrentCueTracker(project: project, player: player, cueID: $highlightedCueID))
             .navigationTitle("字幕")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -502,7 +509,7 @@ struct SubtitleEditorView: View {
                                                 : .subtitles)
             }
         }
-        // 字幕ができたときの完了の表示(ロボットがサムズアップ。タップか 3 秒で消える)
+        // 字幕ができたときの完了の表示(ロボットがサムズアップ。タップか 3 秒で消える。AI 仕上げができなかった知らせがあるときは 8 秒)
         .overlay {
             if let count = captionDoneCount {
                 ZStack {
@@ -520,6 +527,14 @@ struct SubtitleEditorView: View {
                                 .font(.footnote)
                                 .foregroundStyle(.secondary)
                                 .multilineTextAlignment(.center)
+                        }
+                        // AI 仕上げがポイント不足・通信エラーなどで最後までできなかったとき(字幕は仕上げ前のまま。前は何も出なかった)
+                        if let reason = captionDonePolishFailure {
+                            Text(String(localized: "AI仕上げは最後までできませんでした。\(reason)"))
+                                .font(.footnote)
+                                .foregroundStyle(.orange)
+                                .multilineTextAlignment(.center)
+                                .fixedSize(horizontal: false, vertical: true)
                         }
                     }
                     .padding(24)
@@ -685,9 +700,8 @@ struct SubtitleEditorView: View {
                         .font(.title3)
                         .frame(width: 44, height: 32)
                 }
-                Text("\(subtitleTimeString(player.currentTime)) / \(subtitleTimeString(player.duration))")
-                    .font(.caption.monospacedDigit())
-                    .foregroundStyle(.secondary)
+                // 時刻は小さな View の中で読む(ここで読むと、再生中は 1 コマごとに画面全体を作り直す)
+                SubtitlePlayheadTimeText(player: player)
                 Spacer()
             }
             .padding(.horizontal)
@@ -798,8 +812,10 @@ struct SubtitleEditorView: View {
     /// 端末内の Whisper のいちばん軽いモデル(base)で、日本語のキャプションを作ろうとしているか
     private var usesLightestModelForJapanese: Bool {
         let settings = AppSettings.shared
+        // メモリの少ない端末では large をすすめない(重すぎて落ちることがある)
         return settings.transcriptionEngine == .whisper && WhisperTranscriber.isAvailable
             && settings.whisperModel == WhisperModelOption.lightestID && selectedLanguage == .japanese
+            && !AppSettings.isLowMemoryDevice
     }
 
     /// 作る前の注意(base で日本語)
@@ -813,7 +829,7 @@ struct SubtitleEditorView: View {
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             Button {
-                AppSettings.shared.whisperModel = AppSettings.defaultWhisperModel
+                AppSettings.shared.whisperModel = AppSettings.largeWhisperModel
             } label: {
                 Label("large-v3 turbo にする", systemImage: "arrow.up.circle")
             }
@@ -836,7 +852,7 @@ struct SubtitleEditorView: View {
             HStack {
                 Button {
                     suggestsBetterModel = false
-                    AppSettings.shared.whisperModel = AppSettings.defaultWhisperModel
+                    AppSettings.shared.whisperModel = AppSettings.largeWhisperModel
                     // 置き換えるかの確認と、モデルのダウンロードの確認は、いつもの「自動で作る」と同じ
                     requestTranscription()
                 } label: {
@@ -1002,12 +1018,16 @@ struct SubtitleEditorView: View {
         }
     }
 
-    /// 字幕の自動作成が終わったことを少しのあいだ見せる(3 秒で自動で消える)
+    /// 字幕の自動作成が終わったことを少しのあいだ見せる(3 秒で自動で消える)。
+    /// AI 仕上げが最後までできなかったときは、その知らせも 1 行出し、読めるように 8 秒出しておく
     private func showCaptionDone(count: Int) {
         captionDoneRemoved = transcriber.lastCleanupReport.total
+        let polishFailure = transcriber.lastPolishFailure
+        captionDonePolishFailure = polishFailure
+        let visibleNanoseconds: UInt64 = polishFailure == nil ? 3_000_000_000 : 8_000_000_000
         withAnimation(.easeOut(duration: 0.25)) { captionDoneCount = count }
         Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 3_000_000_000)
+            try? await Task.sleep(nanoseconds: visibleNanoseconds)
             if captionDoneCount == count {
                 withAnimation(.easeIn(duration: 0.25)) { captionDoneCount = nil }
             }
@@ -1345,6 +1365,10 @@ struct SubtitleEditorView: View {
                 if cues.isEmpty {
                     showAlert(title: String(localized: "声が見つかりませんでした"),
                               message: String(localized: "前回の結果に声がありませんでした。「自動で作る」でもう一度お試しください。"))
+                } else if transcriber.lastPolishFailure != nil {
+                    // 取り込みのあとの AI 仕上げが最後までできなかったときだけ、完了の表示でそれを知らせる
+                    // (うまくいったときは今までどおり何も出さない)
+                    showCaptionDone(count: cues.count)
                 }
             } catch is CancellationError {
                 transcriptionTask = nil
@@ -1532,11 +1556,20 @@ struct SubtitleEditorView: View {
         // 「訳文の無い分だけ」を選んだときは、そのキャプションだけ送る(ほかの訳文には触らない)
         let cues = aiTranslationTargetIDs.map { ids in project.subtitles.filter { ids.contains($0.id) } } ?? project.subtitles
         guard !cues.isEmpty else { return }
+        // 送る字幕からは前の訳文を外す(返ってきた字幕のうち訳文のあるもの = 今回訳せたもの、と数えられるように。
+        // 前の訳文が残っていると、ポイント不足や通信エラーで途中までしか訳せなかったことが分からない)。訳すのは本文だけなので結果は変わらない
+        let sent: [SubtitleCue] = cues.map { cue -> SubtitleCue in
+            var c = cue
+            c.translatedText = nil
+            return c
+        }
+        // 訳すはずの字幕(本文のあるもの)
+        let wanted: Set<UUID> = Set(sent.filter { !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }.map { $0.id })
         let language = selectedLanguage
         let toEnglish = (language != .english)
         aiTranslationTask = Task { @MainActor in
             // userInitiated: 利用者が押して始めた翻訳(aiTranslationEngine と同じ resolveExplicitEngine で決める)
-            let result = await SubtitlePolisher.translate(cues, from: language, toEnglish: toEnglish,
+            let result = await SubtitlePolisher.translate(sent, from: language, toEnglish: toEnglish,
                                                           settings: AppSettings.shared, userInitiated: true)
             if Task.isCancelled {
                 aiTranslationTask = nil
@@ -1559,9 +1592,12 @@ struct SubtitleEditorView: View {
             // 翻訳中に字幕が変わっていても ID で突き合わせる
             var updated = project.subtitles
             var count = 0
+            // 訳すはずの字幕のうち、今回訳せた数
+            var done = 0
             for translated in result {
-                guard let text = translated.translatedText, !text.isEmpty,
-                      let i = updated.firstIndex(where: { $0.id == translated.id }) else { continue }
+                guard let text = translated.translatedText, !text.isEmpty else { continue }
+                if wanted.contains(translated.id) { done += 1 }
+                guard let i = updated.firstIndex(where: { $0.id == translated.id }) else { continue }
                 if updated[i].translatedText != text {
                     updated[i].translatedText = text
                     count += 1
@@ -1570,6 +1606,20 @@ struct SubtitleEditorView: View {
             // 訳文を入れる直前のキャプションを取っておく(翻訳を待つ間に直した分は残したまま、訳文だけ戻せる)
             if count > 0 { recordCueUndo() }
             project.subtitles = updated
+            let requested = wanted.count
+            if done < requested {
+                // 一部しか訳せなかった(ポイント不足・通信エラーなど): 何件中何件かと、その理由を出す
+                // (前は訳せた件数だけを「AI翻訳しました」と出していて、残りが訳されていないことが分からなかった)。
+                // 理由に合ったボタンは presentCloudError が付ける(ポイント不足 → アカウントとポイント)
+                let title = String(localized: "\(requested) 件中 \(done) 件だけ翻訳しました")
+                let retryHint = String(localized: "残りは翻訳できませんでした。もう一度お試しください。")
+                if let error = SubtitlePolisher.lastError {
+                    presentCloudError(error, title: title, retryHint: retryHint, fallbackAction: .showBoth)
+                } else {
+                    showAlert(title: title, message: retryHint, action: .showBoth)
+                }
+                return
+            }
             // 表示モードは書き出しにも効くので勝手に切り替えず、ボタンで選べるようにする
             showAlert(title: String(localized: "AI翻訳しました"),
                       message: String(localized: "\(count) 件の字幕を翻訳しました。"),
@@ -1965,7 +2015,7 @@ struct SubtitleEditorView: View {
                     .font(.callout)
                     .foregroundStyle(.secondary)
             } else {
-                let highlightedID = currentCueID
+                let highlightedID = highlightedCueID
                 if showsIssuesOnly {
                     // 要確認だけ(切り替えたときの行を出し続ける。直している途中で行が消えないように)
                     let flagged = project.subtitles.filter { issuesOnlyIDs.contains($0.id) }
@@ -2425,6 +2475,38 @@ struct SubtitleEditorView: View {
     }
 }
 
+// MARK: - 再生時刻を読む小さな View(字幕の画面全体を再生のたびに作り直さないため)
+
+/// 「0:05 / 1:20」の表示
+private struct SubtitlePlayheadTimeText: View {
+    let player: PlayerController
+
+    var body: some View {
+        Text("\(subtitleTimeString(player.currentTime)) / \(subtitleTimeString(player.duration))")
+            .font(.caption.monospacedDigit())
+            .foregroundStyle(.secondary)
+    }
+}
+
+/// 再生位置にある字幕を見張り、変わったときだけ知らせる(見た目は無い)
+private struct SubtitleCurrentCueTracker: View {
+    let project: EditorProject
+    let player: PlayerController
+    @Binding var cueID: UUID?
+
+    var body: some View {
+        let t: Double = player.currentTime
+        let current: UUID? = project.subtitles.first(where: { t >= $0.start && t < $0.end })?.id
+        Color.clear
+            .frame(width: 0, height: 0)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+            .onChange(of: current, initial: true) { _, new in
+                if cueID != new { cueID = new }
+            }
+    }
+}
+
 // MARK: - 字幕1件の編集画面
 
 struct SubtitleCueEditView: View {
@@ -2580,10 +2662,14 @@ struct SubtitleCueEditView: View {
         var head = c
         head.text = first
         head.end = boundary
-        // 訳文は 2 つに分けられないので前半に残す(後半は空)
         var tail = SubtitleCue(start: boundary, end: c.end, text: second)
         tail.bilingual = c.bilingual
         tail.placement = c.placement
+        // 訳文も本文の文字数の比で 2 つに分ける(CaptionSplit.split と同じ。前は前半に全文が残り、後半は訳文が無くなっていた)
+        if let translation = CaptionSplit.splitTranslation(c.translatedText, firstCount: first.count, secondCount: second.count) {
+            head.translatedText = translation.head
+            tail.translatedText = translation.tail
+        }
         if !c.words.isEmpty {
             head.words = SubtitleWordTiming.distribute(text: first, start: head.start, end: head.end)
             tail.words = SubtitleWordTiming.distribute(text: second, start: tail.start, end: tail.end)

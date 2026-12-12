@@ -887,7 +887,7 @@ extension CloudAIGateway {
             case .sessionExpired, .googleNeedsPoints: return .signIn
             case .insufficientPoints: return .points
             case .upstreamAuth: return .apiKey
-            case .server: return .none
+            case .tooLong, .server: return .none
             }
         case let transcription as CloudTranscriptionError:
             switch transcription {

@@ -18,14 +18,17 @@ enum EnhanceFilters {
 
     // MARK: - 公開 API
 
-    /// フィルタより前に掛ける補正(ノイズ除去 → 美肌)
-    static func applyPreFilters(_ enhance: ClipEnhancements, to image: CIImage) -> CIImage {
+    /// フィルタより前に掛ける補正(ノイズ除去 → 美肌)。
+    /// pixelScale: 写真を、プレビューで読み込む大きさの何倍で読み込んだか(1 = 同じ。VideoCompositor が決める)。
+    /// 写真は描く大きさに合わせて読み込むので、書き出しではプレビューより画素が多い。美肌のぼかしの幅は画素で決めているため、
+    /// そのままだと書き出しの方が弱く見えた。倍率の分だけぼかしを広げて、同じ見た目にする
+    static func applyPreFilters(_ enhance: ClipEnhancements, to image: CIImage, pixelScale: Double = 1) -> CIImage {
         var out = image
         if enhance.denoise > 0.001 {
             out = denoise(out, amount: enhance.denoise)
         }
         if enhance.retouch > 0.001 {
-            out = retouch(out, amount: enhance.retouch)
+            out = retouch(out, amount: enhance.retouch, pixelScale: pixelScale)
         }
         return out
     }
@@ -43,15 +46,17 @@ enum EnhanceFilters {
     }
 
     /// 美肌 0...1(肌色マスク × ぼかし)
-    static func retouch(_ image: CIImage, amount: Double) -> CIImage {
+    /// pixelScale: applyPreFilters を参照(1 より大きいとき、その分だけぼかしを広げる。1〜4 に収める)
+    static func retouch(_ image: CIImage, amount: Double, pixelScale: Double = 1) -> CIImage {
         let r = GeometryMath.clamp(amount, 0, 1)
         guard r > 0.001 else { return image }
         let extent = image.extent
         guard !extent.isInfinite, !extent.isEmpty else { return image }
-        let sigma = 3 + 5 * r
+        let scale = pixelScale.isFinite ? GeometryMath.clamp(pixelScale, 1, 4) : 1
+        let sigma = (3 + 5 * r) * scale
         let smooth = GeometryMath.blurred(image, sigma: sigma)
         var mask = skinMask(for: image)
-        mask = GeometryMath.blurred(mask, sigma: 2)
+        mask = GeometryMath.blurred(mask, sigma: 2 * scale)
         mask = GeometryMath.withAlpha(mask, r * 0.8)
         let out = smooth.applyingFilter("CIBlendWithMask", parameters: [
             kCIInputBackgroundImageKey: image,

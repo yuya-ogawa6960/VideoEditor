@@ -1098,6 +1098,8 @@ struct PreviewGestureOverlay: View {
                 .resizable()
                 .aspectRatio(contentMode: overlay.fit == .fit ? .fit : .fill)
                 .clipped()
+                // 左右反転しているオーバーレイは、代わりの絵も同じ向きにする(動かしている間だけ逆向きに見えないように)
+                .scaleEffect(x: overlay.flipHorizontal ? -1 : 1, y: 1)
                 .opacity(0.6)
         } else {
             ZStack {
@@ -1216,7 +1218,9 @@ struct PreviewGestureOverlay: View {
         }
         let zoom = min(max(start.zoom * Double(contentMag), 1), 4)
         let disp = Self.contentDisplaySize(overlay, frame: frame, zoom: zoom)
-        let moved = NormalizedPoint(x: start.center.x - Double(contentDrag.width / max(disp.width, 1)),
+        // 左右反転しているときは、絵が左右逆に映っているので、横のドラッグも逆向きに数える(指の向きに絵が付いてくるように)
+        let dragX: CGFloat = overlay.flipHorizontal ? -contentDrag.width : contentDrag.width
+        let moved = NormalizedPoint(x: start.center.x - Double(dragX / max(disp.width, 1)),
                                     y: start.center.y - Double(contentDrag.height / max(disp.height, 1)))
         return (Self.clampedContentCenter(moved, overlay: overlay, frame: frame, zoom: zoom), zoom)
     }
@@ -1238,6 +1242,8 @@ struct PreviewGestureOverlay: View {
                             y: CGFloat(0.5 - value.center.y) * disp.height)
                     .frame(width: frame.width, height: frame.height)
                     .clipped()
+                    // 左右反転は、映す範囲を決めたあとの枠ごと入れ替える(描画の OverlayRenderer と同じ順番)
+                    .scaleEffect(x: overlay.flipHorizontal ? -1 : 1, y: 1)
                     .allowsHitTesting(false)
             }
             RoundedRectangle(cornerRadius: 4)
@@ -2361,7 +2367,13 @@ struct PreviewGestureOverlay: View {
         let rotation = rotationWithSnap(start: session.startRotation, delta: session.effectiveRotate)
         if let keyed = session.keyed {
             // キーフレームがあるとき: 枠(基本の値)は変えず、位置・大きさ・角度を始めた時刻のキーに書く
-            let center = snappedCenter(NormalizedPoint(x: min(max(cx, -0.25), 1.25), y: min(max(cy, -0.25), 1.25)), size: size)
+            // 2 本指だけ(大きさ・角度)のときは位置に触らない。範囲に丸めると、画面の外にあるキーでは
+            // 丸めた分が「位置を動かした」と数えられ、動きの道すじごとずれてしまう
+            let center = session.dragActive
+                ? snappedCenter(NormalizedPoint(x: min(max(cx, min(-0.25, session.startCenter.x)), max(1.25, session.startCenter.x)),
+                                                y: min(max(cy, min(-0.25, session.startCenter.y)), max(1.25, session.startCenter.y))),
+                                size: size)
+                : keyed.value.center
             let scale = min(max(session.startScale * Double(session.effectiveMagnify), 0.05), 6)
             let value = KeyframeInterpolator.Value(center: center, scale: scale, rotation: rotation,
                                                    opacity: keyed.value.opacity)

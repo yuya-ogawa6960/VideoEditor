@@ -197,15 +197,23 @@ enum TimelineMetrics {
     }
 
     /// 画面に見せる行の高さ(maxVisibleRows を超える分はスクロール)
-    static func rowsViewportHeight(_ rows: [TimelineTrackKind]) -> CGFloat {
-        if rows.count <= maxVisibleRows { return rowsHeight(rows) }
-        return rowsHeight(Array(rows.prefix(maxVisibleRows)))
+    /// maxHeight: タイムライン全体の高さの上限(nil なら行数だけで決める)。段が多くて行が高いときも、
+    /// これを超える分は縦にスクロールする(プレビューが潰れたり、ツールバーが画面の外へ出たりしないように)
+    static func rowsViewportHeight(_ rows: [TimelineTrackKind], maxHeight: CGFloat? = nil) -> CGFloat {
+        let byRows: CGFloat = rows.count <= maxVisibleRows
+            ? rowsHeight(rows)
+            : rowsHeight(Array(rows.prefix(maxVisibleRows)))
+        guard let maxHeight else { return byRows }
+        let top: CGFloat = topPadding + rulerHeight + trackSpacing
+        // 上限が小さすぎても、映像の行ひとつ分は見せる
+        let limit: CGFloat = max(videoRowHeight, maxHeight - top - bottomPadding)
+        return min(byRows, limit)
     }
 
     /// タイムライン全体の高さ(目盛り + 見せる行 + 余白)
-    static func height(for rows: [TimelineTrackKind]) -> CGFloat {
+    static func height(for rows: [TimelineTrackKind], maxHeight: CGFloat? = nil) -> CGFloat {
         let top: CGFloat = topPadding + rulerHeight + trackSpacing
-        return top + rowsViewportHeight(rows) + bottomPadding
+        return top + rowsViewportHeight(rows, maxHeight: maxHeight) + bottomPadding
     }
 
     static let background = Color(white: 0.07)
@@ -662,12 +670,16 @@ final class TimelineInteraction {
     var clipLayout: ClipLayoutSnapshot? = nil
     /// 並べ替えを始める前のクリップの並び(ピンチで取り消すときに戻す)
     var editStartClips: [Clip]? = nil
-    /// 並べ替え中・クリップのトリム中の端の自動スクロールの速さ(-1 ... 1。0 で止まる)
+    /// 並べ替え中・クリップのトリム中・部品の移動や長さ変更中の端の自動スクロールの速さ(-1 ... 1。0 で止まる)
     var reorderScrollFactor: CGFloat = 0
-    /// クリップのトリム中に端の自動スクロールで流れた量(pt)。指の移動量に足して、端を指に付けたままにする
+    /// クリップのトリム中・部品の移動や長さ変更中に端の自動スクロールで流れた量(pt)。
+    /// 指の移動量に足して、端(部品)を指に付けたままにする
     var trimScrollPoints: CGFloat = 0
-    /// クリップのトリム中の指の最新の移動量(pt)。指を止めたまま自動スクロールしている間もトリムを進めるため
+    /// クリップのトリム中・部品の移動や長さ変更中の指の最新の移動量(pt)。
+    /// 指を止めたまま自動スクロールしている間もトリム・移動を進めるため
     var trimTranslation: CGFloat = 0
+    /// オーバーレイを動かしている指の最新のドラッグ(自動スクロールで流れている間も、置き場所の印を出し直すため)
+    var carryDrag: DragGesture.Value? = nil
     /// スクロールのドラッグの指の最新の移動量(触れた位置から)。長押し中に指がどれだけずれたかを見る
     var scrollTranslation: CGSize = .zero
     /// 並べ替え中のクリップを V2 へ持ち上げる判定の基準にする指の位置(ドラッグの移動量)。
@@ -709,6 +721,17 @@ enum TimelineEditKind {
     /// BGM を流す範囲(タイムライン上の秒)を、長さを変えずに動かす / 端を動かす
     case moveBGM(originalStart: Double, originalEnd: Double)
     case trimBGM(leading: Bool, originalStart: Double, originalEnd: Double)
+
+    /// 部品(テキスト・字幕・オーバーレイ・音・BGM の範囲・手書き・映像エフェクト・マーカー)の移動・長さ変更か。
+    /// V1 のクリップのトリム・並べ替えは端の自動スクロールの動きが違うので、これで分ける
+    var isItemEdit: Bool {
+        switch self {
+        case .trimClip, .reorder:
+            return false
+        default:
+            return true
+        }
+    }
 }
 
 /// 映像トラック上の 1 クリップの配置

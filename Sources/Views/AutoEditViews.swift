@@ -677,6 +677,8 @@ struct AutoEditSheetView: View {
                 project.audio.bgmURL = localURL
                 project.audio.bgmName = url.deletingPathExtension().lastPathComponent
                 project.audio.bgmSourceStart = 0
+                // 前の曲の拍のマーカーは、新しい曲には合わないので消す
+                project.markers.removeAll { $0.fromBGM }
                 settings.useBGMBeats = true
             } catch {
                 errorText = String(localized: "端末の空き容量を確かめて、もう一度曲を選んでください(Apple Music の曲は使えません)。\n\n詳細: ") + error.localizedDescription
@@ -1309,12 +1311,18 @@ struct EditorAutoEditTemplatePanel: View {
 struct SlideshowSheetView: View {
     /// 選んだ写真(アプリ内にコピー済み)
     let images: [URL]
+    /// 選んだのに受け取れなかった写真の枚数(この画面で伝える。前は黙って減っていた)
+    var skippedCount: Int = 0
     @Bindable var project: EditorProject
     let player: PlayerController
     let history: EditorHistory
-    let onApplied: () -> Void
+    /// note: 読み込めなかった写真があったときの一言(無ければ nil)
+    let onApplied: (_ note: String?) -> Void
 
     @Environment(\.dismiss) private var dismiss
+
+    /// 1 枚あたりの秒数の早見(0.1 秒はコマ撮り用)
+    private static let perImageChoices: [Double] = [0.1, 0.2, 0.5, 1, 2, 3, 5]
 
     private enum Mode: String, CaseIterable, Identifiable {
         case replace, append
@@ -1454,6 +1462,10 @@ struct SlideshowSheetView: View {
             }
         } header: {
             Text("写真 \(images.count) 枚")
+        } footer: {
+            if skippedCount > 0 {
+                Text("選んだ写真のうち \(skippedCount) 枚は読み込めなかったので、入っていません。")
+            }
         }
     }
 
@@ -1467,13 +1479,34 @@ struct SlideshowSheetView: View {
                         .font(.callout.monospacedDigit())
                         .foregroundStyle(.secondary)
                 }
-                Slider(value: $perImageSeconds, in: 1.5...8, step: 0.5)
+                // 0.1 秒まで選べる(コマ撮り)。細かい値は下の早見から選ぶ
+                Slider(value: $perImageSeconds, in: 0.1...8, step: 0.1)
+                HStack(spacing: 6) {
+                    ForEach(Self.perImageChoices, id: \.self) { choice in
+                        Button {
+                            perImageSeconds = choice
+                        } label: {
+                            Text(verbatim: String(format: choice < 1 ? "%.1f" : "%.0f", choice))
+                                .font(.footnote.monospacedDigit())
+                                .frame(maxWidth: .infinity, minHeight: 32)
+                                .background(Color.white.opacity(abs(perImageSeconds - choice) < 0.05 ? 0.28 : 0.1),
+                                            in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        }
+                        .buttonStyle(.borderless)
+                        .foregroundStyle(.white)
+                    }
+                }
             }
             Toggle("トランジションを入れる", isOn: $settings.addTransitions)
+                .disabled(perImageSeconds < 1)
         } header: {
             Text("時間")
         } footer: {
-            Text("全体 約 \(MediaTimeText.precise(estimatedTotal))")
+            if perImageSeconds < 1 {
+                Text("全体 約 \(MediaTimeText.precise(estimatedTotal))。1 秒より短いときは、ゆっくりズームとトランジションは入りません(コマ撮り向け)。")
+            } else {
+                Text("全体 約 \(MediaTimeText.precise(estimatedTotal))")
+            }
         }
     }
 
@@ -1651,6 +1684,8 @@ struct SlideshowSheetView: View {
         }
         let chosenBGMName = bgmName
         let chosenMode = mode
+        // 選ぶときに受け取れなかった枚数(作るときに読めなかった枚数と合わせて伝える)
+        let skippedAtPick = skippedCount
         // 置き換えるときも、いまの画面比率と書き出し設定を引き継ぐ(空のプロジェクトなら縦 9:16)
         let canvas: CanvasSettings? = project.isEmpty ? nil : project.canvas
         player.pause()
@@ -1668,6 +1703,11 @@ struct SlideshowSheetView: View {
                 errorText = String(localized: "写真を読み込めませんでした。選び直してから、もう一度「スライドショーを作成」を押してください。")
                 return
             }
+            // 読み込めずに入らなかった写真の枚数(前は黙って減っていた)
+            let missing: Int = skippedAtPick + max(0, urls.count - result.clips.count)
+            let note: String? = missing > 0
+                ? String(localized: "スライドショーを作りました。読み込めなかった写真 \(missing) 枚は入っていません")
+                : nil
             history.record(project)
             if chosenMode == .replace || project.isEmpty {
                 project.restore(result)
@@ -1708,7 +1748,7 @@ struct SlideshowSheetView: View {
                 }
             }
             dismiss()
-            onApplied()
+            onApplied(note)
         } onError: { error in
             errorText = String(localized: "写真の枚数を減らすか選び直して、もう一度お試しください。\n\n詳細: ") + error.localizedDescription
         }

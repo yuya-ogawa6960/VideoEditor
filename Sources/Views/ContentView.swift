@@ -6,10 +6,17 @@ import AVFoundation
 import Combine
 import UniformTypeIdentifiers
 
-/// 写真ライブラリで、動画と写真のどちらを選ぶか(混ぜずに片方だけを見せる)
+/// 写真ライブラリで、動画と写真のどちらを選ぶか(ふだんは混ぜずに片方だけを見せる。both は両方)
 enum MediaPickKind {
-    case videos, photos
-    var filter: PHPickerFilter { self == .videos ? .videos : .images }
+    /// both: 動画と写真を一緒に選ぶ(撮った順に並べて足す。クリップの追加だけ)
+    case videos, photos, both
+    var filter: PHPickerFilter {
+        switch self {
+        case .videos: return .videos
+        case .photos: return .images
+        case .both: return .any(of: [.videos, .images])
+        }
+    }
 }
 
 /// 動画か写真かを先に聞くとき、どこに足すかを覚えておく
@@ -68,6 +75,8 @@ struct ContentView: View {
     @State private var unreadableBackupAvailable = false
     /// 「前回の状態に戻す」で戻せなかった
     @State private var unreadableRestoreFailed = false
+    /// 読めなかったのは、新しいバージョンのアプリで保存したファイルだから(壊れていない。アプリの更新を案内する)
+    @State private var unreadableFromNewerApp = false
     /// 読めなかったことを伝えるお知らせ
     @State private var showUnreadableAlert = false
     /// カメラで撮ったのにプロジェクトに入らなかった動画(取り込みの失敗・キャンセル)。消さずに残し、どうするか聞く
@@ -166,6 +175,17 @@ struct ContentView: View {
     @State private var slideshowPickerItems: [PhotosPickerItem] = []
     /// スライドショー用に読み込んだ写真(アプリ内コピー)
     @State private var slideshowImages: [URL] = []
+    /// スライドショー用に選んだのに受け取れなかった写真の枚数(シートで伝える)
+    @State private var slideshowSkipped = 0
+    /// 写真だけを 5 枚以上まとめて足したあとの「スライドショーにしますか?」と、その写真
+    @State private var showSlideshowOffer = false
+    @State private var slideshowOfferImages: [URL] = []
+    /// そのとき ↶ で戻る先(足す前の状態。あとから別の編集をしていたら、足した写真は外さない)
+    @State private var slideshowOfferUndoTarget: ProjectSnapshot?
+    /// 「スライドショーにする」で、足した写真をいったん外した(作らずにシートを閉じたら戻す)
+    @State private var slideshowOfferRemovedPhotos = false
+    /// 「動画と写真を一緒に選ぶ」で開いた(取り込んだら撮った順に並べる)
+    @State private var importSortsByCaptureDate = false
 
     /// 1.5: 画面を止めない短いお知らせ(2 秒で消える)
     @State private var toast: EditorToast?
@@ -471,6 +491,11 @@ struct ContentView: View {
                                })
         }
         .onChange(of: activeSheet) { previous, sheet in
+            // 「スライドショーにする」で外した写真は、スライドショーを作らずに閉じたら元どおり戻す
+            if sheet == nil, previous == .slideshow, slideshowOfferRemovedPhotos {
+                slideshowOfferRemovedPhotos = false
+                if history.canRedo { history.redo(project) }
+            }
             if let sheet {
                 Analytics.shared.track("sheet", ["name": Self.analyticsName(of: sheet)])
             } else if case .multicam? = previous {
@@ -516,6 +541,17 @@ struct ContentView: View {
         } message: {
             Text(alertMessage ?? "")
         }
+        // 写真だけを 5 枚以上まとめて足したとき、スライドショーにするかを聞く(importItems)
+        .alert("写真を \(slideshowOfferImages.count) 枚追加しました", isPresented: $showSlideshowOffer) {
+            Button("スライドショーにする") {
+                acceptSlideshowOffer()
+            }
+            Button("このままにする", role: .cancel) {
+                declineSlideshowOffer()
+            }
+        } message: {
+            Text("スライドショーにすると、1 枚あたりの秒数・ゆっくりズーム・BGM をまとめて決められます。")
+        }
     }
 
     // MARK: - 上部バー + 空の画面 / 編集画面
@@ -528,6 +564,8 @@ struct ContentView: View {
             topBarWithDialogs
             // 本体をタップすると書き出し画面に戻る
             ExportProgressBanner(onOpen: { openExport() })
+            // プランで書き出せる長さを超えている間、帯で知らせる(はじめて超えたときはトーストでも。PlanLengthNotice.swift)
+            PlanLengthNotice(project: project, onFirstExceed: { showToast($0, style: .warning) })
             if saveFailed && !isProjectUnreadable {
                 saveFailureBanner
             }
@@ -814,6 +852,11 @@ struct ContentView: View {
             }
             .buttonStyle(.plain)
             .disabled(project.isEmpty)
+            // 上部バーは高さ 48pt で決まっているので、文字はここまで(もっと大きい設定では長押しで拡大して見せる)
+            .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+            .accessibilityShowsLargeContentViewer {
+                Label("書き出し", systemImage: "square.and.arrow.up")
+            }
         }
         .padding(.horizontal, 8)
         .frame(height: 48)
@@ -1041,24 +1084,32 @@ struct ContentView: View {
     /// 写真ライブラリの動画を読み込んでいる間に、空の画面の代わりに出す(何本目か・iCloud からのダウンロード・一覧へ戻る)
     private var photoLoadingView: some View {
         VStack(spacing: 18) {
-            ProgressView(value: photoLoadProgressValue)
-                .progressViewStyle(.linear)
-                .tint(.white)
-                .frame(maxWidth: 260)
-            Text(String(localized: "写真ライブラリから動画を読み込んでいます…"))
-                .font(.headline)
-                .foregroundStyle(.white)
-                .multilineTextAlignment(.center)
             if photoLoadTotal > 0 {
+                ProgressView(value: photoLoadProgressValue)
+                    .progressViewStyle(.linear)
+                    .tint(.white)
+                    .frame(maxWidth: 260)
+                Text(String(localized: "写真ライブラリから動画を読み込んでいます…"))
+                    .font(.headline)
+                    .foregroundStyle(.white)
+                    .multilineTextAlignment(.center)
                 Text(String(localized: "\(min(photoLoadDone + 1, photoLoadTotal)) / \(photoLoadTotal) 本"))
                     .font(.subheadline.monospacedDigit())
                     .foregroundStyle(.secondary)
+                Text(String(localized: "iCloud にある動画はダウンロードするため、時間がかかることがあります。"))
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else {
+                // 保存ファイルを読み込んでいる間(写真ライブラリの動画が無いプロジェクトは、これだけで終わる)
+                ProgressView()
+                    .tint(.white)
+                Text(String(localized: "プロジェクトを開いています…"))
+                    .font(.headline)
+                    .foregroundStyle(.white)
+                    .multilineTextAlignment(.center)
             }
-            Text(String(localized: "iCloud にある動画はダウンロードするため、時間がかかることがあります。"))
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
             Button {
                 EditorHaptics.tap()
                 closeProject()
@@ -1132,10 +1183,23 @@ struct ContentView: View {
     private func removeMissingPhotoClips() {
         let references = Set(missingPhotoReferences)
         missingPhotoReferences = []
-        guard !references.isEmpty,
-              ProjectStore.discardHeldPhotoReferences(projectID: projectID, references: references) else { return }
+        guard !references.isEmpty else { return }
+        // メインのクリップは「映像なし」のクリップとして編集画面に出しているので、ふつうの削除と同じに外す
+        // (その区間の部品も消えて後ろが詰まる。「元に戻す」で戻せる)
+        let clipIDs: [UUID] = project.clips
+            .filter { ProjectStore.isUnavailablePhotoURL($0.url) && references.contains(ProjectStore.storedMediaName(for: $0.url)) }
+            .map { $0.id }
+        if !clipIDs.isEmpty {
+            history.record(project)
+            selection = nil
+            project.removeClips(ids: Set(clipIDs))
+            movePlayheadAfterDelete(to: player.currentTime)
+        }
+        // オーバーレイは編集画面に出さずに残しているので、保存ファイルから外す
+        let discarded = ProjectStore.discardHeldPhotoReferences(projectID: projectID, references: references)
+        guard !clipIDs.isEmpty || discarded else { return }
         ProjectStore.scheduleSave(project.snapshot(), projectID: projectID)
-        showToast(String(localized: "見つからない動画をプロジェクトから外しました"))
+        showToast(String(localized: "見つからない動画をプロジェクトから外しました"), undo: !clipIDs.isEmpty)
     }
 
     /// 保存ファイル(project.json)が読めなかったときに、空の画面・編集画面の代わりに出す。
@@ -1187,6 +1251,10 @@ struct ContentView: View {
 
     /// 読めなかったときの説明(何が起きたか・何ができるか)
     private var unreadableProjectMessage: String {
+        // 新しいバージョンのアプリで保存したファイル: 壊れていないので、古い控えには戻させない(戻すと新しい編集が消える)
+        if unreadableFromNewerApp {
+            return String(localized: "このプロジェクトは、新しいバージョンのアプリで保存されています。App Store でアプリを最新版にアップデートすると開けます。プロジェクトは消さずにそのまま残しています。")
+        }
         if unreadableRestoreFailed {
             return String(localized: "前回の状態に戻せませんでした。保存ファイルは消さずにそのまま残しています。")
         }
@@ -1205,10 +1273,12 @@ struct ContentView: View {
             return
         }
         isProjectUnreadable = false
-        openSavedProject()
-        if !isProjectUnreadable {
-            showToast(String(localized: "前回の状態に戻しました"))
-        }
+        // 開き終わってから知らせる(読み込みは裏で行う)
+        openSavedProject(afterOpen: {
+            if !isProjectUnreadable {
+                showToast(String(localized: "前回の状態に戻しました"))
+            }
+        })
     }
 
     // MARK: - 編集画面
@@ -1448,7 +1518,13 @@ struct ContentView: View {
             // 右の列はプレビューの横から画面の下まで縦いっぱいに出す。右上に縦に並ぶ時刻・電池・電波と重ならないよう、その下から始める。
             // iPhone Duo ではステータスバーの枠が取れない(0 になる)ことがあるので、少なくとも sideColumnStatusAllowance は空ける
             let sideTop: CGFloat = max(0, max(Self.statusBarBottom() + 8, Self.sideColumnStatusAllowance) - geo.frame(in: .global).minY)
-            let timelineHeight: CGFloat = frozenTimelineHeight ?? TimelineView.preferredHeight(for: project)
+            // タイムラインの高さの上限: 画面の半分まで。たて持ちでは、プレビューに 180pt ほど残る高さまで
+            // (再生ボタンの行 44pt と下のツールバー約 90pt を引く)。段がたくさん重なっても、プレビューが潰れたり
+            // ツールバーが画面の外へ出たりしない。超える分はタイムラインの中で縦にスクロールする
+            let timelineMax: CGFloat = splitPortrait
+                ? max(150, fullHeight * 0.5)
+                : max(150, min(fullHeight * 0.5, fullHeight - 44 - 90 - 180))
+            let timelineHeight: CGFloat = frozenTimelineHeight ?? TimelineView.preferredHeight(for: project, maxHeight: timelineMax)
             // 左のプレビューの幅: 高さいっぱいに映る幅(+ 余白)。画面の 45% まで
             let previewWidth: CGFloat = min(geo.size.width * 0.45, fullHeight * (portraitPreviewRatio ?? 1) + 24)
             // 右の列にパネルを開いても、タイムラインを残せるだけの高さがあるか
@@ -1464,7 +1540,7 @@ struct ContentView: View {
                             if panelOpen, !keepsTimeline {
                                 scrubBar
                             } else {
-                                transportAndTimeline
+                                transportAndTimeline(maxTimelineHeight: timelineMax)
                             }
                         }
                         Spacer(minLength: 0)
@@ -1485,7 +1561,7 @@ struct ContentView: View {
                                 scrubBar
                                     .ignoresSafeArea(.container, edges: .trailing)
                             } else {
-                                transportAndTimeline
+                                transportAndTimeline(maxTimelineHeight: timelineMax)
                             }
                         }
 
@@ -1516,7 +1592,7 @@ struct ContentView: View {
             // クリップを動かし始めたら、そのときの高さでタイムラインを固定する。終わったら新しい高さへなめらかに戻す
             .onChange(of: timeline.isEditing) { _, editing in
                 if editing {
-                    frozenTimelineHeight = TimelineView.preferredHeight(for: project)
+                    frozenTimelineHeight = TimelineView.preferredHeight(for: project, maxHeight: timelineMax)
                 } else {
                     withAnimation(.easeInOut(duration: 0.2)) {
                         frozenTimelineHeight = nil
@@ -1571,7 +1647,7 @@ struct ContentView: View {
 
     /// 再生ボタンの行とタイムライン(パネルを開いていないとき)
     @ViewBuilder
-    private var transportAndTimeline: some View {
+    private func transportAndTimeline(maxTimelineHeight: CGFloat) -> some View {
         EditorTransportRow(player: player,
                            canUndo: history.canUndo,
                            canRedo: history.canRedo,
@@ -1589,9 +1665,10 @@ struct ContentView: View {
                          openPanel(.transition(clipID))
                      },
                      onOpenMulticam: openMulticamFromTimeline,
-                     onOpenLowerThird: { itemID in openLowerThird(itemID) })
+                     onOpenLowerThird: { itemID in openLowerThird(itemID) },
+                     maxHeight: maxTimelineHeight)
             // クリップを動かしている間は高さを変えない(終わったら新しい高さへ)
-            .frame(height: frozenTimelineHeight ?? TimelineView.preferredHeight(for: project))
+            .frame(height: frozenTimelineHeight ?? TimelineView.preferredHeight(for: project, maxHeight: maxTimelineHeight))
             // 右側(iPhone Duo のたて持ちで時刻などが出る列)の下までタイムラインを伸ばす
             .ignoresSafeArea(.container, edges: .trailing)
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { timelineWidth = $0 }
@@ -1640,6 +1717,19 @@ struct ContentView: View {
         return id
     }
 
+    /// 名前テロップ・ロゴのパネルを開いている間、プレビューのドラッグで置き場所を動かす相手(PreviewTelopDragGesture.swift)
+    private var telopDragTarget: PreviewTelopTarget? {
+        guard !isDrawingNew else { return nil }
+        switch activePanel {
+        case .lowerThird(let id)?:
+            return project.lowerThirds.contains(where: { $0.id == id }) ? .lowerThird(id) : nil
+        case .watermark?:
+            return project.watermark.isActive ? .watermark : nil
+        default:
+            return nil
+        }
+    }
+
     /// プレビュー(ほかのアプリから落とした動画・写真を、再生位置からオーバーレイとして重ねる受け口つき)。
     /// 置き場所いっぱいに広げ、クリップを選んでいれば上下・左右の黒帯でもドラッグ・ピンチで映す範囲を変えられる。
     /// キーフレームのパネルを開いている間は、ドラッグ・ピンチ・回転で再生位置のキーを決める
@@ -1651,6 +1741,7 @@ struct ContentView: View {
                          showsSourceAlways: framingClipID.map { activePanel == .geometry($0) } ?? false)
             .clipKeyframeGestures(project: project, history: history, player: player,
                                   clipID: keyframeGestureClipID)
+            .telopDragGesture(project: project, player: player, target: telopDragTarget)
             .onDrop(of: MediaDrop.types, isTargeted: $previewDropTargeted) { providers in
                 handleOverlayDrop(providers)
             }
@@ -1760,6 +1851,8 @@ struct ContentView: View {
         }
         importAppendsAtEnd = appendAtEnd
         mediaPickerFilter = kind.filter
+        // 一緒に選んだときだけ、取り込んだあと撮った順に並べる
+        importSortsByCaptureDate = (kind == .both)
         showMediaPicker = true
     }
 
@@ -1772,6 +1865,10 @@ struct ContentView: View {
     private func mediaKindActions(_ question: MediaKindQuestion) -> some View {
         Button("動画を選ぶ") { answerMediaKind(question, .videos) }
         Button(choosePhotosTitle) { answerMediaKind(question, .photos) }
+        if !question.overlay {
+            // 動画と写真を一緒に選ぶ(撮った順に並べて足す)
+            Button("動画と写真を一緒に選ぶ") { answerMediaKind(question, .both) }
+        }
         if question.overlay {
             Button("コピーした画像を貼り付け") { pasteImageAsOverlay() }
         }
@@ -2040,6 +2137,11 @@ struct ContentView: View {
                 }
             }
             Button("キャンセル", role: .cancel) {}
+        } message: {
+            // 長い動画は数百のクリップに分かれ、プレビューの作り直しや書き出しの準備に時間がかかるので先に知らせる
+            if silenceCutTargetSeconds > 600 {
+                Text("長い動画なので、たくさんのクリップに分かれます。プレビューの準備や書き出しに少し時間がかかることがあります。")
+            }
         }
         // 全クリップのスピーチを強調(声以外の雑音を減らす)。クリップごとに変えるときはクリップの AI から
         .confirmationDialog("すべてのクリップのスピーチを強調",
@@ -2094,10 +2196,16 @@ struct ContentView: View {
 
     /// パネルのタイトル。対象があれば「速度 – クリップ2」のように付ける
     private func panelTitle(_ panel: EditorPanel) -> String {
-        guard let target = panel.targetSelection, let name = targetName(for: target) else {
-            return panel.title
+        // 写真の「長さ」は速度のパネルの枠に出しているので、タイトルだけ変える(StillLengthPanel.swift)
+        var title: String = panel.title
+        if case .speed(let clipID) = panel,
+           project.clips.first(where: { $0.id == clipID })?.isStill == true {
+            title = String(localized: "長さ")
         }
-        return panel.title + " – " + name
+        guard let target = panel.targetSelection, let name = targetName(for: target) else {
+            return title
+        }
+        return title + " – " + name
     }
 
     /// 選択対象の短い名前(パネルのタイトル用)
@@ -2220,7 +2328,12 @@ struct ContentView: View {
         switch panel {
         case .speed(let clipID):
             if let clip = project.clipBinding(id: clipID) {
-                EditorSpeedPanel(project: project, clip: clip)
+                if clip.wrappedValue.isStill {
+                    // 写真には速度が無いので、同じ枠に「長さ」を出す
+                    EditorStillLengthPanel(project: project, clip: clip)
+                } else {
+                    EditorSpeedPanel(project: project, clip: clip)
+                }
             } else {
                 EditorMissingPanelContent()
             }
@@ -2255,13 +2368,19 @@ struct ContentView: View {
             EditorTitleCardPanel(project: project,
                                  player: player,
                                  card: titleCardBinding(id: cardID),
-                                 onSelect: { id in activePanel = .titleCard(id) },
+                                 onSelect: { id in
+                                     activePanel = .titleCard(id)
+                                     seekToShowTitleCard(id)
+                                 },
                                  onDelete: { id in deleteTitleCard(id) })
         case .lowerThird(let itemID):
             EditorLowerThirdPanel(project: project,
                                   player: player,
                                   item: lowerThirdBinding(id: itemID),
-                                  onSelect: { id in activePanel = .lowerThird(id) },
+                                  onSelect: { id in
+                                      activePanel = .lowerThird(id)
+                                      seekToShowLowerThird(id)
+                                  },
                                   onDelete: { id in deleteLowerThird(id) })
         case .jlCut(let clipID):
             if let clip = project.clipBinding(id: clipID) {
@@ -2845,6 +2964,10 @@ struct ContentView: View {
         sourceMenu.append(EditorToolMenuEntry(choosePhotosTitle, systemImage: "photo") {
             requestMediaAdd(appendAtEnd: false, kind: .photos)
         })
+        // 動画と写真を一緒に選ぶ(撮った順に並べて足す)
+        sourceMenu.append(EditorToolMenuEntry(String(localized: "動画と写真を一緒に選ぶ"), systemImage: "photo.on.rectangle") {
+            requestMediaAdd(appendAtEnd: false, kind: .both)
+        })
         sourceMenu.append(EditorToolMenuEntry(String(localized: "方眼紙の背景"), systemImage: "squareshape.split.3x3") {
             addGridPaperBackground()
         })
@@ -2975,7 +3098,9 @@ struct ContentView: View {
     /// オーディオ: BGM / ナレーション / 効果音 / AI読み上げ / 音声抽出
     private var audioGroupItems: [EditorToolItem] {
         var items: [EditorToolItem] = []
-        items.append(EditorToolItem("BGM", systemImage: "music.note") {
+        // 開くシートの名前(BGM・音量)と同じにした。全クリップの音量(元の音声の音量)もこの中にあるのに、
+        // 「BGM」だけでは音量があると分からなかった。id は前のまま(並び替えや検索の対応を変えない)
+        items.append(EditorToolItem(String(localized: "BGM・音量"), systemImage: "music.note", id: "BGM") {
             history.record(project)
             activeSheet = .audio
         })
@@ -3268,6 +3393,11 @@ struct ContentView: View {
             speedExtras.append(EditorToolItem(String(localized: "タイムリマップ"), systemImage: "timeline.selection") {
                 openPanel(.speedCurve(clipID))
             })
+        } else {
+            // 写真は「速度」の代わりに「長さ」(秒数で決める。ゆっくりズームと「全部の写真に適用」もここ。StillLengthPanel.swift)
+            items.append(EditorToolItem(String(localized: "長さ"), systemImage: "timer", id: "still-length") {
+                openPanel(.speed(clipID))
+            })
         }
         items.append(EditorToolItem.group(String(localized: "カラー"), systemImage: "circle.lefthalf.filled", id: "group-color",
                                           items: colorGroupItems(clipID)))
@@ -3401,14 +3531,25 @@ struct ContentView: View {
         let total = Double(targets.count)
         analysis.run(title: String(localized: "人物を探しています")) { report in
             var tracks: [UUID: ReframeTrack] = [:]
+            // 人物が映っていないクリップ(風景など)は飛ばして、残りに合わせる(1 本のために全部を失敗にしない)
+            var skipped = 0
             for (k, clip) in targets.enumerated() {
                 try Task.checkCancellation()
-                let track = try await VisionReframe.analyze(clip: clip, step: 0.25) { fraction in
-                    report((Double(k) + fraction) / total)
+                do {
+                    let track = try await VisionReframe.analyze(clip: clip, step: 0.25) { fraction in
+                        report((Double(k) + fraction) / total)
+                    }
+                    tracks[clip.id] = track
+                } catch VisionAnalysisError.noSubjectDetected {
+                    skipped += 1
                 }
-                tracks[clip.id] = track
             }
             if Task.isCancelled { return }
+            // どのクリップにも人物がいなければ、何も変えない(縦にもしない)
+            guard !tracks.isEmpty else {
+                showToast(String(localized: "人物が見つかりませんでした"), style: .warning)
+                return
+            }
             history.record(project)
             if makeVertical {
                 let before = project.snapshot()
@@ -3428,7 +3569,9 @@ struct ContentView: View {
                 if track.samples.count >= 2 { found += 1 }
             }
             if found == 0 {
-                showToast(String(localized: "人物が見つかりませんでした"), style: .warning)
+                showToast(String(localized: "人物が見つかりませんでした"), style: .warning, undo: true)
+            } else if skipped > 0 {
+                showToast(String(localized: "\(found) 本のクリップを人物に合わせました。人物が見つからなかった \(skipped) 本はそのままです"), undo: true)
             } else {
                 showToast(String(localized: "\(found) 本のクリップを人物に合わせました"), undo: true)
             }
@@ -3796,6 +3939,17 @@ struct ContentView: View {
                 }
             })
         }
+        // 再生位置で 2 つに切る(文は再生位置に近い言葉の切れ目で分かれる。切る場所を選びたいときは字幕一覧の「分割」)
+        items.append(EditorToolItem(String(localized: "分割"), systemImage: "scissors", id: "subtitle-split") {
+            splitSubtitle(cueID)
+        })
+        items.append(EditorToolItem(String(localized: "複製"), systemImage: "plus.square.on.square", id: "subtitle-duplicate") {
+            if duplicateSubtitle(cueID) {
+                showToast(String(localized: "複製しました"), undo: true)
+            } else {
+                showToast(String(localized: "この字幕の後ろに、複製を置く場所がありません"), style: .warning)
+            }
+        })
         items.append(EditorToolItem(String(localized: "削除"), systemImage: "trash", destructive: true) {
             history.record(project)
             selection = nil
@@ -3850,8 +4004,11 @@ struct ContentView: View {
         if project.audio.bgmIsPartial {
             items.append(EditorToolItem(String(localized: "全体に流す"), systemImage: "arrow.left.and.right") {
                 history.record(project)
+                let bgmStartBefore = project.audio.bgmStart
                 project.audio.bgmStart = 0
                 project.audio.bgmEnd = nil
+                // BGM の拍のマーカーも曲と一緒に動かす
+                project.moveBGMBeatMarkers(fromBGMStart: bgmStartBefore)
                 showToast(String(localized: "動画の全体に BGM を流します"), undo: true)
             })
         }
@@ -3865,6 +4022,8 @@ struct ContentView: View {
             project.audio.bgmURL = nil
             project.audio.bgmName = nil
             project.audio.bgmSourceStart = 0
+            // その曲の拍のマーカーも一緒に消す(元に戻すで戻る)
+            project.markers.removeAll { $0.fromBGM }
             showToast(String(localized: "削除しました"), undo: true)
         })
         return items
@@ -3882,7 +4041,10 @@ struct ContentView: View {
         let range = project.audio.bgmRange(total: total)
         let end: Double? = time < range.end - minimum ? project.audio.bgmEnd : nil
         history.record(project)
+        let bgmStartBefore = project.audio.bgmStart
         project.audio.setBGMRange(start: time, end: end, total: total)
+        // BGM の拍のマーカーも曲と一緒に動かす(曲は範囲の頭から鳴る)
+        project.moveBGMBeatMarkers(fromBGMStart: bgmStartBefore)
         showToast(String(localized: "ここから BGM を流します"), undo: true)
     }
 
@@ -3898,7 +4060,9 @@ struct ContentView: View {
         let range = project.audio.bgmRange(total: total)
         let start = time > range.start + minimum ? range.start : 0
         history.record(project)
+        let bgmStartBefore = project.audio.bgmStart
         project.audio.setBGMRange(start: start, end: time, total: total)
+        project.moveBGMBeatMarkers(fromBGMStart: bgmStartBefore)
         showToast(String(localized: "ここで BGM を止めます"), undo: true)
     }
 
@@ -3929,9 +4093,17 @@ struct ContentView: View {
             openPanel(.textAnimation(textID))
         })
         // 「その他」は中身が複製だけなので、オーバーレイと同じく直接並べる。削除は末尾
+        items.append(textSplitItem(textID))
         items.append(textDuplicateItem(textID))
         items.append(textDeleteItem(textID))
         return items
+    }
+
+    /// 再生位置で 2 つに切る(クリップ・オーバーレイ・音声と同じ「分割」。テキスト・ステッカー・モザイクで共通)
+    private func textSplitItem(_ textID: UUID) -> EditorToolItem {
+        EditorToolItem(String(localized: "分割"), systemImage: "scissors", id: "text-split") {
+            splitText(textID)
+        }
     }
 
     private func textDeleteItem(_ textID: UUID) -> EditorToolItem {
@@ -3965,6 +4137,7 @@ struct ContentView: View {
             openPanel(.textKeyframes(textID))
         })
         items.append(EditorToolItem.group(String(localized: "モーション"), systemImage: "crop.rotate", id: "group-motion", items: motion))
+        items.append(textSplitItem(textID))
         items.append(textDuplicateItem(textID))
         items.append(textDeleteItem(textID))
         return items
@@ -4319,7 +4492,9 @@ struct ContentView: View {
     private func addMosaicAtPlayhead() {
         let before = project.snapshot()
         history.record(project)
-        let clip = TextClip.newMosaic(start: max(0, player.currentTime))
+        // テキストやステッカーと同じ決まりで置く(コマに合わせ、動画の最後にいるときは動画の中に収まる所へ戻す)。
+        // 前は再生位置そのままだったので、動画の最後で足すと動画の外に置かれて映らなかった
+        let clip = TextClip.newMosaic(start: placementStart(length: 3))
         project.textClips.append(clip)
         project.sortTextClips()
         selection = .text(clip.id)
@@ -4327,7 +4502,8 @@ struct ContentView: View {
         activePanel = .mosaic(clip.id)
     }
 
-    /// 再生位置のコマ(見えているとおりの映像)で顔を探し、顔ごとにモザイクを置いて、映っている間追いかけさせる
+    /// 再生位置のクリップの始めから終わりまで(見えているとおりの映像)で顔を探し、顔ごとにモザイクを置いて、映っている間追いかけさせる。
+    /// あとから入ってきた人にもかけ、すでにモザイクのある顔には重ねない
     /// (FaceMosaicPlanner。拡大・切り抜き・反転・リフレーム・マルチカメラ・重ねた素材の顔も、見えている位置で隠す)。
     /// 顔を見失った所があれば、モザイクを大きくして残したうえで、その位置へ動かして知らせる
     private func autoMosaicFaces() {
@@ -4341,7 +4517,12 @@ struct ContentView: View {
             let plan = try await FaceMosaicPlanner.plan(snapshot: snapshot, time: t, progress: report)
             if Task.isCancelled { return }
             guard !plan.mosaics.isEmpty else {
-                showToast(String(localized: "この位置のコマに顔が見つかりませんでした"), style: .warning)
+                if plan.skippedCovered {
+                    // もう一度押したとき: すでにかかっている顔には重ねない
+                    showToast(String(localized: "見つかった顔には、もうモザイクがかかっています"))
+                } else {
+                    showToast(String(localized: "このクリップに顔が見つかりませんでした"), style: .warning)
+                }
                 return
             }
             history.record(project)
@@ -4353,6 +4534,8 @@ struct ContentView: View {
             if let lost = plan.firstLostTime {
                 // 見失った所へ動かして、そこから先を確かめてもらう
                 player.seek(to: lost)
+                showToast(plan.message, style: .warning, undo: true)
+            } else if plan.needsAttention {
                 showToast(plan.message, style: .warning, undo: true)
             } else {
                 showToast(plan.message, undo: true)
@@ -4371,6 +4554,10 @@ struct ContentView: View {
         })
         items.append(EditorToolItem(String(localized: "表示する時間"), systemImage: "clock") {
             openPanel(.drawingTiming(drawingID))
+        })
+        items.append(EditorToolItem(String(localized: "複製"), systemImage: "plus.square.on.square", id: "drawing-duplicate") {
+            duplicateDrawing(drawingID)
+            showToast(String(localized: "複製しました"), undo: true)
         })
         items.append(EditorToolItem(String(localized: "削除"), systemImage: "trash", destructive: true) {
             history.record(project)
@@ -4409,6 +4596,7 @@ struct ContentView: View {
         })
         items.append(EditorToolItem(String(localized: "複製"), systemImage: "plus.square.on.square", id: "effect-duplicate") {
             duplicateVideoEffect(effectID)
+            showToast(String(localized: "複製しました"), undo: true)
         })
         items.append(EditorToolItem(String(localized: "削除"), systemImage: "trash", id: "effect-delete", destructive: true) {
             history.record(project)
@@ -4444,10 +4632,30 @@ struct ContentView: View {
         history.record(project)
         var copy = original
         copy.id = UUID()
-        copy.start = original.end
+        copy.start = duplicateStart(after: original.end, length: copy.duration)
         project.videoEffects.append(copy)
         project.sortVideoEffects()
         selection = .videoEffect(copy.id)
+    }
+
+    /// 複製を元の直後(end)に置くときの開始時刻。動画の最後(残り 0.5 秒未満)から始まることになるときは、
+    /// 長さ length が動画の中に収まる所へ戻す(前は丸ごと動画の外に置かれ、映らず、書き出しにも入らなかった。duplicateText と同じ決まり)
+    private func duplicateStart(after end: Double, length: Double) -> Double {
+        let total = project.layoutDuration
+        guard total > 0.5, end > total - 0.5 else { return end }
+        return frameAligned(max(0, total - length))
+    }
+
+    /// 選択中の手書きを複製して直後に置き、複製を選ぶ
+    private func duplicateDrawing(_ drawingID: UUID) {
+        guard let original = project.drawings.first(where: { $0.id == drawingID }) else { return }
+        history.record(project)
+        var copy = original
+        copy.id = UUID()
+        copy.start = duplicateStart(after: original.end, length: copy.duration)
+        project.drawings.append(copy)
+        project.drawings.sort { $0.start < $1.start }
+        selection = .drawing(copy.id)
     }
 
     // MARK: 複数選択
@@ -4710,10 +4918,15 @@ struct ContentView: View {
                               onApplied: { note in afterProjectReplaced(note: note) })
         case .slideshow:
             SlideshowSheetView(images: slideshowImages,
+                               skippedCount: slideshowSkipped,
                                project: project,
                                player: player,
                                history: history,
-                               onApplied: { afterProjectReplaced() })
+                               onApplied: { note in
+                                   // 作ったので、「スライドショーにする」で外した写真は戻さない
+                                   slideshowOfferRemovedPhotos = false
+                                   afterProjectReplaced(note: note)
+                               })
         case .scriptWriter:
             ScriptWriterSheetView(project: project,
                                   player: player,
@@ -4774,11 +4987,42 @@ struct ContentView: View {
             alertMessage = failures > 0 ? String(localized: "写真を読み込めませんでした(\(failures) 枚)。") : String(localized: "写真を読み込めませんでした。")
             return
         }
-        // 一部だけ失敗したときはシートと同時にアラートを出さず、読み込めた写真で進める
+        // 一部だけ失敗したときはシートと同時にアラートを出さず、読み込めた写真で進める(読めなかった枚数はシートに出す)
         player.pause()
         activePanel = nil
         slideshowImages = urls
+        slideshowSkipped = failures
         activeSheet = .slideshow
+    }
+
+    /// 写真だけを 5 枚以上まとめて足したあと「スライドショーにする」を選んだ: 足した写真をいったん外して、
+    /// スライドショーの設定シートをその写真で開く(作らずに閉じたら、外した写真を戻す。onChange(of: activeSheet))
+    private func acceptSlideshowOffer() {
+        let urls: [URL] = slideshowOfferImages
+        let expected: ProjectSnapshot? = slideshowOfferUndoTarget
+        // slideshowOfferImages は消さない(閉じていくお知らせの題の枚数が 0 にならないように。次に聞くときに入れ直す)
+        slideshowOfferUndoTarget = nil
+        guard !urls.isEmpty else { return }
+        // 足したあとに別の編集が入っていたら、写真は外さない(その編集を戻してしまうため)
+        if let expected, history.undoTarget(project) != expected {
+            showToast(String(localized: "あとから別の編集をしたため、戻していません。↶ で 1 つずつ戻せます"), style: .info)
+            return
+        }
+        player.pause()
+        activePanel = nil
+        selection = nil
+        history.undo(project)
+        slideshowOfferRemovedPhotos = true
+        slideshowImages = urls
+        slideshowSkipped = 0
+        activeSheet = .slideshow
+    }
+
+    /// 「このままにする」: いつもの「追加しました」(元に戻すつき)を出す
+    private func declineSlideshowOffer() {
+        let count: Int = slideshowOfferImages.count
+        slideshowOfferUndoTarget = nil
+        showToast(String(localized: "\(count)件を追加しました"), undo: true)
     }
 
     private var importOverlay: some View {
@@ -5243,27 +5487,60 @@ struct ContentView: View {
         let before = project.snapshot()
         history.record(project)
         let n = project.titleCards.count + 1
-        let card = TitleCard(start: max(0, player.currentTime),
+        // 動画の終わりの近くでは、長さがぜんぶ収まる所まで戻す(終わりちょうどに置くと、どこにも映らなかった)
+        let card = TitleCard(start: telopPlacementStart(length: 3),
                              heading: String(localized: "第\(n)章"),
                              title: String(localized: "タイトル"))
         project.titleCards.append(card)
         selection = nil
         panelSnapshot = before
         activePanel = .titleCard(card.id)
+        seekToShowTitleCard(card.id)
+    }
+
+    /// 名前テロップ・章タイトルを足す開始時刻(合成のコマに合わせる)。動画の終わりの近くでは、
+    /// 長さ length がぜんぶ動画の中に収まる所まで戻す
+    private func telopPlacementStart(length: Double) -> Double {
+        let start: Double = placementStart(length: length)
+        let total: Double = project.layoutDuration
+        guard total > 0, start + length > total else { return start }
+        return frameAligned(max(0, total - length))
+    }
+
+    /// 名前テロップ・章タイトルが、止めている再生位置に出ていない(入りのフェードの途中を含む)ときは、出きった所へ合わせる。
+    /// 足した直後の先頭のコマは透明で何も映らず、一覧から選んだだけでは再生位置が動かないので、プレビューにも動かす枠にも出なかった
+    private func seekToShow(start: Double, duration: Double, fade: Double) {
+        guard !player.isPlaying, duration > 0 else { return }
+        let lead: Double = min(min(fade, duration / 2) + 0.05, duration / 2)
+        let now: Double = player.currentTime
+        if now >= start + lead - 0.01, now < start + duration { return }
+        player.seek(to: start + lead)
+    }
+
+    private func seekToShowTitleCard(_ cardID: UUID) {
+        guard let card = project.titleCards.first(where: { $0.id == cardID }) else { return }
+        seekToShow(start: card.start, duration: card.duration, fade: DocumentaryRenderer.titleCardFade)
+    }
+
+    private func seekToShowLowerThird(_ itemID: UUID) {
+        guard let item = project.lowerThirds.first(where: { $0.id == itemID }) else { return }
+        seekToShow(start: item.start, duration: item.duration, fade: DocumentaryRenderer.lowerThirdFade)
     }
 
     /// 再生位置にテロップ(ネームプレート)を追加して編集パネルを開く
     private func addLowerThirdAtPlayhead() {
         let before = project.snapshot()
         history.record(project)
+        // 動画の終わりの近くでは、長さがぜんぶ収まる所まで戻す(終わりちょうどに置くと、どこにも映らなかった)
         let item = LowerThird(kind: .nameplate,
-                              start: max(0, player.currentTime),
+                              start: telopPlacementStart(length: 4),
                               primary: String(localized: "名前"),
                               secondary: String(localized: "肩書き"))
         project.lowerThirds.append(item)
         selection = nil
         panelSnapshot = before
         activePanel = .lowerThird(item.id)
+        seekToShowLowerThird(item.id)
     }
 
     /// すでに足した名前テロップの編集を開く(再生位置に出ているもの。なければ再生位置にいちばん近いもの)。
@@ -5282,6 +5559,8 @@ struct ContentView: View {
         guard activePanel == nil, project.lowerThirds.contains(where: { $0.id == itemID }) else { return }
         selection = nil
         openPanel(.lowerThird(itemID))
+        // 再生位置がそのテロップの外(か入りの途中)なら、映っている所へ動かす
+        seekToShowLowerThird(itemID)
     }
 
     /// 再生位置からテロップまでの離れ具合(秒)。出ている最中なら 0
@@ -5296,9 +5575,12 @@ struct ContentView: View {
         project.titleCards.removeAll { $0.id == cardID }
         if let next = project.titleCards.sorted(by: { $0.start < $1.start }).first {
             activePanel = .titleCard(next.id)
+            seekToShowTitleCard(next.id)
         } else {
             activePanel = nil
         }
+        // ほかの削除と同じく、消したことと「元に戻す」を出す(前は何も出ず、押し間違えても戻し方が分からなかった)
+        showToast(String(localized: "削除しました"), undo: true)
     }
 
     /// テロップを削除。残りがあれば次のテロップの編集に切り替え、なければパネルを閉じる
@@ -5307,9 +5589,11 @@ struct ContentView: View {
         project.lowerThirds.removeAll { $0.id == itemID }
         if let next = project.lowerThirds.sorted(by: { $0.start < $1.start }).first {
             activePanel = .lowerThird(next.id)
+            seekToShowLowerThird(next.id)
         } else {
             activePanel = nil
         }
+        showToast(String(localized: "削除しました"), undo: true)
     }
 
     // MARK: オーバーレイ
@@ -5374,6 +5658,80 @@ struct ContentView: View {
             return
         }
         showToast(String(localized: "分割しました"), undo: true)
+    }
+
+    private static let splitOutsideReason = String(localized: "再生位置を、分割するものの上に合わせてください")
+
+    /// 選んだテキスト・ステッカー・モザイクを再生位置で切る(前側を選んだまま)
+    private func splitText(_ textID: UUID) {
+        guard let text = project.textClips.first(where: { $0.id == textID }) else { return }
+        let t = player.currentTime
+        guard t > text.start + 0.1, t < text.end - 0.1 else {
+            showToast(Self.splitOutsideReason, style: .warning)
+            return
+        }
+        player.pause()
+        history.record(project)
+        guard project.splitTextClip(id: textID, at: t) != nil else {
+            history.discardLastIfUnchanged(project)
+            return
+        }
+        showToast(String(localized: "分割しました"), undo: true)
+    }
+
+    /// 選んだ字幕を再生位置で切る(文は再生位置に近い言葉の切れ目で分ける。EditorProject.splitSubtitle)
+    private func splitSubtitle(_ cueID: UUID) {
+        guard let cue = project.subtitles.first(where: { $0.id == cueID }) else { return }
+        let t = player.currentTime
+        guard t > cue.start + 0.1, t < cue.end - 0.1 else {
+            showToast(Self.splitOutsideReason, style: .warning)
+            return
+        }
+        player.pause()
+        history.record(project)
+        guard project.splitSubtitle(id: cueID, at: t) != nil else {
+            history.discardLastIfUnchanged(project)
+            showToast(String(localized: "この字幕は、これ以上分けられません"), style: .warning)
+            return
+        }
+        showToast(String(localized: "分割しました"), undo: true)
+    }
+
+    /// 選んだ字幕を複製して直後に置き、複製を選ぶ。次の字幕や動画の終わりに当たるときは、空いている分だけの長さにする。
+    /// 空きが 0.5 秒も無ければ複製せずに false を返す(同じ場所に重ねると、字幕が 2 つ重なって読めなくなる)
+    @discardableResult
+    private func duplicateSubtitle(_ cueID: UUID) -> Bool {
+        guard let original = project.subtitles.first(where: { $0.id == cueID }) else { return false }
+        // 直後に置ける終わり: 次の字幕の頭か、動画の終わり
+        let total = project.layoutDuration
+        var limit: Double = total > 0 ? total : original.end + original.duration
+        let nextStarts: [Double] = project.subtitles
+            .filter { $0.id != cueID && $0.start >= original.end - 0.001 }
+            .map { $0.start }
+        if let next = nextStarts.min() { limit = min(limit, next) }
+        let length = min(original.duration, limit - original.end)
+        guard length > 0.1, length >= min(0.5, original.duration) else { return false }
+        player.pause()
+        history.record(project)
+        var copy = original
+        copy.id = UUID()
+        copy.start = original.end
+        copy.end = original.end + length
+        // 言葉ごとの時刻も複製した場所へ移す(短くしたときは同じ割合で縮める。カラオケなどの色の進みが合うように)
+        let scale: Double = original.duration > 0 ? length / original.duration : 1
+        let newStart = copy.start
+        copy.words = original.words.map { word -> SubtitleWord in
+            var w = word
+            w.start = newStart + (word.start - original.start) * scale
+            w.end = newStart + (word.end - original.start) * scale
+            return w
+        }
+        // 言いよどみカットの候補は元の場所の時刻なので、複製には持たせない
+        copy.removedFillers = nil
+        project.subtitles.append(copy)
+        project.sortSubtitles()
+        selection = .subtitle(copy.id)
+        return true
     }
 
     /// クリップの映像と音声のリンクを解除する(音声を A1 に置き、映像はミュート)。分けた音声を選ぶ
@@ -5569,7 +5927,8 @@ struct ContentView: View {
         history.record(project)
         let original = project.overlays[i]
         var copy = original.duplicated()
-        copy.start = original.end
+        // 動画の終わりを越えるときは、直後ではなく動画の中に収まる所へ置く(テキストの複製と同じ)
+        copy.start = duplicateStart(after: original.end, length: copy.duration)
         project.overlays.insert(copy, at: i + 1)
         project.sortOverlays()
         selection = .overlay(copy.id)
@@ -5884,9 +6243,12 @@ struct ContentView: View {
             do {
                 // マルチカメラで別のカメラに切り替えている所は、そのカメラのコマを使う(読めなければメインのカメラ)
                 let imageURL: URL
+                // 別のカメラのコマを使ったか(手ぶれ補正・自動リフレームはメインのカメラで調べた値なので写さない)
+                var usedAngleFrame = false
                 if let angle = clip.angleFrame(atSourceTime: sourceTime),
                    let angleImage = try? await MediaTools.freezeFrameImage(from: angle.url, at: angle.time) {
                     imageURL = angleImage
+                    usedAngleFrame = true
                 } else {
                     imageURL = try await MediaTools.freezeFrameImage(from: clip.url, at: sourceTime)
                 }
@@ -5906,11 +6268,35 @@ struct ContentView: View {
                 still.endTime = 2
                 still.filter = clip.filter
                 // 切り抜き・ズーム・回転・反転・画面分割の位置、マスク、画質補正、背景を消すも写す
-                // (前は色だけで、止まっている間だけ構図が飛んでいた。キーフレーム・手ぶれ補正・自動リフレームは静止画には写らない)
+                // (前は色だけで、止まっている間だけ構図が飛んでいた)
                 still.geometry = clip.geometry
                 still.mask = clip.mask
                 still.enhance = clip.enhance
                 still.backgroundRemoval = clip.backgroundRemoval
+                // キーフレーム・手ぶれ補正・自動リフレームは、止めた瞬間の値を固定の値として写す
+                // (前は写さず、ズームや追いかけている構図が止まっている 2 秒だけ元に戻っていた)
+                if !clip.keyframes.isEmpty {
+                    let held = KeyframeInterpolator.value(at: sourceTime, keyframes: clip.keyframes,
+                                                          fallback: ClipKeyframeTrack.identity)
+                    still.keyframes = [Keyframe(time: 0, center: held.center, scale: held.scale,
+                                                rotation: held.rotation, opacity: held.opacity)]
+                }
+                if !usedAngleFrame {
+                    // 同じ値を 2 つ並べて、動かない値として持たせる(コンポジタは静止画では 0 秒の値を使う)
+                    if clip.stabilization.isActive, let sample = clip.stabilization.sample(at: sourceTime) {
+                        var fixed = clip.stabilization
+                        fixed.samples = [StabilizationSample(time: 0, dx: sample.dx, dy: sample.dy, rotation: sample.rotation),
+                                         StabilizationSample(time: 1, dx: sample.dx, dy: sample.dy, rotation: sample.rotation)]
+                        still.stabilization = fixed
+                    }
+                    if clip.reframe.isActive {
+                        let center = clip.reframe.center(at: sourceTime)
+                        var fixed = clip.reframe
+                        fixed.samples = [ReframeSample(time: 0, center: center, confidence: 1),
+                                         ReframeSample(time: 1, center: center, confidence: 1)]
+                        still.reframe = fixed
+                    }
+                }
 
                 guard let i = project.index(of: clipID) else { return }
                 history.record(project)
@@ -6042,11 +6428,13 @@ struct ContentView: View {
             replaced.stillImageURL = fresh.stillImageURL
             // クリップの長さはそのまま。新しい動画が長ければ同じ位置から同じ長さだけ使い、
             // 短ければ全部使う(そのぶん短くなる)
-            let length = max(0.2, old.endTime - old.startTime)
+            // 写真は 0.1 秒まで短くできる(コマ撮り)。動画は 0.2 秒まで
+            let shortest: Double = fresh.isStill ? 0.1 : 0.2
+            let length = max(shortest, old.endTime - old.startTime)
             var shortened = false
             if fresh.isStill {
                 replaced.startTime = 0
-                replaced.endTime = max(0.2, min(fresh.duration, length))
+                replaced.endTime = max(shortest, min(fresh.duration, length))
             } else if fresh.duration >= length {
                 replaced.startTime = min(max(0, old.startTime), fresh.duration - length)
                 replaced.endTime = replaced.startTime + length
@@ -6182,6 +6570,16 @@ struct ContentView: View {
     }
 
     // MARK: 無音カット
+
+    /// 無音カットをかける範囲の長さ(元素材の秒の合計。確認の案内に使う。条件は runSilenceCut と同じ)
+    private var silenceCutTargetSeconds: Double {
+        project.clips
+            .filter {
+                $0.hasAudio && !$0.isMuted && !$0.isStill && !$0.isReversed && !$0.speedCurve.enabled
+                    && (silenceCutClipID == nil || $0.id == silenceCutClipID)
+            }
+            .reduce(0.0) { $0 + max(0, $1.trimmedDuration) }
+    }
 
     private func startSilenceCut(pace: SilenceCutPace, onlyClip clipID: UUID?) {
         audioToolTask?.cancel()
@@ -6464,10 +6862,13 @@ struct ContentView: View {
             showToast(String(localized: "再生位置をクリップの上に合わせてください"), style: .warning)
             return
         }
-        let minimum = 0.2
+        // 写真は 0.1 秒ずつまで切れる(コマ撮り)。動画は 0.2 秒(EditorProject.splitClip と同じ)
+        let minimum: Double = clip.isStill ? 0.1 : 0.2
         guard sourceTime > clip.startTime + minimum,
               sourceTime < clip.endTime - minimum else {
-            showToast(String(localized: "クリップの端に近すぎます。端から0.2秒以上離してください"), style: .warning)
+            showToast(clip.isStill
+                      ? String(localized: "クリップの端に近すぎます。端から0.1秒以上離してください")
+                      : String(localized: "クリップの端に近すぎます。端から0.2秒以上離してください"), style: .warning)
             return
         }
         // 逆再生のクリップは分割すると前後の中身が入れ替わるので止める(EditorProject.splitClip でも断る)。文言は追跡と同じもの
@@ -6626,37 +7027,54 @@ struct ContentView: View {
 
     /// 保存済みの内容を開く(開いたときと「前回の状態に戻す」のあと)。
     /// 写真ライブラリを参照している動画は、読み出せるようにしてから開く
+    /// 保存ファイルの読み込みと解読はメインスレッドの外で行う(大きなプロジェクトだと、開くあいだ画面が止まっていた)。
+    /// そのあいだは「プロジェクトを開いています…」の画面を出す。afterOpen は開き終わったあとに呼ぶ
     @MainActor
-    private func openSavedProject() {
-        let photoReferences: [String] = ProjectStore.photoReferences(projectID: projectID)
-        if photoReferences.isEmpty {
-            restoreSavedProject()
-        } else {
-            // 読み込み中は空の画面の代わりに読み込み中の画面(進み具合と「一覧へ戻る」)を出し、取り込み・元に戻すも止める
-            isLoadingPhotoMedia = true
-            photoLoadDone = 0
-            photoLoadTotal = photoReferences.count
-            photoLoadFraction = 0
-            // 写真アプリで編集されて長さが変わった動画を、取り込んだときの版で開くための長さ
-            let expected: [String: Double] = ProjectStore.photoReferenceDurations(projectID: projectID)
-            photoLoadTask?.cancel()
-            photoLoadTask = Task { @MainActor in
-                let result = await PhotoMediaResolver.prepareDetailed(references: photoReferences,
-                                                                      expectedDurations: expected,
-                                                                      onProgress: { done, total, fraction in
+    private func openSavedProject(afterOpen: (() -> Void)? = nil) {
+        // 読み込み中は空の画面の代わりに読み込み中の画面(進み具合と「一覧へ戻る」)を出し、取り込み・元に戻す・保存も止める
+        isLoadingPhotoMedia = true
+        photoLoadDone = 0
+        photoLoadTotal = 0
+        photoLoadFraction = 0
+        let openingID: UUID = projectID
+        photoLoadTask?.cancel()
+        photoLoadTask = Task { @MainActor in
+            // 写真ライブラリを参照している動画と、取り込んだときの長さ
+            // (写真アプリで編集されて長さが変わった動画を、取り込んだときの版で開くため)
+            let photoReferences: [String] = await Task.detached(priority: .userInitiated) { () -> [String] in
+                ProjectStore.photoReferences(projectID: openingID)
+            }.value
+            if Task.isCancelled { return }
+            var photoResult: PhotoMediaResolver.PrepareResult? = nil
+            if !photoReferences.isEmpty {
+                let expected: [String: Double] = await Task.detached(priority: .userInitiated) { () -> [String: Double] in
+                    ProjectStore.photoReferenceDurations(projectID: openingID)
+                }.value
+                if Task.isCancelled { return }
+                photoLoadTotal = photoReferences.count
+                photoResult = await PhotoMediaResolver.prepareDetailed(references: photoReferences,
+                                                                       expectedDurations: expected,
+                                                                       onProgress: { done, total, fraction in
                     photoLoadDone = done
                     photoLoadTotal = total
                     photoLoadFraction = fraction
                 })
                 // 「一覧へ戻る」で止めたときは開かない(画面はもう閉じている)
                 if Task.isCancelled { return }
-                photoLoadTask = nil
-                restoreSavedProject()
-                isLoadingPhotoMedia = false
-                if !isProjectUnreadable {
-                    notePhotoLibraryResult(result)
-                }
             }
+            let loaded: ProjectStore.LoadResult = await Task.detached(priority: .userInitiated) { () -> ProjectStore.LoadResult in
+                ProjectStore.open(projectID: openingID)
+            }.value
+            if Task.isCancelled { return }
+            photoLoadTask = nil
+            restoreSavedProject(loaded)
+            isLoadingPhotoMedia = false
+            if let photoResult, !isProjectUnreadable {
+                notePhotoLibraryResult(photoResult)
+            }
+            // 逆再生・なめらかスローのファイルが無ければ作り直す(前は開いた直後に同じ場所で呼んでいた)
+            rebuildMissingMediaIfNeeded()
+            afterOpen?()
         }
     }
 
@@ -6671,6 +7089,13 @@ struct ContentView: View {
         }
         if !result.changed.isEmpty {
             lines.append(String(localized: "写真アプリで編集されて長さが変わった動画が \(result.changed.count) 本あります。カットや字幕の位置がずれていないか確かめてください。"))
+        }
+        // 読み出せなかった動画のクリップは同じ長さの「映像なし」のクリップとして出している(どこにあるかを伝える)
+        if !result.offline.isEmpty || !result.missing.isEmpty {
+            let places: [String] = missingClipPlaces(photoLibrary: true)
+            if !places.isEmpty {
+                lines.append(Self.missingClipLine(places))
+            }
         }
         if !result.missing.isEmpty {
             // 写真へのアクセスを許可していない・選んだ写真だけのときは、設定アプリへの入り口を出す
@@ -6702,10 +7127,10 @@ struct ContentView: View {
         }
     }
 
-    /// 保存済みの内容を読み込んで表示する
+    /// 読み込んだ保存済みの内容(ProjectStore.open の結果)を表示する
     @MainActor
-    private func restoreSavedProject() {
-        switch ProjectStore.open(projectID: projectID) {
+    private func restoreSavedProject(_ loaded: ProjectStore.LoadResult) {
+        switch loaded {
         case .loaded(let saved, let missingMediaItems):
             isProjectUnreadable = false
             project.restore(saved)
@@ -6720,6 +7145,8 @@ struct ContentView: View {
             // 読めない保存ファイルは空のプロジェクトとして開かない(前は閉じるときの保存で中身がすべて消えていた)。
             // 保存も止め(persist・closeProject。ProjectStore も書き込まない)、前回の状態に戻すか一覧へ戻るかを選んでもらう
             isProjectUnreadable = true
+            // 新しいバージョンのアプリのファイルなら backupAvailable は false で来る(「前回の状態に戻す」は出ない)
+            unreadableFromNewerApp = ProjectStore.isFromNewerApp(projectID: projectID)
             unreadableBackupAvailable = backupAvailable
             unreadableRestoreFailed = false
             showUnreadableAlert = true
@@ -6740,7 +7167,38 @@ struct ContentView: View {
         let signature: String = items.sorted().joined(separator: ",")
         guard UserDefaults.standard.string(forKey: key) != signature else { return }
         UserDefaults.standard.set(signature, forKey: key)
-        alertMessage = String(localized: "素材のファイルが見つからない項目が \(items.count) 件ありました。プレビューと書き出しには入りませんが、プロジェクトからは消さずに残しています。")
+        // メインのクリップは同じ長さの「映像なし」のクリップとして出している(どこにあるかを伝える)。
+        // ほかの項目(オーバーレイ・音声・BGM)は編集画面に出していない
+        let places: [String] = missingClipPlaces(photoLibrary: false)
+        let others: Int = max(0, items.count - places.count)
+        var lines: [String] = []
+        if !places.isEmpty {
+            lines.append(Self.missingClipLine(places))
+        }
+        if others > 0 {
+            lines.append(String(localized: "素材のファイルが見つからない項目が \(others) 件ありました。プレビューと書き出しには入りませんが、プロジェクトからは消さずに残しています。"))
+        }
+        alertMessage = lines.joined(separator: "\n\n")
+    }
+
+    /// 素材が見つからず「映像なし」で出しているメインのクリップの場所(作品の時刻。「00:42〜00:54」)。
+    /// photoLibrary: true は写真ライブラリから読み出せないもの、false は素材ファイルが見つからないもの
+    private func missingClipPlaces(photoLibrary: Bool) -> [String] {
+        var places: [String] = []
+        for clip in project.clips where ProjectStore.isMissingMedia(clip) {
+            guard ProjectStore.isUnavailablePhotoURL(clip.url) == photoLibrary,
+                  let range = project.outputRange(ofClip: clip.id) else { continue }
+            places.append(MediaTimeText.mmss(range.start) + "〜" + MediaTimeText.mmss(range.end))
+        }
+        return places
+    }
+
+    /// 「映像なし」で出しているクリップがどこにあるかの文(場所は 5 つまで並べる)
+    private static func missingClipLine(_ places: [String]) -> String {
+        let count: Int = places.count
+        var shown: String = places.prefix(5).joined(separator: "、")
+        if count > 5 { shown += "…" }
+        return String(localized: "映像が見つからないクリップが \(count) 本あります(\(shown))。その部分は同じ長さの黒い画面にしてあるので、後ろのキャプションや音の位置はずれません。クリップを置き換えるか削除すると、書き出せます。")
     }
 
     /// このプロジェクトの動画の置き場所
@@ -6789,13 +7247,37 @@ struct ContentView: View {
     /// 復元したクリップのサムネイルを読み直す(保存ファイルには画像を含めないため)
     @MainActor
     private func reloadThumbnails() async {
-        for clip in project.clips where clip.thumbnail == nil {
-            let image: UIImage?
-            if let still = clip.stillImageURL {
-                image = MediaStore.makeImageClipThumbnail(url: still, maxPixel: 240)
-            } else {
-                image = await MediaStore.thumbnail(for: clip.url, at: clip.startTime, maxPixel: 240)
+        // 写真は画像の読み込み・縮小が重いので、メインスレッドの外で 3 枚ずつ作る
+        // (前はメインスレッドで 1 枚ずつ作っていたので、写真の多いプロジェクトを開くと画面が固まった)
+        let stills: [(id: UUID, url: URL)] = project.clips.compactMap { clip in
+            guard clip.thumbnail == nil, let still = clip.stillImageURL else { return nil }
+            return (id: clip.id, url: still)
+        }
+        let batchSize = 3
+        var start = 0
+        while start < stills.count {
+            if Task.isCancelled { return }
+            let batch = Array(stills[start..<min(start + batchSize, stills.count)])
+            start += batchSize
+            await withTaskGroup(of: (UUID, UIImage?).self) { group in
+                for item in batch {
+                    let id: UUID = item.id
+                    let url: URL = item.url
+                    group.addTask(priority: .utility) {
+                        (id, MediaStore.makeImageClipThumbnail(url: url, maxPixel: 240))
+                    }
+                }
+                for await (id, image) in group {
+                    if let i = project.index(of: id), project.clips[i].thumbnail == nil {
+                        project.clips[i].thumbnail = image
+                    }
+                }
             }
+        }
+        // 動画のサムネイルは、もともと待つあいだメインスレッドを止めない(AVAssetImageGenerator)
+        for clip in project.clips where clip.thumbnail == nil && clip.stillImageURL == nil {
+            if Task.isCancelled { return }
+            let image: UIImage? = await MediaStore.thumbnail(for: clip.url, at: clip.startTime, maxPixel: 240)
             if let i = project.index(of: clip.id) {
                 project.clips[i].thumbnail = image
             }
@@ -6822,6 +7304,13 @@ struct ContentView: View {
             insertAt = location.index + 1
         }
         importAppendsAtEnd = false
+        // 「動画と写真を一緒に選ぶ」: 全部読み込んでから撮った順に並べて足す(撮影日時が分からないものは選んだ順の位置のまま)
+        let sortsByCaptureDate: Bool = importSortsByCaptureDate
+        importSortsByCaptureDate = false
+        var pendingDated: [(clip: Clip, date: Date?, order: Int)] = []
+        // 足した写真(写真だけを 5 枚以上足したら、スライドショーにするかを聞く)と、足した動画の数
+        var addedPhotoURLs: [URL] = []
+        var addedMovieCount = 0
         // 差し込む位置より後ろの部品(オーバーレイ・字幕・オーディオなど)も、差し込んだ長さだけ後ろへずらす
         let rippleTime: Double? = insertAt.flatMap { i in
             i < project.clips.count ? project.outputRange(ofClip: project.clips[i].id)?.start : nil
@@ -6851,6 +7340,16 @@ struct ContentView: View {
                     let movieURL = try await importMovieURL(item, onProgress: progress)
                     clip = try await MediaStore.makeClip(from: movieURL)
                 }
+                if sortsByCaptureDate {
+                    // 撮った順に並べるので、ここではまだ入れない(全部そろってから並べて入れる)
+                    let date: Date? = await MediaStore.captureDate(of: clip.stillImageURL ?? clip.url,
+                                                                   isImage: clip.isStill,
+                                                                   assetID: item.itemIdentifier)
+                    pendingDated.append((clip: clip, date: date, order: pendingDated.count))
+                    added += 1
+                    importDone += 1
+                    continue
+                }
                 if !recorded {
                     history.record(project)
                     recorded = true
@@ -6862,6 +7361,7 @@ struct ContentView: View {
                     project.clips.append(clip)
                 }
                 if firstAddedID == nil { firstAddedID = clip.id }
+                if let still = clip.stillImageURL { addedPhotoURLs.append(still) } else { addedMovieCount += 1 }
                 added += 1
             } catch {
                 // キャンセルは失敗として数えない
@@ -6871,6 +7371,34 @@ struct ContentView: View {
                 failures.append(error.localizedDescription)
             }
             importDone += 1
+        }
+        if !pendingDated.isEmpty {
+            // 撮影日時が分かるものだけを日時の順に並べ替え、分からないものは選んだ順の位置に残す
+            var ordered = pendingDated
+            let datedSlots: [Int] = pendingDated.indices.filter { pendingDated[$0].date != nil }
+            let byDate = datedSlots.map { pendingDated[$0] }.sorted { a, b in
+                let left: Date = a.date ?? .distantPast
+                let right: Date = b.date ?? .distantPast
+                return left == right ? a.order < b.order : left < right
+            }
+            for (slot, entry) in zip(datedSlots, byDate) {
+                ordered[slot] = entry
+            }
+            if !recorded {
+                history.record(project)
+                recorded = true
+            }
+            for entry in ordered {
+                let clip: Clip = entry.clip
+                if let i = insertAt, i <= project.clips.count {
+                    project.clips.insert(clip, at: i)
+                    insertAt = i + 1
+                } else {
+                    project.clips.append(clip)
+                }
+                if firstAddedID == nil { firstAddedID = clip.id }
+                if let still = clip.stillImageURL { addedPhotoURLs.append(still) } else { addedMovieCount += 1 }
+            }
         }
         trackMediaAdd(target: "clip", source: "photos", count: added)
         if added > 0, let rippleTime {
@@ -6897,6 +7425,11 @@ struct ContentView: View {
             } else if importCopiedPhotoMedia {
                 // 写真ライブラリから参照できずにアプリへ取り込んだことを伝える(元に戻すも出す)
                 showToast(Self.photoCopiedNote(), style: .info, undo: true)
+            } else if !cancelled, addedMovieCount == 0, addedPhotoURLs.count >= 5, addedPhotoURLs.count == added {
+                // 写真だけを 5 枚以上まとめて足した: スライドショーにするかを聞く(「このままにする」ならいつものトースト)
+                slideshowOfferImages = addedPhotoURLs
+                slideshowOfferUndoTarget = history.undoTarget(project)
+                showSlideshowOffer = true
             } else {
                 showToast(insertAt != nil
                           ? String(localized: "再生位置の後ろに \(added)件を差し込みました")
@@ -7092,6 +7625,9 @@ struct ContentView: View {
                 if copied == nil {
                     // コピーできなかった(どのファイルかわかるように名前をつける)
                     failures.append(fileName + ": " + error.localizedDescription)
+                } else if let note = MediaStore.unsupportedMovieNote(fileName: fileName) {
+                    // AVI / WMV / MTS などは iPhone で開けない。「映像トラックがありません」ではなく、変換してほしいと伝える
+                    failures.append(note)
                 } else {
                     // MediaStore のエラーは日本語の説明(LocalizedError)を持つ
                     failures.append(error.localizedDescription)
@@ -7649,6 +8185,13 @@ struct EditorTransportRow: View {
     /// 行の幅(狭い画面では全画面ボタンを出さず、↶ ↷ が再生ボタンに重ならないようにする。全画面は横に倒しても開く)
     @State private var rowWidth: CGFloat = 0
 
+    /// VoiceOver の操作で再生位置を動かす(再生は止める。作品の頭から終わりまで)
+    private func movePlayheadForAccessibility(by seconds: Double) {
+        guard player.duration > 0 else { return }
+        player.pause()
+        player.seek(to: min(max(0, player.currentTime + seconds), player.duration))
+    }
+
     var body: some View {
         let current: Double = player.currentTime
         let showsFullScreenButton: Bool = rowWidth == 0 || rowWidth >= 330
@@ -7661,6 +8204,20 @@ struct EditorTransportRow: View {
                 // 真ん中の再生ボタンに重ならない大きさまで
                 EditorTimeReadout(text: currentText + " / " + totalText)
                     .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+                    // VoiceOver: 上下のスワイプで再生位置を 1 秒ずつ動かせる(タイムラインは指のドラッグでしか動かせないため)。
+                    // 1 コマずつは「アクション」から
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(String(localized: "再生位置"))
+                    .accessibilityValue(currentText + " / " + totalText)
+                    .accessibilityAdjustableAction { direction in
+                        switch direction {
+                        case .increment: movePlayheadForAccessibility(by: 1)
+                        case .decrement: movePlayheadForAccessibility(by: -1)
+                        @unknown default: break
+                        }
+                    }
+                    .accessibilityAction(named: Text("1コマ進める")) { movePlayheadForAccessibility(by: 1.0 / 30.0) }
+                    .accessibilityAction(named: Text("1コマ戻す")) { movePlayheadForAccessibility(by: -1.0 / 30.0) }
                 Spacer()
             }
 

@@ -923,11 +923,46 @@ final class EditorTrackingController {
     var statusText: String?
     var errorText: String?
     var lastRect: NormalizedRect?
+    /// 「大きさも合わせる」: 対象が近づいて大きくなったら、部品も同じ割合で大きくする(モザイクは最初からオン)
+    var matchesSize = false
+    /// matchesSize の最初の値を決めた部品(同じ部品のパネルが出直しても、選んだ値を戻さない)
+    var sizeDefaultTarget: EditorTrackingTarget?
 
     func reset() {
         statusText = nil
         errorText = nil
         lastRect = nil
+    }
+
+    /// 追跡の枠の大きさ(最初の枠に対する比)をならす。枠は 1 コマごとに少し揺れるので、そのまま書くと部品が震える。
+    /// 前から・後ろからの 2 回ならして遅れを出さず、最初が 1 になるようにそろえる(追い始めで大きさが飛ばない)。
+    /// ほとんど変わらないときは全部 1(大きさのキーを同じ値にしておくと、指で大きさを直したときに全体へ効く)
+    static func smoothedScales(times: [Double], scales: [Double]) -> [Double] {
+        let n = min(times.count, scales.count)
+        guard n >= 2 else { return Array(repeating: 1.0, count: n) }
+        let tau = 0.3
+        var forward: [Double] = Array(scales.prefix(n))
+        for i in 1..<n {
+            let dt = max(0, times[i] - times[i - 1])
+            let a = 1 - exp(-dt / tau)
+            forward[i] = forward[i - 1] + (scales[i] - forward[i - 1]) * a
+        }
+        var smoothed: [Double] = forward
+        var i = n - 2
+        while i >= 0 {
+            let dt = max(0, times[i + 1] - times[i])
+            let a = 1 - exp(-dt / tau)
+            smoothed[i] = smoothed[i + 1] + (forward[i] - smoothed[i + 1]) * a
+            i -= 1
+        }
+        let first = max(smoothed[0], 0.01)
+        let result: [Double] = smoothed.map { min(max($0 / first, 0.2), 5) }
+        let lowest = result.min() ?? 1
+        let highest = result.max() ?? 1
+        if highest / max(lowest, 0.01) < 1.08 {
+            return Array(repeating: 1.0, count: n)
+        }
+        return result
     }
 
     /// rect はキャンバス正規化座標(PreviewRectSelection の結果)
@@ -950,6 +985,8 @@ final class EditorTrackingController {
         var itemScale = 1.0
         var itemRotation = 0.0
         var itemOpacity = 1.0
+        // すでに付いているキーフレーム(前のトラッキングの結果など)
+        var itemKeyframes: [Keyframe] = []
         switch target {
         case .text(let id):
             guard let text = project.textClips.first(where: { $0.id == id }) else {
@@ -963,6 +1000,7 @@ final class EditorTrackingController {
             itemScale = text.scale
             itemRotation = text.rotation
             itemOpacity = text.opacity
+            itemKeyframes = text.keyframes
         case .overlay(let id):
             guard let overlay = project.overlays.first(where: { $0.id == id }) else {
                 errorText = String(localized: "対象の重ねた素材が見つかりません。")
@@ -974,6 +1012,19 @@ final class EditorTrackingController {
             itemScale = 1
             itemRotation = overlay.rotation
             itemOpacity = overlay.opacity
+            itemKeyframes = overlay.keyframes
+        }
+        // キーフレームがあると、描画は基本の値ではなくキーの補間値を使う(TextRenderer / MosaicModels / OverlayRenderer)。
+        // 見失った所から囲み直すときに基本の値(最初に追い始める前の配置)から始めると、部品が元の場所へ飛び、
+        // ずれたまま追いかけていた。再生位置に見えている配置(補間値)から続ける。キーが無ければ今までどおり基本の値
+        if !itemKeyframes.isEmpty {
+            let base = KeyframeInterpolator.Value(center: itemCenter, scale: itemScale,
+                                                  rotation: itemRotation, opacity: itemOpacity)
+            let shown = KeyframeInterpolator.value(at: t - itemStart, keyframes: itemKeyframes, fallback: base)
+            itemCenter = shown.center
+            itemScale = shown.scale
+            itemRotation = shown.rotation
+            itemOpacity = shown.opacity
         }
 
         guard t >= itemStart - 0.001, t < itemEnd else {
@@ -1006,6 +1057,7 @@ final class EditorTrackingController {
         let offsetY = itemCenter.y - rect.midY
         let itemOffset = max(0, t - itemStart)
         let trackEnd = itemEnd
+        let matchSize = matchesSize
 
         analysis.run(title: String(localized: "動きを追いかけています")) { [weak self] report in
             let built = try await CompositedFrameReader.build(snapshotForAnalysis)
@@ -1018,14 +1070,24 @@ final class EditorTrackingController {
                 self.statusText = String(localized: "対象を追跡できませんでした。もう一度、対象をぴったり囲んでみてください。")
                 return
             }
+            // 「大きさも合わせる」: 追跡の枠が最初の枠より大きく(小さく)なった割合を、部品の大きさにも掛ける
+            // (近づいてくるナンバープレートや顔がモザイクからはみ出さないように)。オフなら今までどおり同じ大きさ。
+            // itemScale は再生位置に見えている大きさ(囲み直したときは、それまでに大きくなった分も入っている)
+            let tracked: [Keyframe] = result.keyframes.sorted { $0.time < $1.time }
+            var ratios: [Double] = Array(repeating: 1.0, count: tracked.count)
+            if matchSize {
+                ratios = EditorTrackingController.smoothedScales(times: tracked.map { $0.time },
+                                                                 scales: tracked.map { $0.scale })
+            }
             var keyframes: [Keyframe] = []
-            keyframes.reserveCapacity(result.keyframes.count)
-            for tracker in result.keyframes {
+            keyframes.reserveCapacity(tracked.count)
+            for (n, tracker) in tracked.enumerated() {
                 let cx = min(max(tracker.center.x + offsetX, -0.25), 1.25)
                 let cy = min(max(tracker.center.y + offsetY, -0.25), 1.25)
+                let ratio: Double = n < ratios.count ? ratios[n] : 1
                 let keyframe = Keyframe(time: itemOffset + max(0, tracker.time),
                                         center: NormalizedPoint(x: cx, y: cy),
-                                        scale: itemScale,
+                                        scale: matchSize ? min(max(itemScale * ratio, 0.05), 6) : itemScale,
                                         rotation: itemRotation,
                                         opacity: itemOpacity,
                                         easing: .linear)
@@ -1112,6 +1174,13 @@ struct EditorTrackingPanel: View {
                 .monospacedDigit()
                 .foregroundStyle(.secondary)
 
+            // 対象が近づいて大きくなるとき、部品も同じ割合で大きくする(モザイクは最初からオン)
+            Toggle("大きさも合わせる", isOn: Binding(get: { controller.matchesSize },
+                                                set: { controller.matchesSize = $0 }))
+                .font(.subheadline)
+                .tint(.accentColor)
+                .disabled(analysis.isRunning)
+
             if analysis.isRunning {
                 HStack(spacing: 8) {
                     ProgressView()
@@ -1158,7 +1227,22 @@ struct EditorTrackingPanel: View {
         .padding(.top, 6)
         .onAppear {
             controller.reset()
+            // モザイクは大きさも合わせる。文字・ステッカー・重ねた素材は同じ大きさのまま(選び直したら、その値を保つ)
+            if controller.sizeDefaultTarget != target {
+                controller.sizeDefaultTarget = target
+                controller.matchesSize = isMosaicTarget
+            }
             player.pause()
+        }
+    }
+
+    /// 追いかけさせる部品がモザイク / ぼかしか
+    private var isMosaicTarget: Bool {
+        switch target {
+        case .text(let id):
+            return project.textClips.first(where: { $0.id == id })?.isMosaic ?? false
+        case .overlay:
+            return false
         }
     }
 

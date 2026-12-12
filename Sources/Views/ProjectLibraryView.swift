@@ -161,7 +161,7 @@ struct RootView: View {
 /// 「新しいプロジェクト」で選ぶ比率。最後に選んだものを覚えておく(初期値は 9:16)
 enum NewProjectAspect {
     private static let key = "project.newAspect"
-    static let choices: [CanvasAspect] = [.portrait9x16, .landscape16x9, .square]
+    static let choices: [CanvasAspect] = [.portrait9x16, .landscape16x9, .square, .landscape4x3, .portrait3x4]
 
     static var last: CanvasAspect {
         get {
@@ -353,6 +353,12 @@ struct ProjectLibraryView: View {
             .safeAreaInset(edge: .bottom) {
                 BannerAdSlot()
             }
+            // 書き出し中に一覧へ戻っても、書き出しが続いていることと進み具合が分かるようにする(編集画面の上と同じ帯。
+            // 書き出していないときは高さ 0)。ここからは書き出し画面を開けないので、本体は押せない(■ で止められる)
+            .safeAreaInset(edge: .top, spacing: 0) {
+                ExportProgressBanner()
+                    .frame(maxWidth: .infinity)
+            }
             .toolbarColorScheme(.dark, for: .navigationBar)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
@@ -514,7 +520,8 @@ struct ProjectLibraryView: View {
         let names: Set<String> = ProjectStore.mediaFileNames(projectID: meta.id)
         library.delete(id: meta.id)
         // 受け取りの途中は、受け取ったパッケージが同じ名前の素材を使い回すことがあるので、いつもの片づけ(1 日後)に任せる
-        guard !names.isEmpty, !isPackageBusy else { return }
+        // 書き出し中も同じ(書き出している動画が使っている素材を、途中で消さない)
+        guard !names.isEmpty, !isPackageBusy, !ExportManager.shared.isRunning else { return }
         Task.detached(priority: .utility) {
             ProjectStore.cleanUpUnusedMedia(ignoringAgeFor: names)
         }
@@ -578,11 +585,18 @@ struct ProjectLibraryView: View {
         .buttonStyle(.plain)
         .accessibilityLabel("新しいプロジェクト")
         .task {
+            // 書き出し中は片づけをしない(書き出している動画が使っている素材や作業中のファイルを消さないように)。
+            // 書き出しが終わるのを待ってから行う(この画面を離れたら、次に開いたときに行う)
+            while ExportManager.shared.isRunning {
+                try? await Task.sleep(for: .seconds(3))
+                if Task.isCancelled { return }
+            }
             // 前に送ったプロジェクトのパッケージ(素材のコピー入り)と GIF は、もう共有に使わないので消す
-            // (この画面で新しく送る前に済むよう、先に行う)
+            // (この画面で新しく送る前に済むよう、先に行う)。古い SNS パックのフォルダ(Exports/Pack_…)もここで消す
             await Task.detached(priority: .utility) {
                 ProjectPackage.cleanUpExportedPackages()
                 try? FileManager.default.removeItem(at: GIFExporter.outputDirectory)
+                ExportFileStore.cleanUpOldPackFolders()
             }.value
             // どのプロジェクトからも使われなくなった動画を消して容量を空ける(1 日以上前に取り込んだものだけ)
             _ = await Task.detached(priority: .utility) {
@@ -933,7 +947,7 @@ private enum PackageShare {
 
 // MARK: - 比率を選ぶシート
 
-/// 「新しいプロジェクト」を押したときの 9:16 / 16:9 / 1:1(大きなアイコン 3 つを 1 行で)
+/// 「新しいプロジェクト」を押したときの画面の形の選択(大きなアイコンを 3 つずつ並べる)
 private struct NewProjectAspectSheet: View {
     let selected: CanvasAspect
     /// 動画の置き場所(前のプロジェクトで変えたものが引き継がれるので、黙って使わずにここに出す)
@@ -941,25 +955,42 @@ private struct NewProjectAspectSheet: View {
     let onChangeMediaMode: (ProjectMediaMode) -> Void
     let onPick: (CanvasAspect) -> Void
 
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    /// 1 行に 3 つずつ並べる(選べる形が増えても行が増えるだけ。1 行に詰めると下の説明が入らない)
+    private static let columns: [GridItem] = Array(repeating: GridItem(.flexible(), spacing: 6), count: 3)
+
     var body: some View {
-        VStack(spacing: 6) {
-            HStack(spacing: 12) {
-                ForEach(NewProjectAspect.choices) { aspect in
-                    Button {
-                        onPick(aspect)
-                    } label: {
-                        tile(aspect)
+        // シートの高さ: タイルの行数 × 126pt + 置き場所の行(+ 注意)。大きな文字の設定では半分・全画面まで広げられるようにし、
+        // 入りきらない分は中でスクロールする
+        let rowCount: Int = (NewProjectAspect.choices.count + 2) / 3
+        let sheetHeight: CGFloat = CGFloat(rowCount) * 126 + (mediaMode == .photoLibrary ? 120 : 90)
+        let detents: Set<PresentationDetent> = dynamicTypeSize.isAccessibilitySize
+            ? [.medium, .large]
+            : [.height(sheetHeight)]
+        ScrollView(.vertical) {
+            VStack(spacing: 6) {
+                LazyVGrid(columns: Self.columns, spacing: 6) {
+                    ForEach(NewProjectAspect.choices) { aspect in
+                        Button {
+                            onPick(aspect)
+                        } label: {
+                            tile(aspect)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(Self.accessibilityName(aspect))
+                        .accessibilityAddTraits(aspect == selected ? .isSelected : [])
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(Self.accessibilityName(aspect))
-                    .accessibilityAddTraits(aspect == selected ? .isSelected : [])
                 }
+                mediaModeRow
             }
-            mediaModeRow
+            .padding(.horizontal, 16)
+            .padding(.top, 28)
+            .padding(.bottom, 8)
         }
-        .padding(.horizontal, 16)
+        .scrollBounceBehavior(.basedOnSize)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .presentationDetents([.height(mediaMode == .photoLibrary ? 270 : 240)])
+        .presentationDetents(detents)
         .presentationDragIndicator(.visible)
         .presentationBackground(Color(white: 0.08))
         .preferredColorScheme(.dark)
@@ -1007,7 +1038,7 @@ private struct NewProjectAspectSheet: View {
 
     private func tile(_ aspect: CanvasAspect) -> some View {
         let isSelected: Bool = aspect == selected
-        return VStack(spacing: 12) {
+        return VStack(spacing: 6) {
             RoundedRectangle(cornerRadius: 4, style: .continuous)
                 .fill(isSelected ? AnyShapeStyle(BrandStyle.gradient) : AnyShapeStyle(Color.white.opacity(0.18)))
                 .overlay(
@@ -1015,13 +1046,25 @@ private struct NewProjectAspectSheet: View {
                         .strokeBorder(Color.white.opacity(isSelected ? 0.9 : 0.6), lineWidth: 2)
                 )
                 .aspectRatio(aspect.ratio ?? 1, contentMode: .fit)
-                .frame(width: 60, height: 60)
+                .frame(width: 44, height: 44)
             Text(verbatim: Self.ratioText(aspect))
                 .font(.headline.monospacedDigit())
                 .foregroundStyle(.white)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+            // 形だけでは分かりにくいので、向きと主な使い道を言葉でも出す
+            Text(Self.hintText(aspect))
+                .font(.caption2)
+                .foregroundStyle(Color.white.opacity(0.7))
+                .multilineTextAlignment(.center)
+                .lineLimit(2)
+                .minimumScaleFactor(0.8)
         }
+        .padding(.horizontal, 4)
+        .padding(.vertical, 8)
         .frame(maxWidth: .infinity)
-        .frame(height: 120)
+        // 大きな文字の設定では、文字の分だけタイルが高くなる
+        .frame(minHeight: 120)
         .background(BrandStyle.surface, in: RoundedRectangle(cornerRadius: BrandStyle.Radius.card, style: .continuous))
         .brandSelected(isSelected)
         .contentShape(Rectangle())
@@ -1033,6 +1076,20 @@ private struct NewProjectAspectSheet: View {
         case .landscape16x9: return "16:9"
         case .square: return "1:1"
         case .portrait4x5: return "4:5"
+        case .landscape4x3: return "4:3"
+        case .portrait3x4: return "3:4"
+        case .original: return ""
+        }
+    }
+
+    /// タイルの下に出す言葉(向きと主な使い道。比率の数字は上に出ている)
+    private static func hintText(_ aspect: CanvasAspect) -> String {
+        switch aspect {
+        case .portrait9x16: return String(localized: "縦長・SNS向け")
+        case .landscape16x9: return String(localized: "横長・YouTube向け")
+        case .square: return String(localized: "正方形")
+        case .portrait4x5, .portrait3x4: return String(localized: "縦長")
+        case .landscape4x3: return String(localized: "横長")
         case .original: return ""
         }
     }
@@ -1043,6 +1100,8 @@ private struct NewProjectAspectSheet: View {
         case .landscape16x9: return String(localized: "横 16:9")
         case .square: return String(localized: "正方形 1:1")
         case .portrait4x5: return String(localized: "縦 4:5")
+        case .landscape4x3: return String(localized: "横 4:3")
+        case .portrait3x4: return String(localized: "縦 3:4")
         case .original: return String(localized: "元のまま")
         }
     }

@@ -302,6 +302,8 @@ struct BGMLibrarySection: View {
             project.audio.bgmURL = localURL
             project.audio.bgmName = track.name
             project.audio.bgmSourceStart = 0
+            // 前の曲の拍のマーカーは、新しい曲には合わないので消す
+            project.markers.removeAll { $0.fromBGM }
         } catch {
             errorMessage = String(localized: "空き容量を確かめて、もう一度試してください。\n\n詳細: ") + error.localizedDescription
         }

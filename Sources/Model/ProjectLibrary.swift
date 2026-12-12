@@ -47,6 +47,11 @@ final class ProjectLibrary {
         ProjectStore.projectsDirectory.appendingPathComponent("library.json")
     }
 
+    /// 一覧の控え(library.json を書けたあとに同じ内容を書く)
+    static var libraryBackupURL: URL {
+        ProjectStore.projectsDirectory.appendingPathComponent("library.json.bak")
+    }
+
     private init() {
         reload()
     }
@@ -58,11 +63,22 @@ final class ProjectLibrary {
     func reload() {
         flush()
         var list: [ProjectMeta] = []
-        if let data = try? Data(contentsOf: Self.libraryURL),
-           let file = try? JSONDecoder().decode(LibraryFile.self, from: data) {
-            list = file.projects
-        }
         var changed = false
+        // 一覧が読めないときは控え(library.json.bak)を使う。前は 1 回読めないだけでフォルダから作り直し、
+        // すべてのプロジェクトの名前が「復元されたプロジェクト」になっていた。
+        // 控えも読めないときだけフォルダから作り直し、名前はファイルの読めるところから拾う
+        var recoveredNames: [UUID: String] = [:]
+        if let saved = Self.readList(at: Self.libraryURL) {
+            list = saved
+        } else if let backup = Self.readList(at: Self.libraryBackupURL) {
+            list = backup
+            changed = true
+        } else {
+            recoveredNames = Self.recoverNames(at: Self.libraryBackupURL)
+            for (id, name) in Self.recoverNames(at: Self.libraryURL) {
+                recoveredNames[id] = name
+            }
+        }
 
         // フォルダはあるが一覧に載っていないプロジェクト(一覧の保存失敗など)を拾う
         let known = Set(list.map { $0.id })
@@ -71,7 +87,7 @@ final class ProjectLibrary {
             let snapshot = ProjectStore.load(projectID: id)
             let now = Date()
             list.append(ProjectMeta(id: id,
-                                    name: String(localized: "復元されたプロジェクト"),
+                                    name: recoveredNames[id] ?? String(localized: "復元されたプロジェクト"),
                                     createdAt: dates.created ?? now,
                                     updatedAt: dates.modified ?? now,
                                     duration: snapshot?.totalDuration ?? 0,
@@ -99,6 +115,32 @@ final class ProjectLibrary {
         if changed {
             writeNow()
         }
+    }
+
+    /// 一覧のファイル(library.json かその控え)を読む。無い・読めないときは nil
+    private static func readList(at url: URL) -> [ProjectMeta]? {
+        guard let data = try? Data(contentsOf: url),
+              let file = try? JSONDecoder().decode(LibraryFile.self, from: data) else { return nil }
+        return file.projects
+    }
+
+    /// 形式どおりに読めない一覧のファイルから、読めるところの ID → 名前だけを拾う
+    /// (1 件でも知らない値があると全体が読めなくなるので、項目ごとに見る)。拾えなければ空
+    private static func recoverNames(at url: URL) -> [UUID: String] {
+        guard let data = try? Data(contentsOf: url),
+              let object = try? JSONSerialization.jsonObject(with: data),
+              let root = object as? [String: Any],
+              let entries = root["projects"] as? [Any] else { return [:] }
+        var names: [UUID: String] = [:]
+        for entry in entries {
+            guard let fields = entry as? [String: Any],
+                  let idText = fields["id"] as? String,
+                  let id = UUID(uuidString: idText),
+                  let name = fields["name"] as? String,
+                  !name.isEmpty else { continue }
+            names[id] = name
+        }
+        return names
     }
 
     func project(id: UUID) -> ProjectMeta? {
@@ -272,6 +314,12 @@ final class ProjectLibrary {
             encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
             let data = try encoder.encode(LibraryFile(projects: list))
             try data.write(to: libraryURL, options: .atomic)
+            // 書けた内容を控えにも残す(library.json が読めなくなったときに reload が使う)
+            do {
+                try data.write(to: libraryBackupURL, options: .atomic)
+            } catch {
+                print("ProjectLibrary: backup write failed: \(error)")
+            }
         } catch {
             print("ProjectLibrary: write failed: \(error)")
         }

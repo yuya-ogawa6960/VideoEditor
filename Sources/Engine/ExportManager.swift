@@ -87,12 +87,16 @@ enum ExportFailureKind: String {
     case disk
     case hdr
     case noClips
+    /// 読めない素材がある(文に素材の名前と直し方が入っているので、書き出し画面はその文だけを出す)
+    case unreadableMedia
     case other
 
     /// 書き出しの途中で起きたエラーの種類(エラーの文言は端末の言語で変わるので、エラーそのもので見分ける)
     init(error: Error) {
         if let pipelineError = error as? ExportPipelineError, case .hdrUnavailable = pipelineError {
             self = .hdr
+        } else if let builderError = error as? CompositionBuilderError, case .unreadableMedia = builderError {
+            self = .unreadableMedia
         } else if ExportFailureKind.isOutOfSpace(error) {
             self = .disk
         } else {
@@ -143,6 +147,8 @@ final class ExportManager {
     /// いちばん最近始めた書き出しの元(書き出し画面が渡したもの)。結果を出してよいプロジェクトかを書き出し画面が確かめる
     private(set) var resultSource: ExportSource?
     private(set) var savedToPhotos: Bool = false
+    /// 書き出した動画を写真に保存している途中か(進み具合が 100% のまま止まって見えないよう、画面に出す)
+    private(set) var isSavingToPhotos: Bool = false
     /// 「写真アプリにも保存」で保存できなかったときの理由(縦横同時は 1 本目の分も残す)。保存できたら nil
     private(set) var photoSaveError: String?
     /// photoSaveError が写真ライブラリの許可がないためか(「設定を開く」を出す)
@@ -165,6 +171,8 @@ final class ExportManager {
     @ObservationIgnored private var currentPipeline: ExportPipeline?
     @ObservationIgnored private var currentAudioSession: AVAssetExportSession?
     @ObservationIgnored private var cancelRequested = false
+    /// いま動いている書き出しの番号。準備中にキャンセルしたら進めて、裏で続いている準備の結果を捨てる
+    @ObservationIgnored private var runToken = 0
     @ObservationIgnored private var expiredInBackground = false
     @ObservationIgnored private var continuedTaskExpired = false
     @ObservationIgnored private var backgroundTaskID: UIBackgroundTaskIdentifier?
@@ -350,8 +358,8 @@ final class ExportManager {
             return
         }
 
-        // 空き容量チェック
-        let estimate = StorageEstimator.estimate(for: snapshot)
+        // 空き容量チェック(「写真に保存」するときは、写真アプリにできるもう 1 本の分も数える)
+        let estimate = StorageEstimator.estimate(for: snapshot, savingToPhotos: saveToPhotos)
         guard estimate.canExport else {
             let message = String(localized: "空き容量が不足しています(必要: \(StorageEstimator.formatBytes(estimate.requiredBytes)) / 空き: \(StorageEstimator.formatBytes(estimate.availableBytes)))")
             failBeforeStart(message, kind: .disk)
@@ -372,6 +380,10 @@ final class ExportManager {
         lastOutputURL = nil
         statusText = jobLabel + String(localized: "書き出しの準備中…")
         cancelRequested = false
+        isSavingToPhotos = false
+        runToken += 1
+        let token = runToken
+        let baseName = outputBaseName()
         expiredInBackground = false
         continuedTaskExpired = false
         currentPipeline = nil
@@ -390,8 +402,32 @@ final class ExportManager {
                                  wantsGPU: true)
 
         Task.detached(priority: .userInitiated) { [weak self] in
-            await self?.runExport(snapshot: snapshot, saveToPhotos: saveToPhotos)
+            await self?.runExport(snapshot: snapshot, saveToPhotos: saveToPhotos, token: token, baseName: baseName)
         }
+    }
+
+    /// 書き出すファイルの名前の先頭(プロジェクトの名前を、ファイル名に使えない文字を除いて使う)。
+    /// プロジェクトが分からない・名前が空のときは、これまでと同じ「VideoEditor」
+    @MainActor
+    private func outputBaseName() -> String {
+        guard let id = resultSource?.projectID,
+              let name = ProjectLibrary.shared.projects.first(where: { $0.id == id })?.name else {
+            return Self.defaultOutputBaseName
+        }
+        return Self.safeOutputBaseName(name)
+    }
+
+    private static let defaultOutputBaseName = "VideoEditor"
+
+    /// ファイル名に使えない文字(/ \ : * ? " < > | と改行など)を「_」にし、先頭の「.」と前後の空白を除く。長い名前は 40 文字まで
+    static func safeOutputBaseName(_ name: String) -> String {
+        let invalid = CharacterSet(charactersIn: "/\\:*?\"<>|").union(.newlines).union(.controlCharacters)
+        var cleaned = name.components(separatedBy: invalid).joined(separator: "_")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        while cleaned.hasPrefix(".") { cleaned.removeFirst() }
+        if cleaned.count > 40 { cleaned = String(cleaned.prefix(40)) }
+        cleaned = cleaned.trimmingCharacters(in: .whitespacesAndNewlines)
+        return cleaned.isEmpty ? defaultOutputBaseName : cleaned
     }
 
     @MainActor
@@ -417,10 +453,10 @@ final class ExportManager {
         landscape.textClips = MosaicRemap.remapped(snapshot.textClips, from: snapshot, to: landscape)
         portrait.textClips = MosaicRemap.remapped(snapshot.textClips, from: snapshot, to: portrait)
 
-        // 空き容量は 2 本分で確認する(作業用マージンは 1 回分)
-        let first = StorageEstimator.estimate(for: landscape)
+        // 空き容量は 2 本分で確認する(作業用マージンは 1 回分)。「写真に保存」するときは、写真アプリにできる 2 本の分も数える
+        let first = StorageEstimator.estimate(for: landscape, savingToPhotos: saveToPhotos)
         let second = StorageEstimator.estimate(for: portrait)
-        let required = first.requiredBytes + second.estimatedOutputBytes
+        let required = first.requiredBytes + second.estimatedOutputBytes * (saveToPhotos ? 2 : 1)
         guard first.availableBytes >= required else {
             let message = String(localized: "空き容量が不足しています(2 本分で必要: \(StorageEstimator.formatBytes(required)) / 空き: \(StorageEstimator.formatBytes(first.availableBytes)))")
             failBeforeStart(message, kind: .disk)
@@ -463,6 +499,10 @@ final class ExportManager {
         lastOutputURL = nil
         statusText = String(localized: "音声の書き出しを準備中…")
         cancelRequested = false
+        isSavingToPhotos = false
+        runToken += 1
+        let token = runToken
+        let baseName = outputBaseName()
         expiredInBackground = false
         continuedTaskExpired = false
         currentPipeline = nil
@@ -475,7 +515,26 @@ final class ExportManager {
         beginContinuedProcessing(title: String(localized: "音声を書き出し中"), wantsGPU: false)
 
         Task.detached(priority: .userInitiated) { [weak self] in
-            await self?.runAudioExport(snapshot: snapshot)
+            await self?.runAudioExport(snapshot: snapshot, token: token, baseName: baseName)
+        }
+    }
+
+    /// この番号の書き出しがまだ続いているか(準備中にキャンセルされて、もう止めたことにしてあれば false)
+    @MainActor
+    private func isCurrentRun(_ token: Int) -> Bool {
+        runToken == token
+    }
+
+    /// 書き出した動画を写真に保存し始める(進み具合は 100% のまま、状態の文を変える)
+    @MainActor
+    private func beginSavingToPhotos() {
+        guard isRunning else { return }
+        isSavingToPhotos = true
+        progress = 1
+        statusText = jobLabel + String(localized: "写真に保存しています…")
+        if let handle = continuedHandle {
+            let overall = Double(jobsCompleted + 1) / Double(max(1, jobsTotal))
+            handle.update(completed: overall, subtitle: statusText)
         }
     }
 
@@ -493,6 +552,14 @@ final class ExportManager {
         }
         cancelRequested = true
         queuedJobs = []
+        if state == .preparing {
+            // 準備中(素材の読み込み・音声効果の処理・声の区間の解析)は途中で止める手段が無く、前は終わるまで
+            // 「キャンセルしています…」のまま待たせていた。ここですぐに止めたことにして、裏で続いている準備の結果は
+            // 番号(runToken)が合わないので捨てる。まだ何も書き出していないので、消すファイルは無い
+            runToken += 1
+            finishCancelled(outputURL: nil)
+            return
+        }
         statusText = String(localized: "キャンセルしています…")
         currentPipeline?.cancel()
         currentAudioSession?.cancelExport()
@@ -500,20 +567,26 @@ final class ExportManager {
 
     // MARK: - Export flow (background)
 
-    private func runExport(snapshot: ProjectSnapshot, saveToPhotos: Bool) async {
+    /// token: この書き出しの番号(startOnMain が決める)。準備中にキャンセルされると runToken が進むので、
+    /// 合わなくなったら結果を捨てる(isCurrentRun)。baseName: ファイル名の先頭(プロジェクトの名前)
+    private func runExport(snapshot: ProjectSnapshot, saveToPhotos: Bool, token: Int, baseName: String) async {
         let canvas = snapshot.canvas
         // 書き出し中に使う作業用の場所(tmp/ExportWork)。失敗・キャンセルの後始末はこちらを消す
         let outputURL: URL
         // 検証に通ったあとに移す場所(Documents/Exports)
         let finalURL: URL
         do {
-            let urls = try Self.makeOutputURLs(fileExtension: StorageEstimator.fileExtension(for: snapshot))
+            let urls = try Self.makeOutputURLs(fileExtension: StorageEstimator.fileExtension(for: snapshot),
+                                               baseName: baseName)
             outputURL = urls.work
             finalURL = urls.destination
         } catch {
             let message = String(localized: "書き出し先フォルダを作成できませんでした: \(error.localizedDescription)")
             let kind = ExportFailureKind(error: error)
-            await MainActor.run { self.finishFailed(message, outputURL: nil, kind: kind) }
+            await MainActor.run {
+                guard self.isCurrentRun(token) else { return }
+                self.finishFailed(message, outputURL: nil, kind: kind)
+            }
             return
         }
 
@@ -538,6 +611,8 @@ final class ExportManager {
             }
             let kind = ExportFailureKind(error: error)
             await MainActor.run {
+                // 準備中にキャンセルして、もう止めたことにしてある(cancelOnMain)なら何もしない
+                guard self.isCurrentRun(token) else { return }
                 if self.cancelRequested {
                     self.finishCancelled(outputURL: outputURL)
                 } else {
@@ -551,10 +626,11 @@ final class ExportManager {
         // 「書き出し完了」にしないよう、書き出す前に止める(縦横同時・SNS パックも同じ。残りの 1 本も始めない)
         if let message = Self.unreadableMediaMessage(built.unreadableMedia) {
             await MainActor.run {
+                guard self.isCurrentRun(token) else { return }
                 if self.cancelRequested {
                     self.finishCancelled(outputURL: outputURL)
                 } else {
-                    self.finishFailed(message, outputURL: outputURL)
+                    self.finishFailed(message, outputURL: outputURL, kind: .unreadableMedia)
                 }
             }
             return
@@ -575,14 +651,17 @@ final class ExportManager {
                                       })
 
         let proceed: Bool = await MainActor.run {
-            if self.cancelRequested { return false }
+            if !self.isCurrentRun(token) || self.cancelRequested { return false }
             self.currentPipeline = pipeline
             self.state = .exporting
             self.statusText = self.exportingStatusText(percent: 0)
             return true
         }
         guard proceed else {
-            await MainActor.run { self.finishCancelled(outputURL: outputURL) }
+            await MainActor.run {
+                guard self.isCurrentRun(token) else { return }
+                self.finishCancelled(outputURL: outputURL)
+            }
             return
         }
 
@@ -630,6 +709,8 @@ final class ExportManager {
             var saved = false
             var photoError: Error?
             if saveToPhotos {
+                // 写真への保存は長い動画だと時間がかかる。「書き出し中… 100%」のまま止まって見えないよう、状態を出す
+                await MainActor.run { self.beginSavingToPhotos() }
                 do {
                     let assetID = try await Self.saveVideoToPhotos(finalURL)
                     await MainActor.run { self.recordPhotoAsset(assetID, for: finalURL) }
@@ -637,6 +718,7 @@ final class ExportManager {
                 } catch {
                     photoError = error
                 }
+                await MainActor.run { self.isSavingToPhotos = false }
             }
             let savedResult = saved
             let photoErrorResult = photoError
@@ -658,18 +740,22 @@ final class ExportManager {
 
     // MARK: - Audio-only export (background)
 
-    private func runAudioExport(snapshot: ProjectSnapshot) async {
+    /// token・baseName は runExport と同じ
+    private func runAudioExport(snapshot: ProjectSnapshot, token: Int, baseName: String) async {
         // 作業用の場所(tmp/ExportWork)に書き出し、終わったら finalURL(Documents/Exports)に移す
         let outputURL: URL
         let finalURL: URL
         do {
-            let urls = try Self.makeOutputURLs(fileExtension: "m4a")
+            let urls = try Self.makeOutputURLs(fileExtension: "m4a", baseName: baseName)
             outputURL = urls.work
             finalURL = urls.destination
         } catch {
             let message = String(localized: "書き出し先フォルダを作成できませんでした: \(error.localizedDescription)")
             let kind = ExportFailureKind(error: error)
-            await MainActor.run { self.finishFailed(message, outputURL: nil, kind: kind) }
+            await MainActor.run {
+                guard self.isCurrentRun(token) else { return }
+                self.finishFailed(message, outputURL: nil, kind: kind)
+            }
             return
         }
 
@@ -689,6 +775,7 @@ final class ExportManager {
             }
             let kind = ExportFailureKind(error: error)
             await MainActor.run {
+                guard self.isCurrentRun(token) else { return }
                 if self.cancelRequested {
                     self.finishCancelled(outputURL: outputURL)
                 } else {
@@ -701,17 +788,21 @@ final class ExportManager {
         // 音が鳴るはずの素材を読めないときは、音の抜けた音声を「完了」にしないよう、書き出す前に止める
         if let message = Self.unreadableMediaMessage(built.unreadableMedia, audioOnly: true) {
             await MainActor.run {
+                guard self.isCurrentRun(token) else { return }
                 if self.cancelRequested {
                     self.finishCancelled(outputURL: outputURL)
                 } else {
-                    self.finishFailed(message, outputURL: outputURL)
+                    self.finishFailed(message, outputURL: outputURL, kind: .unreadableMedia)
                 }
             }
             return
         }
 
         guard let session = AVAssetExportSession(asset: built.composition, presetName: AVAssetExportPresetAppleM4A) else {
-            await MainActor.run { self.finishFailed(String(localized: "音声の書き出しを準備できませんでした"), outputURL: outputURL) }
+            await MainActor.run {
+                guard self.isCurrentRun(token) else { return }
+                self.finishFailed(String(localized: "音声の書き出しを準備できませんでした"), outputURL: outputURL)
+            }
             return
         }
         session.audioMix = built.audioMix
@@ -722,14 +813,17 @@ final class ExportManager {
         }
 
         let proceed: Bool = await MainActor.run {
-            if self.cancelRequested { return false }
+            if !self.isCurrentRun(token) || self.cancelRequested { return false }
             self.currentAudioSession = session
             self.state = .exporting
             self.statusText = self.exportingStatusText(percent: 0)
             return true
         }
         guard proceed else {
-            await MainActor.run { self.finishCancelled(outputURL: outputURL) }
+            await MainActor.run {
+                guard self.isCurrentRun(token) else { return }
+                self.finishCancelled(outputURL: outputURL)
+            }
             return
         }
 
@@ -787,6 +881,8 @@ final class ExportManager {
         case .landscape16x9: aspect = String(localized: "16:9 横")
         case .square: aspect = "1:1"
         case .portrait4x5: aspect = String(localized: "4:5 縦")
+        case .landscape4x3: aspect = String(localized: "4:3 横")
+        case .portrait3x4: aspect = String(localized: "3:4 縦")
         }
         let shortSide = Int(min(renderSize.width, renderSize.height).rounded())
         let codec = StorageEstimator.usesHEVC(for: snapshot) ? "HEVC" : "H.264"
@@ -868,8 +964,8 @@ final class ExportManager {
 
     /// 読めない素材があるときに、失敗として出す文(なければ nil)。件数は部品の数、名前は最初の 1 つ
     /// (同じ素材を分割した切れ端は同じ名前。ほかの名前の素材もあるときは「など」を付ける)。
-    /// audioOnly: 音声だけの書き出しでは、音が鳴るはずだった素材だけを数える
-    private static func unreadableMediaMessage(_ items: [UnreadableMedia], audioOnly: Bool = false) -> String? {
+    /// audioOnly: 音声だけの書き出しでは、音が鳴るはずだった素材だけを数える。GIF の書き出し(GIFExporter)も同じ文を使う
+    static func unreadableMediaMessage(_ items: [UnreadableMedia], audioOnly: Bool = false) -> String? {
         let counted = audioOnly ? items.filter({ $0.affectsAudio }) : items
         guard let name = counted.first?.name else { return nil }
         let count = counted.count
@@ -1081,11 +1177,16 @@ final class ExportManager {
             try? FileManager.default.removeItem(at: outputURL)
         }
         isRunning = false
-        // 継続処理なしでバックグラウンド中に失敗した場合は、時間制限 / GPU 制限による中断とみなす
+        // 「時間制限で中断」と言うのは、本当に時間切れで止めたときだけ(expiredInBackground)。
+        // 前は、裏にいる間の失敗をどれも時間制限のせいにしていて、空き容量の不足や読めない素材でも
+        // 「アプリを開いたまま再度書き出してください」とだけ出ていた(やり直しても同じ所で失敗する)。
+        // 本当の理由を出し、裏で止まったこと(継続処理が無いと GPU が使えない)は、理由が分からないときだけ書き添える
         let continuing = continuedHandle?.isActive ?? false
         let backgroundInterrupted = expiredInBackground
-            || (AppLifecycle.shared.isInBackground && !continuing)
-        let finalMessage = backgroundInterrupted ? Self.backgroundLimitMessage : message
+        var finalMessage = backgroundInterrupted ? Self.backgroundLimitMessage : message
+        if !backgroundInterrupted, kind == .other, AppLifecycle.shared.isInBackground, !continuing {
+            finalMessage += String(localized: "(アプリから離れている間に止まりました。アプリを開いたまま、もう一度書き出してください)")
+        }
         failureKind = backgroundInterrupted ? .other : kind
         state = .failed(finalMessage)
         statusText = finalMessage
@@ -1124,7 +1225,8 @@ final class ExportManager {
 
     @MainActor
     private func applyProgress(_ value: Double) {
-        guard isRunning, state == .exporting, !cancelRequested else { return }
+        // 写真に保存している間は、遅れて届いた進み具合で「写真に保存しています…」を上書きしない
+        guard isRunning, state == .exporting, !cancelRequested, !isSavingToPhotos else { return }
         progress = value
         let percent = Int((value * 100).rounded(.down))
         statusText = exportingStatusText(percent: percent)
@@ -1273,7 +1375,9 @@ final class ExportManager {
     }
 
     /// 書き出し中に使う作業ファイル(work)と、検証後に移す Exports のファイル(destination)の場所
-    private static func makeOutputURLs(fileExtension: String = "mp4") throws -> (work: URL, destination: URL) {
+    /// baseName: ファイル名の先頭(プロジェクトの名前。safeOutputBaseName を通したもの)。名前は「<先頭>_<日時>.<拡張子>」
+    private static func makeOutputURLs(fileExtension: String = "mp4",
+                                       baseName: String = "VideoEditor") throws -> (work: URL, destination: URL) {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.dateFormat = "yyyyMMdd_HHmmss"
@@ -1284,10 +1388,11 @@ final class ExportManager {
         try FileManager.default.createDirectory(at: workDirectory, withIntermediateDirectories: true)
         // 同じ秒のうちに続けて書き出すと(とても短い動画の縦横同時など)名前が重なり、前の動画を上書きしてしまう。
         // そのときは番号を付けて別の名前にする
-        var fileName = "VideoEditor_\(stamp).\(ext)"
+        let base = baseName.isEmpty ? "VideoEditor" : baseName
+        var fileName = "\(base)_\(stamp).\(ext)"
         var number = 2
         while FileManager.default.fileExists(atPath: directory.appendingPathComponent(fileName).path) {
-            fileName = "VideoEditor_\(stamp)_\(number).\(ext)"
+            fileName = "\(base)_\(stamp)_\(number).\(ext)"
             number += 1
         }
         let finalURL = directory.appendingPathComponent(fileName)

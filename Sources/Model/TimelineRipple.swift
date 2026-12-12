@@ -58,6 +58,8 @@ extension EditorProject {
         let ripple = RippleMap(from: from, to: to)
         guard ripple.gap > 0.001 else { return }
         let minimumLength = 0.2
+        // BGM の拍のマーカーは曲に付いたままにするので、BGM を流し始める位置が動いた分だけ最後に動かす
+        let bgmStartBefore = audio.bgmStart
 
         // 字幕
         if !keepingSubtitlesAndMarkers {
@@ -147,6 +149,8 @@ extension EditorProject {
         // マーカー(区間の中にあったものは消す)
         if !keepingSubtitlesAndMarkers {
             markers = markers.compactMap { marker in
+                // BGM の拍は映像を詰めても曲の同じ所にある(前は映像と一緒に動き、1 回詰めるだけで曲からずれていた)
+                if marker.fromBGM { return marker }
                 guard !ripple.isInside(marker.time) else { return nil }
                 var result = marker
                 result.time = ripple.map(marker.time)
@@ -226,13 +230,27 @@ extension EditorProject {
                 audio.bgmStart = start
             }
         }
+        moveBGMBeatMarkers(fromBGMStart: bgmStartBefore)
     }
 
-    /// 流す範囲が無くなった BGM を外す
+    /// 流す範囲が無くなった BGM を外す(その曲の拍のマーカーも一緒に消す)
     private func removeBGMForEmptyRange() {
         audio.bgmURL = nil
         audio.bgmName = nil
         audio.bgmSourceStart = 0
+        markers.removeAll { $0.fromBGM }
+    }
+
+    /// BGM の拍のマーカー(TimelineMarker.fromBGM)を、BGM を流し始める位置が動いた分だけ動かす。
+    /// 最初から流す BGM は 0 秒に付いたままなので動かない。一部だけに流す BGM は、範囲の頭が動いた分だけ一緒に動く
+    /// (曲は範囲の頭から鳴るため)。oldStart = 動かす前の audio.bgmStart
+    func moveBGMBeatMarkers(fromBGMStart oldStart: Double) {
+        guard audio.bgmURL != nil else { return }
+        let delta = audio.bgmStart - oldStart
+        guard abs(delta) > 0.000001 else { return }
+        for i in markers.indices where markers[i].fromBGM {
+            markers[i].time = max(0, markers[i].time + delta)
+        }
     }
 
     /// 「最後まで」流す BGM の始まりが、動画の終わり(か、そのすぐ手前)まで来ていたら外す。
@@ -321,6 +339,7 @@ extension EditorProject {
     func insertTimelineGap(at time: Double, length: Double, overlapStart: Double? = nil) {
         guard length > 0.001 else { return }
         let edge = time - 0.001
+        let bgmStartBefore = audio.bgmStart
         // クリップはもう入っているので、差し込む前の長さは length を引いて求める
         extendChapterLabels(forInsertionAt: time, length: length, oldVideoEnd: layoutDuration - length)
         func follows(_ start: Double, _ end: Double) -> Bool {
@@ -375,7 +394,8 @@ extension EditorProject {
             return result
         }
         markers = markers.map { marker in
-            guard marker.time >= edge else { return marker }
+            // BGM の拍は曲に付いたまま(下で BGM の範囲と一緒に動かす)
+            guard marker.time >= edge, !marker.fromBGM else { return marker }
             var result = marker
             result.time += length
             return result
@@ -403,6 +423,7 @@ extension EditorProject {
                 audio.bgmStart += length
             }
         }
+        moveBGMBeatMarkers(fromBGMStart: bgmStartBefore)
     }
 
     /// 章ラベルの開始は、章の頭をコマの頭へ切り下げた値(applyChapterText)。
@@ -720,6 +741,7 @@ extension EditorProject {
     func rippleTimelineItems(from snapshot: ClipLayoutSnapshot, keepingAudioLength: Bool = false) {
         let remap = TimelineRemap(before: snapshot, after: captureClipLayout())
         guard !remap.isIdentity else { return }
+        let bgmStartBefore = audio.bgmStart
 
         // 被写体フラッシュ(クリップの出力上の先頭からの秒で持つ)も、頭のトリミング・速度の変更で同じ素材のコマに付いたまま動かす
         // (Models.swift の Clip.keepSubjectFlashSource。変わったクリップだけ書き戻す)
@@ -786,6 +808,8 @@ extension EditorProject {
             return result
         }
         markers = markers.map { marker in
+            // BGM の拍は曲に付いたまま(下で BGM の範囲と一緒に動かす)。クリップの音から付けた拍は映像に付いて動く
+            if marker.fromBGM { return marker }
             var result = marker
             result.time = remap.map(marker.time).clamped
             return result
@@ -838,6 +862,7 @@ extension EditorProject {
                 removeBGMIfStartsPastEnd()
             }
         }
+        moveBGMBeatMarkers(fromBGMStart: bgmStartBefore)
 
         sortSubtitles()
         titleCards.sort { $0.start < $1.start }

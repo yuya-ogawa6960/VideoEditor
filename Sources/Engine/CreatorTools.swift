@@ -287,7 +287,8 @@ extension EditorProject {
             return c
         }
         // マーカー(章の区切りなど)は消さずに、詰めた先へ寄せる(無音カットと同じ)
-        for i in markers.indices { markers[i].time = shifted(markers[i].time) }
+        // BGM の拍のマーカーは曲に付いたまま(removeTimelineRange が BGM の範囲と一緒に動かす)
+        for i in markers.indices where !markers[i].fromBGM { markers[i].time = shifted(markers[i].time) }
         // 後ろの区間から詰めるので、前の区間の秒は変わらない
         for gap in gaps.reversed() {
             removeTimelineRange(from: gap.start, to: gap.end, keepingSubtitlesAndMarkers: true)
@@ -332,13 +333,16 @@ extension EditorProject {
         for i in overlays.indices { overlays[i].start = move(overlays[i].start) }
         for i in drawings.indices { drawings[i].start = move(drawings[i].start) }
         for i in videoEffects.indices { videoEffects[i].start = move(videoEffects[i].start) }
-        for i in markers.indices { markers[i].time = move(markers[i].time) }
+        for i in markers.indices where !markers[i].fromBGM { markers[i].time = move(markers[i].time) }
         for i in titleCards.indices { titleCards[i].start = move(titleCards[i].start) }
         for i in lowerThirds.indices { lowerThirds[i].start = move(lowerThirds[i].start) }
         // 一部だけに流している BGM の範囲も同じだけずらす(前はここだけ動かず、合わせた映像より早く鳴り始めていた)
+        let bgmStartBefore = audio.bgmStart
         if audio.bgmURL != nil, audio.bgmIsPartial {
             audio.bgmStart = move(audio.bgmStart)
             if let end = audio.bgmEnd { audio.bgmEnd = move(end) }
         }
+        // BGM の拍のマーカーは、BGM を流し始める位置が動いた分だけ動かす(曲に付いたまま)
+        moveBGMBeatMarkers(fromBGMStart: bgmStartBefore)
     }
 }

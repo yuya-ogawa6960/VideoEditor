@@ -175,6 +175,11 @@ struct EditorTransitionPanel: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
+                // 端を切っていないクリップは、のりしろの映像が無い分だけ端のコマを止めて埋める(CompositionBuilder.insertHandle)
+                Text("端を切っていないクリップは、切り替わりに使う映像が足りない分だけ、端のコマが止まって見えます。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
 
             HStack {
@@ -355,7 +360,7 @@ struct EditorGeometryPanel: View {
     var scaling: ScalingMode = .fit
 
     private enum CropPreset: String, CaseIterable, Identifiable {
-        case free, square, portrait4x5, portrait9x16, landscape16x9
+        case free, square, portrait4x5, portrait9x16, landscape16x9, landscape4x3, portrait3x4
         var id: String { rawValue }
         var title: String {
             switch self {
@@ -364,6 +369,8 @@ struct EditorGeometryPanel: View {
             case .portrait4x5: return "4:5"
             case .portrait9x16: return "9:16"
             case .landscape16x9: return "16:9"
+            case .landscape4x3: return "4:3"
+            case .portrait3x4: return "3:4"
             }
         }
         /// 幅 / 高さ。free は nil
@@ -374,6 +381,8 @@ struct EditorGeometryPanel: View {
             case .portrait4x5: return 4.0 / 5.0
             case .portrait9x16: return 9.0 / 16.0
             case .landscape16x9: return 16.0 / 9.0
+            case .landscape4x3: return 4.0 / 3.0
+            case .portrait3x4: return 3.0 / 4.0
             }
         }
     }
@@ -987,6 +996,19 @@ struct EditorBeatDetectPanel: View {
                 Spacer()
             }
 
+            // BGM が流れている範囲ぜんぶの拍にマーカーを付ける(クリップごとに探さなくてよい。
+            // BGM の拍は曲に付いたマーカーなので、あとで映像を詰めても曲からずれない)
+            if project.audio.bgmURL != nil {
+                HStack(spacing: 10) {
+                    EditorPillButton(title: String(localized: "BGM 全体のビートを調べる"), systemImage: "music.note") {
+                        detectWholeBGM()
+                    }
+                    .disabled(isRunning)
+                    .opacity(isRunning ? 0.6 : 1)
+                    Spacer()
+                }
+            }
+
             if let clip, !clip.hasAudio, !usesBGM {
                 Text("このクリップには音声がありません")
                     .font(.caption)
@@ -1053,6 +1075,8 @@ struct EditorBeatDetectPanel: View {
         // BGM を一部だけに流しているときは、その範囲の中の拍だけ(曲は範囲の頭から鳴る)
         let bgmSpan = project.audio.bgmRange(total: TimelineView.timelineDuration(for: project.snapshot()))
         let clipRange = ClipFXTimeline.range(of: clipID, in: project)
+        // BGM の拍から付けるマーカーは、曲に付いたマーカーにする(映像を詰めても動かさない)
+        let beatsFromBGM: Bool = bgmURL != nil && clipRange != nil
         task = Task { @MainActor in
             do {
                 let found: [Double]
@@ -1076,7 +1100,7 @@ struct EditorBeatDetectPanel: View {
                 }
                 beats = found.sorted()
                 bpm = BeatDetector.estimateBPM(onsets: tempoSource)
-                addMarkers(sourceBeats: beats)
+                addMarkers(sourceBeats: beats, fromBGM: beatsFromBGM)
                 var text = String(localized: "\(beats.count) 個のビートを見つけてマーカーを付けました。")
                 if let bpm, bpm.isFinite, bpm > 0 {
                     text += String(localized: "(テンポ: 1分間に約 \(Int(bpm.rounded())) 拍)")
@@ -1093,8 +1117,72 @@ struct EditorBeatDetectPanel: View {
         }
     }
 
-    /// このクリップの範囲にある古いビートマーカーを消して、新しいビートを追加する
-    private func addMarkers(sourceBeats: [Double]) {
+    /// BGM が流れている範囲ぜんぶの拍にマーカーを付ける(曲に付いたマーカー。前に付けた BGM の拍は入れ替える)
+    private func detectWholeBGM() {
+        guard let bgmURL = project.audio.bgmURL else { return }
+        task?.cancel()
+        isRunning = true
+        errorText = nil
+        message = nil
+        let sens = sensitivity
+        let bgmOffset = project.audio.bgmSourceStart
+        let bgmSpan = project.audio.bgmRange(total: TimelineView.timelineDuration(for: project.snapshot()))
+        let length: Double = bgmSpan.end - bgmSpan.start
+        task = Task { @MainActor in
+            do {
+                var times: [Double] = []
+                if length > 0.2 {
+                    // 曲の中の秒(流し始めからの秒)→ 出力タイムラインの秒
+                    let fromSong = try await BeatDetector.detectBGMBeats(url: bgmURL, covering: max(1, length),
+                                                                         sourceStart: bgmOffset, sensitivity: sens)
+                    times = fromSong.map { $0 + bgmSpan.start }.filter { $0 <= bgmSpan.end + 0.001 }
+                }
+                if Task.isCancelled {
+                    isRunning = false
+                    return
+                }
+                if times.isEmpty {
+                    message = String(localized: "BGM のビートが見つかりませんでした。")
+                    isRunning = false
+                    return
+                }
+                history.record(project)
+                project.markers.removeAll { marker in
+                    guard marker.kind == .beat else { return false }
+                    if marker.fromBGM { return true }
+                    // 前の版で BGM から付けた拍(曲に付いた印が無い)は、同じ位置に新しい拍が来るものだけ消す
+                    return times.contains { abs($0 - marker.time) < 0.02 }
+                }
+                for t in times {
+                    var marker = TimelineMarker(time: t, name: "", kind: .beat)
+                    marker.fromBGM = true
+                    project.markers.append(marker)
+                }
+                project.sortMarkers()
+                // このクリップに重なる拍を「ビートの位置で分割」で使えるようにする
+                beats = []
+                restoreBeatsFromMarkers()
+                let tempo: Double? = BeatDetector.estimateBPM(onsets: times)
+                bpm = tempo
+                var text = String(localized: "BGM 全体で \(times.count) 個のビートにマーカーを付けました。")
+                if let tempo, tempo.isFinite, tempo > 0 {
+                    text += String(localized: "(テンポ: 1分間に約 \(Int(tempo.rounded())) 拍)")
+                }
+                message = text
+            } catch is CancellationError {
+                message = String(localized: "キャンセルしました。")
+            } catch {
+                if !Task.isCancelled {
+                    errorText = String(localized: "ビートを見つけられませんでした。もう一度お試しください(\(error.localizedDescription))")
+                }
+            }
+            isRunning = false
+        }
+    }
+
+    /// このクリップの範囲にある古いビートマーカーを消して、新しいビートを追加する。
+    /// fromBGM: BGM の拍から付けた(曲に付いたマーカーにする。映像を詰めても動かさない)
+    private func addMarkers(sourceBeats: [Double], fromBGM: Bool) {
         guard let clip, let range = ClipFXTimeline.range(of: clipID, in: project) else { return }
         history.record(project)
         project.markers.removeAll {
@@ -1104,7 +1192,9 @@ struct EditorBeatDetectPanel: View {
             // 逆再生のクリップでは、元の動画の秒を鏡に映した位置で鳴る
             let t = range.lowerBound + ClipFXTimeline.outputOffset(shownSourceTime: beat, clip: clip)
             if t <= range.upperBound + 0.01 {
-                project.markers.append(TimelineMarker(time: t, name: "", kind: .beat))
+                var marker = TimelineMarker(time: t, name: "", kind: .beat)
+                marker.fromBGM = fromBGM
+                project.markers.append(marker)
             }
         }
         project.sortMarkers()

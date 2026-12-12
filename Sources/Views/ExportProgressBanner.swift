@@ -63,9 +63,16 @@ struct ExportProgressBanner: View {
                         .foregroundStyle(Color.accentColor)
                     VStack(alignment: .leading, spacing: 4) {
                         HStack(spacing: 6) {
-                            Text("書き出し中 \(Int((progress * 100).rounded()))%")
-                                .font(.caption.weight(.semibold).monospacedDigit())
-                            if let remaining {
+                            // 100% のあと写真に保存している間は、止まって見えないようにそう書く(残り時間は出さない)
+                            let savingToPhotos = ExportManager.shared.isSavingToPhotos
+                            if savingToPhotos {
+                                Text("写真に保存しています")
+                                    .font(.caption.weight(.semibold))
+                            } else {
+                                Text("書き出し中 \(Int((progress * 100).rounded()))%")
+                                    .font(.caption.weight(.semibold).monospacedDigit())
+                            }
+                            if let remaining, !savingToPhotos {
                                 Text(remaining)
                                     .font(.caption2.monospacedDigit())
                                     .foregroundStyle(.secondary)

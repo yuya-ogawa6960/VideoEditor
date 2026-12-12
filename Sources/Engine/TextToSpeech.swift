@@ -282,10 +282,14 @@ enum CloudTextToSpeechError: LocalizedError {
     case sessionExpired
     /// Google の声はポイント(サーバー経由)でだけ使える
     case googleNeedsPoints
+    /// 文章が長すぎる(送る前に数える。CloudTextToSpeech.maxCharacters)
+    case tooLong(count: Int, limit: Int)
     case server(Int, String)
 
     var errorDescription: String? {
         switch self {
+        case .tooLong(let count, let limit):
+            return String(localized: "文章が長すぎます(いま \(count) 文字)。クラウドの声で 1 回に読めるのは \(limit) 文字までです。短くするか、分けて読み上げてください。")
         case .notConfigured:
             // ポイントで使う設定ならサインイン、そうでなければ API キーを案内する
             return CloudAIGateway.prefersPoints
@@ -307,11 +311,24 @@ enum CloudTextToSpeechError: LocalizedError {
 
 /// OpenAI の読み上げを、ポイント(自前サーバー経由)か自分のキーで呼び、mp3 を Media フォルダに保存する
 enum CloudTextToSpeech {
+    /// 1 回に読める文字数の上限(サーバーの MAX_SPEECH_CHARS と同じ。server/src/index.js)。アプリではここだけに置く
+    static let maxCharacters = 4000
+
+    /// 上限を超えていればそのエラー、超えていなければ nil。前後の空白は数えない。
+    /// サーバー(JavaScript の length)と同じ数え方にするため UTF-16 の数で数える(絵文字などは 2 文字と数える)
+    static func lengthError(for text: String) -> CloudTextToSpeechError? {
+        let count = text.trimmingCharacters(in: .whitespacesAndNewlines).utf16.count
+        guard count > maxCharacters else { return nil }
+        return CloudTextToSpeechError.tooLong(count: count, limit: maxCharacters)
+    }
+
     /// language は文章の言語("ja" / "en" など)。ポイントのサーバーが「AIボイス」を別の会社の声で読むときに、その言語の声を選ぶのに使う
     static func render(text: String, voice: CloudVoice, speed: Double, instructions: String?,
                        language: String? = nil) async throws -> URL {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { throw TextToSpeechError.emptyText }
+        // 長すぎる文章は送らない(サーバーは日本語だけの文で断るので、送る前に端末の言語で知らせる)
+        if let tooLong = lengthError(for: trimmed) { throw tooLong }
         // どちらに送ったか(エラーの見せ方を決める。送っている間に設定が変わっても、送った宛先で判断する)
         let viaServer = CloudAIGateway.usesPoints
         // Google の声は自分の OpenAI キーでは作れない(サーバーが Google に頼む)

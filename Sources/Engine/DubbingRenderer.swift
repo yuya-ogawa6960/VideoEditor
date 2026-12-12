@@ -9,7 +9,7 @@ import Translation
 //      - 「AIで自然に訳す」: SubtitlePolisher.translate(userInitiated)(Apple Intelligence / ポイント / API キー)
 //      - それ以外: Apple の翻訳(端末内・無料。DubbingAppleTranslator を画面に付けて使う)
 //   2. 1 件ずつ TextToSpeech.render で声にする。次のキャプションまでに収まるよう、文字数から話す速さを
-//      少しだけ上げる(最大 1.35 倍)。端末の声は無料なので、はみ出したら 1 回だけ速めに作り直す
+//      少しだけ上げる(最大 1.35 倍)。はみ出したら 1 回だけ速めに作り直す(クラウドの声も。その分のポイントは使う)
 //   3. NarrationClip としてキャプションの開始時刻に置く(次のキャプションにかかる分は切る)
 //   4. 元の音声(クリップの音)をそのまま / 小さく / 消す、キャプションの表示を訳文にする
 // 作った音声ファイルは「<UUID>_vmdub.<拡張子>」にして、やり直したときに前の吹き替えを見分けて置き換える。
@@ -164,7 +164,7 @@ enum DubbingRenderer {
         return Float(0.5 * factor)
     }
 
-    /// 1 件を声にする。端末の声ではみ出したら、1 回だけ速めに作り直す。
+    /// 1 件を声にする。次の字幕までに収まらなければ、1 回だけ速めに作り直す(クラウドの声はその分のポイントも使う)。
     /// 返す URL は「<UUID>_vmdub.<拡張子>」に名前を変えたもの
     static func speak(_ line: DubbingLine, text: String, choice: TTSVoiceChoice,
                       language: TranscriptionLanguage) async throws -> (url: URL, duration: Double) {
@@ -178,14 +178,23 @@ enum DubbingRenderer {
                                                       cloudLanguage: language.languageCode)
         var duration = await audioDuration(of: url)
         // 作り直すときの上限は、最初に使える上限(0.5 × 1.35)と同じにする(前は 0.62 で、それ以上なら作り直さなかった)
-        if !choice.isCloud, !line.isLast, duration > line.slot + 0.25, rate < 0.675 {
+        // クラウドの声でも 1 回だけ速めに作り直す(前は端末の声だけで、クラウドの声ははみ出した分をそのまま切っていた)
+        if !line.isLast, duration > line.slot + 0.25, rate < 0.675 {
             try Task.checkCancellation()
             rate = min(0.675, rate * Float(duration / max(line.slot, 0.4)))
-            let retry = try await TextToSpeech.render(choice: choice, text: text, rate: rate, pitch: 1, instructions: nil,
-                                                      cloudLanguage: language.languageCode)
-            try? FileManager.default.removeItem(at: url)
-            url = retry
-            duration = await audioDuration(of: url)
+            do {
+                let retry = try await TextToSpeech.render(choice: choice, text: text, rate: rate, pitch: 1, instructions: nil,
+                                                          cloudLanguage: language.languageCode)
+                try? FileManager.default.removeItem(at: url)
+                url = retry
+                duration = await audioDuration(of: url)
+            } catch {
+                // クラウドの声は、作り直しに失敗しても最初の声を使う(もうポイントを使っているため)。キャンセルと端末の声はそのまま投げる
+                if !choice.isCloud || error is CancellationError || Task.isCancelled {
+                    try? FileManager.default.removeItem(at: url)
+                    throw error
+                }
+            }
         }
         let marked = markAsDub(url)
         if choice.isCloud { TTSResumeCache.store(marked, for: cacheKey) }
@@ -219,13 +228,18 @@ enum DubbingRenderer {
 
     /// 作った声と訳をプロジェクトに入れる(呼ぶ側で履歴を 1 回記録してから呼ぶ)。前の吹き替えは置き換える。
     /// onlyClipID・onlyRange: クリップを選んで作ったときは、その区間の前の吹き替えだけを置き換え、元の音声もその範囲だけ下げる。
+    /// partial: 途中で止まった回。作り直せた行に重なる前の吹き替えだけを置き換え(残りの行の前の吹き替えは残す)、
+    /// 元の音声の音量は変えない(音量はクリップごとで、吹き替えのある所だけを下げられないため。前は全体を下げていた)。
     /// 戻り値は置き換えた前の吹き替えの数
     @discardableResult
     static func apply(clips newClips: [NarrationClip], translations: [UUID: String],
                       originalAudio: DubbingOriginalAudio, showTranslation: Bool,
                       to project: EditorProject,
                       onlyClipID: UUID? = nil,
-                      onlyRange: (start: Double, end: Double)? = nil) -> Int {
+                      onlyRange: (start: Double, end: Double)? = nil,
+                      partial: Bool = false) -> Int {
+        // 途中で止まった回は元の音声をそのままにする
+        let audioMode: DubbingOriginalAudio = partial ? .keep : originalAudio
         /// 区間(クリップだけのとき)に始まりがあるか。全体のときはいつも true
         func startsInRange(_ start: Double) -> Bool {
             guard let onlyRange else { return true }
@@ -244,7 +258,12 @@ enum DubbingRenderer {
         }
         // 前の吹き替えを外して、新しいものを置く
         let before = project.narration.count
-        project.narration.removeAll { isDubbing($0) && startsInRange($0.start) }
+        project.narration.removeAll { old in
+            guard isDubbing(old), startsInRange(old.start) else { return false }
+            // 途中で止まった回は、作り直せた行に重なるものだけを外す
+            guard partial else { return true }
+            return newClips.contains { $0.start < old.end && old.start < $0.end }
+        }
         let replaced = before - project.narration.count
         project.narration.append(contentsOf: newClips)
         project.sortNarration()
@@ -252,7 +271,7 @@ enum DubbingRenderer {
         // 元の音声
         for i in project.clips.indices where project.clips[i].hasAudio
             && (onlyClipID == nil || project.clips[i].id == onlyClipID) {
-            switch originalAudio {
+            switch audioMode {
             case .keep:
                 break
             case .lower:
@@ -265,7 +284,7 @@ enum DubbingRenderer {
         // (前は V1 のクリップだけで、分けた元の声が吹き替えの下でそのまま鳴っていた)
         for i in project.narration.indices where project.narration[i].track != nil
             && overlapsRange(project.narration[i].start, project.narration[i].end) {
-            switch originalAudio {
+            switch audioMode {
             case .keep:
                 break
             case .lower:
@@ -276,7 +295,7 @@ enum DubbingRenderer {
         }
         for i in project.overlays.indices where project.overlays[i].volume > 0
             && overlapsRange(project.overlays[i].start, project.overlays[i].start + project.overlays[i].duration) {
-            switch originalAudio {
+            switch audioMode {
             case .keep:
                 break
             case .lower:

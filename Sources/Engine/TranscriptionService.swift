@@ -433,6 +433,9 @@ final class TranscriptionService {
     private(set) var lastCleanupReport = CaptionCleanup.Report()
     /// 直近の文字起こしで「＋訳」の訳を付けられなかったキャプション(始めるたびに空に戻す)
     private(set) var lastUntranslated: [UntranslatedCaptions] = []
+    /// 直近の文字起こし・取り込みで、AI 仕上げがポイント不足・通信エラーなどのために最後までできなかったときの理由
+    /// (字幕は仕上げ前のまま出すので、完了の表示に 1 行出す。始めるたびに nil に戻す)
+    private(set) var lastPolishFailure: String?
 
     /// Whisper の準備がこれより長くかかったら、Apple 音声認識への切り替えを出す
     private static let switchOfferDelay: UInt64 = 60_000_000_000
@@ -542,6 +545,7 @@ final class TranscriptionService {
         await MainActor.run {
             self.lastCleanupReport = CaptionCleanup.Report()
             self.lastUntranslated = []
+            self.lastPolishFailure = nil
         }
         await updateUI(running: true, progress: 0, status: String(localized: "準備中…"))
 
@@ -613,7 +617,10 @@ final class TranscriptionService {
         cancelRequested = false
         lock.unlock()
 
-        await MainActor.run { self.lastCleanupReport = CaptionCleanup.Report() }
+        await MainActor.run {
+            self.lastCleanupReport = CaptionCleanup.Report()
+            self.lastPolishFailure = nil
+        }
         await updateUI(running: true, progress: 0, status: String(localized: "前回の文字起こし結果を取り込み中…"))
 
         let work = Task<[SubtitleCue], Error> {
@@ -898,9 +905,18 @@ final class TranscriptionService {
         guard polishEngine != .none else { return fixed }
         try checkCancelled()
         await updateUI(progress: 1, status: String(localized: "AIで字幕を仕上げ中(\(SubtitlePolisher.displayName(of: polishEngine)))…"))
-        let polished = await SubtitlePolisher.polish(fixed, language: language, settings: settings,
-                                                     pauseReporter: pauseReporter)
+        let outcome = await SubtitlePolisher.polishReportingFailure(fixed, language: language, settings: settings,
+                                                                    pauseReporter: pauseReporter)
         try checkCancelled()
+        // 仕上げが最後までできなかった(ポイント不足・通信エラーなど)ときは、理由を残す。字幕は仕上げ前のまま出すので、
+        // 字幕の画面が完了の表示に 1 行出す(前は何も出さず、仕上げが効いていないことが分からなかった)。言語ごとに呼ばれるので最初の理由を残す
+        if let failure = outcome.failure {
+            let reason = failure.errorDescription ?? ""
+            await MainActor.run {
+                if self.lastPolishFailure == nil { self.lastPolishFailure = reason }
+            }
+        }
+        let polished = outcome.cues
         let carried = CaptionIssueCheck.carryDoubtfulWords(from: fixed, to: polished)
         return Self.finalize(CaptionTermDictionary.apply(to: carried))
     }

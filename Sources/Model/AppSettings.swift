@@ -261,7 +261,13 @@ enum KeychainStore {
 final class AppSettings {
     static let shared = AppSettings()
 
-    static let defaultWhisperModel = "openai_whisper-large-v3-v20240930_626MB"
+    /// いちばん精度の高いモデル(メモリを多く使う)
+    static let largeWhisperModel = "openai_whisper-large-v3-v20240930_626MB"
+    /// メモリの少ない端末(4GB の iPhone など)。6GB の端末は 5.5GB ほどと報告されるので、5GB で分ける
+    static let isLowMemoryDevice: Bool = ProcessInfo.processInfo.physicalMemory < 5 * 1024 * 1024 * 1024
+    /// まだ選んでいないときのモデル。メモリの少ない端末では large は重すぎる(落ちることがある)ので small にする。
+    /// 自分で選んだモデルは変えない
+    static let defaultWhisperModel: String = isLowMemoryDevice ? "openai_whisper-small" : largeWhisperModel
     /// 以前のモデル名 → いまのモデル名(iPhone では準備に時間がかかりすぎる版から切り替える。
     /// 古いほうのフォルダは WhisperTranscriber.removeObsoleteModels が消す)
     static let replacedWhisperModels: [String: String] = [

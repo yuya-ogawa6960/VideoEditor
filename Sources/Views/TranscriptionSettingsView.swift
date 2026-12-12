@@ -254,7 +254,16 @@ struct TranscriptionSettingsView: View {
                                    isDownloaded: downloadedModels.contains(settings.whisperModel))
 
             // base は日本語の聞き間違いが多い(どのモデルも端末の中で動くので、ポイントは使わない)
-            if settings.whisperModel == WhisperModelOption.lightestID {
+            if AppSettings.isLowMemoryDevice {
+                // メモリの少ない端末: large は重すぎることがあるので、選んでいるときは注意を出す(base から large へもすすめない)
+                if settings.whisperModel == AppSettings.largeWhisperModel {
+                    Label("この端末はメモリが少ないため、large-v3 turbo は途中で止まったりアプリが落ちたりすることがあります。small をおすすめします。",
+                          systemImage: "exclamationmark.triangle")
+                        .font(.footnote)
+                        .foregroundStyle(.orange)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            } else if settings.whisperModel == WhisperModelOption.lightestID {
                 Text("日本語の動画では聞き間違いが多くなります。日本語には large-v3 turbo をおすすめします。どのモデルも端末の中で動くので、ポイントは使いません。")
                     .font(.footnote)
                     .foregroundStyle(.orange)

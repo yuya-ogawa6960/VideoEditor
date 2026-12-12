@@ -140,3 +140,12 @@ CREATE TABLE IF NOT EXISTS charged_requests (
   created_at INTEGER NOT NULL,        -- ポイントを確保した時刻(ミリ秒)
   PRIMARY KEY (user_id, request_id, body_hash)
 );
+
+-- 使い方の統計(POST /v1/events)の送信の回数(index.js の countEventPost)。1 時間ごとに、端末(key = install:<install_id>)と
+-- IP(key = ip:<IP のハッシュ>)で数え、上限を超えた送信は受け付けない。古い行は毎日の cron で消す
+CREATE TABLE IF NOT EXISTS event_rate (
+  key TEXT NOT NULL,
+  hour INTEGER NOT NULL,              -- 1970 年からの時間(ミリ秒 ÷ 3,600,000 の切り捨て)
+  n INTEGER NOT NULL DEFAULT 0,       -- この 1 時間の送信の回数
+  PRIMARY KEY (key, hour)
+);

@@ -67,6 +67,15 @@ enum ClipRejoin {
         keyframes.append(contentsOf: second.keyframes.filter { $0.time > joint + tolerance })
         merged.keyframes = keyframes.sorted { $0.time < $1.time }
 
+        // 手ぶれ補正・リフレームの解析結果は切れ端ごとに自分の範囲だけを持つ(Clip.restrictToSource)ので、
+        // つなぎ目より後ろの分を後ろのクリップから足す(足さないと、つないだ後ろ半分に補正がかからない)
+        var stabilizationSamples = first.stabilization.samples.filter { $0.time <= joint }
+        stabilizationSamples.append(contentsOf: second.stabilization.samples.filter { $0.time > joint })
+        merged.stabilization.samples = stabilizationSamples
+        var reframeSamples = first.reframe.samples.filter { $0.time <= joint }
+        reframeSamples.append(contentsOf: second.reframe.samples.filter { $0.time > joint })
+        merged.reframe.samples = reframeSamples
+
         var multicam = first.multicam
         // つなぎ目より前は前のクリップ、つなぎ目からは後ろのクリップの見え方にする
         // (タイムラインのカメラのトラックで後ろの最初の区間を変える・消すと、後ろの始まりちょうどに切替が入る。

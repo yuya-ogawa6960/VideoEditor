@@ -21,6 +21,9 @@ final class WatermarkPresetStore {
         var corner: String
         var opacity: Double
         var sizeRatio: Double
+        /// 隅から指で動かした分(後から追加したので省略可能。前に保存したロゴには無い)
+        var offsetX: Double?
+        var offsetY: Double?
         var createdAt = Date()
     }
 
@@ -70,6 +73,10 @@ final class WatermarkPresetStore {
         guard !isFull else { return nil }
         var preset = Preset(imageFile: nil, text: settings.text, corner: settings.corner.rawValue,
                             opacity: settings.opacity, sizeRatio: settings.sizeRatio)
+        if settings.offsetX != 0 || settings.offsetY != 0 {
+            preset.offsetX = settings.offsetX
+            preset.offsetY = settings.offsetY
+        }
         if let source = settings.imageURL {
             let ext = source.pathExtension.isEmpty ? "png" : source.pathExtension
             let file = "\(preset.id.uuidString).\(ext)"
@@ -100,6 +107,10 @@ final class WatermarkPresetStore {
         w.corner = WatermarkCorner(rawValue: preset.corner) ?? .bottomRight
         w.opacity = preset.opacity
         w.sizeRatio = preset.sizeRatio
+        if let x = preset.offsetX, let y = preset.offsetY, x.isFinite, y.isFinite {
+            w.offsetX = min(max(x, -1), 1)
+            w.offsetY = min(max(y, -1), 1)
+        }
         if let source = imageURL(of: preset) {
             let destination = MediaStore.uniqueDestination(forFileName: "watermark." + source.pathExtension)
             if (try? FileManager.default.copyItem(at: source, to: destination)) != nil {

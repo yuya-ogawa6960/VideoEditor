@@ -383,7 +383,7 @@ struct CameraRecorderView: View {
             return recorder.isPortraitCapture ? String(localized: "横向きに持つと 16:9 で撮れます") : nil
         case .portrait9x16, .portrait4x5:
             return recorder.isPortraitCapture ? nil : String(localized: "縦向きに持つと 9:16 で撮れます")
-        case .square, .original:
+        case .square, .original, .landscape4x3, .portrait3x4:
             return nil
         }
     }

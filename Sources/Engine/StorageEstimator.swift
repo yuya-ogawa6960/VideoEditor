@@ -93,12 +93,17 @@ enum StorageEstimator {
         snapshot.canvas.fileFormat.rawValue
     }
 
-    static func estimate(for snapshot: ProjectSnapshot) -> StorageEstimate {
+    /// savingToPhotos: 「写真に保存」もするとき。写真アプリにもう 1 本同じ大きさの動画ができるので、その分も数える
+    /// (前は書き出したファイルの分だけを見ていて、写真への保存で容量が足りなくなることがあった)
+    static func estimate(for snapshot: ProjectSnapshot, savingToPhotos: Bool = false) -> StorageEstimate {
         let duration = max(0, snapshot.totalDuration)
         let totalBitrate = Double(videoBitrate(for: snapshot) + audioBitrate(for: snapshot))
         let estimated = totalBitrate * duration / 8.0 * 1.05
         let estimatedBytes = Int64(estimated.rounded(.up))
-        let required = Int64((Double(estimatedBytes) * 1.2).rounded(.up)) + safetyMarginBytes
+        var required = Int64((Double(estimatedBytes) * 1.2).rounded(.up)) + safetyMarginBytes
+        if savingToPhotos {
+            required += estimatedBytes
+        }
         return StorageEstimate(estimatedOutputBytes: estimatedBytes,
                                requiredBytes: required,
                                availableBytes: availableBytes())

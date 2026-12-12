@@ -9,7 +9,8 @@
 //     (Cloudflare・Google への替え先は backends.test.mjs。ここの setup には env.AI も Google のキーも無いので、今までどおり OpenAI に送る)
 //   - はじめてのボーナス: アカウントを削除して作り直しても 2 回目は付かない(同じ日の毎日ボーナスも)
 //   - /v1/me: 期限が近いセッションは新しいトークンを返す・リワード広告の ID・期限切れのプランのポイントを消す
-//   - 使い方の統計: TikTok・カメラのイベントを受け付ける
+//   - 使い方の統計: TikTok・カメラのイベントを受け付ける・送信の回数の上限(端末ごと・IP ごと。1 時間)
+//   - 読み上げ: ポイントを確保してから読みの確認(有料の AI)と声を呼ぶ。足りなければ呼ばない・作れなければ戻す
 //   実行: cd server && node --test test/*.test.mjs
 import { test, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
@@ -785,4 +786,126 @@ test("TikTok への投稿とカメラの「使う」を統計に残す", async (
     }),
   }), env);
   assert.equal((await response.json()).accepted, 3);
+});
+
+/** 使い方の統計を 1 回送る(ログイン不要)。ip は cf-connecting-ip */
+async function postEvents(env, install, ip) {
+  const response = await worker.fetch(new Request("https://videomania.test/v1/events", {
+    method: "POST", headers: { "content-type": "application/json", "cf-connecting-ip": ip },
+    body: JSON.stringify({ install, events: [{ name: "app_open" }] }),
+  }), env);
+  return { status: response.status, body: await response.json() };
+}
+
+const eventRows = (env) => env.DB.raw.prepare("SELECT COUNT(*) AS n FROM events").get().n;
+
+test("使い方の統計: 同じ端末からの送信は 1 時間に 240 回まで(次の 1 時間でまた送れる。ほかの端末は止めない)", async () => {
+  const env = setup();
+  const install = "0123abcd-0000-4000-8000-000000000001";
+  const hour = Math.floor(Date.now() / 3600000);
+  // 上限の 1 回前まで送ったことにする
+  env.DB.raw.prepare("INSERT INTO event_rate (key, hour, n) VALUES (?, ?, ?)").run("install:" + install, hour, 239);
+  const last = await postEvents(env, install, "203.0.113.1");
+  assert.equal(last.status, 200);
+  assert.equal(last.body.accepted, 1);
+  const over = await postEvents(env, install, "203.0.113.1");
+  assert.equal(over.status, 429);
+  assert.equal(over.body.error.code, "rate_limited");
+  assert.equal(eventRows(env), 1);
+
+  // ほかの端末(同じ IP)は送れる
+  assert.equal((await postEvents(env, "0123abcd-0000-4000-8000-000000000002", "203.0.113.1")).status, 200);
+
+  // 次の 1 時間になれば、また送れる
+  const now = Date.now;
+  Date.now = () => now() + 3600000;
+  assert.equal((await postEvents(env, install, "203.0.113.1")).status, 200);
+  assert.equal(eventRows(env), 3);
+});
+
+test("使い方の統計: 同じ IP からの送信は、端末の ID を変えても 1 時間に 2400 回まで(IP そのものは保存しない)", async () => {
+  const env = setup();
+  assert.equal((await postEvents(env, "0123abcd-0000-4000-8000-000000000001", "203.0.113.7")).status, 200);
+  const rows = env.DB.raw.prepare("SELECT key, n FROM event_rate WHERE key LIKE 'ip:%'").all();
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].n, 1);
+  assert.match(rows[0].key, /^ip:[0-9a-f]{32}$/);
+  // 上限まで送ったことにする
+  env.DB.raw.prepare("UPDATE event_rate SET n = 2400 WHERE key = ?").run(rows[0].key);
+  const over = await postEvents(env, "0123abcd-0000-4000-8000-000000000002", "203.0.113.7");
+  assert.equal(over.status, 429);
+  assert.equal(eventRows(env), 1);
+  // ほかの IP は送れる
+  assert.equal((await postEvents(env, "0123abcd-0000-4000-8000-000000000002", "203.0.113.8")).status, 200);
+});
+
+test("使い方の統計: 回数の記録の表がまだ無い DB でも受け付ける(表は自分で足す)", async () => {
+  const env = setup();
+  env.DB.raw.exec("DROP TABLE event_rate");
+  assert.equal((await postEvents(env, "0123abcd-0000-4000-8000-000000000001", "203.0.113.9")).status, 200);
+  assert.equal((await postEvents(env, "0123abcd-0000-4000-8000-000000000001", "203.0.113.9")).status, 200);
+  assert.equal(eventRows(env), 2);
+});
+
+// ---------------------------------------------------------------------
+// 読み上げ: ポイントを確保してから AI を呼ぶ
+// ---------------------------------------------------------------------
+
+/** 読み上げの相手(確認・読みの確認・声)の代わり。呼ばれた先を calls に残す。speechStatus は声を作る先の応答 */
+function mockSpeechOrder(calls, speechStatus = 200) {
+  globalThis.fetch = async (url) => {
+    const target = String(url);
+    if (target.endsWith("/v1/moderations")) {
+      calls.push("moderation");
+      return new Response(JSON.stringify({ results: [{ flagged: false }] }), { status: 200 });
+    }
+    if (target.endsWith("/v1/chat/completions")) {
+      calls.push("readings");
+      return chatOK(JSON.stringify({ words: [{ word: "家系", reading: "いえけい" }] }));
+    }
+    if (target.startsWith("https://texttospeech.googleapis.com/")) {
+      calls.push("google");
+      if (speechStatus !== 200) return new Response(JSON.stringify({ error: { status: "INTERNAL" } }), { status: speechStatus });
+      return new Response(JSON.stringify({ audioContent: Buffer.alloc(300, 1).toString("base64") }), { status: 200 });
+    }
+    assert.match(target, /\/v1\/audio\/speech$/);
+    calls.push("speech");
+    if (speechStatus !== 200) return new Response(JSON.stringify({ error: { message: "overloaded" } }), { status: speechStatus });
+    return new Response(new Uint8Array(200), { status: 200 });
+  };
+}
+
+const speechCarry = (env) => env.DB.raw.prepare("SELECT speech_carry FROM users WHERE id = ?").get("apple:a").speech_carry;
+
+test("読み上げ: ポイントが足りないときは、読みの確認(有料の AI)も声も呼ばない", async () => {
+  for (const provider of [undefined, "google"]) {
+    const env = { ...setup({ points: 0 }), GOOGLE_TTS_API_KEY: "g-test" };
+    const calls = [];
+    mockSpeechOrder(calls);
+    const result = await call(env, "POST", "/v1/audio/speech", { body: { input: "家系ラーメンを食べた", voice: "alloy", provider } });
+    assert.equal(result.status, 402);
+    assert.deepEqual(calls, ["moderation"]);
+    assert.equal(row(env).points, 0);
+  }
+});
+
+test("読み上げ: ポイントを確保してから読みの確認 → 声の順に呼び、声を作れなければポイントも端数も戻す", async () => {
+  for (const [provider, voiceCall] of [[undefined, "speech"], ["google", "google"]]) {
+    const env = { ...setup({ points: 100, subPoints: 30 }), GOOGLE_TTS_API_KEY: "g-test" };
+    const sentence = "家系ラーメンを食べに行きました。"; // 16 文字 = 1pt + 端数 6
+    const calls = [];
+    mockSpeechOrder(calls, 500);
+    const failed = await call(env, "POST", "/v1/audio/speech", { body: { input: sentence, voice: "alloy", provider } });
+    assert.equal(failed.status, 500);
+    assert.deepEqual(calls, ["moderation", "readings", voiceCall]);
+    // プランの分から引いた 1pt はプランの分に戻る。端数は残さない
+    assert.deepEqual({ points: row(env).points, sub: row(env).sub_points, carry: speechCarry(env) }, { points: 100, sub: 30, carry: 0 });
+
+    calls.length = 0;
+    mockSpeechOrder(calls);
+    const made = await call(env, "POST", "/v1/audio/speech", { body: { input: sentence, voice: "alloy", provider } });
+    assert.equal(made.status, 200);
+    assert.deepEqual(calls, ["moderation", "readings", voiceCall]);
+    assert.deepEqual({ points: row(env).points, sub: row(env).sub_points, carry: speechCarry(env) }, { points: 99, sub: 29, carry: 6 });
+  }
 });

@@ -169,6 +169,8 @@ struct ExportView: View {
     @State private var exportedBytes: Int64 = 0
     /// 書き出し中のカードの「キャンセル」の確認
     @State private var confirmCancelExport = false
+    /// 素材の動画が 50 / 60fps のとき、その値(それ以外は nil)。フレームレートが初期値の 30 のままなら、合わせるか勧める
+    @State private var suggestedFrameRate: Int?
 
     // GIF
     @State private var showGIFPanel: Bool = false
@@ -286,7 +288,11 @@ struct ExportView: View {
         let progress = min(max(exporter.progress, 0), 1)
         let remaining = ExportTimeEstimator.shared.remainingText(isRunning: exporter.isRunning, progress: progress)
         // 残り時間と状態は行を分ける(幅まかせの改行で途中から次の行に落ちないように)
-        let detail = [remaining, exporter.statusText].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "\n")
+        // 100% のあと写真に保存している間は、止まって見えないようにカードの題でそう伝える(残り時間・状態の行は出さない)
+        let savingToPhotos = exporter.isSavingToPhotos
+        let detail = savingToPhotos
+            ? ""
+            : [remaining, exporter.statusText].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "\n")
         return ZStack {
             Color.black.opacity(0.55)
                 .ignoresSafeArea()
@@ -294,7 +300,7 @@ struct ExportView: View {
                 // 案内は、ロック中も続ける処理(iOS 26 の継続処理)が本当に動いているかで決める(BackgroundWorkNote)。
                 // 編集に戻りたいときは「閉じて編集に戻る」(書き出しは続き、編集画面の上に進み具合が出る)。
                 // 「キャンセル」は確認してから止める(閉じるつもりで押して長い書き出しを失わないように)
-                AIWorkingCard(title: String(localized: "書き出しています"),
+                AIWorkingCard(title: savingToPhotos ? String(localized: "写真に保存しています") : String(localized: "書き出しています"),
                               fraction: progress,
                               detail: detail.isEmpty ? nil : detail,
                               note: BackgroundWorkNote.export,
@@ -316,6 +322,7 @@ struct ExportView: View {
                 resultSection
                 summarySection
                 presetSection
+                frameRateHintSection
                 advancedToggleSection
                 if showAdvanced {
                     savedPresetSection
@@ -381,6 +388,13 @@ struct ExportView: View {
             }
             .onChange(of: project.snapshot()) {
                 recomputeEstimate()
+            }
+            .onChange(of: saveToPhotos) {
+                // 「写真に保存」の分も空き容量に数えるので、切り替えたら見積もり直す
+                recomputeEstimate()
+            }
+            .task(id: project.clips.map { $0.id }) {
+                await detectSourceFrameRate()
             }
             .onChange(of: exporter.state) { oldValue, newValue in
                 recomputeEstimate()
@@ -538,6 +552,74 @@ struct ExportView: View {
         .accessibilityAddTraits(selected ? [.isSelected] : [])
     }
 
+    // MARK: フレームレートの案内
+
+    /// 素材が 50 / 60fps なのに、フレームレートが初期値の 30 のままのときに出す 1 行。押すと素材に合わせる。
+    /// 勝手には変えない(いまあるプロジェクトの書き出しが変わらないように)。詳細設定で 30 以外を選んだあとは出さない
+    @ViewBuilder
+    private var frameRateHintSection: some View {
+        if let fps = suggestedFrameRate, project.canvas.frameRate == CanvasSettings().frameRate, !project.isEmpty {
+            Section {
+                Button {
+                    EditorHaptics.tap()
+                    project.canvas.frameRate = fps
+                } label: {
+                    HStack(spacing: 10) {
+                        Image(systemName: "speedometer")
+                            .foregroundStyle(Color.accentColor)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("\(fps)fps で書き出す")
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(Color.primary)
+                            Text("素材は \(fps)fps です。いまの設定は \(project.canvas.frameRate)fps です。")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                    }
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(exporter.isRunning)
+            }
+            .listRowBackground(exportRowBackground)
+        }
+    }
+
+    /// 素材の動画のフレームレートを調べる。動画クリップ(先頭から 12 個まで。同じ素材は 1 回)の半分より多くが
+    /// 50fps 以上なら、60(55 以上が多いとき)か 50 を勧める。読めない素材は 30 として数える
+    private func detectSourceFrameRate() async {
+        var seen = Set<URL>()
+        var urls: [URL] = []
+        for clip in project.clips where !clip.isStill {
+            if seen.insert(clip.url).inserted {
+                urls.append(clip.url)
+            }
+            if urls.count >= 12 { break }
+        }
+        guard !urls.isEmpty else {
+            suggestedFrameRate = nil
+            return
+        }
+        var near60 = 0
+        var near50 = 0
+        for url in urls {
+            let rate = await FlowSlowRenderer.sourceFrameRate(of: url)
+            if Task.isCancelled { return }
+            if rate >= 55 {
+                near60 += 1
+            } else if rate >= 49 {
+                near50 += 1
+            }
+        }
+        if (near60 + near50) * 2 > urls.count {
+            suggestedFrameRate = near60 >= near50 ? 60 : 50
+        } else {
+            suggestedFrameRate = nil
+        }
+    }
+
     // MARK: 作品の見本・長さ・大きさ
 
     private var outputSize: CGSize {
@@ -593,7 +675,12 @@ struct ExportView: View {
     }
 
     private func shortfallText(_ estimate: StorageEstimate) -> String {
-        String(localized: "空き容量が足りません。あと ") + StorageEstimator.formatBytes(estimate.shortfallBytes)
+        // 「写真に保存」の分(写真アプリにできるもう 1 本)だけが足りないときは、オフにすれば書き出せることを伝える
+        if saveToPhotos, estimate.availableBytes >= estimate.requiredBytes - estimate.estimatedOutputBytes {
+            return String(localized: "空き容量が足りません(写真に保存する分を含む)。あと ") + StorageEstimator.formatBytes(estimate.shortfallBytes)
+                + String(localized: " 空けるか、「写真に保存」をオフにしてください")
+        }
+        return String(localized: "空き容量が足りません。あと ") + StorageEstimator.formatBytes(estimate.shortfallBytes)
             + String(localized: " 空けるか「軽量」を選んでください")
     }
 
@@ -981,8 +1068,15 @@ struct ExportView: View {
         let progress = min(max(exporter.progress, 0), 1)
         return HStack(spacing: 10) {
             ProgressView(value: progress)
-            Text(verbatim: "\(Int((progress * 100).rounded()))%")
-                .font(.subheadline.monospacedDigit())
+            if exporter.isSavingToPhotos {
+                // 100% のあと写真に保存している間
+                Text("写真に保存しています")
+                    .font(.subheadline)
+                    .lineLimit(1)
+            } else {
+                Text(verbatim: "\(Int((progress * 100).rounded()))%")
+                    .font(.subheadline.monospacedDigit())
+            }
         }
         .padding(.vertical, 4)
     }
@@ -1052,11 +1146,18 @@ struct ExportView: View {
             VStack(alignment: .leading, spacing: 6) {
                 Label("書き出せませんでした", systemImage: "exclamationmark.triangle.fill")
                     .foregroundStyle(Color.red)
-                Text(failureAction(for: exporter.failureKind))
-                    .font(.subheadline)
-                Text(String(localized: "詳細: ") + message)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                if exporter.failureKind == .unreadableMedia {
+                    // 読めない素材: 文に素材の名前と直し方が入っているので、それだけを出す
+                    // (前は上に「もう一度「書き出す」を押してください」が出て、押し直しても同じ所で止まっていた)
+                    Text(message)
+                        .font(.subheadline)
+                } else {
+                    Text(failureAction(for: exporter.failureKind))
+                        .font(.subheadline)
+                    Text(String(localized: "詳細: ") + message)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
                 // 空き容量が足りなかったときは、書き出し済みの動画の整理を勧める
                 if exporter.failureKind == .disk, exportedBytes > 0 {
                     cleanUpExportsButton
@@ -1119,7 +1220,8 @@ struct ExportView: View {
             return String(localized: "不要な写真・動画・アプリを削除して空きを増やすか、画質を下げてから、もう一度「書き出す」を押してください。")
         case .noClips:
             return String(localized: "編集画面で動画を追加してから書き出してください。")
-        case .hdr, .other:
+        // .unreadableMedia は、結果の画面が理由の文だけを出すのでここは使わない(resultView)
+        case .hdr, .other, .unreadableMedia:
             return String(localized: "もう一度「書き出す」を押してください。続くときは、解像度や画質を下げるか、アプリを開き直してからお試しください。")
         }
     }
@@ -1127,7 +1229,8 @@ struct ExportView: View {
     // MARK: 処理
 
     private func recomputeEstimate() {
-        estimate = StorageEstimator.estimate(for: project.snapshot())
+        // 「写真に保存」がオンなら、写真アプリにできるもう 1 本の分も必要な空きに数える(足りなければ始める前に知らせる)
+        estimate = StorageEstimator.estimate(for: project.snapshot(), savingToPhotos: saveToPhotos)
         exportedBytes = ExportFileStore.totalSize(of: ExportFileStore.listFiles())
     }
 
@@ -1677,6 +1780,11 @@ struct ExportView: View {
                 }
             } catch is CancellationError {
                 // キャンセル時は何もしない
+            } catch GIFExporterError.unreadableMedia(let message) {
+                // 読めない素材がある: 範囲や横幅を変えても直らないので、素材の名前と直し方の文だけを出す
+                if !Task.isCancelled {
+                    gifError = message
+                }
             } catch {
                 if !Task.isCancelled {
                     gifError = String(localized: "範囲を短くするか横幅を小さくして、もう一度「GIFを作る」を押してください。(詳細: ") + error.localizedDescription + ")"

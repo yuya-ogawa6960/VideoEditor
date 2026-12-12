@@ -243,6 +243,10 @@ struct TimelineMarker: Identifiable, Equatable {
     var time: Double
     var name: String = ""
     var kind: MarkerKind = .note
+    /// BGM の拍から付けたビートのマーカー。映像を詰めたり差し込んだりしても曲に付いたまま動かさない
+    /// (BGM を流し始める位置が動いたときだけ一緒に動く。TimelineRipple.moveBGMBeatMarkers)。
+    /// false はクリップの音から付けたもの・ほかのマーカー(映像に付いて動く)
+    var fromBGM: Bool = false
 }
 
 // MARK: - キーフレーム(オーバーレイ・テキスト用)
@@ -600,6 +604,10 @@ struct WatermarkSettings: Equatable {
     var opacity: Double = 0.6
     /// 画面幅に対する大きさ比率
     var sizeRatio: Double = 0.18
+    /// 選んだ隅から指で動かした分。映像の幅・高さに対する割合で、右・下が正(WatermarkRenderer.placedMark。
+    /// 隅を選び直すと 0 に戻す)
+    var offsetX: Double = 0
+    var offsetY: Double = 0
     var isActive: Bool { enabled && (imageURL != nil || !text.trimmingCharacters(in: .whitespaces).isEmpty) }
 }
 

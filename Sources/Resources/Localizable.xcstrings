@@ -108251,6 +108251,1986 @@
           }
         }
       }
+    },
+    "再生位置を動かしてから押すと、選んだキーフレームがその位置へ移ります": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Move the playhead, then tap to move the selected keyframe there."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mueve el cabezal y pulsa para llevar ahí el fotograma clave seleccionado."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mova o cursor e toque para levar o quadro-chave selecionado até lá."
+          }
+        }
+      }
+    },
+    "再生位置がこのクリップの外にあります。クリップの中へ動かしてください": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The playhead is outside this clip. Move it inside the clip."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El cabezal está fuera de este clip. Muévelo dentro del clip."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O cursor está fora deste clipe. Mova-o para dentro do clipe."
+          }
+        }
+      }
+    },
+    "再生位置がこの部品の表示範囲の外にあります。範囲の中へ動かしてください": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The playhead is outside this item's range. Move it inside the range."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El cabezal está fuera del intervalo de este elemento. Muévelo dentro del intervalo."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O cursor está fora do intervalo deste item. Mova-o para dentro do intervalo."
+          }
+        }
+      }
+    },
+    "この字幕の後ろに、複製を置く場所がありません": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "There is no room after this caption for a copy."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No hay espacio después de este subtítulo para una copia."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não há espaço depois desta legenda para uma cópia."
+          }
+        }
+      }
+    },
+    "再生位置を、分割するものの上に合わせてください": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Move the playhead onto the item you want to split."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Coloca el cabezal sobre el elemento que quieres dividir."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Coloque o cursor sobre o item que você quer dividir."
+          }
+        }
+      }
+    },
+    "この字幕は、これ以上分けられません": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This caption can't be split any further."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este subtítulo no se puede dividir más."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta legenda não pode ser mais dividida."
+          }
+        }
+      }
+    },
+    "名前と肩書きは左下、場所と日付は左上に出ます。プレビューでドラッグすると、好きな場所に置けます。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Name and title appear at the bottom left, place and date at the top left. Drag on the preview to put them anywhere."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El nombre y el cargo aparecen abajo a la izquierda; el lugar y la fecha, arriba a la izquierda. Arrastra en la vista previa para ponerlos donde quieras."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nome e cargo aparecem embaixo à esquerda; local e data, em cima à esquerda. Arraste na prévia para colocá-los onde quiser."
+          }
+        }
+      }
+    },
+    "この音量とミュートをすべてのクリップに使いますか?": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use this volume and mute setting for all clips?"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "¿Usar este volumen y silencio en todos los clips?"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usar este volume e mudo em todos os clipes?"
+          }
+        }
+      }
+    },
+    "プレビューでダブルタップすると、枠の中で映す範囲(切り抜き)をドラッグと2本指で変えられます。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Double-tap on the preview to change the area shown inside the frame (crop) by dragging and pinching."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Toca dos veces en la vista previa para cambiar la zona que se muestra dentro del marco (recorte) arrastrando y pellizcando."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Toque duas vezes na prévia para mudar a área mostrada dentro do quadro (corte) arrastando e fazendo pinça."
+          }
+        }
+      }
+    },
+    "AI仕上げは最後までできませんでした。%@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI cleanup could not be completed. %@"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo completar el acabado con IA. %@"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível concluir o acabamento com IA. %@"
+          }
+        }
+      }
+    },
+    "%lld 件中 %lld 件だけ翻訳しました": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Only %2$lld of %1$lld captions were translated"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Solo se tradujeron %2$lld de %1$lld subtítulos"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apenas %2$lld de %1$lld legendas foram traduzidas"
+          }
+        }
+      }
+    },
+    "残りは翻訳できませんでした。もう一度お試しください。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The rest could not be translated. Please try again."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo traducir el resto. Inténtalo de nuevo."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível traduzir o restante. Tente novamente."
+          }
+        }
+      }
+    },
+    "プレビューでロゴをドラッグすると、好きな場所に置けます。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Drag the logo on the preview to put it anywhere."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Arrastra el logo en la vista previa para ponerlo donde quieras."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Arraste o logo na prévia para colocá-lo onde quiser."
+          }
+        }
+      }
+    },
+    "読み上げを入れてあるときは、声の時刻と長さに合わせます。無いときは、行の時刻から重ならないように順に並べます。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "When narration has been inserted, captions follow the voice's timing and length. Otherwise they are laid out in order from each line's time without overlapping."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Si ya insertaste la narración, los subtítulos siguen el tiempo y la duración de la voz. Si no, se colocan en orden desde el tiempo de cada línea, sin solaparse."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se a narração já foi inserida, as legendas seguem o tempo e a duração da voz. Caso contrário, são colocadas em ordem a partir do tempo de cada linha, sem sobreposição."
+          }
+        }
+      }
+    },
+    "先に入れた字幕の時刻も、声に合わせました。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The captions inserted earlier were also retimed to the voice."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Los subtítulos insertados antes también se ajustaron a la voz."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "As legendas inseridas antes também foram ajustadas à voz."
+          }
+        }
+      }
+    },
+    "読み上げの時刻と長さに合わせました。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Matched to the narration's timing and length."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ajustados al tiempo y la duración de la narración."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ajustadas ao tempo e à duração da narração."
+          }
+        }
+      }
+    },
+    "次の文はこの続きに入ります。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The next line will continue from here."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La siguiente frase continuará desde aquí."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A próxima frase continuará daqui."
+          }
+        }
+      }
+    },
+    "いまの録音を聞く": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Listen to this take"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Escuchar esta grabación"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ouvir esta gravação"
+          }
+        }
+      }
+    },
+    "作り直した行の前の吹き替えだけ置き換えました。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Only the earlier dubbing for the redone lines was replaced."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Solo se reemplazó el doblaje anterior de las líneas rehechas."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apenas a dublagem anterior das linhas refeitas foi substituída."
+          }
+        }
+      }
+    },
+    "短くした行: %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shortened lines: %@"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Líneas acortadas: %@"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Linhas encurtadas: %@"
+          }
+        }
+      }
+    },
+    "訳が無いため読み上げなかった行(%lld 件): %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lines not spoken because they have no translation (%lld): %@"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Líneas no leídas por no tener traducción (%lld): %@"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Linhas não lidas por falta de tradução (%lld): %@"
+          }
+        }
+      }
+    },
+    "途中で止まったため、オリジナル音声の音量は変えていません。最後まで作ると変わります。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The run stopped midway, so the original audio volume was not changed. It will change once the dubbing is completed."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se detuvo a mitad, así que no se cambió el volumen del audio original. Cambiará cuando el doblaje se complete."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Parou no meio, então o volume do áudio original não foi alterado. Ele mudará quando a dublagem for concluída."
+          }
+        }
+      }
+    },
+    "%lld 番目「%@」": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "#%lld “%@”"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "n.º %lld «%@»"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "nº %lld “%@”"
+          }
+        }
+      }
+    },
+    " ほか %lld 件": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": " and %lld more"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": " y %lld más"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": " e mais %lld"
+          }
+        }
+      }
+    },
+    "次の字幕までに収まらない行は速めに作り直すため、目安より少し増えることがあります。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lines that do not fit before the next caption are remade faster, so the cost may be slightly higher than the estimate."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Las líneas que no caben antes del siguiente subtítulo se rehacen más rápido, por lo que el costo puede superar un poco lo estimado."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "As linhas que não cabem antes da próxima legenda são refeitas mais rápido, então o custo pode ficar um pouco acima da estimativa."
+          }
+        }
+      }
+    },
+    "%lld 本のクリップを人物に合わせました。人物が見つからなかった %lld 本はそのままです": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fitted %lld clips to the person. %lld clips with no person found were left as they are"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se ajustaron %lld clips a la persona. %lld clips sin ninguna persona se dejaron como estaban"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld clipes foram ajustados à pessoa. %lld clipes sem nenhuma pessoa ficaram como estavam"
+          }
+        }
+      }
+    },
+    "顔に %lld 個のモザイクをかけました。共有する前に、再生して顔が隠れているか確かめてください": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Added %lld mosaics to faces. Before sharing, play it back and check that the faces are hidden"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se añadieron %lld mosaicos a las caras. Antes de compartir, reproduce el video y comprueba que las caras estén ocultas"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld mosaicos foram adicionados aos rostos. Antes de compartilhar, reproduza e confira se os rostos estão ocultos"
+          }
+        }
+      }
+    },
+    "顔に %lld 個のモザイクをかけました。%@ から顔を見失ったため、モザイクを大きくして残しています。共有する前に、再生して確かめてください": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Added %lld mosaics to faces. A face was lost from %@, so the mosaic was enlarged and kept there. Before sharing, play it back and check"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se añadieron %lld mosaicos a las caras. Se perdió una cara desde %@, así que el mosaico se amplió y se dejó ahí. Antes de compartir, reproduce el video y compruébalo"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld mosaicos foram adicionados aos rostos. Um rosto foi perdido a partir de %@, então o mosaico foi ampliado e mantido ali. Antes de compartilhar, reproduza e confira"
+          }
+        }
+      }
+    },
+    "人数が多いため、モザイクのない顔があります": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "There are too many people, so some faces have no mosaic"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hay demasiadas personas, así que algunas caras no tienen mosaico"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Há pessoas demais, então alguns rostos ficaram sem mosaico"
+          }
+        }
+      }
+    },
+    "見つかった顔には、もうモザイクがかかっています": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The faces found already have a mosaic"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Las caras encontradas ya tienen mosaico"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Os rostos encontrados já têm mosaico"
+          }
+        }
+      }
+    },
+    "このクリップに顔が見つかりませんでした": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No faces were found in this clip"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se encontraron caras en este clip"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nenhum rosto foi encontrado neste clipe"
+          }
+        }
+      }
+    },
+    "大きさも合わせる": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Match size too"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ajustar también el tamaño"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ajustar o tamanho também"
+          }
+        }
+      }
+    },
+    "購入を復元": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restore Purchases"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restaurar compras"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restaurar compras"
+          }
+        }
+      }
+    },
+    "購入の復元": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restore Purchases"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restaurar compras"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restaurar compras"
+          }
+        }
+      }
+    },
+    "復元できる購入が見つかりませんでした。購入したときと同じ Apple アカウントを使っているか確かめてください。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No purchase to restore was found. Check that you are using the same Apple Account you bought with."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se encontró ninguna compra para restaurar. Comprueba que usas la misma cuenta de Apple con la que compraste."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nenhuma compra para restaurar foi encontrada. Verifique se você está usando a mesma Conta Apple da compra."
+          }
+        }
+      }
+    },
+    "%@ を復元しました。有料の機能をすぐに使えます。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ restored. Paid features are ready to use now."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se restauró %@. Ya puedes usar las funciones de pago."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ restaurado. Os recursos pagos já podem ser usados."
+          }
+        }
+      }
+    },
+    "毎月のポイントを受け取るには": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "To get your monthly points"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Para recibir tus puntos mensuales"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Para receber seus pontos mensais"
+          }
+        }
+      }
+    },
+    "Apple でサインインすると、今月の %@pt がすぐに付きます。サインインするまで、毎月のポイントは付きません(有料の機能はこのまま使えます)。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sign in with Apple and this month's %@pt are added right away. Monthly points are not added until you sign in (paid features keep working as they are)."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inicia sesión con Apple y los %@pt de este mes se añaden al instante. Los puntos mensuales no se añaden hasta que inicies sesión (las funciones de pago siguen disponibles)."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inicie sessão com a Apple e os %@pt deste mês são adicionados na hora. Os pontos mensais não são adicionados até você iniciar sessão (os recursos pagos continuam funcionando)."
+          }
+        }
+      }
+    },
+    "下の「Apple でサインイン」をすると、今月の %@pt がすぐに付きます。サインインするまで、毎月のポイントは付きません。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use \"Sign in with Apple\" below and this month's %@pt are added right away. Monthly points are not added until you sign in."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usa «Iniciar sesión con Apple» abajo y los %@pt de este mes se añaden al instante. Los puntos mensuales no se añaden hasta que inicies sesión."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use \"Iniciar sessão com a Apple\" abaixo e os %@pt deste mês são adicionados na hora. Os pontos mensais não são adicionados até você iniciar sessão."
+          }
+        }
+      }
+    },
+    "文章が長すぎます(いま %lld 文字)。クラウドの声で 1 回に読めるのは %lld 文字までです。短くするか、分けて読み上げてください。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The text is too long (%lld characters now). Cloud voices can read up to %lld characters at a time. Shorten it or read it in parts."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El texto es demasiado largo (%lld caracteres ahora). Las voces en la nube leen hasta %lld caracteres cada vez. Acórtalo o léelo por partes."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O texto é longo demais (%lld caracteres agora). As vozes na nuvem leem até %lld caracteres por vez. Encurte ou leia em partes."
+          }
+        }
+      }
+    },
+    "%lld 分を超えました。いまのプランで書き出せるのは %lld 分までです": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Over %lld min. Your current plan can export up to %lld min"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Más de %lld min. Tu plan actual exporta hasta %lld min"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Passou de %lld min. Seu plano atual exporta até %lld min"
+          }
+        }
+      }
+    },
+    "いまのプラン(%@)で書き出せるのは %lld 分までです。短くするか、プランを変えると書き出せます": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your current plan (%@) can export up to %lld min. Shorten the video or change your plan to export"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tu plan actual (%@) exporta hasta %lld min. Acorta el video o cambia de plan para exportar"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seu plano atual (%@) exporta até %lld min. Encurte o vídeo ou mude de plano para exportar"
+          }
+        }
+      }
+    },
+    "再生位置": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Playhead"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cabezal"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cursor"
+          }
+        }
+      }
+    },
+    "1コマ進める": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Forward 1 frame"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Avanzar 1 fotograma"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Avançar 1 quadro"
+          }
+        }
+      }
+    },
+    "1コマ戻す": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Back 1 frame"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Retroceder 1 fotograma"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Voltar 1 quadro"
+          }
+        }
+      }
+    },
+    "縦長・SNS向け": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vertical · for social"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vertical · para redes"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vertical · para redes"
+          }
+        }
+      }
+    },
+    "横長・YouTube向け": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Horizontal · for YouTube"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Horizontal · para YouTube"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Horizontal · para YouTube"
+          }
+        }
+      }
+    },
+    "縦長": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vertical"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vertical"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vertical"
+          }
+        }
+      }
+    },
+    "横長": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Horizontal"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Horizontal"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Horizontal"
+          }
+        }
+      }
+    },
+    "プロジェクトを開いています…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Opening project…"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abriendo el proyecto…"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abrindo o projeto…"
+          }
+        }
+      }
+    },
+    "この端末はメモリが少ないため、large-v3 turbo は途中で止まったりアプリが落ちたりすることがあります。small をおすすめします。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This device has little memory, so large-v3 turbo may stop partway or crash the app. We recommend small."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este dispositivo tiene poca memoria, por lo que large-v3 turbo puede detenerse a medias o cerrar la app. Recomendamos small."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este aparelho tem pouca memória, então o large-v3 turbo pode parar no meio ou fechar o app. Recomendamos o small."
+          }
+        }
+      }
+    },
+    "写真に保存しています…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saving to Photos…"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Guardando en Fotos…"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Salvando em Fotos…"
+          }
+        }
+      }
+    },
+    "写真に保存しています": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saving to Photos"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Guardando en Fotos"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Salvando em Fotos"
+          }
+        }
+      }
+    },
+    "(アプリから離れている間に止まりました。アプリを開いたまま、もう一度書き出してください)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "(It stopped while you were away from the app. Keep the app open and export again.)"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "(Se detuvo mientras estabas fuera de la app. Mantén la app abierta y exporta de nuevo.)"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "(Parou enquanto você estava fora do app. Mantenha o app aberto e exporte novamente.)"
+          }
+        }
+      }
+    },
+    "空き容量が足りません(写真に保存する分を含む)。あと ": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not enough free space (including the copy saved to Photos). Free up "
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No hay espacio suficiente (incluida la copia que se guarda en Fotos). Libera "
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não há espaço suficiente (incluindo a cópia salva em Fotos). Libere "
+          }
+        }
+      }
+    },
+    " 空けるか、「写真に保存」をオフにしてください": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": " more, or turn off \"Save to Photos\""
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": " más o desactiva «Guardar en Fotos»"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": " ou desative \"Salvar em Fotos\""
+          }
+        }
+      }
+    },
+    "%lldfps で書き出す": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Export at %lldfps"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Exportar a %lldfps"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Exportar a %lldfps"
+          }
+        }
+      }
+    },
+    "素材は %lldfps です。いまの設定は %lldfps です。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your clips are %lldfps. The current setting is %lldfps."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tus clips son de %lldfps. El ajuste actual es %lldfps."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seus clipes são de %lldfps. A configuração atual é %lldfps."
+          }
+        }
+      }
+    },
+    "このプロジェクトは、新しいバージョンのアプリで保存されています。App Store でアプリを最新版にアップデートすると開けます。プロジェクトは消さずにそのまま残しています。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This project was saved with a newer version of the app. Update the app to the latest version on the App Store to open it. The project is kept as it is, not deleted."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este proyecto se guardó con una versión más reciente de la app. Actualiza la app a la última versión en el App Store para abrirlo. El proyecto se conserva tal cual, no se ha borrado."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este projeto foi salvo com uma versão mais recente do app. Atualize o app para a versão mais recente na App Store para abri-lo. O projeto continua como está, não foi apagado."
+          }
+        }
+      }
+    },
+    "映像が見つからないクリップが %lld 本あります(%@)。その部分は同じ長さの黒い画面にしてあるので、後ろのキャプションや音の位置はずれません。クリップを置き換えるか削除すると、書き出せます。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld clip(s) have missing video (%@). Those parts are shown as a black screen of the same length, so the captions and audio after them stay in place. Replace or delete the clips to export."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hay %lld clip(s) cuyo vídeo no se encuentra (%@). Esas partes se muestran como una pantalla negra de la misma duración, así que los subtítulos y el audio posteriores no se mueven. Reemplaza o elimina los clips para exportar."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Há %lld clipe(s) com vídeo não encontrado (%@). Essas partes aparecem como uma tela preta com a mesma duração, então as legendas e o áudio depois delas não saem do lugar. Substitua ou exclua os clipes para exportar."
+          }
+        }
+      }
+    },
+    "端を切っていないクリップは、切り替わりに使う映像が足りない分だけ、端のコマが止まって見えます。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "On clips with untrimmed ends, the edge frame holds for as long as there isn't enough footage for the transition."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "En los clips sin recortar en los bordes, el fotograma del borde se congela durante el tiempo que falte metraje para la transición."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Em clipes sem corte nas pontas, o quadro da ponta fica parado pelo tempo em que faltar imagem para a transição."
+          }
+        }
+      }
+    },
+    "このクリップは短いので、最大 %lldx までです": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This clip is short, so the maximum is %lldx"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este clip es corto, así que el máximo es %lldx"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este clipe é curto, então o máximo é %lldx"
+          }
+        }
+      }
+    },
+    "10x より速いので、このクリップの音は出ません": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Faster than 10x, so this clip's audio won't play"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Más rápido que 10x, así que el audio de este clip no se oirá"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mais rápido que 10x, então o áudio deste clipe não será reproduzido"
+          }
+        }
+      }
+    },
+    "タイムリマップを使っているクリップでは、Jカット・Lカットは使えません": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "J-cut and L-cut aren't available on clips that use time remapping"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El corte J y el corte L no están disponibles en clips con reasignación de tiempo"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corte J e corte L não estão disponíveis em clipes com remapeamento de tempo"
+          }
+        }
+      }
+    },
+    "逆再生のクリップでは、Jカット・Lカットは使えません": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "J-cut and L-cut aren't available on reversed clips"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El corte J y el corte L no están disponibles en clips invertidos"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corte J e corte L não estão disponíveis em clipes invertidos"
+          }
+        }
+      }
+    },
+    "長い動画なので、たくさんのクリップに分かれます。プレビューの準備や書き出しに少し時間がかかることがあります。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This is a long video, so it will be split into many clips. Preparing the preview and exporting may take a little longer."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Es un video largo, así que se dividirá en muchos clips. Preparar la vista previa y exportar puede tardar un poco más."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "É um vídeo longo, então será dividido em muitos clipes. Preparar a prévia e exportar pode demorar um pouco mais."
+          }
+        }
+      }
+    },
+    "見た目": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Style"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Estilo"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Estilo"
+          }
+        }
+      }
+    },
+    "色の帯": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Color bar"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Barra de color"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Barra colorida"
+          }
+        }
+      }
+    },
+    "2 段の帯": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Two-tone bar"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Barra de dos tonos"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Barra de dois tons"
+          }
+        }
+      }
+    },
+    "BGM 全体のビートを調べる": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Find beats in the whole BGM"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Buscar los ritmos de toda la BGM"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Encontrar as batidas de toda a BGM"
+          }
+        }
+      }
+    },
+    "BGM のビートが見つかりませんでした。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No beats were found in the BGM."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se encontraron ritmos en la BGM."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nenhuma batida foi encontrada na BGM."
+          }
+        }
+      }
+    },
+    "BGM 全体で %lld 個のビートにマーカーを付けました。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Added markers to %lld beats across the whole BGM."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se añadieron marcadores a %lld ritmos en toda la BGM."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Foram adicionados marcadores a %lld batidas em toda a BGM."
+          }
+        }
+      }
+    },
+    "4:3 横": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "4:3 Landscape"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "4:3 horizontal"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "4:3 horizontal"
+          }
+        }
+      }
+    },
+    "3:4 縦": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "3:4 Portrait"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "3:4 vertical"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "3:4 vertical"
+          }
+        }
+      }
+    },
+    "横 4:3": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Landscape 4:3"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Horizontal 4:3"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Horizontal 4:3"
+          }
+        }
+      }
+    },
+    "縦 3:4": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Portrait 3:4"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vertical 3:4"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vertical 3:4"
+          }
+        }
+      }
+    },
+    "%lld 枚の写真を %@ にしました": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Set %lld photos to %@"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld fotos ajustadas a %@"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld fotos ajustadas para %@"
+          }
+        }
+      }
+    },
+    "%lld 枚の写真のゆっくりズームをそろえました": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Matched slow zoom on %lld photos"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zoom lento igualado en %lld fotos"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zoom lento igualado em %lld fotos"
+          }
+        }
+      }
+    },
+    "長さを全部の写真に適用": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apply duration to all photos"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aplicar duración a todas las fotos"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aplicar duração a todas as fotos"
+          }
+        }
+      }
+    },
+    "ズームを全部の写真に適用": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apply zoom to all photos"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aplicar zoom a todas las fotos"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aplicar zoom a todas as fotos"
+          }
+        }
+      }
+    },
+    "「全部の写真に適用」は、カラーの画面・フレーム保持にもかかります": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "\"Apply to all photos\" also affects color screens and freeze frames"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "\"Aplicar a todas las fotos\" también afecta a pantallas de color y congelados de imagen"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "\"Aplicar a todas as fotos\" também afeta telas de cor e congelamentos de quadro"
+          }
+        }
+      }
+    },
+    "クリップの端に近すぎます。端から0.1秒以上離してください": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Too close to the clip edge. Stay at least 0.1 s from the edge"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Demasiado cerca del borde del clip. Aléjate al menos 0,1 s del borde"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Muito perto da borda do clipe. Fique a pelo menos 0,1 s da borda"
+          }
+        }
+      }
+    },
+    "写真を %lld 枚追加しました": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Added %lld photos"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se añadieron %lld fotos"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld fotos adicionadas"
+          }
+        }
+      }
+    },
+    "スライドショーにする": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Make a slideshow"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Crear presentación"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Criar apresentação"
+          }
+        }
+      }
+    },
+    "スライドショーにすると、1 枚あたりの秒数・ゆっくりズーム・BGM をまとめて決められます。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "As a slideshow, you can set seconds per photo, slow zoom and music all at once."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Como presentación, puedes ajustar los segundos por foto, el zoom lento y la música de una vez."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Como apresentação, você pode definir os segundos por foto, o zoom lento e a música de uma vez."
+          }
+        }
+      }
+    },
+    "全体 約 %@。1 秒より短いときは、ゆっくりズームとトランジションは入りません(コマ撮り向け)。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "About %@ in total. Under 1 s, no slow zoom or transitions are added (for stop motion)."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unos %@ en total. Con menos de 1 s no se añaden zoom lento ni transiciones (para stop motion)."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cerca de %@ no total. Com menos de 1 s, não são adicionados zoom lento nem transições (para stop motion)."
+          }
+        }
+      }
+    },
+    "選んだ写真のうち %lld 枚は読み込めなかったので、入っていません。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld of the selected photos couldn't be loaded and were left out."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld de las fotos seleccionadas no se pudieron cargar y no se incluyeron."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld das fotos selecionadas não puderam ser carregadas e ficaram de fora."
+          }
+        }
+      }
+    },
+    "スライドショーを作りました。読み込めなかった写真 %lld 枚は入っていません": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Slideshow created. %lld photos that couldn't be loaded were left out"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Presentación creada. Se omitieron %lld fotos que no se pudieron cargar"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apresentação criada. %lld fotos que não puderam ser carregadas ficaram de fora"
+          }
+        }
+      }
+    },
+    "動画と写真を一緒に選ぶ": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose videos and photos together"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Elegir videos y fotos juntos"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Escolher vídeos e fotos juntos"
+          }
+        }
+      }
+    },
+    "「%@」は %@ 形式のため、このままでは使えません。MP4 か MOV に変換してから選んでください。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "\"%@\" is in %@ format and can't be used as is. Convert it to MP4 or MOV, then choose it again."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "\"%@\" está en formato %@ y no se puede usar así. Conviértelo a MP4 o MOV y vuelve a elegirlo."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "\"%@\" está no formato %@ e não pode ser usado assim. Converta para MP4 ou MOV e escolha de novo."
+          }
+        }
+      }
     }
   },
   "version": "1.0"

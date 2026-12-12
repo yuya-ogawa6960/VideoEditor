@@ -16,7 +16,7 @@ import Photos
 // 旧バージョンの単一ファイル Documents/Projects/current.json は、一覧が空のときに
 // ProjectLibrary が 1 回だけ取り込んで削除する(importLegacyProject)。
 //
-// 保存形式(project.json)は version 3(ProjectFile.supportedVersion。これより新しい番号のファイルは、古いアプリが
+// 保存形式(project.json)は version 4(ProjectFile.supportedVersion。これより新しい番号のファイルは、古いアプリが
 // 知らない項目を消してしまわないよう開かない。項目を増やして古いアプリで消えると困るときは番号を上げる)。
 // version 2 まで: 第3弾で増えた項目(トランジション、アニメーション、
 // 切り抜き、速度カーブ、逆再生、静止画、HSL/LUT、字幕テンプレート、単語タイミング、
@@ -189,8 +189,9 @@ enum ProjectStore {
         var file = ProjectFile(snapshot: snapshot)
         // 写真ライブラリから読み出せない・素材ファイルが見つからないために編集画面に出していない項目も、元の位置に戻して保存する
         heldUnresolvedItems(projectID: projectID)?.restore(into: &file)
+        file.refreshVersion()
         do {
-            let data = try JSONEncoder().encode(file)
+            let data = try encodeProjectFile(file)
             ensureProjectDirectory(projectID: projectID)
             try data.write(to: projectFileURL(projectID: projectID), options: .atomic)
             noteSaveResult(true, projectID: projectID)
@@ -199,6 +200,28 @@ enum ProjectStore {
             print("ProjectStore: save failed (\(projectID)): \(error)")
             noteSaveResult(false, projectID: projectID)
             return false
+        }
+    }
+
+    /// JSON に書けない数値(NaN・無限大)の代わりにいったん書く目印(encodeProjectFile があとで 0 に置き換える)
+    private static let nonFiniteNumberToken = "VideoManiaNonFiniteNumber"
+
+    /// project.json 形式のデータにする。
+    /// 数値に NaN・無限大が 1 つでも混ざると JSONEncoder は失敗し、そのプロジェクトは二度と保存できなくなっていた。
+    /// そのときは書けない数値だけを 0 にして保存する(ファイルにはふつうの数値しか残らないので、前の版のアプリでも読める)
+    private static func encodeProjectFile(_ file: ProjectFile) throws -> Data {
+        do {
+            return try JSONEncoder().encode(file)
+        } catch {
+            let encoder = JSONEncoder()
+            encoder.nonConformingFloatEncodingStrategy = .convertToString(positiveInfinity: nonFiniteNumberToken,
+                                                                          negativeInfinity: nonFiniteNumberToken,
+                                                                          nan: nonFiniteNumberToken)
+            let data = try encoder.encode(file)
+            print("ProjectStore: replaced non-finite numbers with 0 while saving")
+            let text = String(decoding: data, as: UTF8.self)
+            let replaced = text.replacingOccurrences(of: "\"" + nonFiniteNumberToken + "\"", with: "0")
+            return Data(replaced.utf8)
         }
     }
 
@@ -253,6 +276,8 @@ enum ProjectStore {
     /// (許可がない・iCloud から取れない)クリップ・オーバーレイは編集画面に出さないが、保存ファイルからは消さない
     /// (覚えておいて保存のたびに元の位置に戻す。読めるようになれば次に開いたときに戻る)。
     /// 前は素材ファイルが見つからない項目を外したまま保存していたので、プロジェクトから消えてしまっていた。
+    /// メインのクリップだけは外さず、同じ長さの「映像なし」のクリップとして編集画面に出す(後ろの部品の位置がずれないように。
+    /// isMissingMedia で見分ける。missingMediaItems にはその ID も入る)。
     /// 読めた project.json は控え(project.json.bak)にしておき、あとで読めなくなったときに戻せるようにする
     static func open(projectID: UUID) -> LoadResult {
         flush(projectID: projectID)
@@ -260,6 +285,7 @@ enum ProjectStore {
         guard FileManager.default.fileExists(atPath: url.path) else {
             setHeldUnresolvedItems(nil, projectID: projectID)
             setUnreadable(false, projectID: projectID)
+            setFromNewerApp(false, projectID: projectID)
             return .notFound
         }
         // 新しいバージョンのアプリが保存したファイル(version がこのアプリの知っている番号より大きい)も「読めない」扱いにする。
@@ -271,9 +297,17 @@ enum ProjectStore {
             print("ProjectStore: project file is unreadable (\(projectID))")
             setHeldUnresolvedItems(nil, projectID: projectID)
             setUnreadable(true, projectID: projectID)
+            // 新しいバージョンのアプリで保存したファイルは壊れていない。控え(古い内容)で上書きすると新しい編集が消えるので、
+            // 「前回の状態に戻す」は出さず、アプリの更新を案内する(isFromNewerApp)
+            let fromNewerApp = (try? Data(contentsOf: url)).map { projectFileIsFromNewerApp($0) } ?? false
+            setFromNewerApp(fromNewerApp, projectID: projectID)
+            if fromNewerApp {
+                return .unreadable(backupAvailable: false)
+            }
             return .unreadable(backupAvailable: readableBackupData(projectID: projectID) != nil)
         }
         setUnreadable(false, projectID: projectID)
+        setFromNewerApp(false, projectID: projectID)
         queue.async { writeBackup(data, projectID: projectID) }
         let restored = file.makeSnapshotHoldingUnresolved()
         setHeldUnresolvedItems(restored.unresolved, projectID: projectID)
@@ -304,7 +338,9 @@ enum ProjectStore {
 
     /// スナップショットを project.json 形式のデータにする(パッケージ書き出しなど)
     static func projectFileData(from snapshot: ProjectSnapshot) throws -> Data {
-        try JSONEncoder().encode(ProjectFile(snapshot: snapshot))
+        var file = ProjectFile(snapshot: snapshot)
+        file.refreshVersion()
+        return try encodeProjectFile(file)
     }
 
     /// プロジェクトのフォルダごと削除する(素材ファイルは共有なので消さない)
@@ -316,6 +352,7 @@ enum ProjectStore {
         lock.unlock()
         setHeldUnresolvedItems(nil, projectID: projectID)
         setUnreadable(false, projectID: projectID)
+        setFromNewerApp(false, projectID: projectID)
         let dir = projectDirectory(projectID: projectID)
         queue.sync {
             if FileManager.default.fileExists(atPath: dir.path) {
@@ -482,6 +519,14 @@ enum ProjectStore {
         unavailablePhotoReference(for: url) != nil
     }
 
+    /// 素材が見つからない・写真ライブラリから読み出せないメインのクリップか
+    /// (開いたときに同じ長さの「映像なし」のクリップとして残したもの。静止画クリップは画像のファイルを見る)
+    static func isMissingMedia(_ clip: Clip) -> Bool {
+        let url = clip.stillImageURL ?? clip.url
+        if isUnavailablePhotoURL(url) { return true }
+        return !FileManager.default.fileExists(atPath: url.path)
+    }
+
     private static func unavailablePhotoReference(for url: URL) -> String? {
         unresolvedLock.lock()
         defer { unresolvedLock.unlock() }
@@ -523,6 +568,32 @@ enum ProjectStore {
         return unreadableProjects.contains(projectID)
     }
 
+    /// open で読めなかったプロジェクトのうち、新しいバージョンのアプリで保存されていたもの
+    private static var newerAppProjects: Set<UUID> = []
+
+    private static func setFromNewerApp(_ fromNewerApp: Bool, projectID: UUID) {
+        unresolvedLock.lock()
+        if fromNewerApp {
+            newerAppProjects.insert(projectID)
+        } else {
+            newerAppProjects.remove(projectID)
+        }
+        unresolvedLock.unlock()
+    }
+
+    /// 最後に開いたとき、保存ファイルが新しいバージョンのアプリのものだったために読めなかったか
+    /// (壊れてはいない。「前回の状態に戻す」は出さず、アプリの更新を案内する)
+    static func isFromNewerApp(projectID: UUID) -> Bool {
+        unresolvedLock.lock()
+        defer { unresolvedLock.unlock() }
+        return newerAppProjects.contains(projectID)
+    }
+
+    /// 保存形式の番号だけを読む(新しい形式で項目の形が変わっていても、番号は読めるように)
+    private struct ProjectFileVersionProbe: Decodable {
+        var version: Int
+    }
+
     /// 読めることを確かめた project.json の中身を控えに書く(save キューで呼ぶ)。
     /// 置き換えは一度に行うので、書けなかったときは前の控えがそのまま残る
     private static func writeBackup(_ data: Data, projectID: UUID) {
@@ -551,13 +622,15 @@ enum ProjectStore {
 
     /// project.json のデータが、このアプリより新しいバージョンのアプリで保存されたものか(パッケージの取り込みで確かめる)
     static func projectFileIsFromNewerApp(_ data: Data) -> Bool {
-        guard let file = try? JSONDecoder().decode(ProjectFile.self, from: data) else { return false }
-        return file.version > ProjectFile.supportedVersion
+        guard let probe = try? JSONDecoder().decode(ProjectFileVersionProbe.self, from: data) else { return false }
+        return probe.version > ProjectFile.supportedVersion
     }
 
     /// 読めなかった project.json を project.json.unreadable-<日時> として残してから、控えの中身を project.json に戻す。
     /// 戻せたら true(このあと open で開き直す)。控えが読めない・書けないときは何も変えずに false
     static func restoreBackup(projectID: UUID) -> Bool {
+        // 新しいバージョンのアプリで保存したファイルは、古い控えで上書きしない(新しい編集が消える)
+        guard !isFromNewerApp(projectID: projectID) else { return false }
         guard let backup = readableBackupData(projectID: projectID) else { return false }
         let fm = FileManager.default
         let url = projectFileURL(projectID: projectID)
@@ -810,11 +883,21 @@ enum ProjectStore {
         return base.hasPrefix("カメラ ") || base.hasPrefix("Osmo ")
     }
 
-    /// プロジェクトにナレーション・効果音など、アプリで録音・作成した音声があるか(削除の確認で伝える)
+    /// プロジェクトを消すと一緒に消える、アプリで録音・作成した音声(ナレーション・効果音など)があるか(削除の確認で伝える)。
+    /// ほかのプロジェクトでも使っている音声は消えないので数えない(inAppCameraTakeURLs と同じ)。
+    /// 前は複製したプロジェクトの元を消すときにも「音声も消えます」と出していたが、コピーが使っている音声は片づけで残る
     static func hasRecordedAudio(projectID: UUID) -> Bool {
         guard let data = projectFileData(projectID: projectID),
               let file = try? JSONDecoder().decode(ProjectFile.self, from: data) else { return false }
-        return !(file.narration ?? []).isEmpty
+        var names = Set((file.narration ?? []).map { $0.file })
+        guard !names.isEmpty else { return false }
+        for id in storedProjectIDs() where id != projectID {
+            guard let otherData = projectFileData(projectID: id),
+                  let other = try? JSONDecoder().decode(ProjectFile.self, from: otherData) else { continue }
+            names.subtract(other.referencedFileNames().media)
+            if names.isEmpty { return false }
+        }
+        return true
     }
 
     /// project.json で使っているフォント名(テキスト・ステッカー・キャプション・サムネ。重複なし)。
@@ -930,7 +1013,7 @@ enum ProjectStore {
                                         lutMapping: [String: String]) throws -> Data {
         var file = try JSONDecoder().decode(ProjectFile.self, from: data)
         file.rewriteFileNames(media: mediaMapping, luts: lutMapping)
-        return try JSONEncoder().encode(file)
+        return try encodeProjectFile(file)
     }
 }
 
@@ -1181,7 +1264,8 @@ struct StoredKeyframe: Codable {
         var k = Keyframe(time: time)
         k.id = id
         k.center = center.value
-        k.scale = scale
+        // 大きさ 0 以下は使えない値(書けない数値を 0 にして保存したものなど)なので、既定のままにする
+        if scale.isFinite, scale > 0 { k.scale = scale }
         k.rotation = rotation
         k.opacity = opacity
         k.easing = KeyframeEasing(rawValue: easing) ?? .easeInOut
@@ -1931,14 +2015,29 @@ private struct StoredClip: Codable {
         stillImageFile == nil && PhotoMediaResolver.isReference(file)
     }
 
-    /// 素材ファイル(静止画クリップなら画像)が消えていれば nil
-    func makeClip() -> Clip? {
+    /// 素材ファイル(静止画クリップなら画像)が消えていれば nil。
+    /// allowingMissingMedia: 素材が無くても、ファイルの無い URL を持つ同じ長さのクリップを作る(映像は出ない。
+    /// 保存すると元のファイル名・"photos:<id>" に戻るので、素材が戻れば次に開いたときに元どおりに映る)
+    func makeClip(allowingMissingMedia: Bool = false) -> Clip? {
         var stillURL: URL? = nil
         if let stillFile = stillImageFile {
-            guard let resolved = ProjectStore.resolveStillImage(stillFile) else { return nil }
-            stillURL = resolved
+            if let resolved = ProjectStore.resolveStillImage(stillFile) {
+                stillURL = resolved
+            } else if allowingMissingMedia {
+                stillURL = MediaStore.mediaDirectory.appendingPathComponent(stillFile)
+            } else {
+                return nil
+            }
         }
-        guard let url = ProjectStore.resolveMedia(file) ?? stillURL else { return nil }
+        var resolvedURL: URL? = ProjectStore.resolveMedia(file) ?? stillURL
+        if resolvedURL == nil, allowingMissingMedia {
+            if PhotoMediaResolver.isReference(file) {
+                resolvedURL = ProjectStore.unavailablePhotoURL(forReference: file)
+            } else {
+                resolvedURL = MediaStore.mediaDirectory.appendingPathComponent(file)
+            }
+        }
+        guard let url = resolvedURL else { return nil }
         var thumbnail: UIImage? = nil
         if let stillURL {
             thumbnail = MediaStore.makeImageClipThumbnail(url: stillURL, maxPixel: 320)
@@ -1948,8 +2047,9 @@ private struct StoredClip: Codable {
                         preferredTransform: transform.value, hasAudio: hasAudio,
                         thumbnail: thumbnail, name: name)
         clip.startTime = startTime
-        clip.endTime = endTime
-        clip.speed = speed
+        // 終わりと速度が 0 以下は使えない値(書けない数値を 0 にして保存したものなど)なので、既定(素材の終わり・等速)のままにする
+        if endTime.isFinite, endTime > 0 { clip.endTime = endTime }
+        if speed.isFinite, speed > 0 { clip.speed = speed }
         clip.filter = filter.value
         clip.isMuted = isMuted
         var clipAudio = ClipAudioSettings()
@@ -2215,6 +2315,8 @@ private struct StoredOverlay: Codable {
     var contentCenter: StoredPoint?
     var contentZoom: Double?
     var contentReframe: StoredReframe?
+    /// 左右反転(後から追加したので省略可能。反転しているときだけ書く。version 4)
+    var flipHorizontal: Bool?
 
     init(_ o: OverlayClip) {
         id = o.id
@@ -2255,6 +2357,7 @@ private struct StoredOverlay: Codable {
         contentCenter = o.contentCenter == .center ? nil : StoredPoint(o.contentCenter)
         contentZoom = o.contentZoom > 1.001 ? o.contentZoom : nil
         contentReframe = o.reframe.samples.isEmpty ? nil : StoredReframe(o.reframe)
+        flipHorizontal = o.flipHorizontal ? true : nil
     }
 
     /// 素材ファイルが消えていれば nil
@@ -2292,6 +2395,7 @@ private struct StoredOverlay: Codable {
         }
         if let z = contentZoom, z.isFinite { o.contentZoom = min(max(z, 1), 4) }
         o.reframe = contentReframe?.value ?? ReframeTrack()
+        o.flipHorizontal = flipHorizontal ?? false
         return o
     }
 }
@@ -2406,12 +2510,15 @@ private struct StoredMarker: Codable {
     var time: Double
     var name: String
     var kind: String
+    /// BGM の拍から付けたビートのマーカー(後から追加したので省略可能。true のときだけ書く)
+    var fromBGM: Bool?
 
     init(_ m: TimelineMarker) {
         id = m.id
         time = m.time
         name = m.name
         kind = m.kind.rawValue
+        fromBGM = m.fromBGM ? true : nil
     }
 
     var value: TimelineMarker {
@@ -2419,6 +2526,7 @@ private struct StoredMarker: Codable {
         m.id = id
         m.name = name
         m.kind = MarkerKind(rawValue: kind) ?? .note
+        m.fromBGM = fromBGM ?? false
         return m
     }
 }
@@ -2430,6 +2538,9 @@ private struct StoredWatermark: Codable {
     var corner: String
     var opacity: Double
     var sizeRatio: Double
+    /// 隅から指で動かした分(後から追加したので省略可能。動かしたときだけ書く。version 4)
+    var offsetX: Double?
+    var offsetY: Double?
 
     init(_ w: WatermarkSettings) {
         enabled = w.enabled
@@ -2438,6 +2549,10 @@ private struct StoredWatermark: Codable {
         corner = w.corner.rawValue
         opacity = w.opacity
         sizeRatio = w.sizeRatio
+        if w.offsetX != 0 || w.offsetY != 0 {
+            offsetX = w.offsetX
+            offsetY = w.offsetY
+        }
     }
 
     var value: WatermarkSettings {
@@ -2448,6 +2563,10 @@ private struct StoredWatermark: Codable {
         w.corner = WatermarkCorner(rawValue: corner) ?? .bottomRight
         w.opacity = opacity
         w.sizeRatio = sizeRatio
+        if let x = offsetX, let y = offsetY, x.isFinite, y.isFinite {
+            w.offsetX = min(max(x, -1), 1)
+            w.offsetY = min(max(y, -1), 1)
+        }
         return w
     }
 }
@@ -2507,6 +2626,13 @@ private struct StoredLowerThird: Codable {
     var duration: Double
     var primary: String
     var secondary: String
+    /// 基本の場所から指で動かした分(後から追加したので省略可能。動かしたときだけ書く。version 4)
+    var offsetX: Double?
+    var offsetY: Double?
+    /// 見た目・帯の色・大きさ(後から追加したので省略可能。既定から変えたときだけ書く。TelopLook / TelopBarColor / TelopSize の名前)
+    var look: String? = nil
+    var barColor: String? = nil
+    var size: String? = nil
 }
 
 /// 写真ライブラリの動画("photos:<id>")をいま読み出せない・素材ファイルが Media フォルダに見つからないため、
@@ -2580,8 +2706,25 @@ private struct ProjectFile: Codable {
     /// このアプリが読み書きできる保存形式の番号。保存する項目を増やしたら、ここと下の version を 1 つ上げる
     /// (古いアプリが新しいファイルを開いて、知らない項目を落としたまま保存し直さないようにするため。open で比べる)。
     /// 3: 一部だけの BGM(bgmStart / bgmEnd)・字幕の位置ずらし(offsetX / offsetY)・追加した曲(music)
-    static let supportedVersion = 3
-    var version = 3
+    /// 4: オーバーレイの左右反転(flipHorizontal)・名前テロップとロゴを指で動かした分(offsetX / offsetY)。
+    ///    4 の項目を 1 つも使っていないプロジェクトは 3 のまま書く(refreshVersion)。新しいアプリで開いて閉じただけで、
+    ///    前の版のアプリで開けなくならないようにするため
+    static let supportedVersion = 4
+    var version = 4
+
+    /// 保存する直前に呼ぶ: 4 で増えた項目を使っているときだけ 4、使っていなければ 3 と書く
+    mutating func refreshVersion() {
+        let flipped = (overlays ?? []).contains { $0.flipHorizontal == true }
+        let movedTelop = (lowerThirds ?? []).contains {
+            $0.offsetX != nil || $0.offsetY != nil || $0.look != nil || $0.barColor != nil || $0.size != nil
+        }
+        let movedLogo = watermark?.offsetX != nil || watermark?.offsetY != nil
+        let bgmBeats = (markers ?? []).contains { $0.fromBGM == true }
+        // 4:3・3:4 は前のバージョンでは読めない(別の形になってしまう)
+        let newAspect = canvas?.aspect == CanvasAspect.landscape4x3.rawValue
+            || canvas?.aspect == CanvasAspect.portrait3x4.rawValue
+        version = (flipped || movedTelop || movedLogo || bgmBeats || newAspect) ? 4 : 3
+    }
     var documentary: StoredDocumentary?
     var titleCards: [StoredTitleCard]?
     var lowerThirds: [StoredLowerThird]?
@@ -2649,7 +2792,16 @@ private struct ProjectFile: Codable {
         bgmEnd = s.audio.bgmEnd
         documentary = StoredDocumentary(s.documentary)
         titleCards = s.titleCards.map { StoredTitleCard($0) }
-        lowerThirds = s.lowerThirds.map { StoredLowerThird(id: $0.id, kind: $0.kind.rawValue, start: $0.start, duration: $0.duration, primary: $0.primary, secondary: $0.secondary) }
+        lowerThirds = s.lowerThirds.map { item -> StoredLowerThird in
+            let moved = item.offsetX != 0 || item.offsetY != 0
+            return StoredLowerThird(id: item.id, kind: item.kind.rawValue, start: item.start, duration: item.duration,
+                                    primary: item.primary, secondary: item.secondary,
+                                    offsetX: moved ? item.offsetX : nil, offsetY: moved ? item.offsetY : nil,
+                                    look: item.look == .line ? nil : item.look.rawValue,
+                                    // 帯の色は、帯のある見た目のときだけ書く
+                                    barColor: (item.look == .line || item.barColor == .blue) ? nil : item.barColor.rawValue,
+                                    size: item.size == .standard ? nil : item.size.rawValue)
+        }
         overlays = s.overlays.map { StoredOverlay($0) }
         narration = s.narration.map { StoredNarration($0) }
         textClips = s.textClips.map { StoredTextClip($0) }
@@ -2702,15 +2854,17 @@ private struct ProjectFile: Codable {
         for stored in clips {
             if let clip = stored.makeClip() {
                 restoredClips.append(clip)
-            } else if stored.refersToPhotoLibrary {
-                // 写真ライブラリの動画: 読み出せないだけなら残す(写真アプリで削除されたものは、これまでどおり外す)
-                if ProjectStore.keepsUnresolvedPhotoReference(stored.file) {
-                    unresolvedClips.append(stored)
+            } else if let placeholder = stored.makeClip(allowingMissingMedia: true) {
+                // 素材が見つからない・写真ライブラリから読み出せないメインのクリップは、同じ長さの「映像なし」のクリップとして
+                // 編集画面に残す(プレビューでは黒。保存すると元のファイル名のまま書かれる)。
+                // 前は編集画面から外して保存のたびに戻していたので、途中のクリップが無いと、後ろのキャプション・テキスト・
+                // オーバーレイ・音声・マーカー・BGM の範囲がその長さだけ遅れて見え、そのまま書き出されていた
+                restoredClips.append(placeholder)
+                if !stored.refersToPhotoLibrary {
+                    missingMedia.append(stored.id.uuidString)
                 }
             } else {
-                // 素材ファイル(静止画クリップなら画像)が見つからない: 外したまま保存すると消えてしまうので残す
                 unresolvedClips.append(stored)
-                missingMedia.append(stored.id.uuidString)
             }
         }
         var restoredOverlays: [OverlayClip] = []
@@ -2770,7 +2924,9 @@ private struct ProjectFile: Codable {
         audio.bgmEnd = bgmEnd.map { max(audio.bgmStart + AudioSettings.bgmMinimumLength, $0) }
 
         var unresolved: UnresolvedPhotoItems? = nil
-        if !unresolvedClips.isEmpty || !unresolvedOverlays.isEmpty || !unresolvedNarration.isEmpty || missingBGMFile != nil {
+        // 「映像なし」で残したクリップだけのときも、missingMedia を伝えるために作る(戻す項目は空)
+        if !unresolvedClips.isEmpty || !unresolvedOverlays.isEmpty || !unresolvedNarration.isEmpty || missingBGMFile != nil
+            || !missingMedia.isEmpty {
             unresolved = UnresolvedPhotoItems(clipOrder: clips.map { $0.id },
                                               clips: unresolvedClips,
                                               overlayOrder: (overlays ?? []).map { $0.id },
@@ -2790,7 +2946,18 @@ private struct ProjectFile: Codable {
             subtitleStyle: style, audio: audio, canvas: canvasSettings,
             documentary: documentary?.value ?? DocumentaryStyle(),
             titleCards: (titleCards ?? []).map { $0.value },
-            lowerThirds: (lowerThirds ?? []).map { LowerThird(id: $0.id, kind: CaptionKind(rawValue: $0.kind) ?? .nameplate, start: $0.start, duration: $0.duration, primary: $0.primary, secondary: $0.secondary) },
+            lowerThirds: (lowerThirds ?? []).map { stored -> LowerThird in
+                var item = LowerThird(id: stored.id, kind: CaptionKind(rawValue: stored.kind) ?? .nameplate, start: stored.start,
+                                      duration: stored.duration, primary: stored.primary, secondary: stored.secondary)
+                if let x = stored.offsetX, let y = stored.offsetY, x.isFinite, y.isFinite {
+                    item.offsetX = min(max(x, -1), 1)
+                    item.offsetY = min(max(y, -1), 1)
+                }
+                if let raw = stored.look, let look = TelopLook(rawValue: raw) { item.look = look }
+                if let raw = stored.barColor, let color = TelopBarColor(rawValue: raw) { item.barColor = color }
+                if let raw = stored.size, let size = TelopSize(rawValue: raw) { item.size = size }
+                return item
+            },
             overlays: restoredOverlays,
             narration: restoredNarration,
             textClips: (textClips ?? []).map { $0.value },

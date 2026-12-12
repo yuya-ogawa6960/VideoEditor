@@ -44,13 +44,15 @@ struct TimelineView: View {
     var onOpenMulticam: ((UUID, Double) -> Void)? = nil
     /// 「名前テロップ」の段のバーをタップしたとき(そのテロップの編集を開く)
     var onOpenLowerThird: ((UUID) -> Void)? = nil
+    /// タイムライン全体の高さの上限(画面側が決める。nil なら行数だけで決める)。超える分は縦にスクロールする
+    var maxHeight: CGFloat? = nil
 
     /// 全トラックを並べたときの高さ(互換用の固定値。画面側は preferredHeight(for:) を使う)
     static let totalHeight: CGFloat = TimelineMetrics.totalHeight
 
     /// 中身のあるトラック + 目盛り + 映像 + 「+ 追加」行(32pt)の高さ。行が多いときは上限まで
-    static func preferredHeight(for project: EditorProject) -> CGFloat {
-        TimelineMetrics.height(for: visibleTracks(for: project))
+    static func preferredHeight(for project: EditorProject, maxHeight: CGFloat? = nil) -> CGFloat {
+        TimelineMetrics.height(for: visibleTracks(for: project), maxHeight: maxHeight)
     }
 
     /// 映像トラックの上端の y(タイムラインのローカル座標。縦スクロールしていないとき)
@@ -95,7 +97,9 @@ struct TimelineView: View {
          onAdd: @escaping (TimelineAddKind) -> Void = { _ in },
          onTransition: ((UUID) -> Void)? = nil,
          onOpenMulticam: ((UUID, Double) -> Void)? = nil,
-         onOpenLowerThird: ((UUID) -> Void)? = nil) {
+         onOpenLowerThird: ((UUID) -> Void)? = nil,
+         maxHeight: CGFloat? = nil) {
+        self.maxHeight = maxHeight
         self.project = project
         self.player = player
         self.history = history
@@ -136,6 +140,7 @@ struct TimelineView: View {
     /// 持ち上げたクリップ(かたまりなら先頭)のタイルが持ち上げた位置に来るようにする(長いクリップでも隣を越えられる)
     @State private var reorderRowX: CGFloat = 0
     /// 持ち上げたクリップが画面の端に近いときの自動スクロール
+    /// (クリップのトリム中・部品の移動や長さ変更中に、指が画面の端に近いときも同じタスクを使う)
     @State private var reorderScrollTask: Task<Void, Never>? = nil
 
     /// スナップ中の時刻(黄色の縦線を出す)
@@ -160,12 +165,12 @@ struct TimelineView: View {
         let pps = CGFloat(max(timeline.pointsPerSecond, 0.0001))
         let snapshot = project.snapshot()
         let ranges = TimelineView.clipRanges(for: snapshot)
-        // V1 より後ろへはみ出したオーバーレイの終わりまで(目盛り・BGM・スクロールの範囲)
-        let total = max(TimelineView.totalEnd(of: ranges, fallback: snapshot.totalDuration),
-                        CompositionBuilder.overlayTailEnd(snapshot.overlays))
+        // V1 より後ろへはみ出したオーバーレイ・声(ナレーション)の終わりまで(目盛り・BGM・スクロールの範囲。再生・書き出しと同じ長さ)
+        let mainEnd = TimelineView.totalEnd(of: ranges, fallback: snapshot.totalDuration)
+        let total = max(mainEnd, CompositionBuilder.contentTailEnd(for: snapshot, mainEnd: mainEnd))
         let frameData = TimelineFrameData(time: time, pps: pps, total: total, ranges: ranges, snapshot: snapshot)
         let rows = frozenLanes?.rows ?? TimelineMetrics.visibleTracks(for: snapshot)
-        let height = TimelineMetrics.height(for: rows)
+        let height = TimelineMetrics.height(for: rows, maxHeight: maxHeight)
         let showsHint = !hintShown && !snapshot.clips.isEmpty
         let isScrubbing = scrubTime != nil
 
@@ -198,6 +203,17 @@ struct TimelineView: View {
         }
         .onChange(of: pinchGestureActive) { _, active in
             if !active { interaction.pinchStartPPS = nil }
+        }
+        .onAppear {
+            // 行が高さの上限を超えて縦にスクロールするときは、はじめに映像(V1)の行が見える位置にしておく
+            // (上に段がたくさん重なっていても、開いたときにクリップが見えるように)
+            let appearRows = TimelineMetrics.visibleTracks(for: project.snapshot())
+            let appearViewport = TimelineMetrics.rowsViewportHeight(appearRows, maxHeight: maxHeight)
+            let appearMaxOffset = max(0, TimelineMetrics.rowsHeight(appearRows) - appearViewport)
+            if appearMaxOffset > 0 {
+                let videoBottom = videoRowY(appearRows) + TimelineMetrics.videoRowHeight
+                verticalOffset = min(max(0, videoBottom - appearViewport), appearMaxOffset)
+            }
         }
         .onDisappear {
             endScrubbing()
@@ -241,8 +257,8 @@ struct TimelineView: View {
 
     /// トランジションの重なりを反映した全体の長さ(秒)
     static func timelineDuration(for snapshot: ProjectSnapshot) -> Double {
-        max(totalEnd(of: clipRanges(for: snapshot), fallback: snapshot.totalDuration),
-            CompositionBuilder.overlayTailEnd(snapshot.overlays))
+        let mainEnd = totalEnd(of: clipRanges(for: snapshot), fallback: snapshot.totalDuration)
+        return max(mainEnd, CompositionBuilder.contentTailEnd(for: snapshot, mainEnd: mainEnd))
     }
 
     private func clipRanges() -> [TimelineClipRange] {
@@ -261,8 +277,8 @@ struct TimelineView: View {
         // タイムライン 0 秒の画面 x 座標
         let originX = width / 2 - CGFloat(f.time) * f.pps
         let pps = f.pps
-        let totalH = TimelineMetrics.height(for: rows)
-        let viewportH = TimelineMetrics.rowsViewportHeight(rows)
+        let totalH = TimelineMetrics.height(for: rows, maxHeight: maxHeight)
+        let viewportH = TimelineMetrics.rowsViewportHeight(rows, maxHeight: maxHeight)
         let contentH = TimelineMetrics.rowsHeight(rows)
         let maxOffset = max(0, contentH - viewportH)
         let vOffset = min(max(0, verticalOffset), maxOffset)
@@ -659,7 +675,7 @@ struct TimelineView: View {
                         if tapStopsMomentum() { return }
                         selection = .marker(item.id)
                     }
-                    .gesture(markerMoveGesture(id: item.id), including: isSel ? .all : .subviews)
+                    .gesture(markerMoveGesture(id: item.id, width: width), including: isSel ? .all : .subviews)
                     .zIndex(isSel ? 2 : 1)
             }
         }
@@ -960,8 +976,8 @@ struct TimelineView: View {
                 selectionDecor(screenX: sel.screenX, width: sel.width,
                                visibleX: sel.visibleX, visibleWidth: sel.visibleWidth,
                                y: inset, height: barH, duration: sel.overlay.duration,
-                               leading: overlayTrimGesture(id: sel.id, leading: true),
-                               trailing: overlayTrimGesture(id: sel.id, leading: false))
+                               leading: overlayTrimGesture(id: sel.id, leading: true, width: width),
+                               trailing: overlayTrimGesture(id: sel.id, leading: false, width: width))
             }
         }
         .frame(width: width, height: TimelineMetrics.stackedHeight(h, lanes: laneCount), alignment: .topLeading)
@@ -1303,7 +1319,7 @@ struct TimelineView: View {
                         if tapStopsMomentum() { return }
                         selection = .text(item.id)
                     }
-                    .gesture(textMoveGesture(id: item.id), including: isSel ? .all : .subviews)
+                    .gesture(textMoveGesture(id: item.id, width: width), including: isSel ? .all : .subviews)
                     .zIndex(isSel ? 1 : 0)
             }
 
@@ -1320,8 +1336,8 @@ struct TimelineView: View {
                 selectionDecor(screenX: sel.screenX, width: sel.width,
                                visibleX: sel.visibleX, visibleWidth: sel.visibleWidth,
                                y: selectedY, height: h, duration: sel.textClip.duration,
-                               leading: textTrimGesture(id: sel.id, leading: true),
-                               trailing: textTrimGesture(id: sel.id, leading: false))
+                               leading: textTrimGesture(id: sel.id, leading: true, width: width),
+                               trailing: textTrimGesture(id: sel.id, leading: false, width: width))
             }
         }
         .frame(width: width, height: trackHeight, alignment: .topLeading)
@@ -1365,7 +1381,7 @@ struct TimelineView: View {
                         if tapStopsMomentum() { return }
                         selection = .drawing(item.id)
                     }
-                    .gesture(drawingMoveGesture(id: item.id), including: isSel ? .all : .subviews)
+                    .gesture(drawingMoveGesture(id: item.id, width: width), including: isSel ? .all : .subviews)
                     .zIndex(isSel ? 1 : 0)
             }
 
@@ -1373,8 +1389,8 @@ struct TimelineView: View {
                 selectionDecor(screenX: sel.screenX, width: sel.width,
                                visibleX: sel.visibleX, visibleWidth: sel.visibleWidth,
                                y: 0, height: h, duration: sel.drawing.duration,
-                               leading: drawingTrimGesture(id: sel.id, leading: true),
-                               trailing: drawingTrimGesture(id: sel.id, leading: false))
+                               leading: drawingTrimGesture(id: sel.id, leading: true, width: width),
+                               trailing: drawingTrimGesture(id: sel.id, leading: false, width: width))
             }
         }
         .frame(width: width, height: h, alignment: .topLeading)
@@ -1468,7 +1484,7 @@ struct TimelineView: View {
                         if tapStopsMomentum() { return }
                         selection = .videoEffect(item.id)
                     }
-                    .gesture(effectMoveGesture(id: item.id), including: isSel ? .all : .subviews)
+                    .gesture(effectMoveGesture(id: item.id, width: width), including: isSel ? .all : .subviews)
                     .zIndex(isSel ? 1 : 0)
             }
 
@@ -1476,15 +1492,16 @@ struct TimelineView: View {
                 selectionDecor(screenX: sel.screenX, width: sel.width,
                                visibleX: sel.visibleX, visibleWidth: sel.visibleWidth,
                                y: selectedY, height: h, duration: sel.effect.duration,
-                               leading: effectTrimGesture(id: sel.id, leading: true),
-                               trailing: effectTrimGesture(id: sel.id, leading: false))
+                               leading: effectTrimGesture(id: sel.id, leading: true, width: width),
+                               trailing: effectTrimGesture(id: sel.id, leading: false, width: width))
             }
         }
         .frame(width: width, height: trackHeight, alignment: .topLeading)
     }
 
-    private func effectMoveGesture(id: UUID) -> some Gesture {
-        DragGesture(minimumDistance: 2, coordinateSpace: .global)
+    /// width: タイムラインの表示幅(指が左右の端に近づいたら自動でスクロールする。updateItemAutoScroll)
+    private func effectMoveGesture(id: UUID, width: CGFloat) -> some Gesture {
+        DragGesture(minimumDistance: 2, coordinateSpace: .named(TimelineView.carrySpace))
             .updating($editGestureActive) { _, state, _ in
                 state = true
             }
@@ -1493,15 +1510,16 @@ struct TimelineView: View {
                     guard shouldBeginEdit(value), let effect = project.videoEffects.first(where: { $0.id == id }) else { return }
                     beginEdit(.moveEffect(id: id, originalStart: effect.start), snapExcluding: id)
                 }
-                applyEffectEdit(translation: value.translation.width)
+                applyEffectEdit(translation: editDragTranslation(value))
+                updateItemAutoScroll(value, width: width)
             }
             .onEnded { _ in
                 finishEdit()
             }
     }
 
-    private func effectTrimGesture(id: UUID, leading: Bool) -> some Gesture {
-        DragGesture(minimumDistance: 0, coordinateSpace: .global)
+    private func effectTrimGesture(id: UUID, leading: Bool, width: CGFloat) -> some Gesture {
+        DragGesture(minimumDistance: 0, coordinateSpace: .named(TimelineView.carrySpace))
             .updating($editGestureActive) { _, state, _ in
                 state = true
             }
@@ -1510,7 +1528,8 @@ struct TimelineView: View {
                     guard shouldBeginEdit(value), let effect = project.videoEffects.first(where: { $0.id == id }) else { return }
                     beginEdit(.trimEffect(id: id, leading: leading, original: effect), snapExcluding: id)
                 }
-                applyEffectEdit(translation: value.translation.width)
+                applyEffectEdit(translation: editDragTranslation(value))
+                updateItemAutoScroll(value, width: width)
             }
             .onEnded { _ in
                 finishEdit()
@@ -1601,7 +1620,7 @@ struct TimelineView: View {
                         if tapStopsMomentum() { return }
                         selection = .subtitle(item.id)
                     }
-                    .gesture(subtitleMoveGesture(id: item.id), including: isSel ? .all : .subviews)
+                    .gesture(subtitleMoveGesture(id: item.id, width: width), including: isSel ? .all : .subviews)
                     .zIndex(isSel ? 1 : 0)
             }
 
@@ -1609,8 +1628,8 @@ struct TimelineView: View {
                 selectionDecor(screenX: sel.screenX, width: sel.width,
                                visibleX: sel.visibleX, visibleWidth: sel.visibleWidth,
                                y: 0, height: h, duration: sel.duration,
-                               leading: subtitleTrimGesture(id: sel.id, leading: true),
-                               trailing: subtitleTrimGesture(id: sel.id, leading: false))
+                               leading: subtitleTrimGesture(id: sel.id, leading: true, width: width),
+                               trailing: subtitleTrimGesture(id: sel.id, leading: false, width: width))
             }
         }
         .frame(width: width, height: h, alignment: .topLeading)
@@ -1653,7 +1672,7 @@ struct TimelineView: View {
                         selection = .bgm
                     }
                     // 一部だけに流しているときは、選んだバーをつかんで横に動かせる(全体に流しているときは動かす先が無い)
-                    .gesture(bgmMoveGesture(), including: isSelected && isPartial ? .all : .subviews)
+                    .gesture(bgmMoveGesture(width: width), including: isSelected && isPartial ? .all : .subviews)
                     .zIndex(isSelected ? 1 : 0)
 
                 // 選んだら左右の端をつまんで、流す範囲を縮めたり伸ばしたりできる
@@ -1661,8 +1680,8 @@ struct TimelineView: View {
                     selectionDecor(screenX: barX, width: barWidth,
                                    visibleX: span.x, visibleWidth: span.width,
                                    y: 0, height: h, duration: range.end - range.start,
-                                   leading: bgmTrimGesture(leading: true),
-                                   trailing: bgmTrimGesture(leading: false))
+                                   leading: bgmTrimGesture(leading: true, width: width),
+                                   trailing: bgmTrimGesture(leading: false, width: width))
                 }
             }
         }
@@ -1716,7 +1735,7 @@ struct TimelineView: View {
                         if tapStopsMomentum() { return }
                         selection = .narration(item.id)
                     }
-                    .gesture(narrationMoveGesture(id: item.id), including: isSel ? .all : .subviews)
+                    .gesture(narrationMoveGesture(id: item.id, width: width), including: isSel ? .all : .subviews)
                     .zIndex(isSel ? 1 : 0)
             }
 
@@ -1724,8 +1743,8 @@ struct TimelineView: View {
                 selectionDecor(screenX: sel.screenX, width: sel.width,
                                visibleX: sel.visibleX, visibleWidth: sel.visibleWidth,
                                y: selectedY, height: h, duration: sel.clip.duration,
-                               leading: narrationTrimGesture(id: sel.id, leading: true),
-                               trailing: narrationTrimGesture(id: sel.id, leading: false))
+                               leading: narrationTrimGesture(id: sel.id, leading: true, width: width),
+                               trailing: narrationTrimGesture(id: sel.id, leading: false, width: width))
             }
         }
         .frame(width: width, height: TimelineMetrics.stackedHeight(h, lanes: laneCount), alignment: .topLeading)
@@ -1824,7 +1843,7 @@ struct TimelineView: View {
                         if tapStopsMomentum() { return }
                         selection = .narration(item.id)
                     }
-                    .gesture(narrationMoveGesture(id: item.id), including: isSel ? .all : .subviews)
+                    .gesture(narrationMoveGesture(id: item.id, width: width), including: isSel ? .all : .subviews)
                     .zIndex(isSel ? 2 : 1)
             }
 
@@ -1832,8 +1851,8 @@ struct TimelineView: View {
                 selectionDecor(screenX: sel.screenX, width: sel.width,
                                visibleX: sel.visibleX, visibleWidth: sel.visibleWidth,
                                y: CGFloat(lane(of: sel.clip)) * laneStep, height: h, duration: sel.clip.duration,
-                               leading: narrationTrimGesture(id: sel.id, leading: true),
-                               trailing: narrationTrimGesture(id: sel.id, leading: false))
+                               leading: narrationTrimGesture(id: sel.id, leading: true, width: width),
+                               trailing: narrationTrimGesture(id: sel.id, leading: false, width: width))
                     .zIndex(3)
             }
         }
@@ -2116,6 +2135,12 @@ struct TimelineView: View {
             setSnapGuide(nil)
             return delta
         }
+        // 端の自動スクロールで流れている間も吸い付かせない(候補を通るたびに部品が指から離れて、がたついて見える。
+        // クリップのトリムと同じ)。指が端を離れて流れが止まれば、また吸い付く
+        if reorderScrollTask != nil && interaction.reorderScrollFactor != 0 {
+            setSnapGuide(nil)
+            return delta
+        }
         let pps = max(timeline.pointsPerSecond, 0.0001)
         let threshold = Double(TimelineMetrics.snapThreshold) / pps
         var bestAdjust: Double? = nil
@@ -2261,6 +2286,17 @@ struct TimelineView: View {
         var liftClipID: UUID? = nil
         interaction.edit = nil
         timeline.isEditing = false
+        if edit.isItemEdit {
+            // 部品の移動・長さ変更: 端の自動スクロールを止め、流れた分はその位置を再生位置にする
+            // (流れていなければ scrubTime は nil のままなので、何も起きない)
+            reorderScrollTask?.cancel()
+            reorderScrollTask = nil
+            interaction.reorderScrollFactor = 0
+            interaction.trimScrollPoints = 0
+            interaction.trimTranslation = 0
+            interaction.carryDrag = nil
+            endScrubbing()
+        }
         switch edit {
         case .trimClip:
             // 端の自動スクロールを止める
@@ -2480,6 +2516,12 @@ struct TimelineView: View {
     /// 並べ替えの自動スクロールと同じタスク・余白・速さを使う。流れた分は trimScrollPoints にためて指の移動量に足す
     private func updateTrimAutoScroll(fingerX: CGFloat, translation: CGFloat, width: CGFloat) {
         guard case .trimClip? = interaction.edit else { return }
+        updateEdgeAutoScroll(fingerX: fingerX, translation: translation, width: width)
+    }
+
+    /// 指(fingerX。タイムライン全体の座標 carrySpace)が左右の端の余白に入っていれば、その方向へ流し始める。
+    /// クリップのトリム(updateTrimAutoScroll)と、部品の移動・長さ変更(updateItemAutoScroll)で共用
+    private func updateEdgeAutoScroll(fingerX: CGFloat, translation: CGFloat, width: CGFloat) {
         let margin = TimelineMetrics.reorderScrollMargin
         var factor: CGFloat = 0
         // 限界(最短・素材の端)に達しているときは流さない(端が指に付いて来ないので、流しても離れていくだけ)。
@@ -2493,8 +2535,37 @@ struct TimelineView: View {
         }
         interaction.reorderScrollFactor = factor
         if factor != 0, reorderScrollTask == nil {
-            startReorderAutoScroll()
+            startReorderAutoScroll(width: width)
         }
+    }
+
+    /// 部品(テキスト・ステッカー・字幕・オーバーレイ・効果音やナレーション・曲・BGM の範囲・手書き・映像エフェクト・マーカー)の
+    /// 移動・長さ変更に使う指の移動量。端の自動スクロールで中身が流れた分を足して返す(部品が指に付いたまま動く)。
+    /// 指を止めたまま流れている間も進められるよう、指の最新の移動量も覚えておく(startReorderAutoScroll が使う)
+    private func editDragTranslation(_ value: DragGesture.Value) -> CGFloat {
+        // 別の指がクリップの並べ替え・トリムをしているときは、その自動スクロールの値に触らない
+        guard interaction.edit?.isItemEdit == true else { return value.translation.width }
+        interaction.trimTranslation = value.translation.width
+        return value.translation.width + interaction.trimScrollPoints
+    }
+
+    /// 部品の移動・長さ変更中の指が左右の端に近づいたら、クリップのトリムと同じ余白・速さでタイムラインを流す
+    /// (遠くへ動かすのに、縮小してから動かさなくて済むように)。
+    /// value はタイムライン全体の座標(carrySpace。クリップのトリムと同じ)で測ったドラッグ、width はタイムラインの表示幅
+    private func updateItemAutoScroll(_ value: DragGesture.Value, width: CGFloat) {
+        guard interaction.edit?.isItemEdit == true else { return }
+        var toward: CGFloat = value.translation.width
+        // 触れた位置からほとんど動いていない指では流さない
+        // (長押しでつかむオーバーレイは動かす前から編集が始まるので、画面の端でつかんだだけで流れ出さないように)
+        if abs(toward) < TimelineMetrics.editStartDistance {
+            toward = 0
+        }
+        // オーバーレイは上下にも動かせる(段の移動)。縦の動きが主のときは流さない
+        // (画面の端にあるバーを別の段へ動かしただけで、タイムラインが流れ出さないように)
+        if case .moveOverlay? = interaction.edit, abs(value.translation.height) > abs(value.translation.width) {
+            toward = 0
+        }
+        updateEdgeAutoScroll(fingerX: value.location.x, translation: toward, width: width)
     }
 
     private func applyClipTrim(translation: CGFloat) {
@@ -2515,7 +2586,13 @@ struct TimelineView: View {
             : snappedDelta(rawVisualDelta, edges: [interaction.trimEdgeTime])
         // Δ元素材秒 = Δタイムライン秒 × 速度
         let delta = visualDelta * speed
-        let minimumLength = 0.2
+        // 写真は 0.1 秒まで縮められる(コマ撮り)。動画は 0.2 秒
+        var minimumLength: Double = clip.isStill ? 0.1 : 0.2
+        // 4x より速いクリップは、出力の長さが 0.1 秒より短くならない所で止める(100x では素材の 0.2 秒は一瞬で、見えないクリップになる)。
+        // つかんだときにそれより短ければ、その長さより縮めないだけにする
+        if !clip.isStill, speed > 4 {
+            minimumLength = max(minimumLength, min(0.1 * speed, originalEnd - originalStart))
+        }
         // 逆再生のクリップは表示上の先頭が元素材の終わり(endTime)なので、動かす端を入れ替える
         let reversed = clip.isReversed && clip.reversedURL != nil
         let movesStart = (leading != reversed)
@@ -2741,12 +2818,13 @@ struct TimelineView: View {
         }
         interaction.reorderScrollFactor = factor
         if factor != 0, reorderScrollTask == nil {
-            startReorderAutoScroll()
+            startReorderAutoScroll(width: width)
         }
     }
 
-    /// 端の自動スクロールのタスク(並べ替え中と、クリップのトリム中で共用。始めたときの編集の種類で動きを分ける)
-    private func startReorderAutoScroll() {
+    /// 端の自動スクロールのタスク(並べ替え中・クリップのトリム中・部品の移動や長さ変更中で共用。
+    /// 始めたときの編集の種類で動きを分ける)。width: タイムラインの表示幅(オーバーレイの置き場所の印を出し直すのに使う)
+    private func startReorderAutoScroll(width: CGFloat) {
         let pps = max(timeline.pointsPerSecond, 0.0001)
         // クリップのトリム中か(左端なら true、右端なら false。並べ替え中は nil)
         let trimLeading: Bool?
@@ -2756,6 +2834,8 @@ struct TimelineView: View {
             trimLeading = nil
         }
         let trimming: Bool = trimLeading != nil
+        // 部品(テキスト・字幕・オーバーレイ・音・BGM の範囲・手書き・映像エフェクト・マーカー)の移動・長さ変更中か
+        let itemEditing: Bool = interaction.edit?.isItemEdit == true
         let lower: Double
         let upper: Double
         if let trimLeading {
@@ -2763,6 +2843,12 @@ struct TimelineView: View {
             // 左端を伸ばすときは先頭のクリップでも続けられるよう 0 秒より前も許す(離したとき再生位置をずらして戻す)
             lower = trimLeading ? -Double.greatestFiniteMagnitude : 0
             upper = Double.greatestFiniteMagnitude
+        } else if itemEditing {
+            // 部品: 指でスクロールできる範囲(0 秒 〜 全体の終わり)まで流す。
+            // 今の再生位置がその外にあっても、逆向きには戻さない
+            let start: Double = scrubTime ?? player.currentTime
+            lower = min(0, start)
+            upper = max(timelineDuration(), start)
         } else {
             // 並べ替え: タイルの並びの端が画面の中央に来るところまでスクロールできる
             lower = min(0, Double(reorderSlotX(0)) / pps)
@@ -2780,6 +2866,9 @@ struct TimelineView: View {
                     // 限界(最短・素材の端)に達したら止める(端が指に付いて来ないので、流しても離れていくだけ)
                     guard case let .trimClip(id, _, _, _)? = interaction.edit, project.index(of: id) != nil,
                           !interaction.atTrimLimit else { break }
+                } else if itemEditing {
+                    // 部品: 編集が終わっているか、長さの限界(最短・素材の端)に達したら止める
+                    guard interaction.edit?.isItemEdit == true, !interaction.atTrimLimit else { break }
                 } else {
                     guard case .reorder? = interaction.edit else { break }
                 }
@@ -2797,6 +2886,19 @@ struct TimelineView: View {
                     // 流れた分を指の移動量に足して、指を止めたままでも端を指の下に留める
                     interaction.trimScrollPoints += CGFloat(moved * pps)
                     applyClipTrim(translation: interaction.trimTranslation + interaction.trimScrollPoints)
+                } else if itemEditing {
+                    // 再生位置への吸い付き先を、流れたあとの再生位置(画面中央の線)に合わせる
+                    // (候補の先頭が編集を始めたときの再生位置。collectSnapTargets)
+                    if let first = interaction.snapTargets.first, first == current {
+                        interaction.snapTargets[0] = next
+                    }
+                    // 流れた分を指の移動量に足して編集をやり直し、指を止めたままでも部品を指の下に留める
+                    interaction.trimScrollPoints += CGFloat(moved * pps)
+                    applyEdit(translation: interaction.trimTranslation + interaction.trimScrollPoints)
+                    // オーバーレイは、離したときの置き場所の印(段・V1 の切れ目)も動いた時刻に合わせて出し直す
+                    if case let .moveOverlay(id, _)? = interaction.edit, let drag = interaction.carryDrag {
+                        updateOverlayCarry(id: id, value: drag, width: width)
+                    }
                 } else {
                     reorderAnchorX += CGFloat(moved * pps)
                     updateReorder()
@@ -2808,8 +2910,9 @@ struct TimelineView: View {
 
     // MARK: - 字幕の移動・長さ変更
 
-    private func subtitleMoveGesture(id: UUID) -> some Gesture {
-        DragGesture(minimumDistance: 2, coordinateSpace: .global)
+    /// width: タイムラインの表示幅(指が左右の端に近づいたら自動でスクロールする。updateItemAutoScroll)
+    private func subtitleMoveGesture(id: UUID, width: CGFloat) -> some Gesture {
+        DragGesture(minimumDistance: 2, coordinateSpace: .named(TimelineView.carrySpace))
             .updating($editGestureActive) { _, state, _ in
                 state = true
             }
@@ -2818,15 +2921,16 @@ struct TimelineView: View {
                     guard shouldBeginEdit(value), let cue = project.subtitles.first(where: { $0.id == id }) else { return }
                     beginEdit(.moveSubtitle(id: id, originalStart: cue.start, originalEnd: cue.end), snapExcluding: id)
                 }
-                applySubtitleEdit(translation: value.translation.width)
+                applySubtitleEdit(translation: editDragTranslation(value))
+                updateItemAutoScroll(value, width: width)
             }
             .onEnded { _ in
                 finishEdit()
             }
     }
 
-    private func subtitleTrimGesture(id: UUID, leading: Bool) -> some Gesture {
-        DragGesture(minimumDistance: 0, coordinateSpace: .global)
+    private func subtitleTrimGesture(id: UUID, leading: Bool, width: CGFloat) -> some Gesture {
+        DragGesture(minimumDistance: 0, coordinateSpace: .named(TimelineView.carrySpace))
             .updating($editGestureActive) { _, state, _ in
                 state = true
             }
@@ -2837,7 +2941,8 @@ struct TimelineView: View {
                                             originalStart: cue.start, originalEnd: cue.end),
                               snapExcluding: id)
                 }
-                applySubtitleEdit(translation: value.translation.width)
+                applySubtitleEdit(translation: editDragTranslation(value))
+                updateItemAutoScroll(value, width: width)
             }
             .onEnded { _ in
                 finishEdit()
@@ -2917,8 +3022,9 @@ struct TimelineView: View {
                     interaction.editStartOverlayLanes = frozenLanes?.overlayLanes
                     interaction.carryLane = frozenLanes?.overlayLanes[id]
                 }
-                applyOverlayEdit(translation: value.translation.width)
+                applyOverlayEdit(translation: editDragTranslation(value))
                 updateOverlayCarry(id: id, value: value, width: width)
+                updateItemAutoScroll(value, width: width)
             }
             .onEnded { _ in
                 finishEdit()
@@ -2948,8 +3054,9 @@ struct TimelineView: View {
                     UIImpactFeedbackGenerator(style: .medium).impactOccurred()
                 }
                 guard case let .moveOverlay(editID, _)? = interaction.edit, editID == id, let drag else { return }
-                applyOverlayEdit(translation: drag.translation.width)
+                applyOverlayEdit(translation: editDragTranslation(drag))
                 updateOverlayCarry(id: id, value: drag, width: width)
+                updateItemAutoScroll(drag, width: width)
             }
             .onEnded { _ in
                 var grabbed = false
@@ -2963,8 +3070,8 @@ struct TimelineView: View {
             }
     }
 
-    private func overlayTrimGesture(id: UUID, leading: Bool) -> some Gesture {
-        DragGesture(minimumDistance: 0, coordinateSpace: .global)
+    private func overlayTrimGesture(id: UUID, leading: Bool, width: CGFloat) -> some Gesture {
+        DragGesture(minimumDistance: 0, coordinateSpace: .named(TimelineView.carrySpace))
             .updating($editGestureActive) { _, state, _ in
                 state = true
             }
@@ -2973,7 +3080,8 @@ struct TimelineView: View {
                     guard shouldBeginEdit(value), let overlay = project.overlays.first(where: { $0.id == id }) else { return }
                     beginEdit(.trimOverlay(id: id, leading: leading, original: overlay), snapExcluding: id)
                 }
-                applyOverlayEdit(translation: value.translation.width)
+                applyOverlayEdit(translation: editDragTranslation(value))
+                updateItemAutoScroll(value, width: width)
             }
             .onEnded { _ in
                 finishEdit()
@@ -3004,7 +3112,7 @@ struct TimelineView: View {
         let pps = CGFloat(max(timeline.pointsPerSecond, 0.0001))
         let originX = width / 2 - CGFloat(playhead ?? scrubTime ?? player.currentTime) * pps
         let rows = carryRows()
-        let viewportH = TimelineMetrics.rowsViewportHeight(rows)
+        let viewportH = TimelineMetrics.rowsViewportHeight(rows, maxHeight: maxHeight)
         let maxOffset = max(0, TimelineMetrics.rowsHeight(rows) - viewportH)
         let vOffset = min(max(0, verticalOffset), maxOffset)
         let rowsTop: CGFloat = TimelineMetrics.topPadding + TimelineMetrics.rulerHeight + TimelineMetrics.trackSpacing
@@ -3063,6 +3171,8 @@ struct TimelineView: View {
 
     /// オーバーレイを動かしている指: バーを指に付けて上下に動かし、離したときの置き場所(段 / V1)の印を出す
     private func updateOverlayCarry(id: UUID, value: DragGesture.Value, width: CGFloat) {
+        // 端の自動スクロールで流れている間も、同じ指の位置で印を出し直せるように覚えておく(startReorderAutoScroll)
+        interaction.carryDrag = value
         guard let original = interaction.editStartOverlayLanes,
               let overlay = project.overlays.first(where: { $0.id == id }) else { return }
         if carryingOverlayID != id {
@@ -3311,8 +3421,9 @@ struct TimelineView: View {
 
     // MARK: - BGM の範囲の移動・長さ変更
 
-    private func bgmMoveGesture() -> some Gesture {
-        DragGesture(minimumDistance: 2, coordinateSpace: .global)
+    /// width: タイムラインの表示幅(指が左右の端に近づいたら自動でスクロールする。updateItemAutoScroll)
+    private func bgmMoveGesture(width: CGFloat) -> some Gesture {
+        DragGesture(minimumDistance: 2, coordinateSpace: .named(TimelineView.carrySpace))
             .updating($editGestureActive) { _, state, _ in
                 state = true
             }
@@ -3322,15 +3433,16 @@ struct TimelineView: View {
                     let range = project.audio.bgmRange(total: timelineDuration())
                     beginEdit(.moveBGM(originalStart: range.start, originalEnd: range.end))
                 }
-                applyBGMEdit(translation: value.translation.width)
+                applyBGMEdit(translation: editDragTranslation(value))
+                updateItemAutoScroll(value, width: width)
             }
             .onEnded { _ in
                 finishEdit()
             }
     }
 
-    private func bgmTrimGesture(leading: Bool) -> some Gesture {
-        DragGesture(minimumDistance: 0, coordinateSpace: .global)
+    private func bgmTrimGesture(leading: Bool, width: CGFloat) -> some Gesture {
+        DragGesture(minimumDistance: 0, coordinateSpace: .named(TimelineView.carrySpace))
             .updating($editGestureActive) { _, state, _ in
                 state = true
             }
@@ -3340,7 +3452,8 @@ struct TimelineView: View {
                     let range = project.audio.bgmRange(total: timelineDuration())
                     beginEdit(.trimBGM(leading: leading, originalStart: range.start, originalEnd: range.end))
                 }
-                applyBGMEdit(translation: value.translation.width)
+                applyBGMEdit(translation: editDragTranslation(value))
+                updateItemAutoScroll(value, width: width)
             }
             .onEnded { _ in
                 finishEdit()
@@ -3379,14 +3492,18 @@ struct TimelineView: View {
         }
         if updated != project.audio {
             recordEditHistory()
+            let bgmStartBefore = project.audio.bgmStart
             project.audio = updated
+            // BGM の拍のマーカーも、曲が鳴り始める位置と一緒に動かす(曲は範囲の頭から鳴る)
+            project.moveBGMBeatMarkers(fromBGMStart: bgmStartBefore)
         }
     }
 
     // MARK: - ナレーションの移動・長さ変更
 
-    private func narrationMoveGesture(id: UUID) -> some Gesture {
-        DragGesture(minimumDistance: 2, coordinateSpace: .global)
+    /// width: タイムラインの表示幅(指が左右の端に近づいたら自動でスクロールする。updateItemAutoScroll)
+    private func narrationMoveGesture(id: UUID, width: CGFloat) -> some Gesture {
+        DragGesture(minimumDistance: 2, coordinateSpace: .named(TimelineView.carrySpace))
             .updating($editGestureActive) { _, state, _ in
                 state = true
             }
@@ -3395,15 +3512,16 @@ struct TimelineView: View {
                     guard shouldBeginEdit(value), let clip = project.narration.first(where: { $0.id == id }) else { return }
                     beginEdit(.moveNarration(id: id, originalStart: clip.start), snapExcluding: id)
                 }
-                applyNarrationEdit(translation: value.translation.width)
+                applyNarrationEdit(translation: editDragTranslation(value))
+                updateItemAutoScroll(value, width: width)
             }
             .onEnded { _ in
                 finishEdit()
             }
     }
 
-    private func narrationTrimGesture(id: UUID, leading: Bool) -> some Gesture {
-        DragGesture(minimumDistance: 0, coordinateSpace: .global)
+    private func narrationTrimGesture(id: UUID, leading: Bool, width: CGFloat) -> some Gesture {
+        DragGesture(minimumDistance: 0, coordinateSpace: .named(TimelineView.carrySpace))
             .updating($editGestureActive) { _, state, _ in
                 state = true
             }
@@ -3412,7 +3530,8 @@ struct TimelineView: View {
                     guard shouldBeginEdit(value), let clip = project.narration.first(where: { $0.id == id }) else { return }
                     beginEdit(.trimNarration(id: id, leading: leading, original: clip), snapExcluding: id)
                 }
-                applyNarrationEdit(translation: value.translation.width)
+                applyNarrationEdit(translation: editDragTranslation(value))
+                updateItemAutoScroll(value, width: width)
             }
             .onEnded { _ in
                 finishEdit()
@@ -3474,8 +3593,9 @@ struct TimelineView: View {
 
     // MARK: - テキスト・ステッカーの移動・長さ変更
 
-    private func textMoveGesture(id: UUID) -> some Gesture {
-        DragGesture(minimumDistance: 2, coordinateSpace: .global)
+    /// width: タイムラインの表示幅(指が左右の端に近づいたら自動でスクロールする。updateItemAutoScroll)
+    private func textMoveGesture(id: UUID, width: CGFloat) -> some Gesture {
+        DragGesture(minimumDistance: 2, coordinateSpace: .named(TimelineView.carrySpace))
             .updating($editGestureActive) { _, state, _ in
                 state = true
             }
@@ -3484,15 +3604,16 @@ struct TimelineView: View {
                     guard shouldBeginEdit(value), let clip = project.textClips.first(where: { $0.id == id }) else { return }
                     beginEdit(.moveText(id: id, originalStart: clip.start), snapExcluding: id)
                 }
-                applyTextEdit(translation: value.translation.width)
+                applyTextEdit(translation: editDragTranslation(value))
+                updateItemAutoScroll(value, width: width)
             }
             .onEnded { _ in
                 finishEdit()
             }
     }
 
-    private func textTrimGesture(id: UUID, leading: Bool) -> some Gesture {
-        DragGesture(minimumDistance: 0, coordinateSpace: .global)
+    private func textTrimGesture(id: UUID, leading: Bool, width: CGFloat) -> some Gesture {
+        DragGesture(minimumDistance: 0, coordinateSpace: .named(TimelineView.carrySpace))
             .updating($editGestureActive) { _, state, _ in
                 state = true
             }
@@ -3501,7 +3622,8 @@ struct TimelineView: View {
                     guard shouldBeginEdit(value), let clip = project.textClips.first(where: { $0.id == id }) else { return }
                     beginEdit(.trimText(id: id, leading: leading, original: clip), snapExcluding: id)
                 }
-                applyTextEdit(translation: value.translation.width)
+                applyTextEdit(translation: editDragTranslation(value))
+                updateItemAutoScroll(value, width: width)
             }
             .onEnded { _ in
                 finishEdit()
@@ -3555,8 +3677,9 @@ struct TimelineView: View {
 
     // MARK: - 手書きの移動・長さ変更
 
-    private func drawingMoveGesture(id: UUID) -> some Gesture {
-        DragGesture(minimumDistance: 2, coordinateSpace: .global)
+    /// width: タイムラインの表示幅(指が左右の端に近づいたら自動でスクロールする。updateItemAutoScroll)
+    private func drawingMoveGesture(id: UUID, width: CGFloat) -> some Gesture {
+        DragGesture(minimumDistance: 2, coordinateSpace: .named(TimelineView.carrySpace))
             .updating($editGestureActive) { _, state, _ in
                 state = true
             }
@@ -3565,15 +3688,16 @@ struct TimelineView: View {
                     guard shouldBeginEdit(value), let drawing = project.drawings.first(where: { $0.id == id }) else { return }
                     beginEdit(.moveDrawing(id: id, originalStart: drawing.start), snapExcluding: id)
                 }
-                applyDrawingEdit(translation: value.translation.width)
+                applyDrawingEdit(translation: editDragTranslation(value))
+                updateItemAutoScroll(value, width: width)
             }
             .onEnded { _ in
                 finishEdit()
             }
     }
 
-    private func drawingTrimGesture(id: UUID, leading: Bool) -> some Gesture {
-        DragGesture(minimumDistance: 0, coordinateSpace: .global)
+    private func drawingTrimGesture(id: UUID, leading: Bool, width: CGFloat) -> some Gesture {
+        DragGesture(minimumDistance: 0, coordinateSpace: .named(TimelineView.carrySpace))
             .updating($editGestureActive) { _, state, _ in
                 state = true
             }
@@ -3582,7 +3706,8 @@ struct TimelineView: View {
                     guard shouldBeginEdit(value), let drawing = project.drawings.first(where: { $0.id == id }) else { return }
                     beginEdit(.trimDrawing(id: id, leading: leading, original: drawing), snapExcluding: id)
                 }
-                applyDrawingEdit(translation: value.translation.width)
+                applyDrawingEdit(translation: editDragTranslation(value))
+                updateItemAutoScroll(value, width: width)
             }
             .onEnded { _ in
                 finishEdit()
@@ -3632,8 +3757,9 @@ struct TimelineView: View {
 
     // MARK: - マーカーの移動
 
-    private func markerMoveGesture(id: UUID) -> some Gesture {
-        DragGesture(minimumDistance: 2, coordinateSpace: .global)
+    /// width: タイムラインの表示幅(指が左右の端に近づいたら自動でスクロールする。updateItemAutoScroll)
+    private func markerMoveGesture(id: UUID, width: CGFloat) -> some Gesture {
+        DragGesture(minimumDistance: 2, coordinateSpace: .named(TimelineView.carrySpace))
             .updating($editGestureActive) { _, state, _ in
                 state = true
             }
@@ -3642,7 +3768,8 @@ struct TimelineView: View {
                     guard shouldBeginEdit(value), let marker = project.markers.first(where: { $0.id == id }) else { return }
                     beginEdit(.moveMarker(id: id, originalTime: marker.time), snapExcluding: id)
                 }
-                applyMarkerEdit(translation: value.translation.width)
+                applyMarkerEdit(translation: editDragTranslation(value))
+                updateItemAutoScroll(value, width: width)
             }
             .onEnded { _ in
                 finishEdit()

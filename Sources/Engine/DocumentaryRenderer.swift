@@ -112,7 +112,6 @@ enum DocumentaryRenderer {
     static func applyOverlays(_ frame: CIImage, time: Double, info: DocumentaryRenderInfo, canvasSize: CGSize) -> CIImage {
         if info.titleCards.isEmpty && info.lowerThirds.isEmpty { return frame }
         let canvas = CGRect(origin: .zero, size: canvasSize)
-        let picture = pictureRect(canvasSize: canvasSize, style: info.style)
         let ref = min(canvasSize.width, canvasSize.height)
         var out = frame
 
@@ -140,34 +139,145 @@ enum DocumentaryRenderer {
             let sinceStart = time - item.start
             let alpha = fadeAlpha(sinceStart: sinceStart, untilEnd: item.end - time, fade: fade)
             if alpha <= 0.001 { continue }
-            let marginX = (canvasSize.width * 0.06).rounded()
-            let marginY = (picture.height * 0.06).rounded()
-
-            switch item.kind {
-            case .nameplate:
-                guard let block = nameplateImage(primary: item.primary, secondary: item.secondary,
-                                                 canvasSize: canvasSize) else { continue }
+            var slide: CGFloat = 0
+            if item.kind == .nameplate {
                 // 左からスライドイン(登場時のみ)
                 let slideProgress = fade > 0 ? min(1, max(0, sinceStart / fade)) : 1
                 let eased = 1 - pow(1 - slideProgress, 3)
-                let slide = (1 - eased) * Double(ref) * 0.03
-                let pad = block.padding
-                let x = picture.minX + marginX - pad - CGFloat(slide)
-                let y = picture.minY + marginY - pad
-                let placed = block.image.transformed(by: CGAffineTransform(translationX: x.rounded(), y: y.rounded()))
-                out = withAlpha(placed, alpha).composited(over: out)
-            case .location:
-                guard let block = locationImage(primary: item.primary, secondary: item.secondary,
-                                                canvasSize: canvasSize) else { continue }
-                let pad = block.padding
-                let e = block.image.extent
-                let x = picture.minX + marginX - pad
-                let y = picture.maxY - marginY - (e.height - pad)
-                let placed = block.image.transformed(by: CGAffineTransform(translationX: x.rounded(), y: y.rounded()))
-                out = withAlpha(placed, alpha).composited(over: out)
+                slide = CGFloat((1 - eased) * Double(ref) * 0.03)
             }
+            guard let placed = placedLowerThird(item, canvasSize: canvasSize, style: info.style, slide: slide,
+                                                among: info.lowerThirds) else { continue }
+            out = withAlpha(placed.image, alpha).composited(over: out)
         }
         return out.cropped(to: canvas)
+    }
+
+    /// テロップの絵を、置く場所へ動かしたもの(CoreImage の座標。padding は絵の端から文字までの余白)。
+    /// 名前と肩書きは映像の左下、場所・日付は左上が基本の場所。指で動かした分(LowerThird.offsetX / offsetY。右・下が正)を足し、
+    /// 文字が映像(黒帯を除く)の外へ出ない所で止める。描画と、プレビューの枠(PreviewTelopDragGesture)の両方で使う。
+    /// slide: 名前テロップが左から入ってくる途中のずれ(px)
+    /// others: 同じ作品のテロップぜんぶ。同じ種類で、指で動かしていないテロップが同じ時間に出るときは、後から出る方を
+    /// 重ならない所へずらす(名前と肩書きは上へ、場所・日付は下へ)。空なら基本の場所のまま(ドラッグの基準を出すときに使う)
+    static func placedLowerThird(_ item: LowerThird, canvasSize: CGSize, style: DocumentaryStyle,
+                                 slide: CGFloat = 0, among others: [LowerThird] = []) -> (image: CIImage, padding: CGFloat)? {
+        let picture = pictureRect(canvasSize: canvasSize, style: style)
+        guard let block = lowerThirdBlock(item, canvasSize: canvasSize) else { return nil }
+        let base = defaultOrigin(kind: item.kind, block: block, canvasSize: canvasSize, picture: picture)
+        var x: CGFloat = base.x
+        var y: CGFloat = base.y
+        let e = block.image.extent
+        let pad = block.padding
+        if item.offsetX.isFinite, item.offsetY.isFinite, item.offsetX != 0 || item.offsetY != 0 {
+            // CoreImage は左下が原点なので、下へのずれは y を減らす
+            x += CGFloat(item.offsetX) * canvasSize.width
+            y -= CGFloat(item.offsetY) * canvasSize.height
+            // 上下の黒帯はこのあとに塗るので、黒帯の下へ入ると文字が隠れる。黒帯を除いた映像の中で止める
+            x = min(max(x, picture.minX - pad), max(picture.minX - pad, picture.maxX - e.width + pad))
+            y = min(max(y, picture.minY - pad), max(picture.minY - pad, picture.maxY - e.height + pad))
+        } else if !item.isMoved {
+            // 同じ場所に 2 人分が重なって出ないよう、後から出る方をずらす(前は同じ場所に重ねて描いていた)
+            let distance = stackDistance(for: item, block: block, among: others, canvasSize: canvasSize)
+            if distance > 0 {
+                y += item.kind == .nameplate ? distance : -distance
+                y = min(max(y, picture.minY - pad), max(picture.minY - pad, picture.maxY - e.height + pad))
+            }
+        }
+        let image = block.image.transformed(by: CGAffineTransform(translationX: (x - slide).rounded(), y: y.rounded()))
+        return (image, block.padding)
+    }
+
+    /// テロップの絵(置く前。原点 (0,0))
+    private static func lowerThirdBlock(_ item: LowerThird, canvasSize: CGSize) -> TextBlock? {
+        switch item.kind {
+        case .nameplate:
+            return nameplateImage(primary: item.primary, secondary: item.secondary, canvasSize: canvasSize,
+                                  look: item.look, barColor: item.barColor, size: item.size)
+        case .location:
+            return locationImage(primary: item.primary, secondary: item.secondary, canvasSize: canvasSize,
+                                 look: item.look, barColor: item.barColor, size: item.size)
+        }
+    }
+
+    /// 基本の場所(指で動かす前)に置いたときの、絵の左下の座標(CoreImage)。名前と肩書きは映像の左下、場所・日付は左上。
+    /// 縦の画面(高さが幅の 1.2 倍より大きい。字幕と同じ決め方)では、SNS の説明文・ボタン・上のタブに隠れない高さ
+    /// (VerticalSafeArea)まで内側へ寄せる。横・正方形はこれまでと同じ
+    private static func defaultOrigin(kind: CaptionKind, block: TextBlock, canvasSize: CGSize, picture: CGRect) -> CGPoint {
+        let marginX = (canvasSize.width * 0.06).rounded()
+        let marginY = (picture.height * 0.06).rounded()
+        let tall = canvasSize.height > canvasSize.width * 1.2
+        let x = picture.minX + marginX - block.padding
+        switch kind {
+        case .nameplate:
+            var bottom: CGFloat = picture.minY + marginY
+            if tall {
+                bottom = max(bottom, (canvasSize.height * CGFloat(1 - VerticalSafeArea.bottomEdge)).rounded())
+            }
+            return CGPoint(x: x, y: bottom - block.padding)
+        case .location:
+            var top: CGFloat = picture.maxY - marginY
+            if tall {
+                top = min(top, (canvasSize.height * CGFloat(1 - VerticalSafeArea.topEdge)).rounded())
+            }
+            return CGPoint(x: x, y: top - (block.image.extent.height - block.padding))
+        }
+    }
+
+    /// 同じ種類で、指で動かしていないテロップが同じ時間に出るとき、後から出る方を先のものと重ならない所までずらす長さ(px)。
+    /// 出ている間に場所が変わらないよう、いまの時刻ではなく、出る時間どうしの重なりで決める。
+    /// 描画とプレビューの枠で同じ結果になるよう、並びは開始時刻(同じなら ID)で決める
+    private static func stackDistance(for item: LowerThird, block: TextBlock, among others: [LowerThird],
+                                      canvasSize: CGSize) -> CGFloat {
+        guard others.count > 1 else { return 0 }
+        let peers: [LowerThird] = others.filter { $0.kind == item.kind && !$0.isMoved && $0.duration > 0 }
+        let ordered: [LowerThird] = peers.sorted { a, b in
+            if a.start != b.start { return a.start < b.start }
+            return a.id.uuidString < b.id.uuidString
+        }
+        guard let myIndex = ordered.firstIndex(where: { $0.id == item.id }), myIndex > 0 else { return 0 }
+        func overlaps(_ a: LowerThird, _ b: LowerThird) -> Bool {
+            a.start < b.end - 0.001 && b.start < a.end - 0.001
+        }
+        // 自分と重なるもの、それと重なるもの…と前へたどる(関係のないテロップの絵は作らない)
+        var chain: [Int] = [myIndex]
+        var index = myIndex - 1
+        while index >= 0 {
+            let candidate = ordered[index]
+            if chain.contains(where: { overlaps(candidate, ordered[$0]) }) {
+                chain.append(index)
+            }
+            index -= 1
+        }
+        guard chain.count > 1 else { return 0 }
+        let gap: CGFloat = (min(canvasSize.width, canvasSize.height) * 0.012).rounded()
+        // 早く出る順に、基本の場所からの距離(文字の部分の from ..< to)を決めていく。空いている一番近い所へ入れる
+        var placed: [(item: LowerThird, from: CGFloat, to: CGFloat)] = []
+        var mine: CGFloat = 0
+        for peerIndex in chain.reversed() {
+            let peer = ordered[peerIndex]
+            let made: TextBlock? = peerIndex == myIndex ? block : lowerThirdBlock(peer, canvasSize: canvasSize)
+            guard let peerBlock = made else { continue }
+            let height: CGFloat = max(1, peerBlock.image.extent.height - peerBlock.padding * 2)
+            let busy = placed.filter { overlaps(peer, $0.item) }
+            var candidates: [CGFloat] = [0]
+            for other in busy {
+                candidates.append(other.to + gap)
+            }
+            candidates.sort()
+            var from: CGFloat = 0
+            for candidate in candidates {
+                from = candidate
+                var isFree = true
+                for other in busy where candidate < other.to + gap - 0.5 && candidate + height + gap - 0.5 > other.from {
+                    isFree = false
+                    break
+                }
+                if isFree { break }
+            }
+            placed.append((item: peer, from: from, to: from + height))
+            if peerIndex == myIndex { mine = from }
+        }
+        return mine
     }
 
     // MARK: - 4. 黒帯 + 黒フェード
@@ -382,16 +492,124 @@ enum DocumentaryRenderer {
         return block?.image
     }
 
-    /// ネームプレート: 細いアクセント線 + 名前(太字白)+ 肩書き(薄いグレー)。原点 (0,0)
-    private static func nameplateImage(primary: String, secondary: String, canvasSize: CGSize) -> TextBlock? {
+    /// 帯の色(少しだけ透かす)
+    private static func barUIColor(_ color: TelopBarColor) -> UIColor {
+        let c = color.rgb
+        return UIColor(red: CGFloat(c.r), green: CGFloat(c.g), blue: CGFloat(c.b), alpha: 0.94)
+    }
+
+    /// キャッシュのキーに足す、見た目・帯の色・大きさ(帯の無い見た目では色を入れない)
+    private static func lookKey(_ look: TelopLook, _ barColor: TelopBarColor, _ size: TelopSize) -> String {
+        let colorName: String = look == .line ? "-" : barColor.rawValue
+        return "\(look.rawValue)|\(colorName)|\(size.rawValue)"
+    }
+
+    /// 帯つきのネームプレート: 色の帯に白い文字。twoTone は名前を色の帯、肩書きをその下の黒い帯に分ける。原点 (0,0)。
+    /// padding は絵の端から帯までの余白
+    private static func barNameplateImage(name: String, role: String, canvasSize: CGSize, twoTone: Bool,
+                                          barColor: TelopBarColor, scale: CGFloat, key: String) -> TextBlock? {
+        return cached(key) { () -> TextBlock? in
+            let ref = min(canvasSize.width, canvasSize.height)
+            let nameSize = max(12, (ref * 0.042 * scale).rounded())
+            let roleSize = max(9, (ref * 0.028 * scale).rounded())
+            let maxWidth = canvasSize.width * 0.6
+
+            let paragraph = NSMutableParagraphStyle()
+            paragraph.alignment = .left
+            paragraph.lineBreakMode = .byWordWrapping
+
+            let nameAttr: [NSAttributedString.Key: Any] = [
+                .font: sansFont(size: nameSize, bold: true),
+                .foregroundColor: UIColor.white,
+                .paragraphStyle: paragraph
+            ]
+            let roleAttr: [NSAttributedString.Key: Any] = [
+                .font: sansFont(size: roleSize, bold: false),
+                .foregroundColor: UIColor(white: 0.96, alpha: 1),
+                .paragraphStyle: paragraph
+            ]
+            let nameString = spaced(name, attributes: nameAttr, kern: nameSize * 0.04)
+            let roleString = spaced(role, attributes: roleAttr, kern: roleSize * 0.08)
+            let nameBox: CGSize = name.isEmpty ? .zero : measure(nameString, maxWidth: maxWidth)
+            let roleBox: CGSize = role.isEmpty ? .zero : measure(roleString, maxWidth: maxWidth)
+
+            let pad = (nameSize * 0.5).rounded()
+            // 帯の中の、文字のまわりの余白
+            let insetX = (nameSize * 0.55).rounded()
+            let insetY = (nameSize * 0.3).rounded()
+            let color = barUIColor(barColor)
+
+            var boxes: [(rect: CGRect, color: UIColor)] = []
+            var namePoint = CGPoint(x: pad + insetX, y: pad + insetY)
+            var rolePoint = CGPoint(x: pad + insetX, y: pad + insetY)
+            if twoTone {
+                var y: CGFloat = pad
+                if !name.isEmpty {
+                    let rect = CGRect(x: pad, y: y, width: nameBox.width + insetX * 2, height: nameBox.height + insetY * 2)
+                    boxes.append((rect: rect, color: color))
+                    namePoint = CGPoint(x: pad + insetX, y: y + insetY)
+                    y = rect.maxY
+                }
+                if !role.isEmpty {
+                    let rect = CGRect(x: pad, y: y, width: roleBox.width + insetX * 2, height: roleBox.height + insetY * 2)
+                    boxes.append((rect: rect, color: UIColor(white: 0, alpha: 0.72)))
+                    rolePoint = CGPoint(x: pad + insetX, y: y + insetY)
+                }
+            } else {
+                let lineGap: CGFloat = (name.isEmpty || role.isEmpty) ? 0 : (roleSize * 0.35).rounded()
+                let textWidth = max(nameBox.width, roleBox.width)
+                let textHeight = nameBox.height + lineGap + roleBox.height
+                let rect = CGRect(x: pad, y: pad, width: textWidth + insetX * 2, height: textHeight + insetY * 2)
+                boxes.append((rect: rect, color: color))
+                rolePoint = CGPoint(x: pad + insetX, y: pad + insetY + nameBox.height + lineGap)
+            }
+            var contentWidth: CGFloat = 0
+            var contentBottom: CGFloat = pad
+            for box in boxes {
+                contentWidth = max(contentWidth, box.rect.width)
+                contentBottom = max(contentBottom, box.rect.maxY)
+            }
+            let imageSize = CGSize(width: ceil(pad + contentWidth + pad), height: ceil(contentBottom + pad))
+            let drawBoxes = boxes
+            let nameRect = CGRect(origin: namePoint, size: nameBox)
+            let roleRect = CGRect(origin: rolePoint, size: roleBox)
+
+            let image = makeCIImage(size: imageSize) {
+                // UIKit 座標: 左上原点
+                for box in drawBoxes {
+                    box.color.setFill()
+                    UIBezierPath(rect: box.rect).fill()
+                }
+                if !name.isEmpty {
+                    nameString.draw(with: nameRect, options: [.usesLineFragmentOrigin, .usesFontLeading], context: nil)
+                }
+                if !role.isEmpty {
+                    roleString.draw(with: roleRect, options: [.usesLineFragmentOrigin, .usesFontLeading], context: nil)
+                }
+            }
+            guard let image else { return nil }
+            return TextBlock(image: image, padding: pad)
+        }
+    }
+
+    /// ネームプレート: 細いアクセント線 + 名前(太字白)+ 肩書き(薄いグレー)。原点 (0,0)。
+    /// look が帯つきなら barNameplateImage。size は文字の大きさ(小・標準・大)
+    private static func nameplateImage(primary: String, secondary: String, canvasSize: CGSize,
+                                       look: TelopLook, barColor: TelopBarColor, size: TelopSize) -> TextBlock? {
         let name = primary.trimmingCharacters(in: .whitespacesAndNewlines)
         let role = secondary.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !(name.isEmpty && role.isEmpty) else { return nil }
-        let key = "name|\(name)|\(role)|\(sizeKey(canvasSize))"
+        // 見た目・帯の色・大きさもキーに入れる(入れないと、変えても前の絵が出る)
+        let key = "name|\(name)|\(role)|\(sizeKey(canvasSize))|\(lookKey(look, barColor, size))"
+        let scale = CGFloat(size.scale)
+        if look != .line {
+            return barNameplateImage(name: name, role: role, canvasSize: canvasSize, twoTone: look == .twoTone,
+                                     barColor: barColor, scale: scale, key: key)
+        }
         return cached(key) { () -> TextBlock? in
             let ref = min(canvasSize.width, canvasSize.height)
-            let nameSize = max(12, (ref * 0.042).rounded())
-            let roleSize = max(9, (ref * 0.028).rounded())
+            let nameSize = max(12, (ref * 0.042 * scale).rounded())
+            let roleSize = max(9, (ref * 0.028 * scale).rounded())
             let maxWidth = canvasSize.width * 0.6
 
             let paragraph = NSMutableParagraphStyle()
@@ -450,35 +668,50 @@ enum DocumentaryRenderer {
     }
 
     /// 場所・日付: 1 行の字間広め小文字(英字は大文字化)「場所  |  日付」。原点 (0,0)
-    private static func locationImage(primary: String, secondary: String, canvasSize: CGSize) -> TextBlock? {
+    /// look が帯つき(色の帯・2 段の帯)なら、文字の後ろに色の帯を敷く(影は付けない)。size は文字の大きさ
+    private static func locationImage(primary: String, secondary: String, canvasSize: CGSize,
+                                      look: TelopLook, barColor: TelopBarColor, size: TelopSize) -> TextBlock? {
         let place = primary.trimmingCharacters(in: .whitespacesAndNewlines)
         let detail = secondary.trimmingCharacters(in: .whitespacesAndNewlines)
         var text = place
         if !detail.isEmpty { text = text.isEmpty ? detail : text + "  |  " + detail }
         text = text.uppercased()
         guard !text.isEmpty else { return nil }
-        let key = "loc|\(text)|\(sizeKey(canvasSize))"
+        let key = "loc|\(text)|\(sizeKey(canvasSize))|\(lookKey(look, barColor, size))"
+        let scale = CGFloat(size.scale)
+        let hasBar = look != .line
         return cached(key) { () -> TextBlock? in
             let ref = min(canvasSize.width, canvasSize.height)
-            let fontSize = max(9, (ref * 0.026).rounded())
+            let fontSize = max(9, (ref * 0.026 * scale).rounded())
             let maxWidth = canvasSize.width * 0.8
 
             let paragraph = NSMutableParagraphStyle()
             paragraph.alignment = .left
             paragraph.lineBreakMode = .byTruncatingTail
 
-            let attr: [NSAttributedString.Key: Any] = [
+            var attr: [NSAttributedString.Key: Any] = [
                 .font: UIFont.systemFont(ofSize: fontSize, weight: .medium),
-                .foregroundColor: UIColor(white: 0.92, alpha: 1),
-                .paragraphStyle: paragraph,
-                .shadow: textShadow(fontSize: fontSize, alpha: 0.6)
+                .foregroundColor: hasBar ? UIColor.white : UIColor(white: 0.92, alpha: 1),
+                .paragraphStyle: paragraph
             ]
+            if !hasBar {
+                attr[.shadow] = textShadow(fontSize: fontSize, alpha: 0.6)
+            }
             let string = spaced(text, attributes: attr, kern: fontSize * 0.2)
             let box = measure(string, maxWidth: maxWidth)
             let pad = (fontSize * 0.6).rounded()
-            let imageSize = CGSize(width: ceil(box.width + pad * 2), height: ceil(box.height + pad * 2))
+            // 帯の中の、文字のまわりの余白(帯が無ければ 0)
+            let insetX: CGFloat = hasBar ? (fontSize * 0.7).rounded() : 0
+            let insetY: CGFloat = hasBar ? (fontSize * 0.4).rounded() : 0
+            let barRect = CGRect(x: pad, y: pad, width: box.width + insetX * 2, height: box.height + insetY * 2)
+            let barColorValue = barUIColor(barColor)
+            let imageSize = CGSize(width: ceil(barRect.width + pad * 2), height: ceil(barRect.height + pad * 2))
             let image = makeCIImage(size: imageSize) {
-                string.draw(with: CGRect(x: pad, y: pad, width: box.width, height: box.height),
+                if hasBar {
+                    barColorValue.setFill()
+                    UIBezierPath(rect: barRect).fill()
+                }
+                string.draw(with: CGRect(x: pad + insetX, y: pad + insetY, width: box.width, height: box.height),
                             options: [.usesLineFragmentOrigin, .usesFontLeading], context: nil)
             }
             guard let image else { return nil }

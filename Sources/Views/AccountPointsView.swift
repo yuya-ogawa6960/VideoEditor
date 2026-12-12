@@ -59,7 +59,8 @@ struct AccountPointsView: View {
             await plans.retrySyncIfNeeded()
         }
         .sheet(isPresented: $showPlans) {
-            PlanPaywallView()
+            // サインインの案内は、この画面のプランの欄に出す(planSection)
+            PlanPaywallView(guidesSignIn: false)
         }
         .manageSubscriptionsSheet(isPresented: $showManageSubscriptions)
         // サブスクリプションの管理を閉じたら、解約(自動更新のオフ)などを読み直す
@@ -114,6 +115,10 @@ struct AccountPointsView: View {
         } footer: {
             if plans.ownedByOtherAccount {
                 Text("このプランは別のアカウントで購入されたため、毎月のポイントはそちらのアカウントに付きます。")
+                    .foregroundStyle(.orange)
+            } else if plans.pointsWaitForSignIn {
+                // 買ったのにサインインしていない: 毎月のポイントがまだ付いていないことを知らせる
+                Text("下の「Apple でサインイン」をすると、今月の \(PlanTerms.terms(for: plans.tier).monthlyPoints.formatted())pt がすぐに付きます。サインインするまで、毎月のポイントは付きません。")
                     .foregroundStyle(.orange)
             } else if plans.isPaid {
                 Text("毎月 \(PlanTerms.terms(for: plans.tier).monthlyPoints.formatted())pt が付きます(サインインが必要です)。使い切れなかった分は翌月に繰り越しません。")

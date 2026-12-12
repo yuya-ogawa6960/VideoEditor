@@ -575,7 +575,9 @@ struct EditorTitleCardPanel: View {
                 .tint(.accentColor)
 
             DocumentaryActionRow(onMoveToPlayhead: {
-                card.wrappedValue.start = max(0, player.currentTime)
+                // 動画の終わりにいるときは、長さが収まる所まで戻す(終わりちょうどに置くと、どこにも映らない)
+                let latest: Double = max(0, project.layoutDuration - card.wrappedValue.duration)
+                card.wrappedValue.start = max(0, min(player.currentTime, latest))
             }, onDelete: {
                 onDelete(card.wrappedValue.id)
             })
@@ -669,7 +671,45 @@ struct EditorLowerThirdPanel: View {
                     }
                 }
                 .pickerStyle(.segmented)
-                DocumentaryHint(text: String(localized: "名前と肩書きは左下、場所と日付は左上に出ます。"))
+                DocumentaryHint(text: String(localized: "名前と肩書きは左下、場所と日付は左上に出ます。プレビューでドラッグすると、好きな場所に置けます。"))
+                // 指で動かしたあとだけ出す: 基本の場所(左下・左上)へ戻す
+                if item.wrappedValue.offsetX != 0 || item.wrappedValue.offsetY != 0 {
+                    HStack {
+                        Spacer()
+                        EditorChip(title: String(localized: "位置を戻す"), isSelected: false) {
+                            item.wrappedValue.offsetX = 0
+                            item.wrappedValue.offsetY = 0
+                        }
+                    }
+                }
+            }
+
+            // 見た目(標準 / 色の帯 / 2 段の帯)・帯の色・大きさ(前は 1 つの見た目だけだった)
+            VStack(alignment: .leading, spacing: 6) {
+                DocumentarySectionTitle(title: String(localized: "見た目"))
+                Picker("見た目", selection: item.look) {
+                    ForEach(TelopLook.allCases) { look in
+                        Text(look.displayName).tag(look)
+                    }
+                }
+                .pickerStyle(.segmented)
+                if item.wrappedValue.look != .line {
+                    HStack(spacing: 4) {
+                        ForEach(TelopBarColor.allCases) { color in
+                            barColorDot(color, isSelected: item.wrappedValue.barColor == color) {
+                                item.wrappedValue.barColor = color
+                            }
+                        }
+                        Spacer()
+                    }
+                }
+                DocumentarySectionTitle(title: String(localized: "大きさ"))
+                Picker("大きさ", selection: item.size) {
+                    ForEach(TelopSize.allCases) { size in
+                        Text(size.displayName).tag(size)
+                    }
+                }
+                .pickerStyle(.segmented)
             }
 
             DocumentaryTextFieldRow(title: primaryLabel(kind),
@@ -691,10 +731,34 @@ struct EditorLowerThirdPanel: View {
             }
 
             DocumentaryActionRow(onMoveToPlayhead: {
-                item.wrappedValue.start = max(0, player.currentTime)
+                // 動画の終わりにいるときは、長さが収まる所まで戻す(終わりちょうどに置くと、どこにも映らない)
+                let latest: Double = max(0, project.layoutDuration - item.wrappedValue.duration)
+                item.wrappedValue.start = max(0, min(player.currentTime, latest))
             }, onDelete: {
                 onDelete(item.wrappedValue.id)
             })
         }
+    }
+
+    /// 帯の色を選ぶ丸
+    private func barColorDot(_ color: TelopBarColor, isSelected: Bool, action: @escaping () -> Void) -> some View {
+        let c = color.rgb
+        return Button {
+            EditorHaptics.tap()
+            action()
+        } label: {
+            Circle()
+                .fill(Color(red: c.r, green: c.g, blue: c.b))
+                .frame(width: 28, height: 28)
+                .overlay(
+                    Circle()
+                        .stroke(Color.white.opacity(isSelected ? 1 : 0.3), lineWidth: isSelected ? 3 : 1)
+                )
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text(color.displayName))
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }

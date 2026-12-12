@@ -127,6 +127,28 @@ enum ExportFileStore {
         }
     }
 
+    /// SNS パックのフォルダ(Exports/Pack_<日時>。サムネ・字幕ファイル・チャプター一覧)の名前の先頭
+    static let packFolderPrefix = "Pack_"
+
+    /// 古い SNS パックのフォルダを消す(作って days 日たったもの)。前は消す所が無く、作るたびに増えていた。
+    /// 中身は書き出し画面でいつでも作り直せる小さなファイルで、動画そのものは入っていない(動画は Exports の直下)。
+    /// プロジェクト一覧を開いたときに呼ぶ(書き出し中は呼ばない)
+    static func cleanUpOldPackFolders(olderThanDays days: Int = 7) {
+        guard let directory = try? ExportManager.exportsDirectory() else { return }
+        let keys: [URLResourceKey] = [.isDirectoryKey, .creationDateKey, .contentModificationDateKey]
+        guard let urls = try? FileManager.default.contentsOfDirectory(at: directory,
+                                                                      includingPropertiesForKeys: keys,
+                                                                      options: [.skipsHiddenFiles]) else { return }
+        let cutoff = Date().addingTimeInterval(-Double(max(1, days)) * 86_400)
+        for url in urls where url.lastPathComponent.hasPrefix(packFolderPrefix) {
+            guard let values = try? url.resourceValues(forKeys: Set(keys)),
+                  values.isDirectory == true else { continue }
+            // 日付が分からないものは消さない
+            guard let date = values.creationDate ?? values.contentModificationDate, date < cutoff else { continue }
+            try? FileManager.default.removeItem(at: url)
+        }
+    }
+
     /// 起動時の自動削除。設定(AppSettings.exportAutoCleanupDays)が 0 なら何もしない
     @MainActor
     static func runAutomaticCleanup() {

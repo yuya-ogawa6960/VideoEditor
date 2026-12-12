@@ -171,6 +171,15 @@ enum OverlayRenderer {
             .transformed(by: CGAffineTransform(translationX: dx, y: dy))
             .cropped(to: frameRect)
 
+        // 3'. 左右反転(枠の中の絵を、枠の中心で左右に入れ替える。x → 2 * 中心 - x)。
+        // 映す範囲・ゆっくりズーム・顔の追いかけは反転の前の向きで決め終わっているので、ここで入れ替えるだけでよい
+        if overlay.flipHorizontal {
+            let mirror = CGAffineTransform(translationX: -frameRect.midX, y: 0)
+                .concatenating(CGAffineTransform(scaleX: -1, y: 1))
+                .concatenating(CGAffineTransform(translationX: frameRect.midX, y: 0))
+            placed = placed.transformed(by: mirror).cropped(to: frameRect)
+        }
+
         // 4. 角丸
         let radius = cornerRadiusPixels(overlay.cornerRadius, frameRect: frameRect, canvasSize: canvasSize)
         if radius >= 1, let mask = roundedMask(size: frameRect.size, radius: radius) {
@@ -235,8 +244,25 @@ enum OverlayRenderer {
     private static let imageCache: NSCache<NSString, CIImage> = {
         let c = NSCache<NSString, CIImage>()
         c.countLimit = 24
+        // 枚数だけの上限だと、4K の書き出しで 1 GB を超えることがあった。読み込んだ絵の大きさ(バイト)の合計にも上限を付ける
+        // (メモリの少ない端末ほど小さく。1080p の写真 1 枚は約 22 MB、4K は約 45 MB)
+        c.totalCostLimit = OverlayRenderer.imageCacheCostLimit
+        // メモリが足りないと知らされたら全部手放す(次に描くときに読み直す)
+        _ = NotificationCenter.default.addObserver(forName: UIApplication.didReceiveMemoryWarningNotification,
+                                                   object: nil, queue: nil) { _ in
+            c.removeAllObjects()
+        }
         return c
     }()
+
+    /// 写真のキャッシュに持つ絵の合計の上限(バイト)。端末のメモリに合わせる
+    private static var imageCacheCostLimit: Int {
+        let gigabyte: UInt64 = 1024 * 1024 * 1024
+        let memory = ProcessInfo.processInfo.physicalMemory
+        if memory <= 4 * gigabyte { return 256 * 1024 * 1024 }
+        if memory <= 6 * gigabyte { return 384 * 1024 * 1024 }
+        return 640 * 1024 * 1024
+    }
 
     /// 角丸マスク(サイズ + 半径ごと)。キーフレームで大きさが変わると毎コマ違う大きさになるので、容量にも上限を付ける
     private static let maskCache: NSCache<NSString, CIImage> = {
@@ -258,7 +284,8 @@ enum OverlayRenderer {
         if let cached = imageCache.object(forKey: key) { return cached }
         guard let cg = MediaStore.loadImage(url: url, maxPixel: CGFloat(pixel)) else { return nil }
         let image = CIImage(cgImage: cg)
-        imageCache.setObject(image, forKey: key)
+        // 読み込んだ絵の大きさ(1 画素 4 バイト)を重さとして数える
+        imageCache.setObject(image, forKey: key, cost: max(1, cg.width * cg.height * 4))
         return image
     }
 
@@ -322,8 +349,16 @@ enum WatermarkRenderer {
 
     /// 透かし(画像または文字)を隅に描く。最後に呼ぶので黒帯の上にも出る
     static func draw(_ settings: WatermarkSettings, over frame: CIImage, canvasSize: CGSize) -> CIImage {
-        guard settings.isActive, canvasSize.width >= 2, canvasSize.height >= 2 else { return frame }
+        guard let placed = placedMark(settings, canvasSize: canvasSize) else { return frame }
         let canvas = CGRect(origin: .zero, size: canvasSize)
+        return GeometryMath.withAlpha(placed, settings.opacity).composited(over: frame).cropped(to: canvas)
+    }
+
+    /// 透かしの絵を、置く場所へ動かしたもの(CoreImage の座標。不透明度はかけない)。
+    /// 選んだ隅が基本の場所で、指で動かした分(offsetX / offsetY。右・下が正)を足し、映像の外へ出ない所で止める。
+    /// 描画と、プレビューの枠(PreviewTelopDragGesture)の両方で使う
+    static func placedMark(_ settings: WatermarkSettings, canvasSize: CGSize) -> CIImage? {
+        guard settings.isActive, canvasSize.width >= 2, canvasSize.height >= 2 else { return nil }
         let shortSide = min(canvasSize.width, canvasSize.height)
         let sizeRatio = GeometryMath.clamp(settings.sizeRatio, 0.03, 1.0)
         let targetWidth = max(8, (CGFloat(sizeRatio) * canvasSize.width).rounded())
@@ -350,16 +385,16 @@ enum WatermarkRenderer {
             style.backgroundColorHex = nil
             mark = TextRenderer.image(text: settings.text, style: style, canvasSize: canvasSize, widthRatio: 1)
         }
-        guard let image = mark else { return frame }
+        guard let image = mark else { return nil }
         let e = image.extent
-        guard e.width >= 1, e.height >= 1, !e.isInfinite else { return frame }
+        guard e.width >= 1, e.height >= 1, !e.isInfinite else { return nil }
 
         // 大きいとき(最大で画面幅 100%)ははみ出さないよう、余白を空いている分まで縮める
         let margin = (canvasSize.width * 0.03).rounded()
         let marginX: CGFloat = min(margin, max(0, (canvasSize.width - e.width) / 2))
         let marginY: CGFloat = min(margin, max(0, (canvasSize.height - e.height) / 2))
-        let x: CGFloat
-        let y: CGFloat
+        var x: CGFloat
+        var y: CGFloat
         switch settings.corner {
         case .topLeft:
             x = marginX
@@ -374,8 +409,14 @@ enum WatermarkRenderer {
             x = canvasSize.width - marginX - e.width
             y = marginY
         }
-        let placed = GeometryMath.normalizedToOrigin(image)
+        if settings.offsetX.isFinite, settings.offsetY.isFinite, settings.offsetX != 0 || settings.offsetY != 0 {
+            // CoreImage は左下が原点なので、下へのずれは y を減らす
+            x += CGFloat(settings.offsetX) * canvasSize.width
+            y -= CGFloat(settings.offsetY) * canvasSize.height
+            x = min(max(x, 0), max(0, canvasSize.width - e.width))
+            y = min(max(y, 0), max(0, canvasSize.height - e.height))
+        }
+        return GeometryMath.normalizedToOrigin(image)
             .transformed(by: CGAffineTransform(translationX: x.rounded(), y: y.rounded()))
-        return GeometryMath.withAlpha(placed, settings.opacity).composited(over: frame).cropped(to: canvas)
     }
 }

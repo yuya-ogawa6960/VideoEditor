@@ -175,7 +175,9 @@ struct EditorDubbingPanel: View {
                 pendingPoints = nil
             }
         } message: {
-            Text("字幕 1 件ごとに声を作ります。「標準」の声ならポイントは使いません。")
+            // 収まらない行は 1 回だけ速めに作り直すので、その分は目安より増える(DubbingRenderer.speak)
+            Text(String(localized: "字幕 1 件ごとに声を作ります。「標準」の声ならポイントは使いません。")
+                 + (cloudVoice != nil ? String(localized: "次の字幕までに収まらない行は速めに作り直すため、目安より少し増えることがあります。") : ""))
         }
         .sheet(isPresented: $showsAccount) {
             AccountPointsSheet()
@@ -301,7 +303,9 @@ struct EditorDubbingPanel: View {
                         showsAccount = true
                     }
                 }
-            } else if let resultText {
+            }
+            // 途中で止まったときは、エラーと一緒に「どこまで入ったか」も出す(前はエラーだけで、入った分の説明が隠れていた)
+            if let resultText {
                 Label(resultText, systemImage: "checkmark.circle.fill")
                     .font(.caption)
                     .foregroundStyle(.green)
@@ -391,10 +395,20 @@ struct EditorDubbingPanel: View {
             // 2. 読み上げ(1 件ずつ)
             let speakable = planned.filter { !($0.text ?? "").isEmpty }
             guard !speakable.isEmpty else { throw DubbingError.nothingToSpeak }
+            // 結果に出す字幕の番号(字幕の一覧と同じ、時刻の順)
+            var numbers: [UUID: Int] = [:]
+            for (n, cue) in project.subtitles.sorted(by: { $0.start < $1.start }).enumerated() {
+                numbers[cue.id] = n + 1
+            }
+            // 訳が無くて読み上げなかった行(前は何も知らせずに飛ばしていた)
+            let skippedLabels: [String] = planned.filter { ($0.text ?? "").isEmpty }.map { line in
+                Self.lineLabel(number: numbers[line.cueID] ?? 0, text: line.source)
+            }
             var created: [NarrationClip] = []
             var failure: Error?
-            // 次のキャプションに収まらず、終わりを短くした数
+            // 次のキャプションに収まらず、終わりを短くした数と、その行
             var cutCount = 0
+            var cutLabels: [String] = []
             for (i, line) in speakable.enumerated() {
                 do {
                     try Task.checkCancellation()
@@ -408,6 +422,7 @@ struct EditorDubbingPanel: View {
                         // 切るところはフェードアウトして、プツッという音を出さない
                         clip.fadeOut = min(0.12, duration / 4)
                         cutCount += 1
+                        cutLabels.append(Self.lineLabel(number: numbers[line.cueID] ?? 0, text: text))
                     }
                     created.append(clip)
                 } catch {
@@ -430,20 +445,31 @@ struct EditorDubbingPanel: View {
             }
             guard !created.isEmpty else { throw failure ?? DubbingError.nothingToSpeak }
 
-            // 3. 反映(履歴は 1 回)
+            // 3. 反映(履歴は 1 回)。途中で止まった回は、作り直せた行の前の吹き替えだけを置き換え、元の音声の音量は変えない
+            let stoppedMidway = failure != nil
             history.record(project)
             let replaced = DubbingRenderer.apply(clips: created, translations: translations,
                                                  originalAudio: chosenAudio, showTranslation: chosenShowTranslation,
                                                  to: project,
                                                  onlyClipID: chosenClipID,
-                                                 onlyRange: chosenClipID.flatMap { project.ownOutputRange(ofClip: $0) })
+                                                 onlyRange: chosenClipID.flatMap { project.ownOutputRange(ofClip: $0) },
+                                                 partial: stoppedMidway)
             player.seek(to: 0)
             var message = String(localized: "\(created.count) 件の吹き替えを追加しました。")
             if replaced > 0 {
-                message += String(localized: "前の吹き替えは置き換えました。")
+                message += stoppedMidway
+                    ? String(localized: "作り直した行の前の吹き替えだけ置き換えました。")
+                    : String(localized: "前の吹き替えは置き換えました。")
             }
             if cutCount > 0 {
                 message += String(localized: "\(cutCount) 件は次の字幕までに収まらないため、終わりを短くしました。")
+                message += "\n" + String(localized: "短くした行: \(Self.lineList(cutLabels))")
+            }
+            if !skippedLabels.isEmpty {
+                message += "\n" + String(localized: "訳が無いため読み上げなかった行(\(skippedLabels.count) 件): \(Self.lineList(skippedLabels))")
+            }
+            if stoppedMidway, chosenAudio != .keep {
+                message += "\n" + String(localized: "途中で止まったため、オリジナル音声の音量は変えていません。最後まで作ると変わります。")
             }
             resultText = message
             if let failure {
@@ -452,6 +478,22 @@ struct EditorDubbingPanel: View {
         } onError: { error in
             showError(error, partial: false)
         }
+    }
+
+    /// 結果に出す行の呼び方(字幕の番号と最初の言葉)
+    private static func lineLabel(number: Int, text: String) -> String {
+        let head = String(text.prefix(10))
+        let shown = text.count > 10 ? head + "…" : head
+        return String(localized: "\(number) 番目「\(shown)」")
+    }
+
+    /// 行の一覧(多いときは最初の 5 件と、残りの数)
+    private static func lineList(_ labels: [String]) -> String {
+        let shown = labels.prefix(5).joined(separator: " ")
+        if labels.count > 5 {
+            return shown + String(localized: " ほか \(labels.count - 5) 件")
+        }
+        return shown
     }
 
     private func showError(_ error: Error, partial: Bool) {

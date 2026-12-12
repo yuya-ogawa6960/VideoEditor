@@ -5,6 +5,7 @@ import SwiftUI
 import CoreTransferable
 import UniformTypeIdentifiers
 import ImageIO
+import Photos
 
 // MARK: - エラー
 
@@ -241,6 +242,72 @@ enum MediaStore {
     /// 画像を長辺 maxPixel 以下に縮小して読み込む(コンポジタ用。向きを反映済み)
     static func loadImage(url: URL, maxPixel: CGFloat) -> CGImage? {
         makeImageClipThumbnail(url: url, maxPixel: maxPixel)?.cgImage
+    }
+
+    // MARK: - 使えない形式の動画
+
+    /// iPhone では開けない動画の拡張子(「ファイル」アプリでは選べてしまう)
+    private static let unsupportedMovieExtensions: Set<String> = [
+        "avi", "wmv", "asf", "mts", "m2ts", "m2t", "ts", "mkv", "webm", "flv", "f4v",
+        "mpg", "mpeg", "vob", "rm", "rmvb", "ogv", "divx"
+    ]
+
+    /// 読み込めなかった動画が、iPhone では開けない形式(AVI / WMV / MTS など)のときの説明。そうでなければ nil
+    /// (前は「映像トラックがありません」と出るだけで、形式のせいだと分からなかった)
+    static func unsupportedMovieNote(fileName: String) -> String? {
+        let ext: String = (fileName as NSString).pathExtension.lowercased()
+        guard !ext.isEmpty, unsupportedMovieExtensions.contains(ext) else { return nil }
+        let name: String = (fileName as NSString).deletingPathExtension
+        let shown: String = ext.uppercased()
+        return String(localized: "「\(name)」は \(shown) 形式のため、このままでは使えません。MP4 か MOV に変換してから選んでください。")
+    }
+
+    // MARK: - 撮影日時
+
+    /// 撮影日時(動画と写真を一緒に選んだとき、撮った順に並べるのに使う)。
+    /// 写真ライブラリの項目が読めればその日時、だめならファイルの中の日時(写真は EXIF、動画は作成日)。分からなければ nil。
+    /// 写真へのアクセスの許可は求めない(許可済みのときだけ写真ライブラリを見る)
+    static func captureDate(of url: URL, isImage: Bool, assetID: String?) async -> Date? {
+        if let assetID {
+            let status = PHPhotoLibrary.authorizationStatus(for: .readWrite)
+            if status == .authorized || status == .limited {
+                let assets = PHAsset.fetchAssets(withLocalIdentifiers: [assetID], options: nil)
+                if let date = assets.firstObject?.creationDate {
+                    return date
+                }
+            }
+        }
+        if isImage {
+            return imageCaptureDate(of: url)
+        }
+        let asset = AVURLAsset(url: url)
+        guard let item = try? await asset.load(.creationDate) else { return nil }
+        let date: Date? = try? await item.load(.dateValue)
+        return date
+    }
+
+    /// 写真のファイルに書かれた撮影日時(EXIF。無ければ TIFF の日時)。無ければ nil
+    static func imageCaptureDate(of url: URL) -> Date? {
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+              CGImageSourceGetCount(source) > 0,
+              let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any] else {
+            return nil
+        }
+        var text: String? = nil
+        if let exif = properties[kCGImagePropertyExifDictionary] as? [CFString: Any] {
+            text = exif[kCGImagePropertyExifDateTimeOriginal] as? String
+            if text == nil {
+                text = exif[kCGImagePropertyExifDateTimeDigitized] as? String
+            }
+        }
+        if text == nil, let tiff = properties[kCGImagePropertyTIFFDictionary] as? [CFString: Any] {
+            text = tiff[kCGImagePropertyTIFFDateTime] as? String
+        }
+        guard let text else { return nil }
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyy:MM:dd HH:mm:ss"
+        return formatter.date(from: text)
     }
 }
 

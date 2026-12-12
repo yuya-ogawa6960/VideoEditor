@@ -235,11 +235,20 @@ enum SubtitlePolisher {
     /// - pauseReporter: クラウドのリクエストがバックグラウンド待ちになったときの通知先(任意)
     static func polish(_ cues: [SubtitleCue], language: TranscriptionLanguage, settings: AppSettings,
                        pauseReporter: BackgroundPauseReporter? = nil) async -> [SubtitleCue] {
+        await polishReportingFailure(cues, language: language, settings: settings, pauseReporter: pauseReporter).cues
+    }
+
+    /// polish と同じ。加えて、失敗(ポイント不足・ログインの期限切れ・通信エラーなど)のために直せなかった字幕があるときは、
+    /// その理由を failure で返す(全部直せた・AI を使わない設定・キャンセルのときは nil)。
+    /// 文字起こしのあとの仕上げは失敗しても字幕はそのまま出すので、呼び出し側がこの理由を画面に出す(前は黙って仕上げ前の字幕になっていた)
+    static func polishReportingFailure(_ cues: [SubtitleCue], language: TranscriptionLanguage, settings: AppSettings,
+                                       pauseReporter: BackgroundPauseReporter? = nil) async
+        -> (cues: [SubtitleCue], failure: SubtitlePolisherError?) {
         // 前の実行の失敗を、早く返るときも残さない(画面が古い理由を見せないように)
         setLastError(nil)
-        guard !cues.isEmpty else { return cues }
+        guard !cues.isEmpty else { return (cues: cues, failure: nil) }
         let engine = resolveEngine(settings: settings)
-        guard engine != .none else { return cues }
+        guard engine != .none else { return (cues: cues, failure: nil) }
 
         let instructions = polishInstructions(language: language)
         let header = polishPromptHeader(language: language)
@@ -252,8 +261,13 @@ enum SubtitlePolisher {
             return await SubtitlePolisher.generate(engine: engine, instructions: instructions, prompt: prompt,
                                                    apiKey: apiKey, network: network)
         }
-        if Task.isCancelled || replies.isEmpty { return cues }
-        return apply(replies, to: cues, language: language)
+        if Task.isCancelled { return (cues: cues, failure: nil) }
+        // 1 件も直しが返らなかった: 応答は届いたのに読めなかっただけ(失敗の記録が無い)なら、その旨を理由にする
+        if replies.isEmpty { setUnreadableReplyErrorIfNeeded() }
+        // 直しが返らなかった字幕があるときだけ理由を返す(端末内 AI が 1 度失敗しても、半分に割った送り直しで全部直せたなら失敗ではない)
+        let failure: SubtitlePolisherError? = replies.count < cues.count ? lastError : nil
+        if replies.isEmpty { return (cues: cues, failure: failure) }
+        return (cues: apply(replies, to: cues, language: language), failure: failure)
     }
 
     /// 字幕を翻訳して translatedText に入れる(本文・時刻・単語は変えない)。

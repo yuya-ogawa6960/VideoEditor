@@ -160,6 +160,10 @@ struct ScriptWriterSheetView: View {
     /// 挿入したときの行(行が変わるまで、同じ内容を二重に入れないようボタンを止める)
     @State private var narrationInsertedLines: [ScriptLine]?
     @State private var subtitleInsertedLines: [ScriptLine]?
+    /// 行ごとに入れたナレーション(行の ID → ナレーションの ID)。字幕を声の時刻に合わせるのに使う
+    @State private var narrationClipIDs: [UUID: UUID] = [:]
+    /// 行ごとに入れた字幕(行の ID → 字幕の ID)。あとから読み上げを入れたときに、時刻を声に合わせる
+    @State private var subtitleCueIDs: [UUID: UUID] = [:]
     /// 作り直す・構成案の前の確認(台本の上書き・ポイントの目安)
     @State private var pendingAction: PendingAction?
     /// 台本があるときの「閉じる」の確認
@@ -792,6 +796,8 @@ struct ScriptWriterSheetView: View {
             // 前の行と重なるときは後ろへずらす(前に追加済みの行も数える)
             var cursor: Double = 0
             let total = Double(items.count)
+            // 作った行とナレーションの組(字幕を声の時刻に合わせるのに使う)
+            var createdIDs: [UUID: UUID] = [:]
             for (i, line) in items.enumerated() {
                 if Task.isCancelled { break }
                 let text = line.text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -802,6 +808,7 @@ struct ScriptWriterSheetView: View {
                     // 途中で止まったときに追加済みの行は、もう一度入れない
                     if let existing = project.narration.first(where: { $0.url == cached }) {
                         cursor = max(cursor, existing.end + 0.2)
+                        createdIDs[line.id] = existing.id
                         report(Double(i + 1) / total)
                         continue
                     }
@@ -825,7 +832,9 @@ struct ScriptWriterSheetView: View {
                 let duration: Double = (seconds.isFinite && seconds > 0) ? seconds : 1
                 let name = String(localized: "台本: ") + String(text.prefix(12))
                 let start = max(max(0, line.time), cursor)
-                created.append(NarrationClip(url: url, name: name, start: start, duration: duration))
+                let clip = NarrationClip(url: url, name: name, start: start, duration: duration)
+                created.append(clip)
+                createdIDs[line.id] = clip.id
                 cursor = start + duration + 0.2
                 report(Double(i + 1) / total)
             }
@@ -846,7 +855,14 @@ struct ScriptWriterSheetView: View {
             history.record(project)
             project.narration.append(contentsOf: created)
             project.sortNarration()
+            for (lineID, clipID) in createdIDs {
+                narrationClipIDs[lineID] = clipID
+            }
             narrationInfoText = String(localized: "\(created.count) 件のナレーションを追加しました。")
+            // 先に入れてあった字幕は、声の時刻と長さに合わせ直す(同じ「元に戻す」1 回で戻る)
+            if retimeInsertedSubtitles(items: items) > 0 {
+                narrationInfoText = String(localized: "\(created.count) 件のナレーションを追加しました。") + String(localized: "先に入れた字幕の時刻も、声に合わせました。")
+            }
             if let last = created.last {
                 onNarrationAdded(last.id)
             }
@@ -886,26 +902,96 @@ struct ScriptWriterSheetView: View {
         } header: {
             Text("字幕")
         } footer: {
-            Text("各行をその時刻からの字幕にします。次の行と重ならない長さにします。")
+            Text("読み上げを入れてあるときは、声の時刻と長さに合わせます。無いときは、行の時刻から重ならないように順に並べます。")
         }
+    }
+
+    /// この行の読み上げ(プロジェクトに入っているナレーション)。無ければ nil
+    private func narrationClip(for line: ScriptLine) -> NarrationClip? {
+        if let clipID = narrationClipIDs[line.id],
+           let clip = project.narration.first(where: { $0.id == clipID }) {
+            return clip
+        }
+        // シートを開き直したあとなど: いまの声の設定で作ってあれば、その声(TTSResumeCache)から探す
+        let text = line.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let chosenChoice: TTSVoiceChoice = cloudVoice.map { .cloud($0) } ?? .device(voiceID)
+        let key = Self.narrationCacheKey(choice: chosenChoice, text: text, rate: rate, pitch: pitch, language: language)
+        guard let cached = TTSResumeCache.url(for: key) else { return nil }
+        return project.narration.first(where: { $0.url == cached })
+    }
+
+    /// 字幕の時刻。読み上げが入っている行は声の開始と長さに合わせる(前は行の時刻と文字数の目安だけで、声より先に進んでいた)。
+    /// 読み上げが無い行は、行の時刻から文字数の目安の長さで、前の行にかかるときは後ろへずらして順に並べる
+    private func subtitleTimings(for items: [ScriptLine]) -> [(start: Double, end: Double)] {
+        var result: [(start: Double, end: Double)] = []
+        result.reserveCapacity(items.count)
+        var cursor: Double = 0
+        for line in items {
+            var start: Double = 0
+            var end: Double = 0
+            if let clip = narrationClip(for: line) {
+                start = max(0, clip.start)
+                end = max(start + 0.5, clip.end)
+            } else {
+                let text = line.text.trimmingCharacters(in: .whitespacesAndNewlines)
+                let estimated: Double = max(1.5, min(8, Double(text.count) * 0.22))
+                start = max(max(0, line.time), cursor)
+                end = start + estimated
+            }
+            result.append((start: start, end: end))
+            cursor = max(cursor, end + 0.1)
+        }
+        // 目安で置いた行が、次の行(声に合わせた行)にかかるときは短くする
+        if result.count > 1 {
+            for i in 0..<(result.count - 1) {
+                let nextStart: Double = result[i + 1].start
+                if result[i].end > nextStart - 0.05, nextStart - result[i].start >= 0.55 {
+                    result[i].end = nextStart - 0.05
+                }
+            }
+        }
+        return result
+    }
+
+    /// 先に入れた字幕を、読み上げの時刻と長さに合わせ直す(履歴は呼ぶ側で記録済み)。合わせた数を返す
+    private func retimeInsertedSubtitles(items: [ScriptLine]) -> Int {
+        guard !subtitleCueIDs.isEmpty else { return 0 }
+        let timings = subtitleTimings(for: items)
+        var changed = 0
+        for (i, line) in items.enumerated() {
+            guard let cueID = subtitleCueIDs[line.id],
+                  let k = project.subtitles.firstIndex(where: { $0.id == cueID }) else { continue }
+            let old = project.subtitles[k]
+            let timing = timings[i]
+            guard abs(old.start - timing.start) > 0.01 || abs(old.end - timing.end) > 0.01 else { continue }
+            var cue = old
+            cue.words = SubtitleWordTiming.rescaled(old.words, oldStart: old.start, oldEnd: old.end,
+                                                    newStart: timing.start, newEnd: timing.end)
+            cue.start = timing.start
+            cue.end = timing.end
+            project.subtitles[k] = cue
+            changed += 1
+        }
+        if changed > 0 {
+            project.sortSubtitles()
+        }
+        return changed
     }
 
     private func insertSubtitles() {
         let items = nonEmptyLines
         guard !items.isEmpty else { return }
+        let timings = subtitleTimings(for: items)
+        // 声に合わせた行の数(結果の文に使う)
+        let voicedCount = items.filter { narrationClip(for: $0) != nil }.count
         var cues: [SubtitleCue] = []
         cues.reserveCapacity(items.count)
+        var cueIDs: [UUID: UUID] = [:]
         for (i, line) in items.enumerated() {
             let text = line.text.trimmingCharacters(in: .whitespacesAndNewlines)
-            let start: Double = max(0, line.time)
-            let characters = Double(text.count)
-            let estimated: Double = max(1.5, min(8, characters * 0.22))
-            var end: Double = start + estimated
-            if i + 1 < items.count {
-                let nextStart: Double = max(start + 0.6, items[i + 1].time)
-                end = min(end, nextStart - 0.1)
-            }
-            cues.append(SubtitleCue(start: start, end: max(start + 0.5, end), text: text))
+            let cue = SubtitleCue(start: timings[i].start, end: timings[i].end, text: text)
+            cueIDs[line.id] = cue.id
+            cues.append(cue)
         }
         let withWords = SubtitleWordTiming.fillingMissing(cues)
         history.record(project)
@@ -915,7 +1001,12 @@ struct ScriptWriterSheetView: View {
             project.subtitles.append(contentsOf: withWords)
         }
         project.sortSubtitles()
-        subtitleInfoText = String(localized: "\(withWords.count) 件の字幕を追加しました。")
+        subtitleCueIDs = cueIDs
+        var message = String(localized: "\(withWords.count) 件の字幕を追加しました。")
+        if voicedCount > 0 {
+            message += String(localized: "読み上げの時刻と長さに合わせました。")
+        }
+        subtitleInfoText = message
         subtitleInsertedLines = items
     }
 
@@ -945,6 +1036,9 @@ struct ScriptWriterSheetView: View {
             subtitleInfoText = nil
             narrationInsertedLines = nil
             subtitleInsertedLines = nil
+            // 新しい台本の行は別の行なので、前の台本との対応は捨てる
+            narrationClipIDs = [:]
+            subtitleCueIDs = [:]
             if lines.isEmpty {
                 infoText = String(localized: "台本を作れませんでした。テーマをもう少し具体的にしてお試しください。")
             } else {

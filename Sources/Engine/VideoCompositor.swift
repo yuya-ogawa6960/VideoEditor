@@ -89,6 +89,8 @@ struct VideoCompositorOverlay {
     let contentCenter: NormalizedPoint
     let contentZoom: Double
     let reframe: ReframeTrack
+    /// 左右反転(OverlayClip.flipHorizontal)
+    let flipHorizontal: Bool
 
     init(overlay: OverlayClip, trackID: CMPersistentTrackID?, preferredTransform: CGAffineTransform? = nil) {
         self.id = overlay.id
@@ -123,6 +125,7 @@ struct VideoCompositorOverlay {
         self.contentCenter = overlay.contentCenter
         self.contentZoom = min(max(overlay.contentZoom.isFinite ? overlay.contentZoom : 1, 1), 4)
         self.reframe = overlay.reframe
+        self.flipHorizontal = overlay.flipHorizontal
     }
 
     var end: Double { start + duration }
@@ -814,10 +817,13 @@ final class VideoCompositor: NSObject, AVVideoCompositing, @unchecked Sendable {
         guard var image = source else { return nil }
         let isStill = layer.stillImageURL != nil
         let sourceTime: Double? = isStill ? nil : layer.sourceTime(at: time)
+        // 手ぶれ補正・自動リフレームの値を取る時刻。フレーム保持の静止画は、止めた瞬間の値を固定で持っているので 0 秒で取る
+        // (前は静止画にはかけず、止まっている間だけ構図が飛んでいた。ふつうの写真は値が空なので何もしない)
+        let trackTime: Double? = isStill ? 0 : sourceTime
 
         // 手ぶれ補正(向き反映済みのソースに対して、平行移動 → 回転 → 端を隠す拡大)。
         // 別アングルのコマにはかけない(メインの揺れの補正で、止まっていた三脚の映像が揺れていた)
-        if !isStill, !usedAngle, layer.stabilization.isActive, let st = sourceTime,
+        if !usedAngle, layer.stabilization.isActive, let st = trackTime,
            let sample = layer.stabilization.sample(at: st) {
             image = Self.stabilized(image, sample: sample, track: layer.stabilization)
         }
@@ -827,7 +833,21 @@ final class VideoCompositor: NSObject, AVVideoCompositing, @unchecked Sendable {
 
         // 画質補正(ノイズ除去 → 美肌)。フィルタより前
         if !bypassLook, !layer.enhance.isIdentity {
-            image = EnhanceFilters.applyPreFilters(layer.enhance, to: image)
+            // 写真は描く大きさに合わせて読み込む(OverlayRenderer.cachedImage)ので、書き出しではプレビュー(短辺 720)より
+            // 画素が多い。美肌のぼかしがプレビューと同じ見た目になるよう、プレビューで読み込む大きさとの比を渡す
+            // (動画はプレビューも書き出しも同じ大きさのコマなので 1 のまま)
+            var enhancePixelScale: Double = 1
+            let canvasShortSide = min(size.width, size.height)
+            if isStill, canvasShortSide > 720 {
+                let previewCanvas = CGSize(width: size.width * 720 / canvasShortSide,
+                                           height: size.height * 720 / canvasShortSide)
+                let previewLongSide = CGFloat(OverlayRenderer.loadPixelSize(canvasSize: previewCanvas))
+                let loadedLongSide = max(image.extent.width, image.extent.height)
+                if loadedLongSide.isFinite, previewLongSide > 0, loadedLongSide > previewLongSide {
+                    enhancePixelScale = Double(loadedLongSide / previewLongSide)
+                }
+            }
+            image = EnhanceFilters.applyPreFilters(layer.enhance, to: image, pixelScale: enhancePixelScale)
         }
 
         // レタッチ(顔の形・メイク・体型)。切り抜き・配置の前に、向き反映済みのソースで顔を探す
@@ -869,7 +889,7 @@ final class VideoCompositor: NSObject, AVVideoCompositing, @unchecked Sendable {
         // キャンバスへの配置(自動リフレームが効く条件ならクロップ窓を切り出して埋める)
         var placed: CIImage
         var reframed = false
-        if !isStill, !usedAngle, let st = sourceTime,
+        if !usedAngle, let st = trackTime,
            let window = reframeCrop(layer: layer, sourceTime: st, time: time,
                                     geometry: geometry,
                                     imageSize: sourceExtent.size,

@@ -89,6 +89,8 @@ struct EditorNarrationRecordPanel: View {
     @State private var micDenied = false
     /// 「録音しながら再生」で、録音の頭から切る秒(再生が始まるまでの時間と、AirPods などの出力の遅れ)
     @State private var recordingLeadTrim: Double = 0
+    /// 最後に足した録音の開始位置(「録音を聞く」で使う。まだ無ければ nil)
+    @State private var lastTakeStart: Double?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -146,6 +148,16 @@ struct EditorNarrationRecordPanel: View {
                 Text(resultText)
                     .font(.caption)
                     .foregroundStyle(.secondary)
+                // 再生位置は録音の終わりへ進めてあるので、いまの録音を聞くにはここから(頭へ戻して再生する)
+                if let lastTakeStart, !recorder.isRecording {
+                    Button {
+                        player.seek(to: lastTakeStart)
+                        player.play()
+                    } label: {
+                        Label("いまの録音を聞く", systemImage: "play.circle")
+                            .font(.caption.weight(.semibold))
+                    }
+                }
             }
         }
         .padding(.top, 6)
@@ -321,6 +333,10 @@ struct EditorNarrationRecordPanel: View {
         } else {
             resultText = String(localized: "\(MediaTimeText.precise(playheadAtStart)) に \(String(format: "%.1f", duration)) 秒のナレーションを追加しました。")
         }
+        // 再生位置を録音の終わりへ進める(前は頭へ戻していて、次の録音が同じ所に重なって入っていた)。
+        // 聞き直すときは「いまの録音を聞く」で頭から再生する
+        lastTakeStart = clip.start
+        player.seek(to: clip.end)
         onRecorded(clip.id)
     }
 

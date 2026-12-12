@@ -1135,8 +1135,12 @@ struct EditorTextPlacementPanel: View {
 
     private var isDefault: Bool {
         let shown = shownValue
-        return shown.center == NormalizedPoint(x: 0.5, y: 0.5) && shown.scale == 1 && shown.rotation == 0
-            && text.widthRatio == 0.8 && text.opacity == 1
+        // キーフレームがあるときは、差分を全キーにかけたあとの補間値が丸めの誤差で 0.5・1・0 ちょうどにならないことがある
+        // (ちょうどで比べると、リセットしたあとも「リセット」が薄くならない)
+        let tolerance: Double = 0.000_001
+        let centered: Bool = abs(shown.center.x - 0.5) < tolerance && abs(shown.center.y - 0.5) < tolerance
+        let unchanged: Bool = abs(shown.scale - 1) < tolerance && abs(shown.rotation) < tolerance
+        return centered && unchanged && text.widthRatio == 0.8 && text.opacity == 1
     }
 
     var body: some View {
@@ -1224,8 +1228,9 @@ struct EditorTextPlacementPanel: View {
     }
 
     /// 位置・大きさ・回転を直す。キーフレームが無ければ基本の値に書く。
-    /// あれば基本の値は変えず、再生位置のキーへ書く(プレビューの操作と同じ KeyframeEditing:
-    /// 大きさ・角度が全キーで同じなら差分を全キーにかけ、位置は再生位置のキーを置き換え / 追加)
+    /// あれば基本の値は変えず、キーフレームへ書く(プレビューの操作と同じ KeyframeEditing:
+    /// 位置は差分を全キーに足して道すじごと動かし、大きさ・角度は全キーで同じなら差分を全キーにかけ、
+    /// キーごとに違えば再生位置のキーを置き換え / 追加)
     private func updatePlacement(_ change: (inout KeyframeInterpolator.Value) -> Void) {
         let time = keyTime
         let start = shownValue
@@ -1343,6 +1348,7 @@ struct EditorKeyframePanel: View {
             }
 
             if let selected {
+                moveRow(selected)
                 VStack(alignment: .leading, spacing: 6) {
                     EditorSectionTitle(title: String(localized: "イージング"))
                     ScrollView(.horizontal, showsIndicators: false) {
@@ -1358,6 +1364,68 @@ struct EditorKeyframePanel: View {
             }
         }
         .padding(.top, 6)
+    }
+
+    /// 再生位置が部品の表示範囲の中にあるか。外にあると playheadRelative は端(0 秒か終わり)に丸められるので、
+    /// そのまま移すと、選んだキーが思っていない端へ行ってしまう
+    private var playheadInsideItem: Bool {
+        let offset = player.currentTime - start
+        return offset >= -KeyframeEditing.sameTimeTolerance
+            && offset <= max(duration, 0) + KeyframeEditing.sameTimeTolerance
+    }
+
+    /// 選んだキーフレームの時刻を変える行。チップで選ぶ → 再生位置を動かす → 「再生位置へ移す」。
+    /// 動きを速く・遅くしたいときに、キーを消して作り直さなくてよいようにする。
+    /// 押せないとき(再生位置がそのキーの上・部品の範囲の外)は、理由を下に出す
+    private func moveRow(_ selected: Keyframe) -> some View {
+        let target = playheadRelative
+        let inside = playheadInsideItem
+        let onKey = abs(selected.time - target) < KeyframeEditing.sameTimeTolerance
+        let canMove = inside && !onKey
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 10) {
+                EditorPillButton(title: String(localized: "再生位置へ移す"), systemImage: "arrow.right.to.line") {
+                    moveSelectedToPlayhead()
+                }
+                .disabled(!canMove)
+                .opacity(canMove ? 1 : 0.4)
+                if canMove {
+                    // どのキーがどこへ移るか(選んだキーの時刻 → 再生位置)
+                    Text(verbatim: String(format: "%.2fs → %.2fs", selected.time, target))
+                        .font(.caption)
+                        .monospacedDigit()
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+            }
+            if !canMove {
+                Text(inside
+                     ? String(localized: "再生位置を動かしてから押すと、選んだキーフレームがその位置へ移ります")
+                     : String(localized: "再生位置がこの部品の表示範囲の外にあります。範囲の中へ動かしてください"))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    /// 選んだキーフレームを再生位置へ移す(値・イージング・id はそのまま、時刻だけ変える)。
+    /// 時刻は部品の先頭からの相対秒で、部品の範囲内(playheadRelative)。
+    /// 移す先に別のキーがあれば(sameTimeTolerance 以内)、そのキーは消して置き換える(同じ時刻にキーを 2 つ置かない)。
+    /// 取り消しは、このパネルのほかの操作(追加・削除・イージング)と同じく、パネルを開いたときの記録で戻る
+    private func moveSelectedToPlayhead() {
+        guard playheadInsideItem, let id = selectedID,
+              var moved = keyframes.first(where: { $0.id == id }) else { return }
+        let t = playheadRelative
+        guard abs(moved.time - t) >= KeyframeEditing.sameTimeTolerance else { return }
+        // 書く時刻と再生位置がずれないように、再生中なら止める(プレビューの操作と同じ)
+        if player.isPlaying { player.pause() }
+        moved.time = t
+        var keys = keyframes
+        keys.removeAll { $0.id == id || abs($0.time - t) < KeyframeEditing.sameTimeTolerance }
+        keys.append(moved)
+        keys.sort { $0.time < $1.time }
+        keyframes = keys
     }
 
     private func navigationButton(systemImage: String, target: Keyframe?, label: String) -> some View {
@@ -1869,11 +1937,17 @@ struct EditorWatermarkPanel: View {
                     // 四隅の訳は長い(es/pt で 1 行に入らない)ので、入りきらなければ折り返す
                     EditorChipFlow {
                         ForEach(WatermarkCorner.allCases) { corner in
-                            EditorChip(title: corner.displayName, isSelected: project.watermark.corner == corner) {
+                            // 指で動かしたあとは、どの隅でもないので選んだ印を外す。隅を選び直すと、動かした分は捨てる
+                            EditorChip(title: corner.displayName,
+                                       isSelected: project.watermark.corner == corner
+                                           && project.watermark.offsetX == 0 && project.watermark.offsetY == 0) {
                                 project.watermark.corner = corner
+                                project.watermark.offsetX = 0
+                                project.watermark.offsetY = 0
                             }
                         }
                     }
+                    TextPanelHint(text: String(localized: "プレビューでロゴをドラッグすると、好きな場所に置けます。"))
                 }
 
                 EditorSliderRow(title: String(localized: "不透明度"),
@@ -1888,6 +1962,8 @@ struct EditorWatermarkPanel: View {
                     project.watermark.opacity = 0.6
                     project.watermark.sizeRatio = 0.18
                     project.watermark.corner = .bottomRight
+                    project.watermark.offsetX = 0
+                    project.watermark.offsetY = 0
                 }
             }
             .disabled(!project.watermark.enabled)
@@ -2496,6 +2572,14 @@ struct EditorTextToSpeechPanel: View {
     private func render() {
         let content = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !content.isEmpty else { return }
+        // クラウドの声は 1 回に読める文字数が決まっている。送る前に数えて、超えていたらここで知らせる
+        // (登録した読み方に置き換えたあとの文で数える。TextToSpeech.render が送るのと同じ文)
+        if choice.isCloud, let tooLong = CloudTextToSpeech.lengthError(for: ReadingDictionary.apply(to: content)) {
+            errorText = tooLong.localizedDescription
+            recovery = .none
+            resultText = nil
+            return
+        }
         isRendering = true
         errorText = nil
         recovery = .none
@@ -2538,6 +2622,11 @@ struct EditorTextToSpeechPanel: View {
                 project.narration.append(clip)
                 project.sortNarration()
                 resultText = String(localized: "\(MediaTimeText.precise(startTime)) に \(String(format: "%.1f", duration)) 秒のナレーションを追加しました。")
+                // 再生位置を足した声の終わりへ進める(前は頭に残り、次の文が同じ所に重なって入っていた)。再生中は動かさない
+                if !player.isPlaying {
+                    player.seek(to: clip.end)
+                    resultText = String(localized: "\(MediaTimeText.precise(startTime)) に \(String(format: "%.1f", duration)) 秒のナレーションを追加しました。") + String(localized: "次の文はこの続きに入ります。")
+                }
                 if text.trimmingCharacters(in: .whitespacesAndNewlines) == content { text = "" }
                 if TextToSpeechDraft.text.trimmingCharacters(in: .whitespacesAndNewlines) == content {
                     TextToSpeechDraft.text = ""

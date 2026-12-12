@@ -192,6 +192,9 @@ struct OverlayClip: Identifiable, Equatable {
     var contentZoom: Double = 1
     /// 顔・人物の追いかけ(サンプルは元素材上の秒)。有効なら contentCenter の代わりにこの点を枠の中央に置く
     var reframe = ReframeTrack()
+    /// 左右反転(枠の中の絵を、枠の中心で左右に入れ替える。映す範囲・ゆっくりズーム・顔の追いかけを決めたあとにかける。
+    /// OverlayRenderer.image)
+    var flipHorizontal: Bool = false
 
     init(id: UUID = UUID(),
          url: URL,
@@ -323,6 +326,7 @@ struct OverlayClip: Identifiable, Equatable {
             && lhs.contentCenter == rhs.contentCenter
             && lhs.contentZoom == rhs.contentZoom
             && lhs.reframe == rhs.reframe
+            && lhs.flipHorizontal == rhs.flipHorizontal
             // 段(重なり順)も変更として扱う(比べていないと、段だけ動かしたときにプレビュー・自動保存・元に戻すに入らなかった)
             && lhs.lane == rhs.lane
     }

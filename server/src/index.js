@@ -222,10 +222,11 @@ export default {
     }
   },
 
-  /** 毎日(wrangler.toml の crons)。90 日より古い使い方の統計と、使い終わった送り直しの印を消す */
+  /** 毎日(wrangler.toml の crons)。90 日より古い使い方の統計と、使い終わった送り直しの印・送信の回数の記録を消す */
   async scheduled(event, env, ctx) {
     ctx.waitUntil(purgeOldEvents(env));
     ctx.waitUntil(purgeOldChargedRequests(env));
+    ctx.waitUntil(purgeOldEventRate(env));
   },
 };
 
@@ -650,11 +651,53 @@ const ALLOWED_EVENT_NAMES = new Set([
   "tiktok_share_start", "tiktok_share_done", "camera_record_use",
 ]);
 
+// 送信の回数の上限(1 時間ごと。端末 = install ごとと、IP ごと)。アプリは 1 分に 1 回か 20 件たまるごとに送るので、
+// ふつうの使い方では届かない。install は送る側が決められるので、IP ごとの上限も見る(同じ回線の人たちの分、多めにしてある)
+const EVENT_POSTS_PER_INSTALL_PER_HOUR = 240;
+const EVENT_POSTS_PER_IP_PER_HOUR = 2400;
+const HOUR_MS = 3600 * 1000;
+
+let eventRateEnsured = false;
+
+/** 送信を 1 回と数え、この 1 時間の回数が limit を超えていたら false。記録を使えないときは通す(統計を止めない) */
+async function countEventPost(env, key, limit) {
+  const hour = Math.floor(Date.now() / HOUR_MS);
+  try {
+    // 既存の DB に表を足す(schema.sql にもある。isolate ごとに 1 回)
+    if (!eventRateEnsured) {
+      await env.DB.prepare(
+        "CREATE TABLE IF NOT EXISTS event_rate (key TEXT NOT NULL, hour INTEGER NOT NULL, n INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (key, hour))"
+      ).run();
+      eventRateEnsured = true;
+    }
+    await env.DB.prepare("INSERT INTO event_rate (key, hour, n) VALUES (?, ?, 1) ON CONFLICT(key, hour) DO UPDATE SET n = n + 1")
+      .bind(key, hour).run();
+    const row = await env.DB.prepare("SELECT n FROM event_rate WHERE key = ? AND hour = ?").bind(key, hour).first();
+    return !(row && row.n > limit);
+  } catch (_) {
+    return true;
+  }
+}
+
+/** 送信の回数の記録(event_rate)のうち、1 日より古い行を消す(表がまだ無い DB では何もしない) */
+async function purgeOldEventRate(env) {
+  try {
+    await env.DB.prepare("DELETE FROM event_rate WHERE hour < ?").bind(Math.floor(Date.now() / HOUR_MS) - 24).run();
+  } catch (_) {}
+}
+
+function tooManyEvents() {
+  return error(429, "送信が多すぎます。しばらくしてからお試しください。", "rate_limited");
+}
+
 async function ingestEvents(request, env) {
+  // 回数の上限は、本文を読む前に IP で、読んだあとに端末(install)で見る
+  if (!(await countEventPost(env, "ip:" + (await hashIP(request, env)), EVENT_POSTS_PER_IP_PER_HOUR))) return tooManyEvents();
   const body = await request.json().catch(() => null);
   if (!body || typeof body.install !== "string" || !Array.isArray(body.events)) return error(400, "形式が正しくありません", "bad_request");
   const install = body.install.slice(0, 64);
   if (!/^[0-9a-f-]{8,64}$/.test(install)) return error(400, "形式が正しくありません", "bad_request");
+  if (!(await countEventPost(env, "install:" + install, EVENT_POSTS_PER_INSTALL_PER_HOUR))) return tooManyEvents();
   const events = body.events.slice(0, MAX_EVENTS_PER_POST);
   const meta = {
     app: String(body.app || "").slice(0, 32),
@@ -1939,21 +1982,24 @@ async function speech(request, user, env) {
   const instructionsText = typeof body.instructions === "string" ? body.instructions.trim().slice(0, 400) : "";
   if (await isContentFlagged(instructionsText ? input + "\n" + instructionsText : input, env)) return contentBlocked();
   // 日本語の文は、声が読み間違えやすい言葉(固有名詞・読みが何通りもある熟語など)だけをひらがなにしてから渡す。
-  // ポイントは元の文の長さで数える(読みの確認は追加のポイントなし)。失敗したら元の文のまま
-  const spoken = body.fixReadings === false ? input : await fixJapaneseReadings(input, env);
+  // ポイントは元の文の長さで数える(読みの確認は追加のポイントなし)。失敗したら元の文のまま。
+  // 読みの確認は有料の AI を呼ぶので、ポイントを確保してから行う(文字起こし・チャットと同じ順。
+  // ポイントが足りない人が、何度でも AI を呼べないように)
+  const readSpoken = async () => (body.fixReadings === false ? input : await fixJapaneseReadings(input, env));
   if (body.provider === "google") {
     const voice = GOOGLE_VOICES.includes(body.voice) ? body.voice : GOOGLE_VOICES[0];
-    return await googleSpeech(voice, body.speed, input, spoken, user, env);
+    return await googleSpeech(voice, body.speed, input, readSpoken, user, env);
   }
   const voice = SPEECH_VOICES.includes(body.voice) ? body.voice : "alloy";
   const speed = Math.min(4, Math.max(0.25, Number(body.speed || 1)));
-  const payload = { model: SPEECH_MODEL, input: spoken, voice, speed, response_format: "mp3" };
-  if (typeof body.instructions === "string" && body.instructions.trim()) payload.instructions = body.instructions.trim().slice(0, 400);
 
   // ポイントの確保はここの 1 回だけ(Google で作っても OpenAI で作っても同じ値段)
   const charge = await reserveSpeech(env, user.id, input.length, "speech");
   if (!charge.ok) return insufficient(charge.cost, await balance(env, user.id));
   const cost = charge.cost;
+  const spoken = await readSpoken();
+  const payload = { model: SPEECH_MODEL, input: spoken, voice, speed, response_format: "mp3" };
+  if (typeof body.instructions === "string" && body.instructions.trim()) payload.instructions = body.instructions.trim().slice(0, 400);
   // x-vm-model: 実際に声を作った先(読み替えの確認用。アプリは読まない)
   const finish = async (audio, madeBy) => {
     await commitSpeechCarry(env, user.id, charge.carry);
@@ -2004,11 +2050,13 @@ async function speech(request, user, env) {
   return await finish(await upstream.arrayBuffer(), SPEECH_MODEL);
 }
 
-// Google の声(アプリで Google の声を選んだとき)。ポイントを確保して作り、作れなければ返す
-async function googleSpeech(voice, speedValue, input, spoken, user, env) {
+// Google の声(アプリで Google の声を選んだとき)。ポイントを確保して作り、作れなければ返す。
+// readSpoken は読みの確認(有料の AI)をして声に渡す文を返す。ポイントを確保してから呼ぶ
+async function googleSpeech(voice, speedValue, input, readSpoken, user, env) {
   if (!env.GOOGLE_TTS_API_KEY) return error(503, "Google の声はまだ使えません", "google_not_configured");
   const charge = await reserveSpeech(env, user.id, input.length, "speech:google");
   if (!charge.ok) return insufficient(charge.cost, await balance(env, user.id));
+  const spoken = await readSpoken();
   const made = await googleSynthesize(voice, speedValue, spoken, env);
   if (!made.ok) {
     await refund(env, user.id, charge.cost, "speech:google:refund", charge.fromPlan);

@@ -416,6 +416,30 @@ struct Clip: Identifiable, Equatable {
                 subjectFlash.time = 0
             }
         }
+        // 手ぶれ補正・リフレームの解析結果は、この切れ端が使う範囲(と前後の余白)だけを残す。
+        // 前は切れ端ごとに元のクリップ全体の分を持ち、長いクリップを細かく切ると保存ファイルが何十 MB にもなっていた。
+        // 余白より外まで端を伸ばしたところには補正がかからない(「もう一度調べる」で調べ直せる)
+        stabilization.samples = Clip.samplesTrimmed(stabilization.samples, from: lower, to: upper, time: { $0.time })
+        reframe.samples = Clip.samplesTrimmed(reframe.samples, from: lower, to: upper, time: { $0.time })
+    }
+
+    /// 切れ端に残す解析結果の余白(秒。端を少し伸ばし直しても補正が続くように、前後にこれだけ残す)
+    static let analysisSampleMargin: Double = 3
+
+    /// 時刻順のサンプル列から、元素材の lower...upper と前後の余白の分だけを残す。
+    /// 範囲のすぐ外の 1 つずつも残すので、範囲の中の補間は変わらない。範囲がサンプルの外にあるときも端の 2 つは残す
+    /// (補正が「あり」のままになり、前と同じく端の値が使われる)
+    private static func samplesTrimmed<T>(_ samples: [T], from lower: Double, to upper: Double,
+                                          time: (T) -> Double) -> [T] {
+        guard samples.count > 2 else { return samples }
+        let low = lower - analysisSampleMargin
+        let high = upper + analysisSampleMargin
+        var firstIndex = samples.firstIndex(where: { time($0) >= low }) ?? (samples.count - 1)
+        var lastIndex = samples.lastIndex(where: { time($0) <= high }) ?? 0
+        firstIndex = max(0, firstIndex - 1)
+        lastIndex = min(samples.count - 1, lastIndex + 1)
+        guard firstIndex < lastIndex else { return samples }
+        return Array(samples[firstIndex...lastIndex])
     }
 
     /// 途中で切った端をふつうのカットにする(head: 先頭が切れ目、tail: 終わりが切れ目)。
@@ -437,6 +461,11 @@ struct Clip: Identifiable, Equatable {
 
     static func == (lhs: Clip, rhs: Clip) -> Bool {
         lhs.id == rhs.id
+            // 「置き換え」は同じ id のまま中身のファイルだけが変わる。ファイルと長さを比べていなかったので、
+            // 同じ名前のファイルで置き換えると「変わっていない」扱いになり、プレビューが古いまま・保存されない・
+            // 「元に戻す」が 1 つ前の操作を戻す、になっていた
+            && lhs.url == rhs.url
+            && lhs.duration == rhs.duration
             && lhs.captionLanguage == rhs.captionLanguage
             && lhs.startTime == rhs.startTime
             && lhs.endTime == rhs.endTime
@@ -669,7 +698,8 @@ struct AudioSettings: Equatable {
 // MARK: - 出力形式
 
 enum CanvasAspect: String, CaseIterable, Identifiable {
-    case original, portrait9x16, landscape16x9, square, portrait4x5
+    // 4:3 / 3:4 は後から足した(古い版で開くと、知らない値として初期値に戻る)
+    case original, portrait9x16, landscape16x9, square, portrait4x5, landscape4x3, portrait3x4
     var id: String { rawValue }
     var displayName: String {
         switch self {
@@ -678,6 +708,8 @@ enum CanvasAspect: String, CaseIterable, Identifiable {
         case .landscape16x9: return String(localized: "16:9 横")
         case .square: return String(localized: "1:1 正方形")
         case .portrait4x5: return String(localized: "4:5 縦")
+        case .landscape4x3: return String(localized: "4:3 横")
+        case .portrait3x4: return String(localized: "3:4 縦")
         }
     }
     /// 幅 / 高さ。original は nil
@@ -688,6 +720,8 @@ enum CanvasAspect: String, CaseIterable, Identifiable {
         case .landscape16x9: return 16.0 / 9.0
         case .square: return 1
         case .portrait4x5: return 4.0 / 5.0
+        case .landscape4x3: return 4.0 / 3.0
+        case .portrait3x4: return 3.0 / 4.0
         }
     }
 }
@@ -992,7 +1026,12 @@ final class EditorProject {
     func splitClip(id: UUID, atSourceTime sourceTime: Double) -> Bool {
         guard let i = index(of: id) else { return false }
         let original = clips[i]
-        let minimum = 0.2
+        // 写真は 0.1 秒ずつまで切れる(コマ撮り)。動画は 0.2 秒
+        var minimum: Double = original.isStill ? 0.1 : 0.2
+        // 4x より速いクリップは、分けたあとの出力の長さが 0.1 秒より短くならないようにする(100x では素材の 0.2 秒は一瞬で、見えないクリップができる)
+        if !original.isStill, !original.speedCurve.enabled, original.speed > 4 {
+            minimum = max(minimum, 0.1 * original.speed)
+        }
         guard sourceTime > original.startTime + minimum, sourceTime < original.endTime - minimum else { return false }
         // 逆再生のクリップは画面の先頭が元素材の終わり(endTime)。前を [startTime, 切れ目] にすると前後の中身が入れ替わり、
         // 字幕なども消えたり飛んだりするので、直すまでは分割しない(呼び出し側は false を見て、分割しないまま進む)

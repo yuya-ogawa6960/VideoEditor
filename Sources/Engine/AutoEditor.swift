@@ -446,7 +446,9 @@ enum AutoEditor {
                           bgm: URL?, canvas: CanvasSettings? = nil) async throws -> ProjectSnapshot {
         guard !images.isEmpty else { throw AutoEditorError.noImages }
         let perSafe: Double = perImageSeconds.isFinite ? perImageSeconds : 4
-        let per = min(30, max(1, perSafe))
+        // 0.1 秒まで(コマ撮り)。1 秒より短いときは、ゆっくりズームとトランジションを入れない(速すぎて、ちらつくだけになる)
+        let per = min(30, max(0.1, perSafe))
+        let isStopMotion: Bool = per < 1
 
         var clips: [Clip] = []
         for (i, url) in images.enumerated() {
@@ -463,7 +465,9 @@ enum AutoEditor {
             clip.stillImageURL = url
             clip.startTime = 0
             clip.endTime = per
-            clip.animation.inType = (i % 2 == 0) ? .zoomIn : .zoomOut
+            if !isStopMotion {
+                clip.animation.inType = (i % 2 == 0) ? .zoomIn : .zoomOut
+            }
             clip.animation.inDuration = min(per, 6)
             clip.animation.outType = .none
             clips.append(clip)
@@ -498,8 +502,8 @@ enum AutoEditor {
         try Task.checkCancellation()
 
         for i in clips.indices {
-            clips[i].endTime = max(1, pieces[i].end)
-            clips[i].transition = (i == clips.count - 1) ? ClipTransition() : transitions[i]
+            clips[i].endTime = max(isStopMotion ? 0.1 : 1, pieces[i].end)
+            clips[i].transition = (i == clips.count - 1 || isStopMotion) ? ClipTransition() : transitions[i]
             clips[i].animation.inDuration = min(clips[i].endTime, 6)
             if settings.applyLook {
                 applyClipLook(&clips[i], style: settings.style)

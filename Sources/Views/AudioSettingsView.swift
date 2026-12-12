@@ -247,6 +247,8 @@ struct AudioSettingsView: View {
         project.audio.bgmURL = song.url
         project.audio.bgmName = song.name
         project.audio.bgmSourceStart = 0
+        // 前の曲の拍のマーカーは、新しい曲には合わないので消す
+        project.markers.removeAll { $0.fromBGM }
     }
 
     /// 選ぶのをやめた: コピーしたファイルを消す
@@ -343,8 +345,11 @@ struct AudioSettingsView: View {
                 .font(.callout.monospacedDigit())
                 .foregroundStyle(.secondary)
             Button("全体に流す") {
+                let bgmStartBefore = project.audio.bgmStart
                 project.audio.bgmStart = 0
                 project.audio.bgmEnd = nil
+                // BGM の拍のマーカーも曲と一緒に動かす
+                project.moveBGMBeatMarkers(fromBGMStart: bgmStartBefore)
             }
             .buttonStyle(.borderless)
         }
@@ -463,5 +468,7 @@ struct AudioSettingsView: View {
         project.audio.bgmURL = nil
         project.audio.bgmName = nil
         project.audio.bgmSourceStart = 0
+        // その曲の拍のマーカーも一緒に消す
+        project.markers.removeAll { $0.fromBGM }
     }
 }

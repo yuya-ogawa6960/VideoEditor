@@ -287,6 +287,16 @@ struct EditorOverlayPlacementPanel: View {
                     }
                     Spacer()
                 }
+                // 枠の中で映す範囲(切り抜き)はプレビューのダブルタップで変える。前は動画の「並べる」の中にしか
+                // 書いていなかったので、写真や貼り付けた画像では切り抜き方がどこにも出ていなかった
+                OverlayHint(text: String(localized: "プレビューでダブルタップすると、枠の中で映す範囲(切り抜き)をドラッグと2本指で変えられます。"))
+                // 左右を入れ替える(クリップの「左右反転」と同じ。自撮りの文字や向きを直すとき)
+                HStack(spacing: 8) {
+                    EditorChip(title: String(localized: "左右反転"), isSelected: overlay.flipHorizontal) {
+                        overlay.flipHorizontal.toggle()
+                    }
+                    Spacer()
+                }
             }
 
             // V1 と 1 つの画面に並べる(動画のとき。手元と表情など)。

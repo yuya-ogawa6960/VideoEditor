@@ -387,7 +387,7 @@ final class FormatKitStore {
                             block.mediaInfo = FormatMediaInfo(sourceDuration: clip.duration, naturalSize: clip.naturalSize,
                                                               preferredTransform: clip.preferredTransform,
                                                               hasAudio: clip.hasAudio, startTime: lowerSource,
-                                                              endTime: upperSource, speed: min(max(speed, 0.25), 4),
+                                                              endTime: upperSource, speed: min(max(speed, 0.25), 100),
                                                               volume: clip.audio.volume)
                         }
                     }
@@ -528,7 +528,8 @@ final class FormatKitStore {
         for i in project.videoEffects.indices where project.videoEffects[i].start >= threshold {
             project.videoEffects[i].start += delta
         }
-        for i in project.markers.indices where project.markers[i].time >= threshold {
+        // BGM の拍のマーカーは曲に付いたまま(BGM はここでは動かさない)
+        for i in project.markers.indices where project.markers[i].time >= threshold && !project.markers[i].fromBGM {
             project.markers[i].time += delta
         }
     }
@@ -548,7 +549,8 @@ final class FormatKitStore {
                                 thumbnail: source?.thumbnail, name: block.name)
                 clip.startTime = min(max(0, info.startTime), info.sourceDuration - 0.1)
                 clip.endTime = min(info.sourceDuration, max(clip.startTime + 0.1, info.endTime))
-                clip.speed = min(max(info.speed, 0.25), 4)
+                // 速度の上限は速度のパネルと同じ 100x(前は 4x で、早送りのクリップが遅くなっていた)
+                clip.speed = min(max(info.speed, 0.25), 100)
                 clip.audio.volume = info.volume
                 clip.transition = block.transitionOut
                 return clip

@@ -14,9 +14,12 @@ enum GIFExporterError: LocalizedError {
     case cannotCreateDestination
     case noFrames
     case finalizeFailed
+    /// 読めない素材がある(文は動画の書き出しと同じ。素材の名前と直し方が入っている)
+    case unreadableMedia(String)
 
     var errorDescription: String? {
         switch self {
+        case .unreadableMedia(let message): return message
         case .invalidRange: return String(localized: "GIF の範囲が正しくありません")
         case .cannotCreateDestination: return String(localized: "GIF ファイルを作成できませんでした")
         case .noFrames: return String(localized: "GIF にするコマを取り出せませんでした")
@@ -55,8 +58,22 @@ enum GIFExporter {
                        fps: Int = 12,
                        maxWidth: CGFloat = 480,
                        progress: ((Double) -> Void)?) async throws -> URL {
-        let built = try await CompositionBuilder.build(snapshot, purpose: .preview)
+        let built: BuiltComposition
+        do {
+            built = try await CompositionBuilder.build(snapshot, purpose: .preview)
+        } catch let builderError as CompositionBuilderError {
+            // どのクリップも読めなかった: 読めない素材として名前を伝える(動画の書き出しと同じ)
+            if case .unreadableMedia(let items) = builderError,
+               let message = ExportManager.unreadableMediaMessage(items) {
+                throw GIFExporterError.unreadableMedia(message)
+            }
+            throw builderError
+        }
         try Task.checkCancellation()
+        // 読めない素材があるときは、黒いコマや抜けた素材の入った GIF を作らない(動画の書き出しと同じく、作る前に止める)
+        if let message = ExportManager.unreadableMediaMessage(built.unreadableMedia) {
+            throw GIFExporterError.unreadableMedia(message)
+        }
 
         let total = built.duration.seconds
         let rangeStart = max(0, min(start, end))

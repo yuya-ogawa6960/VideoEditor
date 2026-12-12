@@ -45,7 +45,7 @@ enum MotionTracker {
     }
 
     /// 1 回の追跡の状態。コマを順に process に渡す(バックグラウンドのスレッドから順番に呼ばれる)
-    private final class Session {
+    fileprivate final class Session {
         let redetectFaces: Bool
         let initialWidth: Double
         let initialHeight: Double
@@ -240,6 +240,143 @@ enum MotionTracker {
         return session.finish(span: span)
     }
 
+    // MARK: 顔を探しながら追う(顔モザイク)
+
+    /// 一度に追う顔の数の上限(Vision の追跡は同時に持てる数に限りがある)
+    static let maxFaceTracks = 12
+
+    /// trackFaces が見つけた 1 つの顔
+    struct FaceTrack {
+        /// 見つけた時刻(出力タイムライン上の秒)
+        var start: Double
+        /// ここまで追う(出力タイムライン上の秒)
+        var end: Double
+        /// 見つけたときの顔の枠(キャンバスの正規化座標、左上原点)
+        var rect: NormalizedRect
+        /// keyframes の time は start からの相対秒
+        var result: Result
+    }
+
+    struct FaceScanResult {
+        var tracks: [FaceTrack] = []
+        /// 一度に追える数を超えて、追えなかった顔があった
+        var overflowed = false
+    }
+
+    /// trackFaces の途中の状態。コマを順に process に渡す(バックグラウンドのスレッドから順番に呼ばれる)
+    fileprivate final class FaceScanState {
+        struct Item {
+            let session: Session
+            let start: Double
+            let end: Double
+            let rect: NormalizedRect
+            var finished = false
+        }
+        enum Coverage { case none, tracked, pending }
+
+        var items: [Item] = []
+        var lastScan = -Double.infinity
+        var playheadScanned = false
+        /// 次のコマでも顔を探す(見失った顔の近くに顔があり、どちらが追うかまだ決まっていない)
+        var scanNext = false
+        var overflowed = false
+        let faceRequest = VNDetectFaceRectanglesRequest()
+
+        /// 1 コマ分: 追っている顔を進め、scanInterval 秒ごと(と再生位置のコマ)に顔を探して、まだ追っていない顔を追い始める
+        func process(_ buffer: CVPixelBuffer, time: Double, playhead: Double, scanInterval: Double,
+                     accept: (NormalizedRect, Double) -> Double?) {
+            for i in items.indices where !items[i].finished {
+                if time > items[i].end + 0.0005 {
+                    items[i].finished = true
+                    continue
+                }
+                _ = items[i].session.process(buffer, relative: max(0, time - items[i].start))
+            }
+            let atPlayhead = !playheadScanned && time >= playhead - 0.035
+            guard scanNext || atPlayhead || time - lastScan >= scanInterval - 0.004 else { return }
+            if atPlayhead { playheadScanned = true }
+            lastScan = time
+            scanNext = false
+
+            let handler = VNImageRequestHandler(cvPixelBuffer: buffer, orientation: .up, options: [:])
+            do {
+                VisionCompute.prepare([faceRequest])
+                try handler.perform([faceRequest])
+            } catch {
+                return
+            }
+            for observation in faceRequest.results ?? [] {
+                let face = AnalysisFrameReader.topLeftRect(fromVision: observation.boundingBox)
+                guard face.width >= 0.01, face.height >= 0.01 else { continue }
+                let covered = coverage(of: face)
+                if covered == .tracked { continue }
+                if covered == .pending {
+                    scanNext = true
+                    continue
+                }
+                guard let until = accept(face, time), until - time > 0.05 else { continue }
+                let running = items.filter { !$0.finished }.count
+                guard running < MotionTracker.maxFaceTracks else {
+                    overflowed = true
+                    continue
+                }
+                // 見つけたコマから追い始める(同じコマを 1 回渡して、追跡の最初の位置にする)
+                let session = Session(rect: face, redetectFaces: true)
+                _ = session.process(buffer, relative: 0)
+                items.append(Item(session: session, start: time, end: until, rect: face))
+            }
+        }
+
+        /// face を、いま追っているどれかが追っているか。
+        /// 見失って探し直している顔の近く(Session.searchFace が拾う範囲)なら、そちらが拾うかもしれないので pending
+        private func coverage(of face: NormalizedRect) -> Coverage {
+            var pending = false
+            for item in items where !item.finished {
+                let box = item.session.lastBox
+                if item.session.lostSince != nil {
+                    let limit = max(0.25, max(box.width, box.height) * 3)
+                    let dx = face.midX - box.midX
+                    let dy = face.midY - box.midY
+                    if sqrt(dx * dx + dy * dy) <= limit { pending = true }
+                    continue
+                }
+                // 中心がどちらかの枠の中にあれば同じ顔
+                let insideBox = abs(face.midX - box.midX) <= box.width * 0.6 && abs(face.midY - box.midY) <= box.height * 0.6
+                let insideFace = abs(face.midX - box.midX) <= face.width * 0.6 && abs(face.midY - box.midY) <= face.height * 0.6
+                if insideBox || insideFace { return .tracked }
+            }
+            return pending ? .pending : .none
+        }
+    }
+
+    /// 合成後のコマを 1 回だけ読みながら、[start, end] に映る顔を探して追う(start・end・playhead は出力タイムライン上の秒)。
+    /// scanInterval 秒ごとと再生位置のコマで顔を探し、まだ追っていない顔を見つけたら、その時刻から追い始める
+    /// (あとから入ってきた人も追える。顔が何人いても、読むのは 1 回)。
+    /// accept(顔の枠, 時刻) は、その顔をどこまで追うかを返す。nil ならその顔は追わない(すでにモザイクがある顔など)。
+    /// accept と progress はバックグラウンドのスレッドから呼ぶ
+    static func trackFaces(built: BuiltComposition, start: Double, end: Double, playhead: Double,
+                           scanInterval: Double = 0.5, fps: Double = 15,
+                           accept: @escaping (NormalizedRect, Double) -> Double?,
+                           progress: ((Double) -> Void)?) async throws -> FaceScanResult {
+        guard end - start > 0.05 else { throw VisionAnalysisError.invalidRange }
+        let state = FaceScanState()
+        let span = end - start
+        try await CompositedFrameReader.readFrames(of: built, start: start, end: end, fps: fps) { buffer, time in
+            progress?(min(1, max(0, time - start) / span))
+            state.process(buffer, time: time, playhead: playhead, scanInterval: scanInterval, accept: accept)
+            return true
+        }
+        try Task.checkCancellation()
+        progress?(1)
+        var scan = FaceScanResult()
+        scan.overflowed = state.overflowed
+        for item in state.items {
+            let result = item.session.finish(span: max(0, item.end - item.start))
+            scan.tracks.append(FaceTrack(start: item.start, end: item.end, rect: item.rect, result: result))
+        }
+        return scan
+    }
+
     private static func makeKeyframe(time: Double, center: NormalizedPoint, scale: Double) -> Keyframe {
         var keyframe = Keyframe(time: time)
         keyframe.center = center
@@ -272,29 +409,45 @@ enum MotionTracker {
 
 // MARK: - 顔モザイク
 
-/// 「顔にモザイク」: 再生位置で見えている映像(合成後のコマ。文字・字幕は外す)で顔を探し、顔ごとにモザイクを置いて追いかけさせる。
+/// 「顔にモザイク」: 再生位置のクリップで見えている映像(合成後のコマ。文字・字幕は外す)で顔を探し、顔ごとにモザイクを置いて追いかけさせる。
 /// 見えているとおりに探して追うので、クリップの拡大・切り抜き・反転・回転・リフレーム・キーフレーム・並べた枠・
 /// マルチカメラのアングル・重ねた素材(V2 以上)に映った顔も、映っている位置で隠せる(元の素材の座標から置き直すと外れていた)。
 /// 重ねた素材に映った顔のモザイクは重ねた素材の上にかけ(MosaicStyle.coversOverlays)、その素材の終わりまで追う。
 /// V1 の顔は重ねた素材を外した映像で、V1 のクリップの終わりまで追う(B ロールで隠れている間も見失わない)。
 /// 顔を見失ったら近くの顔を探し直し、見つからない間は、見失う直前の位置でモザイクを大きくして隠し続ける(黙って外さない)。
-/// 見失った時刻は Plan に入れて、画面で知らせる
+/// 見失った時刻は Plan に入れて、画面で知らせる。
+/// 顔は再生位置のコマだけでなく、再生位置の V1 のクリップの始めから終わりまでを scanInterval 秒ごとに探す
+/// (あとから入ってきた人にも、映った時からかける)。すでにモザイクがかかっている顔には重ねてかけない(もう一度押しても増えない)
 enum FaceMosaicPlanner {
     struct Plan {
         var mosaics: [TextClip] = []
         /// 顔を見失った区間(タイムラインの秒)
         var lostRanges: [MotionTracker.LostRange] = []
+        /// すでにモザイクがかかっていて、新しくはかけなかった顔があった
+        var skippedCovered = false
+        /// 一度に追える数を超えて、かけられなかった顔があった
+        var overflowed = false
 
         /// いちばん早く見失った時刻(無ければ nil)
         var firstLostTime: Double? { lostRanges.map(\.start).min() }
 
-        /// 結果のお知らせ(見失った所があれば、その時刻と、モザイクを大きくして残したこと)
+        /// 知らせるときに注意の色にするか(見失った所がある・かけられなかった顔がある)
+        var needsAttention: Bool { firstLostTime != nil || overflowed }
+
+        /// 結果のお知らせ(かけた数。見失った所があれば、その時刻と、モザイクを大きくして残したこと。
+        /// 共有する前に確かめてもらう: 横顔や小さい顔は見つけられないことがある)
         var message: String {
-            guard let lost = firstLostTime else {
-                return String(localized: "\(mosaics.count) 人の顔にモザイクをかけました")
+            var text: String
+            if let lost = firstLostTime {
+                let time = EditorTimeFormat.tenths(lost)
+                text = String(localized: "顔に \(mosaics.count) 個のモザイクをかけました。\(time) から顔を見失ったため、モザイクを大きくして残しています。共有する前に、再生して確かめてください")
+            } else {
+                text = String(localized: "顔に \(mosaics.count) 個のモザイクをかけました。共有する前に、再生して顔が隠れているか確かめてください")
             }
-            let time = EditorTimeFormat.tenths(lost)
-            return String(localized: "\(mosaics.count) 人の顔にモザイクをかけました。\(time) から顔を見失ったため、モザイクを大きくして残しています。再生して確かめてください")
+            if overflowed {
+                text += " " + String(localized: "人数が多いため、モザイクのない顔があります")
+            }
+            return text
         }
     }
 
@@ -303,94 +456,151 @@ enum FaceMosaicPlanner {
     private static let heightMargin = 1.5
     /// 見失っている間に広げる倍率
     private static let lostGrowth = 1.8
+    /// 顔を探す間隔(秒)
+    private static let scanInterval = 0.5
+    /// あとから見つけた顔のモザイクは、この秒数だけ前から出す(探す間隔の分、見つけるのが遅れるため)
+    private static let leadIn = 0.5
 
-    /// snapshot の time(出力タイムライン上の秒)で見えている顔ごとのモザイク(キーフレームつき)
+    /// accept(バックグラウンドのスレッド)から書く覚え書き
+    private final class ScanNotes {
+        var skippedCovered = false
+    }
+
+    /// snapshot の time(出力タイムライン上の秒)にある V1 のクリップに映る顔ごとのモザイク(キーフレームつき)。
+    /// 映像を読むのは、V1 の顔に 1 回、範囲に重ねた素材があればその顔にもう 1 回(顔の数だけ読み直さない)
     static func plan(snapshot: ProjectSnapshot, time: Double,
                      progress: @escaping (Double) -> Void) async throws -> Plan {
         let visible = CompositedFrameReader.videoOnly(snapshot)
-        let built = try await CompositedFrameReader.build(visible)
-        let total = built.duration.seconds
+        // 重ねた素材を外した映像(V1 の顔を探して追う。B ロールで隠れている間も見失わない)。重ねた素材が無ければ同じもの
+        var main = visible
+        main.overlays = []
+        let mainBuilt = try await CompositedFrameReader.build(main)
+        let total = mainBuilt.duration.seconds
         var t = max(0, time)
         if total.isFinite, total > 0.1 {
             t = min(t, total - 0.05)
         }
-        let image = try await CompositedFrameReader.image(of: built, at: t)
-        try Task.checkCancellation()
-        let faces = try detectFaces(in: image)
-        var plan = Plan()
-        guard !faces.isEmpty else { return plan }
-        progress(0.05)
-
-        // 再生位置の V1 のクリップの終わり(トランジションの重なりでは後ろのクリップ)
+        // 再生位置の V1 のクリップの始めから終わりまで(トランジションの重なりでは後ろのクリップ)
+        var rangeStart = t
         var mainEnd = (total.isFinite && total > t) ? total : t + 3
         if let placement = CompositionBuilder.timelineLayout(for: snapshot).last(where: { t >= $0.start - 0.0005 && t < $0.end }) {
+            rangeStart = max(0, min(placement.start, t))
             mainEnd = placement.end
         }
-        // 重ねた素材を外した映像(V1 の顔を追う)。重ねた素材が無ければ同じもの
-        var mainOnly: BuiltComposition? = visible.overlays.isEmpty ? built : nil
+        try Task.checkCancellation()
 
-        for (n, face) in faces.enumerated() {
-            try Task.checkCancellation()
-            let center = NormalizedPoint(x: face.midX, y: face.midY)
-            let covering = coveringOverlay(at: center, time: t, in: visible.overlays)
-            let end = covering?.end ?? mainEnd
-            var mosaic = TextClip.newMosaic(start: t, duration: max(0.5, end - t))
-            mosaic.center = center
-            mosaic.widthRatio = min(1, face.width * widthMargin)
-            mosaic.mosaic?.heightRatio = min(1, face.height * heightMargin)
-            // 重ねた素材に映った顔は重ねた素材の上にかける。V1 の顔は今までどおり V1 だけ(上に重ねた B ロールまでぼかさない)
-            mosaic.mosaic?.coversOverlays = covering != nil
-            if end - t >= 0.2 {
-                let source: BuiltComposition
-                if covering == nil {
-                    if mainOnly == nil {
-                        var main = visible
-                        main.overlays = []
-                        mainOnly = try await CompositedFrameReader.build(main)
-                    }
-                    source = mainOnly ?? built
-                } else {
-                    source = built
+        // すでにあるモザイク(かかっている顔には重ねてかけない)
+        let existing = snapshot.textClips.filter { $0.isMosaic }
+        let notes = ScanNotes()
+        // 範囲に掛かる重ねた素材(そこに映った顔は、重ねた素材の上にかける)
+        let overlays = visible.overlays.filter { $0.end > rangeStart && $0.start < mainEnd }
+        let mainShare = overlays.isEmpty ? 1.0 : 0.6
+        let scanStart = rangeStart
+        let scanEnd = mainEnd
+
+        var plan = Plan()
+        // 1 回目: V1 の顔。クリップの終わりまで追う
+        let mainScan = try await MotionTracker.trackFaces(
+            built: mainBuilt, start: scanStart, end: scanEnd, playhead: t, scanInterval: scanInterval,
+            accept: { face, at in
+                if FaceMosaicPlanner.isCovered(face, time: at, by: existing, onOverlay: false) {
+                    notes.skippedCovered = true
+                    return nil
                 }
-                let progressBase = 0.05 + 0.95 * Double(n) / Double(faces.count)
-                let share = 0.95 / Double(faces.count)
-                var result: MotionTracker.Result
-                do {
-                    result = try await MotionTracker.trackComposited(built: source, start: t, end: end, initialRect: face,
-                                                                    fps: 15, redetectFaces: true,
-                                                                    progress: { progress(progressBase + $0 * share) })
-                } catch {
-                    if error is CancellationError || Task.isCancelled { throw error }
-                    // 読めなかったときは、動かないモザイクを大きめに置いて知らせる(黙って成功にしない)
-                    result = MotionTracker.Result(keyframes: [],
-                                                  lostRanges: [MotionTracker.LostRange(start: 0, end: end - t)],
-                                                  lastTrackedTime: 0, span: end - t)
-                }
-                mosaic.keyframes = keyframes(for: result, start: center)
-                for range in result.lostRanges {
-                    plan.lostRanges.append(MotionTracker.LostRange(start: t + range.start, end: t + range.end))
-                }
-            }
-            plan.mosaics.append(mosaic)
+                return scanEnd
+            },
+            progress: { progress($0 * mainShare) })
+        for track in mainScan.tracks {
+            // V1 の顔は今までどおり V1 だけ(上に重ねた B ロールまでぼかさない)
+            append(track, to: &plan, coversOverlays: false, earliest: scanStart)
         }
+        if mainScan.overflowed { plan.overflowed = true }
+
+        // 2 回目: 重ねた素材に映った顔。見えているとおりの映像で探し、その素材の終わりまで追う
+        if !overlays.isEmpty {
+            try Task.checkCancellation()
+            let fullBuilt = try await CompositedFrameReader.build(visible)
+            let fullTotal = fullBuilt.duration.seconds
+            let overlayStart = max(scanStart, overlays.map { $0.start }.min() ?? scanStart)
+            var overlayEnd = overlays.map { $0.end }.max() ?? scanEnd
+            if fullTotal.isFinite, fullTotal > 0 {
+                overlayEnd = min(overlayEnd, fullTotal)
+            }
+            if overlayEnd - overlayStart > 0.1 {
+                let overlayScan = try await MotionTracker.trackFaces(
+                    built: fullBuilt, start: overlayStart, end: overlayEnd, playhead: t, scanInterval: scanInterval,
+                    accept: { face, at in
+                        let center = NormalizedPoint(x: face.midX, y: face.midY)
+                        guard let covering = FaceMosaicPlanner.coveringOverlay(at: center, time: at, in: overlays) else {
+                            return nil
+                        }
+                        if FaceMosaicPlanner.isCovered(face, time: at, by: existing, onOverlay: true) {
+                            notes.skippedCovered = true
+                            return nil
+                        }
+                        return covering.end
+                    },
+                    progress: { progress(mainShare + $0 * (1 - mainShare)) })
+                for track in overlayScan.tracks {
+                    let center = NormalizedPoint(x: track.rect.midX, y: track.rect.midY)
+                    let covering = coveringOverlay(at: center, time: track.start, in: overlays)
+                    // 重ねた素材が出る前には出さない
+                    let earliest = max(overlayStart, covering?.start ?? track.start)
+                    append(track, to: &plan, coversOverlays: true, earliest: earliest)
+                }
+                if overlayScan.overflowed { plan.overflowed = true }
+            }
+        }
+        plan.skippedCovered = notes.skippedCovered
+        plan.mosaics.sort { $0.start < $1.start }
         plan.lostRanges.sort { $0.start < $1.start }
         return plan
     }
 
-    /// 合成後のコマの顔(キャンバスの正規化座標、左上原点)
-    private static func detectFaces(in image: CGImage) throws -> [NormalizedRect] {
-        let request = VNDetectFaceRectanglesRequest()
-        let handler = VNImageRequestHandler(cgImage: image, orientation: .up, options: [:])
-        VisionCompute.prepare([request])
-        try handler.perform([request])
-        var faces: [NormalizedRect] = []
-        for observation in request.results ?? [] {
-            let rect = AnalysisFrameReader.topLeftRect(fromVision: observation.boundingBox)
-            if rect.width >= 0.01, rect.height >= 0.01 {
-                faces.append(rect)
+    /// 追った 1 つの顔をモザイクにして plan に入れる。
+    /// あとから見つけた顔は leadIn 秒だけ前から出す(見つけた位置で待つ)。earliest より前には出さない
+    private static func append(_ track: MotionTracker.FaceTrack, to plan: inout Plan,
+                               coversOverlays: Bool, earliest: Double) {
+        let face = track.rect
+        let center = NormalizedPoint(x: face.midX, y: face.midY)
+        let start = max(min(earliest, track.start), track.start - leadIn)
+        let lead = track.start - start
+        var mosaic = TextClip.newMosaic(start: start, duration: max(0.5, track.end - start))
+        mosaic.center = center
+        mosaic.widthRatio = min(1, face.width * widthMargin)
+        mosaic.mosaic?.heightRatio = min(1, face.height * heightMargin)
+        mosaic.mosaic?.coversOverlays = coversOverlays
+        var keys = keyframes(for: track.result, start: center)
+        if lead > 0.0005 {
+            // キーの時刻はモザイクの始めからの秒。最初のキーより前は最初のキーの位置になる
+            for i in keys.indices {
+                keys[i].time += lead
             }
         }
-        return faces
+        mosaic.keyframes = keys
+        for range in track.result.lostRanges {
+            plan.lostRanges.append(MotionTracker.LostRange(start: track.start + range.start,
+                                                           end: track.start + range.end))
+        }
+        plan.mosaics.append(mosaic)
+    }
+
+    /// face に、time の時点ですでにモザイクがかかっているか(位置と時刻で比べる。回転は見ない)。
+    /// 顔の中心がモザイクの中にあり、モザイクが顔よりずっと小さくなければ、かかっているとみなす。
+    /// onOverlay: 重ねた素材に映った顔。重ねた素材の上にかけるモザイクだけを数える
+    private static func isCovered(_ face: NormalizedRect, time: Double, by mosaics: [TextClip], onOverlay: Bool) -> Bool {
+        let unit = CGSize(width: 1, height: 1)
+        let x = CGFloat(face.midX)
+        let y = CGFloat(face.midY)
+        for clip in mosaics where time >= clip.start - 0.0005 && time < clip.end {
+            if onOverlay, !(clip.mosaic?.coversOverlays ?? false) { continue }
+            guard let rect = clip.mosaicRect(at: time, in: unit) else { continue }
+            guard x >= rect.minX, x <= rect.maxX, y >= rect.minY, y <= rect.maxY else { continue }
+            if rect.width >= CGFloat(face.width) * 0.7, rect.height >= CGFloat(face.height) * 0.7 {
+                return true
+            }
+        }
+        return false
     }
 
     /// 再生位置で point に映っている重ねた素材(いちばん小さい枠。全面の B ロールの上のワイプを選ぶ)。無ければ nil(V1 の顔)

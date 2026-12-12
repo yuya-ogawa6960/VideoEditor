@@ -93,6 +93,14 @@ enum CompositionBuilder {
     /// 速度カーブを等速区間に分ける数
     private static let speedCurveSegmentCount = 24
 
+    /// 等速のクリップで、音を鳴らすいちばん速い速度(これより速いと音は入れない。速度のパネルの上限は 100x)
+    static let maxAudibleSpeed: Double = 10
+
+    /// このクリップの音を鳴らせる速さか(タイムリマップは 10x までなので常に鳴らす)
+    static func clipAudioAudible(_ clip: Clip) -> Bool {
+        clip.speedCurve.enabled || clip.speed <= maxAudibleSpeed + 0.001
+    }
+
     // MARK: - renderSize
 
     /// Output pixel size (even integers). export: short side = canvas.resolution.maxShortSide;
@@ -189,11 +197,35 @@ enum CompositionBuilder {
         overlays.filter { $0.duration > 0.01 && $0.end.isFinite }.map(\.end).max() ?? 0
     }
 
-    /// 再生・書き出しの長さ(秒)。V1 の終わりより後ろへはみ出したオーバーレイがあれば、その終わりまで(後ろは黒)。
+    /// 声(ナレーション・読み上げ・吹き替えなど)のいちばん後ろの終わり(秒)。
+    /// 効果音・追加の曲・映像から分けた音声・音量 0 のものは数えない(それらは今までどおり映像の終わりで切る)
+    static func narrationTailEnd(_ narration: [NarrationClip], after mainEnd: Double = 0) -> Double {
+        // mainEnd より前で終わるものは調べない(タイムラインの描画のたびに呼ばれるので軽くする)
+        var tail = max(0, mainEnd)
+        for clip in narration {
+            guard clip.end > tail else { continue }
+            guard clip.duration > 0.01, clip.end.isFinite, clip.track == nil, !clip.isMusic,
+                  clip.soundRecipeID == nil, !SoundEffectLibrary.isGenerated(clip.url) else { continue }
+            if clip.effectiveVolume.isFinite && clip.effectiveVolume <= 0.001 { continue }
+            tail = max(tail, clip.end)
+        }
+        return tail
+    }
+
+    /// V1 の終わり(mainEnd)より後ろへはみ出してよいもの(オーバーレイ・声)のいちばん後ろの終わり(秒)。
+    /// 前は声が映像の終わりで黙って切れていた。声のはみ出しがごく短い(0.15 秒まで)ときは伸ばさない
+    /// (最後に黒いコマが一瞬だけ付くのを避ける)
+    static func contentTailEnd(for snapshot: ProjectSnapshot, mainEnd: Double) -> Double {
+        let overlayEnd = overlayTailEnd(snapshot.overlays)
+        let voiceEnd = narrationTailEnd(snapshot.narration, after: mainEnd)
+        return voiceEnd - mainEnd > 0.15 ? max(overlayEnd, voiceEnd) : overlayEnd
+    }
+
+    /// 再生・書き出しの長さ(秒)。V1 の終わりより後ろへはみ出したオーバーレイや声があれば、その終わりまで(後ろは黒)。
     /// 丸めの差だけのはみ出し(1 コマの半分まで)は数えない
     static func playbackDuration(for snapshot: ProjectSnapshot) -> Double {
         let main = totalDuration(for: snapshot)
-        let tail = overlayTailEnd(snapshot.overlays)
+        let tail = contentTailEnd(for: snapshot, mainEnd: main)
         let fps = Double(min(max(snapshot.canvas.frameRate, 1), 120))
         return tail - main > 0.5 / fps ? tail : main
     }
@@ -233,6 +265,11 @@ enum CompositionBuilder {
         var angleTracks: [AVMutableCompositionTrack] = []
         var nextAngleTrackIndex = 0
         var angleCache: [URL: CompositionAngleSource] = [:]
+        // メインのクリップの素材(ファイルごとに 1 回だけ開く。読めなかったファイルも覚えておき、開き直さない)
+        var videoSources: [URL: CompositionAngleSource] = [:]
+        var failedVideoURLs: Set<URL> = []
+        var audioSources: [URL: CompositionAudioSource] = [:]
+        var failedAudioURLs: Set<URL> = []
         var angleInsertFailures = 0
         // 読めなかった素材(書き出しが止めて知らせる。プレビューでは使わない)
         var unreadable: [UnreadableMedia] = []
@@ -288,8 +325,10 @@ enum CompositionBuilder {
                                                              start: placement.start,
                                                              end: placement.end,
                                                              mask: clip.mask,
-                                                             reframe: ReframeTrack(),
-                                                             stabilization: StabilizationTrack(),
+                                                             // フレーム保持の静止画は、止めた瞬間の自動リフレーム・手ぶれ補正の値を
+                                                             // 固定の値として持っている(ContentView.freezeFrame。ふつうの写真は空)
+                                                             reframe: clip.reframe,
+                                                             stabilization: clip.stabilization,
                                                              enhance: clip.enhance,
                                                              parallax: clip.parallax,
                                                              reversedSourceDuration: nil,
@@ -304,10 +343,18 @@ enum CompositionBuilder {
             // --- 映像ソース(逆再生なら逆再生済みファイル)
             let reversedActive = clip.isReversed && clip.reversedURL != nil
             let sourceURL = reversedActive ? (clip.reversedURL ?? clip.url) : clip.url
-            let asset = AVURLAsset(url: sourceURL)
-            let videoTracks = (try? await asset.loadTracks(withMediaType: .video)) ?? []
-            guard let sourceVideo = videoTracks.first,
-                  let loaded = try? await sourceVideo.load(.timeRange, .preferredTransform) else {
+            // 同じファイルから切り出したクリップが何百あっても、ファイルを開いてトラックを読むのは 1 回にする
+            // (無音カットのあとなど。前はクリップごとに開き直していて、プレビューの作り直しと書き出しの準備が遅かった)
+            var cachedVideo: CompositionAngleSource? = videoSources[sourceURL]
+            if cachedVideo == nil, !failedVideoURLs.contains(sourceURL) {
+                cachedVideo = await loadVideoSource(sourceURL)
+                if let cachedVideo {
+                    videoSources[sourceURL] = cachedVideo
+                } else {
+                    failedVideoURLs.insert(sourceURL)
+                }
+            }
+            guard let videoEntry = cachedVideo else {
                 // 読めないクリップ: 黒
                 unreadable.append(unreadableClip(clip, audio: snapshot.audio))
                 if !placeholderLoaded {
@@ -318,7 +365,9 @@ enum CompositionBuilder {
                 layers[clipIndex] = blackLayer(for: clip, placeholderTrackID: placeholderID, placement: placement)
                 continue
             }
-            let (trackRange, mainTransform) = loaded
+            let sourceVideo: AVAssetTrack = videoEntry.track
+            let trackRange: CMTimeRange = videoEntry.timeRange
+            let mainTransform: CGAffineTransform = videoEntry.transform
 
             // ソース範囲(秒)。逆再生ファイルのタイムラインは反転済み(ファイルの 0 秒 = 逆にした範囲の終わり)
             var srcStartSec = clip.startTime
@@ -427,15 +476,26 @@ enum CompositionBuilder {
             }
 
             // --- クリップ音声(マルチカムでもメインの音声。音量・ゲイン・J/L カット・速度・エフェクトを反映)
-            if !clip.isMuted && clip.hasAudio {
-                var audioAsset = asset
+            //     10x より速い等速のクリップは音を入れない(聞き取れない音になるだけで、音の伸縮も 32 倍までしかできない)
+            if !clip.isMuted && clip.hasAudio && clipAudioAudible(clip) {
+                var audioURL = sourceURL
                 if !clip.audio.effects.isIdentity,
                    let processed = await processedAudioURL(for: sourceURL, effects: clip.audio.effects, purpose: purpose) {
-                    audioAsset = AVURLAsset(url: processed)
+                    audioURL = processed
                 }
-                let audioTracks = (try? await audioAsset.loadTracks(withMediaType: .audio)) ?? []
-                if let sourceAudio = audioTracks.first,
-                   let audioRange = try? await sourceAudio.load(.timeRange) {
+                // 音声も、同じファイルは 1 回だけ開く(元の素材のままなら、映像で開いたものを使う)
+                var cachedAudio: CompositionAudioSource? = audioSources[audioURL]
+                if cachedAudio == nil, !failedAudioURLs.contains(audioURL) {
+                    cachedAudio = await loadAudioSource(audioURL == sourceURL ? videoEntry.asset : (AVURLAsset(url: audioURL) as AVAsset))
+                    if let cachedAudio {
+                        audioSources[audioURL] = cachedAudio
+                    } else {
+                        failedAudioURLs.insert(audioURL)
+                    }
+                }
+                if let audioEntry = cachedAudio {
+                    let sourceAudio: AVAssetTrack = audioEntry.track
+                    let audioRange: CMTimeRange = audioEntry.timeRange
                     let laneIndex = clipIndex % 2
                     if clipLanes[laneIndex] == nil,
                        let laneTrack = composition.addMutableTrack(withMediaType: .audio,
@@ -452,8 +512,11 @@ enum CompositionBuilder {
                         // のりしろの音が無いとき・速度カーブや逆再生のときは、切り替わりの位置でごく短いフェードで入れ替える
                         // (前は常にこちらで、映像はふわっと切り替わるのに音はブツッと切り替わっていた。1.12.114 まで)
                         let halfOut = outDuration.seconds / 2
-                        let switchFadeIn = handleIn > 0.001 ? min(Self.contentSwitchFade, halfOut) : 0
-                        let switchFadeOut = handleOut > 0.001 ? min(Self.contentSwitchFade, halfOut) : 0
+                        // のりしろの音が無い側は、自分の音の中で短くフェードする(切り替わりの半分まで・最長 contentSoftFade)
+                        let switchFadeIn = handleIn > 0.001
+                            ? min(max(Self.contentSwitchFade, min(handleIn, Self.contentSoftFade)), halfOut) : 0
+                        let switchFadeOut = handleOut > 0.001
+                            ? min(max(Self.contentSwitchFade, min(handleOut, Self.contentSoftFade)), halfOut) : 0
                         let clipFadeIn = max(overlapIn, switchFadeIn, min(max(0, clip.audioFadeIn), halfOut))
                         let clipFadeOut = max(overlapOut, switchFadeOut, min(max(0, clip.audioFadeOut), halfOut))
                         if clip.speedCurve.enabled || reversedActive {
@@ -729,8 +792,9 @@ enum CompositionBuilder {
             }
         }
         guard !specs.isEmpty, cursor > .zero else { throw CompositionBuilderError.noVideo }
-        // V1 より後ろへはみ出したオーバーレイの分は、黒の上にオーバーレイ(と文字など)だけを描く区間を足す
-        let tailEnd = compositionTime(overlayTailEnd(snapshot.overlays), method: .roundHalfAwayFromZero)
+        // V1 より後ろへはみ出したオーバーレイ・声(ナレーション・読み上げ)の分は、黒の上にオーバーレイ(と文字など)だけを描く区間を足す
+        // (声は前は映像の終わりで黙って切れていた。下の insertNarration は伸ばしたあとの長さまで入れる)
+        let tailEnd = compositionTime(contentTailEnd(for: snapshot, mainEnd: cursor.seconds), method: .roundHalfAwayFromZero)
         // 丸めの差だけのはみ出し(1 コマの半分まで)では足さない(最後に黒の 1 コマが付かないように)
         let tailFPS = Double(min(max(snapshot.canvas.frameRate, 1), 120))
         if (tailEnd - cursor).seconds > 0.5 / tailFPS {
@@ -1003,6 +1067,8 @@ enum CompositionBuilder {
         let finalDuration = compositionDuration > totalDuration ? compositionDuration : totalDuration
         // 挿入はすべて終わっている。ここまで元の asset を確実に生かしておく
         withExtendedLifetime(angleCache) {}
+        withExtendedLifetime(videoSources) {}
+        withExtendedLifetime(audioSources) {}
         withExtendedLifetime(placeholder) {}
         withExtendedLifetime(retainedAssets) {}
         return BuiltComposition(composition: composition,
@@ -1204,9 +1270,12 @@ enum CompositionBuilder {
     /// 入れられたらそのトラック ID、入れられなければ空区間で長さだけ確保して nil
     /// 話を消さないつなぎ方で、音を入れ替えるときのごく短いフェード(秒)
     static let contentSwitchFade: Double = 0.04
+    /// 素材の外側に音(のりしろ)が無い側のフェードの長さの上限(秒)。切り替わりの見た目の半分より長くはしない。
+    /// 前は 0.04 秒で、ゆっくりした切り替わりでも音だけ一瞬で入れ替わっていた
+    static let contentSoftFade: Double = 0.25
 
     /// 話を消さないつなぎ方の切り替わりの映像を足す。クリップの外側に映像があればそれを(速度に合わせて)、
-    /// 無ければ端のコマ(1/30 秒)を止めて outDuration の長さにする。
+    /// 足りない分は端のコマ(1/30 秒)を止めて、合わせて outDuration の長さにする。
     /// before: クリップの頭の前(sourceEdge より前の映像を at から outStart まで)。false: 終わりの後ろ(sourceEdge より後ろ)
     @discardableResult
     private static func insertHandle(into track: AVMutableCompositionTrack,
@@ -1222,36 +1291,68 @@ enum CompositionBuilder {
         let trackStart = max(0, trackRange.start.seconds)
         let trackEndSec = trackRange.end.seconds
         let need = handle * max(speed, 0.01)
-        let srcStart: Double
-        var srcDuration: Double
-        if before, sourceEdge - need >= trackStart - 0.0005 {
-            srcStart = max(trackStart, sourceEdge - need)
-            srcDuration = need
-        } else if !before, trackEndSec.isFinite, sourceEdge + need <= trackEndSec + 0.0005 {
-            srcStart = sourceEdge
-            srcDuration = need
-        } else {
-            // 外側に映像が無い(素材をいっぱいまで使っている): 端のコマを止めて伸ばす
-            let frame = 1.0 / 30.0
-            srcStart = before ? max(trackStart, sourceEdge) : max(trackStart, sourceEdge - frame)
-            srcDuration = frame
+        let frame = 1.0 / 30.0
+
+        // 素材の [pieceStart, pieceStart + pieceLength) を pieceAt から out の長さで入れる(out が 0 なら何もしない)
+        func insertPiece(_ pieceStart: Double, _ pieceLength: Double, at pieceAt: CMTime, out: CMTime) -> Bool {
+            guard out > .zero else { return true }
+            var length = pieceLength
+            if trackEndSec.isFinite {
+                length = min(length, trackEndSec - pieceStart)
+            }
+            guard length > 0.0005 else { return false }
+            let srcRange = CMTimeRange(start: CMTime(seconds: pieceStart, preferredTimescale: 60000),
+                                       duration: CMTime(seconds: length, preferredTimescale: 60000))
+            compositionPad(track, to: pieceAt)
+            do {
+                try track.insertTimeRange(srcRange, of: source, at: pieceAt)
+            } catch {
+                return false
+            }
+            if srcRange.duration != out {
+                track.scaleTimeRange(CMTimeRange(start: pieceAt, duration: srcRange.duration), toDuration: out)
+            }
+            return true
         }
-        if trackEndSec.isFinite {
-            srcDuration = min(srcDuration, trackEndSec - srcStart)
+
+        // クリップの外側に残っている映像の長さ(素材の秒。必要な長さまで)
+        var available: Double = 0
+        if before {
+            available = sourceEdge - trackStart
+        } else if trackEndSec.isFinite {
+            available = trackEndSec - sourceEdge
         }
-        guard srcDuration > 0.0005 else { return false }
-        let srcRange = CMTimeRange(start: CMTime(seconds: srcStart, preferredTimescale: 60000),
-                                   duration: CMTime(seconds: srcDuration, preferredTimescale: 60000))
-        compositionPad(track, to: at)
-        do {
-            try track.insertTimeRange(srcRange, of: source, at: at)
-        } catch {
-            return false
+        if !available.isFinite { available = 0 }
+        available = min(max(0, available), need)
+
+        // 動く映像で埋める長さ(出力)。外側の映像が足りない分だけ、端のコマを止めて埋める
+        // (前は少しでも足りないと、のりしろの全部を止めたコマにしていた)
+        var moving = CMTime.zero
+        if available >= need - 0.0005 {
+            available = need
+            moving = outDuration
+        } else if available > 0.1, need > 0 {
+            moving = CMTime(seconds: outDuration.seconds * available / need, preferredTimescale: timescale)
+            if moving > outDuration { moving = outDuration }
+            // 止める分が 1 コマにも満たないなら、ある映像だけで埋める(わずかに遅くなるだけ)
+            if (outDuration - moving).seconds < 0.02 { moving = outDuration }
+            // 動く分がごく短いなら、前と同じく全部を止めたコマにする
+            if moving.seconds < 0.05 { moving = .zero }
         }
-        if srcRange.duration != outDuration {
-            track.scaleTimeRange(CMTimeRange(start: at, duration: srcRange.duration), toDuration: outDuration)
+        if moving <= .zero { available = 0 }
+        let hold = outDuration - moving
+
+        if before {
+            // 止めたコマ(残っている映像のいちばん前)→ 動く映像 → クリップの頭
+            let movingStart = max(trackStart, sourceEdge - available)
+            let holdOK = insertPiece(movingStart, frame, at: at, out: hold)
+            let movingOK = insertPiece(movingStart, available, at: at + hold, out: moving)
+            return holdOK && movingOK
         }
-        return true
+        // クリップの終わり → 動く映像 → 止めたコマ(残っている映像のいちばん後ろ)
+        let movingOK = insertPiece(sourceEdge, available, at: at, out: moving)
+        let holdOK = insertPiece(max(trackStart, sourceEdge + available - frame), frame, at: at + moving, out: hold)
+        return movingOK && holdOK
     }
 
     private static func insertPlaceholder(_ source: CompositionAngleSource?,
@@ -1508,6 +1609,10 @@ enum CompositionBuilder {
                                         unreadable: inout [UnreadableMedia]) async -> [(start: Double, end: Double)] {
         guard !clips.isEmpty, totalSeconds > 0 else { return [] }
         var ranges: [(start: Double, end: Double)] = []
+        var sources: [URL: CompositionAudioSource] = [:]
+        var failedURLs: Set<URL> = []
+        // 挿入が終わるまで素材を生かしておく(トラックは素材を弱くしか持たない)
+        defer { withExtendedLifetime(sources) {} }
         let sorted = clips.sorted { $0.start < $1.start }
         for clip in sorted {
             guard clip.duration > 0.01, clip.end > 0, clip.start < totalSeconds else { continue }
@@ -1531,12 +1636,22 @@ enum CompositionBuilder {
             let unreadableSound = UnreadableMedia(name: mediaName(clip.name, fallback: clip.url.lastPathComponent),
                                                   affectsAudio: true)
             let countsIfUnreadable = !(clip.effectiveVolume.isFinite && clip.effectiveVolume <= 0.001)
-            let asset = AVURLAsset(url: url)
-            guard let sourceAudio = (try? await asset.loadTracks(withMediaType: .audio))?.first,
-                  let audioRange = try? await sourceAudio.load(.timeRange) else {
+            // 同じファイル(くり返し置いた効果音・分けて切った音声など)は 1 回だけ開く
+            var cachedAudio: CompositionAudioSource? = sources[url]
+            if cachedAudio == nil, !failedURLs.contains(url) {
+                cachedAudio = await loadAudioSource(AVURLAsset(url: url))
+                if let cachedAudio {
+                    sources[url] = cachedAudio
+                } else {
+                    failedURLs.insert(url)
+                }
+            }
+            guard let audioEntry = cachedAudio else {
                 if countsIfUnreadable { unreadable.append(unreadableSound) }
                 continue
             }
+            let sourceAudio: AVAssetTrack = audioEntry.track
+            let audioRange: CMTimeRange = audioEntry.timeRange
             let requested = CMTimeRange(start: compositionTime(sourceStartSec, method: .roundTowardPositiveInfinity),
                                         end: compositionTime(sourceStartSec + timelineDuration, method: .roundTowardZero))
             let inter = audioRange.intersection(requested)
@@ -1602,7 +1717,8 @@ enum CompositionBuilder {
         }
         var result: [(start: Double, end: Double)] = []
         for (index, clip) in snapshot.clips.enumerated() where index < layout.count {
-            guard !clip.isMuted, clip.hasAudio, !clip.isStill, clip.audio.volume > 0.01, clip.trimmedDuration > 0 else { continue }
+            guard !clip.isMuted, clip.hasAudio, !clip.isStill, clip.audio.volume > 0.01, clip.trimmedDuration > 0,
+                  clipAudioAudible(clip) else { continue }
             let placement = layout[index]
             let reversed = clip.isReversed && clip.reversedURL != nil
             for run in HighlightAnalyzer.voiceRuns(for: clip.id) {
@@ -1933,6 +2049,21 @@ enum CompositionBuilder {
         return runs
     }
 
+    /// メインのクリップの素材(映像トラックと、その範囲・向き)を読む。読めなければ nil
+    private static func loadVideoSource(_ url: URL) async -> CompositionAngleSource? {
+        let asset = AVURLAsset(url: url)
+        guard let track = (try? await asset.loadTracks(withMediaType: .video))?.first,
+              let loaded = try? await track.load(.timeRange, .preferredTransform) else { return nil }
+        return CompositionAngleSource(asset: asset, track: track, timeRange: loaded.0, transform: loaded.1)
+    }
+
+    /// 音声トラックとその範囲を読む。読めなければ nil
+    private static func loadAudioSource(_ asset: AVAsset) async -> CompositionAudioSource? {
+        guard let track = (try? await asset.loadTracks(withMediaType: .audio))?.first,
+              let range = try? await track.load(.timeRange) else { return nil }
+        return CompositionAudioSource(asset: asset, track: track, timeRange: range)
+    }
+
     private static func loadAngleSource(_ angle: CameraAngle) async -> CompositionAngleSource? {
         let asset = AVURLAsset(url: angle.url)
         guard let track = (try? await asset.loadTracks(withMediaType: .video))?.first else { return nil }
@@ -1953,6 +2084,14 @@ struct CompositionAngleSource {
     let track: AVAssetTrack
     let timeRange: CMTimeRange
     let transform: CGAffineTransform
+}
+
+/// 読み込み済みの音声素材(1 回の合成の中で、同じファイルを使い回す)
+struct CompositionAudioSource {
+    /// track の持ち主(AVAssetTrack は asset を弱くしか持たないので、挿入が終わるまでここで持つ)
+    let asset: AVAsset
+    let track: AVAssetTrack
+    let timeRange: CMTimeRange
 }
 
 // MARK: - 黒のダミー映像(Caches に 1 回だけ生成)

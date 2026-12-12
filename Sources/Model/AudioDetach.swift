@@ -177,4 +177,46 @@ extension EditorProject {
         sortOverlays()
         return tail.id
     }
+
+    /// テキスト・ステッカー・モザイクを出力タイムラインの time で 2 つに切る。
+    /// 前側は同じ id のまま。戻り値は後ろ側の id(端に近すぎれば nil)。
+    /// 切れ目には出入りのアニメーションを付けない(前側の「出る」と後ろ側の「入る」を外す。切っただけでは見た目が変わらないように)
+    @discardableResult
+    func splitTextClip(id: UUID, at time: Double) -> UUID? {
+        guard let i = textClips.firstIndex(where: { $0.id == id }) else { return nil }
+        let original = textClips[i]
+        let offset = time - original.start
+        guard offset > 0.1, original.duration - offset > 0.1 else { return nil }
+        var head = original
+        var tail = original
+        tail.id = UUID()
+        head.duration = offset
+        head.animOut = .none
+        tail.start = time
+        tail.duration = original.duration - offset
+        tail.animIn = .none
+        // キーフレームは切れ目の値を両側に残す(start からの相対秒。追尾のモザイクが切れ目で外れないように)
+        if !original.keyframes.isEmpty {
+            let fallback = KeyframeInterpolator.Value(center: original.center, scale: original.scale,
+                                                      rotation: original.rotation, opacity: original.opacity)
+            // 後ろ側のキーは id を付け直す(切れ目ちょうどのキーが前側と後ろ側の両方に残るため)
+            tail.keyframes = KeyframeInterpolator.shifted(original.keyframes, removingHead: offset).map { key -> Keyframe in
+                var k = key
+                k.id = UUID()
+                return k
+            }
+            var kept = original.keyframes.filter { $0.time <= offset + 0.0005 }
+            if original.keyframes.contains(where: { $0.time > offset + 0.0005 }),
+               !kept.contains(where: { abs($0.time - offset) < 0.001 }) {
+                let v = KeyframeInterpolator.value(at: offset, keyframes: original.keyframes, fallback: fallback)
+                kept.append(Keyframe(time: offset, center: v.center, scale: v.scale,
+                                     rotation: v.rotation, opacity: v.opacity))
+            }
+            head.keyframes = kept
+        }
+        textClips[i] = head
+        textClips.insert(tail, at: i + 1)
+        sortTextClips()
+        return tail.id
+    }
 }

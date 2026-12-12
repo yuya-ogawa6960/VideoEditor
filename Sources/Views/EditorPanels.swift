@@ -731,7 +731,23 @@ struct EditorSpeedPanel: View {
     /// 速さを試している間の控え(SpeedTrialBase)
     @State private var trial: SpeedTrialBase? = nil
 
-    private let presets: [Double] = [0.25, 0.5, 1, 1.5, 2, 3, 4]
+    /// 8x から上は早送り・タイムラプス用(前は 4x までで、16 倍や 60 倍の早送りができなかった)
+    private let presets: [Double] = [0.25, 0.5, 1, 1.5, 2, 3, 4, 8, 16, 32, 60, 100]
+
+    /// いちばん速い速度
+    private static let maxSpeed: Double = 100
+
+    /// このクリップで選べるいちばん速い速度。出力の長さが 0.2 秒より短くならない所まで(4x までは前と同じく常に選べる)
+    private var speedLimit: Double {
+        let trimmed = clip.trimmedDuration
+        guard trimmed.isFinite, trimmed > 0 else { return 4 }
+        return max(4, min(Self.maxSpeed, (trimmed / 0.2).rounded(.down)))
+    }
+
+    /// 速度の表示(10x からは小数を出さない)
+    private func speedText(_ value: Double) -> String {
+        value >= 10 ? String(format: "%.0fx", value) : String(format: "%.2fx", value)
+    }
 
     private func label(for value: Double) -> String {
         switch value {
@@ -745,7 +761,7 @@ struct EditorSpeedPanel: View {
     /// 速度を変えるとクリップの長さが変わるので、後ろの字幕・テキスト・オーバーレイなども同じ素材の位置に付いたまま動かす。
     /// 毎回、このパネルで最初に変える直前の状態から計算し直す(途中の速さで消えた短い部品も、速さを戻せば戻る)
     private func setSpeed(_ speed: Double) {
-        let value = min(max(speed, 0.25), 4)
+        let value = min(max(speed, 0.25), speedLimit)
         // 控えのクリップから作り直すので、このパネルで切ったタイムリマップは切ったままにする(戻すとまた速度が効かなくなる)
         let curveEnabled = clip.speedCurve.enabled
         trial = SpeedTrialBase.apply(trial, project: project, clipID: clip.id) {
@@ -759,13 +775,24 @@ struct EditorSpeedPanel: View {
         trial = SpeedTrialBase.apply(trial, project: project, clipID: clip.id) { $0.speedCurve.enabled = false }
     }
 
-    /// log2(速度) を -2 ... 2 で操作する(0.25x ... 4x)
+    /// スライダーの右端(log2(100))
+    private static let logSpeedUpper: Double = log2(100.0)
+
+    /// log2(速度) を -2 ... log2(100) で操作する(0.25x ... 100x)。対数なので、遅い側も前と同じ細かさで動かせる
     private var logSpeed: Binding<Double> {
         Binding<Double>(
-            get: { log2(min(max(clip.speed, 0.25), 4)) },
+            get: { log2(min(max(clip.speed, 0.25), Self.maxSpeed)) },
             set: { newValue in
                 let raw = pow(2.0, newValue)
-                let rounded = (raw * 20).rounded() / 20
+                // 刻み: 4x までは 0.05、10x までは 0.5、その上は 1
+                let rounded: Double
+                if raw < 4 {
+                    rounded = (raw * 20).rounded() / 20
+                } else if raw < 10 {
+                    rounded = (raw * 2).rounded() / 2
+                } else {
+                    rounded = raw.rounded()
+                }
                 setSpeed(rounded)
             }
         )
@@ -774,6 +801,7 @@ struct EditorSpeedPanel: View {
     var body: some View {
         // タイムリマップ(速度カーブ)を使っている間は、ここの一定の速度は使われない(どちらか一方だけ)
         let curveActive = clip.speedCurve.enabled
+        let limit = speedLimit
         VStack(alignment: .leading, spacing: 14) {
             if curveActive {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -791,10 +819,14 @@ struct EditorSpeedPanel: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
                     ForEach(presets, id: \.self) { preset in
+                        // 短いクリップでは、出力が 0.2 秒より短くなる速さは選べない
+                        let allowed = preset <= limit + 0.001
                         EditorChip(title: label(for: preset),
                                    isSelected: !curveActive && abs(clip.speed - preset) < 0.001) {
                             setSpeed(preset)
                         }
+                        .disabled(!allowed)
+                        .opacity(allowed ? 1 : 0.4)
                     }
                 }
             }
@@ -806,25 +838,37 @@ struct EditorSpeedPanel: View {
                     Text("速度")
                         .font(.caption)
                     Spacer()
-                    Text(String(format: "%.2fx", clip.speed))
+                    Text(verbatim: speedText(clip.speed))
                         .font(.caption)
                         .monospacedDigit()
                         .foregroundStyle(.secondary)
                 }
-                Slider(value: logSpeed, in: -2...2)
+                Slider(value: logSpeed, in: -2...Self.logSpeedUpper)
                     .tint(.white)
+                // 目盛りは両端だけ(対数なので 1x は真ん中ではない。細かい値は上のボタンで選べる)
                 HStack {
-                    Text("0.25x")
+                    Text(verbatim: "0.25x")
                     Spacer()
-                    Text("1x")
-                    Spacer()
-                    Text("4x")
+                    Text(verbatim: "100x")
                 }
                 .font(.caption2)
                 .foregroundStyle(.secondary)
             }
             .disabled(curveActive)
             .opacity(curveActive ? 0.4 : 1)
+
+            if !curveActive, limit < Self.maxSpeed - 0.001 {
+                Text("このクリップは短いので、最大 \(Int(limit))x までです")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if !curveActive, clip.hasAudio, clip.speed > CompositionBuilder.maxAudibleSpeed + 0.001 {
+                Text("10x より速いので、このクリップの音は出ません")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
 
             Text("長さ \(MediaTimeText.precise(clip.trimmedDuration)) → \(MediaTimeText.precise(clip.outputDuration))")
                 .font(.caption)
@@ -843,6 +887,8 @@ struct EditorSpeedPanel: View {
 struct EditorVolumePanel: View {
     @Bindable var project: EditorProject
     @Binding var clip: Clip
+    /// 「全クリップに適用」の確認
+    @State private var showApplyAllConfirm = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -866,6 +912,13 @@ struct EditorVolumePanel: View {
                             display: "\(Int((clip.audio.volume * 100).rounded()))%")
                 .disabled(!clip.hasAudio)
             HStack {
+                // このクリップの音量とミュートを、ほかのクリップにも写す(前は 1 本ずつ直すしかなく、
+                // 全体の音量は「BGM・音量」のシートの中にしか無かった)
+                EditorPillButton(title: String(localized: "全クリップに適用"), systemImage: "square.stack.3d.down.right") {
+                    showApplyAllConfirm = true
+                }
+                .disabled(project.clips.count < 2)
+                .opacity(project.clips.count < 2 ? 0.4 : 1)
                 Spacer()
                 EditorChip(title: String(localized: "リセット"), isSelected: false) {
                     clip.audio.volume = 1
@@ -876,6 +929,20 @@ struct EditorVolumePanel: View {
                 .disabled(!clip.hasAudio)
         }
         .padding(.top, 6)
+        .confirmationDialog("この音量とミュートをすべてのクリップに使いますか?",
+                            isPresented: $showApplyAllConfirm,
+                            titleVisibility: .visible) {
+            Button("全クリップに適用") {
+                // 音声の無いクリップ(写真など)は変えない。フェードはクリップごとの長さに合わせたものなので写さない
+                let volume = clip.audio.volume
+                let muted = clip.isMuted
+                for i in project.clips.indices where project.clips[i].hasAudio {
+                    project.clips[i].audio.volume = volume
+                    project.clips[i].isMuted = muted
+                }
+            }
+            Button("キャンセル", role: .cancel) {}
+        }
     }
 }
 
@@ -978,8 +1045,28 @@ struct EditorJLCutPanel: View {
     /// 元素材の末尾より後の音は取れないため、L カットで実際に使える最大秒数
     private var availableTailOut: Double { max(0, clip.duration - clip.endTime) }
 
+    /// J / L カットが効かないクリップなら、その理由(効くなら nil)。
+    /// タイムリマップ・逆再生のクリップは音を区間ごとに入れるので、前後へ伸ばせない(CompositionBuilder.insertSegmentedAudio)。
+    /// 前は動かせるのに、再生にも書き出しにも効いていなかった
+    private var blockedReason: String? {
+        if clip.speedCurve.enabled {
+            return String(localized: "タイムリマップを使っているクリップでは、Jカット・Lカットは使えません")
+        }
+        if clip.isReversed && clip.reversedURL != nil {
+            return String(localized: "逆再生のクリップでは、Jカット・Lカットは使えません")
+        }
+        return nil
+    }
+
     var body: some View {
+        let blocked = blockedReason != nil
         VStack(alignment: .leading, spacing: 14) {
+            if let reason = blockedReason {
+                Text(reason)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
 
             VStack(alignment: .leading, spacing: 4) {
                 EditorSliderRow(title: String(localized: "Jカット"),
@@ -992,6 +1079,8 @@ struct EditorJLCutPanel: View {
                         .foregroundStyle(.secondary)
                 }
             }
+            .disabled(blocked)
+            .opacity(blocked ? 0.4 : 1)
 
             VStack(alignment: .leading, spacing: 4) {
                 EditorSliderRow(title: String(localized: "Lカット"),
@@ -1004,6 +1093,8 @@ struct EditorJLCutPanel: View {
                         .foregroundStyle(.secondary)
                 }
             }
+            .disabled(blocked)
+            .opacity(blocked ? 0.4 : 1)
 
             HStack {
                 if !clip.hasAudio {
@@ -1433,6 +1524,8 @@ struct EditorAspectPanel: View {
         case .landscape16x9: return "YouTube"
         case .square: return String(localized: "正方形")
         case .portrait4x5: return String(localized: "投稿")
+        case .landscape4x3: return String(localized: "4:3 横")
+        case .portrait3x4: return String(localized: "3:4 縦")
         }
     }
 
@@ -1443,6 +1536,7 @@ struct EditorAspectPanel: View {
         case .landscape16x9: return "play.rectangle.fill"
         case .square: return nil
         case .portrait4x5: return "photo"
+        case .landscape4x3, .portrait3x4: return nil
         }
     }
 
@@ -1453,6 +1547,8 @@ struct EditorAspectPanel: View {
         case .landscape16x9: return "16:9"
         case .square: return "1:1"
         case .portrait4x5: return "4:5"
+        case .landscape4x3: return "4:3"
+        case .portrait3x4: return "3:4"
         }
     }
 

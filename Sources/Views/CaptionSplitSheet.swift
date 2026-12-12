@@ -9,6 +9,8 @@ import NaturalLanguage
 // どちらでも足りないときのために「1 文字ずつ選ぶ」に切り替えられる。
 // 前は「時刻や分割を直す」の画面で文字カーソルを置いてから「ここで分割」を押す必要があり、見つけにくかった。
 // 分けた時刻は、単語の時刻があればそこから(単語の途中は割合で)、無ければ文字数の割合で決める。
+// 訳文も本文の文字数の比で 2 つに分ける(splitTranslation)。
+// 編集画面で選んだ字幕を再生位置で切るとき(EditorProject.splitSubtitle)も、同じ区切りと分け方を使う。
 // =====================================================================
 
 /// 一覧の「分ける」で開く対象
@@ -124,8 +126,36 @@ enum CaptionSplit {
         return result.count >= 2 ? result : nil
     }
 
+    /// 訳文を、分けた本文の文字数の比で 2 つに分ける(言葉の切れ目で切る。SubtitleTranslationGrouping.distribute)。
+    /// 訳文が無い・言葉の切れ目が無い(1 語だけの訳文。途中で切ると読めなくなる)ときは nil = 今までどおり前半に残す
+    static func splitTranslation(_ translation: String?, firstCount: Int, secondCount: Int) -> (head: String, tail: String)? {
+        let text = (translation ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return nil }
+        // このアプリの訳文は日本語か英語。日本語は文節、それ以外は空白で切る
+        let japanese = SubtitleRenderer.containsJapanese(text)
+        if japanese {
+            // 言葉が 2 つ以上あるときだけ(distribute は切れ目が無いと文字の途中で切る)
+            let tokenizer = NLTokenizer(unit: .word)
+            tokenizer.string = text
+            tokenizer.setLanguage(.japanese)
+            var tokenCount = 0
+            tokenizer.enumerateTokens(in: text.startIndex..<text.endIndex) { _, _ in
+                tokenCount += 1
+                return tokenCount < 2
+            }
+            guard tokenCount >= 2 else { return nil }
+        } else {
+            guard text.contains(where: { $0.isWhitespace }) else { return nil }
+        }
+        let pieces = SubtitleTranslationGrouping.distribute(text, weights: [max(1, firstCount), max(1, secondCount)],
+                                                            targetIsEnglish: !japanese)
+        guard pieces.count == 2, !pieces[0].isEmpty, !pieces[1].isEmpty else { return nil }
+        return (head: pieces[0], tail: pieces[1])
+    }
+
     /// offset 文字目の前で分けた 2 件。time があればその時刻、無ければ文字数の割合で分ける。分けられなければ nil。
-    /// 前半は同じ id のまま、訳文は前半に残す(訳文は 2 つに分けられない)
+    /// 前半は同じ id のまま。訳文も本文の文字数の比で 2 つに分ける(前は前半に全文が残り、後半は訳文が無くなって、
+    /// 「表示」が訳文のとき後半だけ元の言語で出ていた)
     static func split(_ c: SubtitleCue, at offset: Int, time: Double?) -> (head: SubtitleCue, tail: SubtitleCue)? {
         let chars = Array(c.text)
         guard c.duration >= minimumLength * 2, offset > 0, offset < chars.count else { return nil }
@@ -142,6 +172,10 @@ enum CaptionSplit {
         var tail = SubtitleCue(start: boundary, end: c.end, text: second)
         tail.bilingual = c.bilingual
         tail.placement = c.placement
+        if let translation = splitTranslation(c.translatedText, firstCount: first.count, secondCount: second.count) {
+            head.translatedText = translation.head
+            tail.translatedText = translation.tail
+        }
         if !c.words.isEmpty {
             // 単語の時刻は境目で分ける(はみ出す分は境目にそろえる)
             head.words = c.words.filter { $0.start < boundary - 0.001 }.map { word in
@@ -175,6 +209,53 @@ enum CaptionSplit {
             }
         }
         return best
+    }
+}
+
+extension EditorProject {
+    /// 字幕を再生位置(出力タイムラインの秒)で 2 つに切る。前側は同じ id のまま。戻り値は後ろ側の id(切れなければ nil)。
+    /// 文は、再生位置にいちばん近い言葉の切れ目で分ける(「字幕を分ける」の「再生位置で分ける」と同じ選び方。言葉が 1 つだけなら文字の切れ目)。
+    /// 時刻は time ちょうどで切る(タイムラインの切れ目が再生ヘッドの所に来て、後ろ側が再生位置から始まるように)。
+    /// どちらの側も CaptionSplit.minimumLength(0.2 秒)は残すので、端から 0.2 秒より近いときだけ、その分内側で切る。
+    /// 端から 0.1 秒以内・字幕が短すぎる(約 0.4 秒以下)・文が 1 文字で分けられないときは何も変えずに nil。
+    /// 単語の時刻・訳文・字幕ごとの置き場所は CaptionSplit.split と同じ扱い。履歴・トースト・選択には触らない(呼び出し側で行う)
+    @discardableResult
+    func splitSubtitle(id: UUID, at time: Double) -> UUID? {
+        guard let i = subtitles.firstIndex(where: { $0.id == id }) else { return nil }
+        let cue = subtitles[i]
+        guard time > cue.start + 0.1, time < cue.end - 0.1 else { return nil }
+        let low = cue.start + CaptionSplit.minimumLength
+        let high = cue.end - CaptionSplit.minimumLength
+        guard high - low > 0.01 else { return nil }
+        let cut = min(max(time, low + 0.001), high - 0.001)
+
+        let segments = CaptionSplit.segments(for: cue)
+        guard let k = CaptionSplit.segmentIndex(near: cut, in: cue, segments: segments), k < segments.count else { return nil }
+        let segment = segments[k]
+        // 単語の時刻がある切れ目は、まずその時刻で分ける(単語が、文と同じ側に入るように)。そのあと切れ目を再生位置へ動かす。
+        // 最初から再生位置で分けると、切れ目の言葉が再生位置より少し前に始まるとき、その単語だけ前側に残って文と合わなくなる
+        guard var parts = CaptionSplit.split(cue, at: segment.offset, time: segment.time ?? cut) else { return nil }
+        if abs(parts.head.end - cut) > 0.0005 {
+            parts.head.end = cut
+            parts.tail.start = cut
+            // 単語の時刻は、はみ出す分だけ切れ目にそろえる(CaptionSplit.split と同じ。ほかの単語の時刻は変えない)
+            parts.head.words = parts.head.words.map { word -> SubtitleWord in
+                var w = word
+                w.start = min(w.start, cut)
+                w.end = min(w.end, cut)
+                return w
+            }
+            parts.tail.words = parts.tail.words.map { word -> SubtitleWord in
+                var w = word
+                w.start = max(w.start, cut)
+                w.end = max(w.end, cut)
+                return w
+            }
+        }
+        subtitles[i] = parts.head
+        subtitles.insert(parts.tail, at: i + 1)
+        sortSubtitles()
+        return parts.tail.id
     }
 }
 

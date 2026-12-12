@@ -289,6 +289,23 @@ final class PlanStore {
 
     /// いま有効な購入からプランを決め、サインインしていればサーバーに送って毎月のポイントを受け取る
     func refresh() async {
+        let signed = await loadEntitlements()
+        await syncWithServer(signed)
+    }
+
+    /// 「購入を復元」(プランの画面)。App Store に聞き直してから、いま有効な購入を読み直して、その場でプランを反映する。
+    /// (前は復元しても読み直さず、アプリを開き直すまで有料の機能が使えないことがあった)
+    /// サーバーへの送信(毎月のポイント)は待たない。見つかったプランを返す
+    func restorePurchases() async -> PlanTier {
+        // 利用者がやめた・通信できないときも、いまわかっている購入は読み直す
+        try? await AppStore.sync()
+        let signed = await loadEntitlements()
+        Task { await self.syncWithServer(signed) }
+        return tier
+    }
+
+    /// いま有効な購入(StoreKit)からプラン・期限を決める。返すのはサーバーに送る購入の記録(JWS)
+    private func loadEntitlements() async -> [String] {
         var best: PlanTier = .free
         var expiry: Date?
         var autoRenew = true
@@ -323,6 +340,11 @@ final class PlanStore {
         expiresAt = expiry
         willAutoRenew = autoRenew
         UserDefaults.standard.set(best.rawValue, forKey: Self.cacheKey)
+        return signed
+    }
+
+    /// 購入の記録をサーバーに送る(サインインしていれば、毎月のポイントを受け取る)
+    private func syncWithServer(_ signed: [String]) async {
         if !signed.isEmpty {
             let result = await AccountService.shared.syncSubscriptions(signed)
             ownedByOtherAccount = result == .ownedByOtherAccount
@@ -332,6 +354,12 @@ final class PlanStore {
             ownedByOtherAccount = false
             syncPending = false
         }
+    }
+
+    /// 有料プランなのにサインインしていないので、毎月のポイントをまだ受け取れていない
+    /// (サインインすると AccountService.signIn が refresh を呼び、いまの期間の分がその場で付く。サーバーは同じ期間に 1 回だけ付ける)
+    var pointsWaitForSignIn: Bool {
+        isPaid && AccountService.shared.isAvailable && !AccountService.shared.isSignedIn
     }
 
     /// 書き出してよいか(だめならその理由)

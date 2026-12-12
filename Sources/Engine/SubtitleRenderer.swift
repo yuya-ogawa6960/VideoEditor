@@ -15,6 +15,7 @@ import NaturalLanguage
 //   typewriter    文字が順に現れる(単語タイミングがあればそれに合わせ、無ければ cue の長さから)
 // 単語タイミング(cue.words)が無いときは、karaoke・boxPop・pillHighlight は文字数に比例した時刻を
 // その場で作って使う(SubtitleWordTiming.distribute。結果はキャッシュ)。
+// 「表示」が訳文で 1 行目が訳文のときも、訳文を言葉に分けて同じように時刻を作る(本文の単語の時刻は訳文に合わないため)。
 // 配置: 縦の画面(高さが幅の 1.2 倍より大きい)では、上下を SNS のボタン・説明文にかからない高さにし、
 // 横幅も右のボタン列を避けて狭める(PacingAnalyzer の VerticalSafeArea とそろえる)。
 // 描画結果は「表示状態」(何単語目まで、など)ごとにキャッシュするので、毎フレームの再描画は起きない。
@@ -184,22 +185,34 @@ enum SubtitleRenderer {
         let template = style.template
         guard template != .plain, template != .outlineBig else { return state }
 
-        // 単語の時刻が無いキャプションでも、単語ごとのテンプレートが効くように時刻を作る。
-        // 文字を直した・字幕だけを動かしたのに単語が古いままのときも使わない(直す前の言葉が出る・ハイライトがずれるため)
-        var sourceWords = words
-        if !sourceWords.isEmpty, !originalText.isEmpty,
-           !wordsFit(sourceWords, text: originalText, start: cueStart, end: cueEnd) {
-            sourceWords = []
-        }
-        if sourceWords.isEmpty,
-           template == .karaoke || template == .boxPop || template == .pillHighlight,
-           cueEnd > cueStart, !originalText.isEmpty {
-            sourceWords = fallbackWords(text: originalText, start: cueStart, end: cueEnd)
-        }
-
         let first = lines[0]
         // lines と同じ整形(改行の除去・末尾の「。」の省略)をしてから比べる
         let original = strippingFinalPeriod(flattened(originalText))
+        // 1 行目が本文ではない(「表示」が訳文で訳がある。吹き替えで訳文に切り替えたときも)
+        let showsOtherText = !original.isEmpty && first != original
+        let usesWordBoxes = template == .karaoke || template == .boxPop || template == .pillHighlight
+
+        var sourceWords = words
+        if showsOtherText {
+            // 本文の単語の時刻は訳文には合わないので使わない。単語ごとのテンプレートは、出している文(訳文)を言葉に分けて
+            // 字幕の時間にならす(前はここで普通の文字になり、訳文ではカラオケ・ポップ・マーカーが効かなかった)
+            if usesWordBoxes, cueEnd > cueStart {
+                sourceWords = fallbackWords(text: first, start: cueStart, end: cueEnd)
+            } else {
+                sourceWords = []
+            }
+        } else {
+            // 単語の時刻が無いキャプションでも、単語ごとのテンプレートが効くように時刻を作る。
+            // 文字を直した・字幕だけを動かしたのに単語が古いままのときも使わない(直す前の言葉が出る・ハイライトがずれるため)
+            if !sourceWords.isEmpty, !originalText.isEmpty,
+               !wordsFit(sourceWords, text: originalText, start: cueStart, end: cueEnd) {
+                sourceWords = []
+            }
+            if sourceWords.isEmpty, usesWordBoxes, cueEnd > cueStart, !originalText.isEmpty {
+                sourceWords = fallbackWords(text: originalText, start: cueStart, end: cueEnd)
+            }
+        }
+
         var usableWords = sourceWords.filter { !$0.text.trimmingCharacters(in: .whitespaces).isEmpty }
         // 最後の単語の末尾の「。」も表示しない
         if var last = usableWords.last {
@@ -210,7 +223,8 @@ enum SubtitleRenderer {
                 usableWords[usableWords.count - 1] = last
             }
         }
-        let wordsMatchFirstLine = !usableWords.isEmpty && (original.isEmpty || first == original)
+        // 1 行目が本文のときは本文の単語、訳文のときは上で訳文から作った単語なので、単語があれば 1 行目に合っている
+        let wordsMatchFirstLine = !usableWords.isEmpty
 
         switch template {
         case .plain, .outlineBig:

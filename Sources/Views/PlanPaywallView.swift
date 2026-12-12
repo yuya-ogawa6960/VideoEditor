@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import StoreKit
 
 // =====================================================================
@@ -11,13 +12,23 @@ struct PlanPaywallView: View {
     @Environment(\.dismiss) private var dismiss
     /// 押された有料の機能(上に「○○は Standard で使えます」を出す)
     var feature: PlanFeature? = nil
+    /// 買った・復元したあと、サインインしていなければ毎月のポイントの受け取り方を案内するか
+    /// (「アカウントとポイント」から開いたときは、その画面にサインインのボタンと案内があるので出さない)
+    var guidesSignIn = true
+
+    /// 「購入を復元」の途中(二度押ししないように)
+    @State private var isRestoring = false
+    @State private var showRestoreResult = false
+    @State private var restoreMessage = ""
+    /// 復元で有料プランが見つかった(結果を閉じたら、この画面も閉じる)
+    @State private var restoredPaid = false
 
     var body: some View {
         NavigationStack {
             SubscriptionStoreView(productIDs: PlanStore.productIDs) {
                 PlanMarketingHeader(feature: feature)
             }
-            .storeButton(.visible, for: .restorePurchases)
+            // 「購入を復元」は右上の自分のボタンで出す(StoreKit のボタンは、復元が終わったことをアプリに知らせない。restore())
             .subscriptionStorePolicyDestination(url: CloudAIGateway.termsURL, for: .termsOfService)
             .subscriptionStorePolicyDestination(url: CloudAIGateway.privacyPolicyURL, for: .privacyPolicy)
             .onInAppPurchaseCompletion { _, result in
@@ -35,6 +46,11 @@ struct PlanPaywallView: View {
                 // 送れなかったときは PlanStore が前面に戻ったとき・「アカウントとポイント」を開いたときに送り直す
                 dismiss()
                 await PlanStore.shared.refresh()
+                // サインインしていない人は毎月のポイントが付かないので、買った直後に受け取り方を案内する
+                let guides = guidesSignIn
+                await MainActor.run {
+                    if guides { PlanSignInGuide.offerIfNeeded() }
+                }
             }
             .navigationTitle("プラン")
             .navigationBarTitleDisplayMode(.inline)
@@ -42,7 +58,66 @@ struct PlanPaywallView: View {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("閉じる") { dismiss() }
                 }
+                ToolbarItem(placement: .primaryAction) {
+                    Button("購入を復元") { restore() }
+                        .disabled(isRestoring)
+                }
             }
+            .alert("購入の復元", isPresented: $showRestoreResult) {
+                Button("OK") {
+                    guard restoredPaid else { return }
+                    dismiss()
+                    if guidesSignIn { PlanSignInGuide.offerIfNeeded() }
+                }
+            } message: {
+                Text(restoreMessage)
+            }
+        }
+    }
+
+    /// 「購入を復元」。App Store に聞き直し、終わったらすぐにプランを読み直す(PlanStore.restorePurchases)。
+    /// 見つかったかどうかを知らせる
+    private func restore() {
+        guard !isRestoring else { return }
+        isRestoring = true
+        Task { @MainActor in
+            let tier = await PlanStore.shared.restorePurchases()
+            isRestoring = false
+            restoredPaid = tier != .free
+            restoreMessage = tier == .free
+                ? String(localized: "復元できる購入が見つかりませんでした。購入したときと同じ Apple アカウントを使っているか確かめてください。")
+                : String(localized: "\(tier.displayName) を復元しました。有料の機能をすぐに使えます。")
+            showRestoreResult = true
+        }
+    }
+}
+
+/// 有料プランを買った・復元したのにサインインしていない人に、毎月のポイントの受け取り方を案内する。
+/// サインインすると PlanStore が購入の記録をサーバーに送り、いまの期間の分がその場で付く(サーバーは同じ期間に 1 回だけ付ける)
+@MainActor
+enum PlanSignInGuide {
+    static func offerIfNeeded() {
+        guard PlanStore.shared.pointsWaitForSignIn else { return }
+        Task { @MainActor in
+            // プランの画面が閉じ終わってから出す
+            try? await Task.sleep(nanoseconds: 900_000_000)
+            guard PlanStore.shared.pointsWaitForSignIn,
+                  let presenter = AdsManager.presentingViewController() else { return }
+            // ほかの確認が出ているときは重ねない(「アカウントとポイント」のプランの欄にも同じ案内がある)
+            if presenter is UIAlertController { return }
+            let points = PlanTerms.terms(for: PlanStore.shared.tier).monthlyPoints
+            let alert = UIAlertController(
+                title: String(localized: "毎月のポイントを受け取るには"),
+                message: String(localized: "Apple でサインインすると、今月の \(points.formatted())pt がすぐに付きます。サインインするまで、毎月のポイントは付きません(有料の機能はこのまま使えます)。"),
+                preferredStyle: .alert
+            )
+            let signIn = UIAlertAction(title: String(localized: "サインインする"), style: .default) { _ in
+                Task { @MainActor in AccountPointsPresenter.present() }
+            }
+            alert.addAction(signIn)
+            alert.addAction(UIAlertAction(title: String(localized: "あとで"), style: .cancel))
+            alert.preferredAction = signIn
+            presenter.present(alert, animated: true)
         }
     }
 }

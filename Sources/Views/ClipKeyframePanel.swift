@@ -5,6 +5,7 @@ import SwiftUI
 // 再生位置にキーを置き、位置・大きさ・回転はプレビューを指で動かして決める(PreviewClipKeyframeGesture.swift)。
 // 数値のスライダーは「数値で直す」に畳んである。不透明度はスライダー。
 // キーが無い位置で値を変えると、その位置にキーが自動で入る(CapCut と同じ)。
+// キーの時刻は、チップで選ぶ → 再生位置を動かす → 「再生位置へ移す」で変える(消して作り直さなくてよい)。
 // キーの時刻は元素材上の秒(ClipKeyframeModels.swift)。表示はクリップの先頭からの秒。
 // =====================================================================
 
@@ -50,6 +51,8 @@ struct EditorClipKeyframePanel: View {
         let previous = visible.last { offset(of: $0) < here - KeyframeEditing.sameTimeTolerance }
         let next = visible.first { offset(of: $0) > here + KeyframeEditing.sameTimeTolerance }
         let value = clip.keyframeValue(atSourceTime: atPlayhead?.time ?? playheadSource(in: r))
+        // チップ・前へ / 次へ・値の変更で選んだキー(再生位置を動かしても選んだまま。「再生位置へ移す」の対象)
+        let selectedKey: Keyframe? = visible.first { $0.id == selectedID }
 
         VStack(alignment: .leading, spacing: 14) {
             // 前へ / 追加・削除 / 次へ(テキスト・オーバーレイのキーフレームと同じ並び)
@@ -106,6 +109,10 @@ struct EditorClipKeyframePanel: View {
                         }
                     }
                 }
+            }
+
+            if let selectedKey {
+                moveRow(selectedKey, range: r, here: here)
             }
 
             // 値(キーがある位置ならそのキー、無い位置なら変えたときにキーを入れる)
@@ -213,6 +220,76 @@ struct EditorClipKeyframePanel: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+    }
+
+    /// 再生位置がクリップの範囲の中にあるか。外にあると playheadOffset は端(先頭か終わり)に丸められるので、
+    /// そのまま移すと、選んだキーが思っていない端へ行ってしまう
+    private func playheadIsInside(_ range: ClosedRange<Double>) -> Bool {
+        let raw = player.currentTime - range.lowerBound
+        return raw >= -KeyframeEditing.sameTimeTolerance
+            && raw <= max(0, clip.outputDuration) + KeyframeEditing.sameTimeTolerance
+    }
+
+    /// 選んだキーの時刻を変える行。チップで選ぶ → 再生位置を動かす → 「再生位置へ移す」。
+    /// 動きを速く・遅くしたいときに、キーを消して作り直さなくてよいようにする。
+    /// 押せないとき(再生位置がそのキーの上・クリップの外)は、理由を下に出す
+    private func moveRow(_ selected: Keyframe, range: ClosedRange<Double>, here: Double) -> some View {
+        let from = offset(of: selected)
+        let inside = playheadIsInside(range)
+        let onKey = abs(from - here) < KeyframeEditing.sameTimeTolerance
+        let canMove = inside && !onKey
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 10) {
+                EditorPillButton(title: String(localized: "再生位置へ移す"), systemImage: "arrow.right.to.line") {
+                    moveSelectedToPlayhead(range: range)
+                }
+                .disabled(!canMove)
+                .opacity(canMove ? 1 : 0.4)
+                if canMove {
+                    // どのキーがどこへ移るか(選んだキーの時刻 → 再生位置。白いチップが 2 つあるときも分かるように)
+                    Text(verbatim: String(format: "%.2fs → %.2fs", from, here))
+                        .font(.caption)
+                        .monospacedDigit()
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+            }
+            if !canMove {
+                Text(inside
+                     ? String(localized: "再生位置を動かしてから押すと、選んだキーフレームがその位置へ移ります")
+                     : String(localized: "再生位置がこのクリップの外にあります。クリップの中へ動かしてください"))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    /// 選んだキーを再生位置へ移す(値・イージング・id はそのまま、時刻だけ変える)。
+    /// 時刻は元素材上の秒で、トリミング範囲の中(playheadSource)。
+    /// 移す先に別のキーがあれば(出力の秒で sameTimeTolerance 以内)、そのキーは消して置き換える(同じ時刻にキーを 2 つ置かない)。
+    /// 取り消しは、このパネルのほかの操作(追加・削除・スライダー)と同じく、パネルを開いたときの記録で戻る
+    private func moveSelectedToPlayhead(range: ClosedRange<Double>) {
+        guard playheadIsInside(range), let id = selectedID,
+              var moved = clip.keyframes.first(where: { $0.id == id }) else { return }
+        let here = playheadOffset(in: range)
+        guard abs(offset(of: moved) - here) >= KeyframeEditing.sameTimeTolerance else { return }
+        // 書く時刻と再生位置がずれないように、再生中なら止める
+        if player.isPlaying { player.pause() }
+        // 移す先にあるキー。トリミング範囲の中のキーだけを比べる
+        // (範囲の外のキーまで比べると、出力の秒が端に丸まるので、端の近くへ移したときにまとめて消してしまう)
+        var replaced: [UUID] = []
+        for key in clip.visibleKeyframes where key.id != id {
+            if abs(offset(of: key) - here) < KeyframeEditing.sameTimeTolerance {
+                replaced.append(key.id)
+            }
+        }
+        moved.time = playheadSource(in: range)
+        var keys = clip.keyframes
+        keys.removeAll { $0.id == id || replaced.contains($0.id) }
+        keys.append(moved)
+        keys.sort { $0.time < $1.time }
+        clip.keyframes = keys
     }
 
     /// スライダー用: 再生位置の値を読み、変えたら再生位置のキーに書く
