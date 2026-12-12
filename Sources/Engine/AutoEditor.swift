@@ -268,7 +268,7 @@ enum AutoEditor {
         // 頼まれた長さの ±10% に収める(つなぎの重なりも引いた長さで見る)
         if settings.targetDuration > 0 {
             if fitToTarget(&pieces, transitions: transitions, target: settings.targetDuration, shape: shape,
-                           guardSpeech: guardSpeech) {
+                           guardSpeech: guardSpeech, clips: snapshot.clips) {
                 transitions = cutTransitions(pieces: pieces, settings: settings)
             }
         }
@@ -1279,8 +1279,42 @@ enum AutoEditor {
     /// 頼まれた長さより 8% 以上長いとき、+3% まで縮める: 長い切れ端の終わりから詰め(話の途中なら話の前まで戻す)、
     /// それでも 10% を超えるときは点数の低い切れ端を外す(最初と最後は残す)。外したら true(つなぎを作り直す)
     private static func fitToTarget(_ pieces: inout [Piece], transitions: [ClipTransition], target: Double,
-                                    shape: ShotShape, guardSpeech: SpeechGuard) -> Bool {
-        guard target > 0, placedLength(pieces, transitions: transitions) > target * 1.08 else { return false }
+                                    shape: ShotShape, guardSpeech: SpeechGuard, clips: [Clip]) -> Bool {
+        guard target > 0 else { return false }
+        // 短すぎるとき(先頭の見せ場を詰めた・つなぎの重なりで減ったなど)は、点数の高い切れ端から後ろへ延ばす。
+        // 1 カットの上限・素材の終わり・同じクリップのほかの切れ端・話の途中は越えない
+        // (CI の検査で、30 秒と頼んで 25 秒になっていた)
+        if placedLength(pieces, transitions: transitions) < target * 0.92 {
+            var deficit = target * 0.98 - placedLength(pieces, transitions: transitions)
+            let byScore = pieces.indices.sorted { pieces[$0].score > pieces[$1].score }
+            for pass in 0..<2 where deficit > 0.05 {
+                for i in byScore where deficit > 0.05 {
+                    guard pieces[i].clipIndex < clips.count else { continue }
+                    let clip = clips[pieces[i].clipIndex]
+                    let speed = max(pieces[i].speed, 0.01)
+                    var upper = clip.endTime
+                    for (j, other) in pieces.enumerated() where j != i && other.clipIndex == pieces[i].clipIndex
+                        && other.start >= pieces[i].end - 1e-6 {
+                        upper = min(upper, other.start - 0.05)
+                    }
+                    // 1 回目は 1 カットの上限まで、2 回目は上限の 1.5 倍まで
+                    let capOut = shape.cap * (pass == 0 ? 1.0 : 1.5)
+                    let roomOut = min(capOut - pieces[i].outputDuration, (upper - pieces[i].end) / speed)
+                    let addOut = min(deficit, roomOut)
+                    guard addOut > 0.2 else { continue }
+                    var newEnd = pieces[i].end + addOut * speed
+                    if guardSpeech.isInsideSpeech(newEnd, clip: pieces[i].clipIndex) {
+                        newEnd = guardSpeech.retreatToSafe(newEnd, clip: pieces[i].clipIndex)
+                    }
+                    let gained = (newEnd - pieces[i].end) / speed
+                    guard gained > 0.05 else { continue }
+                    pieces[i].end = newEnd
+                    deficit -= gained
+                }
+            }
+            return false
+        }
+        guard placedLength(pieces, transitions: transitions) > target * 1.08 else { return false }
         var excess = placedLength(pieces, transitions: transitions) - target * 1.03
         var tried = Set<Int>()
         while excess > 0.05 {

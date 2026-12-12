@@ -163,7 +163,9 @@ final class AutoEditSanityTests: XCTestCase {
         } else if length > available + 0.5 {
             problems.append("use-all result \(fmt(length))s is longer than the footage \(fmt(available))s")
         }
-        if let cap = scenario.maxPieceSeconds, outcome.longestPiece > cap + 0.05 {
+        // 素材が頼んだ長さ以下のときは、アプリはクリップを丸ごと全部使う(切らない)ので、1 カットの上限は見ない
+        let usesWholeClips = target > 0 && available <= target * 1.05
+        if let cap = scenario.maxPieceSeconds, !usesWholeClips, outcome.longestPiece > cap + 0.05 {
             let over = outcome.pieceSeconds.filter { $0 > cap + 0.05 }.count
             problems.append("\(over) piece(s) longer than \(fmt(cap))s (longest \(fmt(outcome.longestPiece))s)")
         }
