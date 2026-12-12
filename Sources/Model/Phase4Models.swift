@@ -165,6 +165,7 @@ enum AutoEditStyle: String, CaseIterable, Identifiable {
     }
 }
 
+/// 保存はしない(画面・オーダー・テンプレートからその場で作る)。項目を足しても古いプロジェクトには影響しない
 struct AutoEditSettings: Equatable {
     var style: AutoEditStyle = .documentary
     /// 目標の長さ(秒)。0 = 全部使う
@@ -183,6 +184,79 @@ struct AutoEditSettings: Equatable {
     var cutRetakes: Bool = true
     /// 調べ物の場面(声の無い 2 秒以上)を切る。当たりはずれがあるのでふだんはオフ
     var cutLookups: Bool = false
+    /// style を人(画面のカード・オーダー・テンプレート)が選んだか。false なら作る前に素材から決める
+    /// (AutoEditor.inferStyle。縦 → ショート、話が多い → 解説、話が少ない → Vlog)。
+    /// 黒帯(レターボックス)は、ドキュメンタリーをはっきり選んだときだけ付ける
+    var styleIsExplicit: Bool = true
+    /// カットのテンポ(1 カットの長さとトランジションの多さ)
+    var pace: AutoEditPace = .normal
+    /// BGM。nil = 指定なし(曲が無ければ用意された曲から選ぶ)、true = つけてほしい、false = いらない
+    var wantsMusic: Bool? = nil
+    /// 並べ方(撮った順 / いちばんの見どころから始める / おまかせ)
+    var storyOrder: AutoEditStoryOrder = .auto
+    /// 外から渡す編集の方針(あとで AI の「編集プラン」が入れる)。nil なら使わない
+    var planHints: AutoEditPlanHints? = nil
+}
+
+/// おまかせ編集のテンポ
+enum AutoEditPace: String, CaseIterable, Identifiable, Equatable {
+    case slow, normal, fast
+    var id: String { rawValue }
+}
+
+/// おまかせ編集の並べ方
+enum AutoEditStoryOrder: String, CaseIterable, Identifiable, Equatable {
+    /// ショートはいちばんの見どころから、それ以外は撮った順。最後は落ち着いた場面で終える
+    case auto
+    /// 撮った順(クリップの順・素材の時刻の順)のまま
+    case chronological
+    /// いちばんの見どころから始めて、あとは撮った順
+    case hookFirst
+    var id: String { rawValue }
+}
+
+/// 外から渡す編集の方針(AI の「編集プラン」用の差し込み口)。AutoEditor.plan が区間を選んだあとの並べ方と、
+/// 選ぶ区間の優先に使う。空の項目は使わない
+struct AutoEditPlanHints: Equatable {
+    /// 必ず使いたい区間(この順に並べる)。clipID のクリップの元素材上の秒
+    var shots: [AutoEditShotHint] = []
+    /// クリップの並べたい順(クリップの id)。ここに無いクリップは後ろに元の順で並べる
+    var clipOrder: [UUID] = []
+    /// 最初に見せたいクリップ(その中でいちばん良い区間を先頭に置く)
+    var openingClipID: UUID? = nil
+    /// 最後に見せたいクリップ(その中の区間を最後に置く)
+    var endingClipID: UUID? = nil
+    /// 使わないクリップ
+    var excludedClipIDs: [UUID] = []
+    /// 曲の雰囲気(BGMMood の rawValue)。曲を選ぶときにいちばん優先する
+    var musicMood: String? = nil
+    /// 1 カットの目安の長さ(秒)。nil ならスタイルとテンポで決める
+    var shotSeconds: Double? = nil
+
+    init(shots: [AutoEditShotHint] = [], clipOrder: [UUID] = [], openingClipID: UUID? = nil,
+         endingClipID: UUID? = nil, excludedClipIDs: [UUID] = [], musicMood: String? = nil,
+         shotSeconds: Double? = nil) {
+        self.shots = shots
+        self.clipOrder = clipOrder
+        self.openingClipID = openingClipID
+        self.endingClipID = endingClipID
+        self.excludedClipIDs = excludedClipIDs
+        self.musicMood = musicMood
+        self.shotSeconds = shotSeconds
+    }
+}
+
+/// 使いたい区間 1 つ(元素材上の秒)
+struct AutoEditShotHint: Equatable {
+    var clipID: UUID
+    var start: Double
+    var end: Double
+
+    init(clipID: UUID, start: Double, end: Double) {
+        self.clipID = clipID
+        self.start = start
+        self.end = end
+    }
 }
 
 /// 自動ハイライトの候補

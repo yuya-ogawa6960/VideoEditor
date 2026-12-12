@@ -55,6 +55,9 @@ enum AutoEditOrder {
         var transitions = false
         var look = false
         var beats = false
+        var pace = false
+        var music = false
+        var order = false
     }
 
     private static func summary(_ s: AutoEditSettings, touched t: Touched) -> [String] {
@@ -74,6 +77,23 @@ enum AutoEditOrder {
         if t.transitions { items.append(s.addTransitions ? String(localized: "トランジションを入れる") : String(localized: "トランジションなし")) }
         if t.look { items.append(s.applyLook ? String(localized: "スタイルに合った色味にする") : String(localized: "色味はそのまま")) }
         if t.beats, s.useBGMBeats { items.append(String(localized: "BGM のビートに合わせて切り替える")) }
+        if t.pace {
+            switch s.pace {
+            case .fast: items.append(String(localized: "短めのカットでテンポよく"))
+            case .slow: items.append(String(localized: "長めのカットでゆっくり"))
+            case .normal: break
+            }
+        }
+        if t.music, let wants = s.wantsMusic {
+            items.append(wants ? String(localized: "BGM をつける") : String(localized: "BGM なし"))
+        }
+        if t.order {
+            switch s.storyOrder {
+            case .chronological: items.append(String(localized: "撮った順に並べる"))
+            case .hookFirst: items.append(String(localized: "いちばんの見どころから始める"))
+            case .auto: break
+            }
+        }
         return items
     }
 
@@ -112,6 +132,7 @@ enum AutoEditOrder {
         ]
         if let found = formStyles.first(where: { contains(text, $0.1) }) ?? subjectStyles.first(where: { contains(text, $0.1) }) {
             s.style = found.0
+            s.styleIsExplicit = true
             t.style = true
         }
 
@@ -185,6 +206,45 @@ enum AutoEditOrder {
             s.useBGMBeats = true
             t.beats = true
         }
+
+        // テンポ: 「テンポよく」「サクサク」は 1 カットを短く・つなぎ無しのカットを多めに。「ゆっくり」「じっくり」は長めに
+        if contains(text, ["テンポよく", "テンポ良く", "テンポいい", "テンポのいい", "テンポの良い", "テンポ速め", "テンポ早め",
+                           "テンポを速", "テンポを早", "サクサク", "さくさく", "短めのカット", "短いカット", "カットは短",
+                           "スピーディ", "スピード感", "fast", "snappy", "quick cut", "fast-paced", "rápido", "rapido", "dinámico"]) {
+            s.pace = .fast
+            t.pace = true
+        } else if contains(text, ["ゆっくり", "じっくり", "ゆったり", "長めのカット", "カットは長", "slow", "relaxed", "lento", "devagar"]) {
+            s.pace = .slow
+            t.pace = true
+        }
+
+        // BGM: 「BGMなし」を先に見る(「BGM」の言葉だけで曲をつけないように)。「BGM なし」のような空白は詰めて見る
+        let packed = text.replacingOccurrences(of: " ", with: "").replacingOccurrences(of: "\u{3000}", with: "")
+        if contains(packed, ["BGMなし","BGM無し", "BGMはいらない", "BGMいらない", "BGM不要", "BGMは不要", "音楽なし", "音楽無し",
+                           "音楽はいらない", "音楽いらない", "曲なし", "曲はいらない", "nomusic", "withoutmusic", "nobgm",
+                           "sinmúsica", "semmúsica"]) {
+            s.wantsMusic = false
+            t.music = true
+        } else if contains(packed, ["BGMつけ", "BGMを付け", "BGMをつけ", "BGM付け", "BGM入れ", "BGMを入れ", "BGMをいれ",
+                                  "音楽をつけ", "音楽を付け", "音楽つけ", "音楽付け", "音楽を入れ", "音楽入れ", "音楽をいれ",
+                                  "曲を入れ", "曲をいれ", "曲をつけ", "曲を付け", "曲付け", "addmusic", "withmusic",
+                                  "addbgm", "conmúsica", "commúsica"]) {
+            s.wantsMusic = true
+            t.music = true
+        }
+
+        // 並べ方: 「時系列」「撮った順」はそのままの順。「盛り上がる所から」「一番いい所から」は見どころを先頭に
+        if contains(text, ["時系列", "撮った順", "撮影順", "撮影した順", "順番通り", "順番どおり", "並べた順", "順番はそのまま",
+                           "chronological", "cronológico", "cronológica"]) {
+            s.storyOrder = .chronological
+            t.order = true
+        } else if contains(text, ["盛り上がる所から", "盛り上がるところから", "盛り上がりから", "一番いい所から", "一番いいところから",
+                                  "いちばんいい所から", "いちばんいいところから", "一番良い所から", "一番良いところから",
+                                  "見どころから始", "見どころを最初", "見どころを先頭", "サビから", "結論から", "hook", "start with the best",
+                                  "lo mejor primero", "o melhor primeiro"]) {
+            s.storyOrder = .hookFirst
+            t.order = true
+        }
     }
 
     /// 文章の中の長さ(秒)。「2秒以上の無言」のような条件の秒は長さとみなさない
@@ -246,7 +306,10 @@ enum AutoEditOrder {
     "cutLookups": cut silent scenes of looking things up (true/false);
     "transitions": add transitions (true/false);
     "look": apply a color look for the style (true/false);
-    "beats": cut on the music beat (true/false).
+    "beats": cut on the music beat (true/false);
+    "pace": one of "slow", "normal", "fast" (fast = short snappy cuts);
+    "music": add background music (true/false);
+    "order": one of "chronological" (keep shooting order) or "hook" (open with the best moment).
     The request may be in any language.
     """
 
@@ -256,7 +319,22 @@ enum AutoEditOrder {
               let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return }
         if let style = (json["style"] as? String).flatMap({ AutoEditStyle(rawValue: $0.lowercased()) }) {
             s.style = style
+            s.styleIsExplicit = true
             t.style = true
+        }
+        // テンポ・並べ方は言葉の手がかりで読めなかったときだけ。"normal" は指定なしとみなす
+        if !t.pace, let pace = (json["pace"] as? String).flatMap({ AutoEditPace(rawValue: $0.lowercased()) }), pace != .normal {
+            s.pace = pace
+            t.pace = true
+        }
+        if !t.order, let order = (json["order"] as? String)?.lowercased() {
+            if order == "chronological" {
+                s.storyOrder = .chronological
+                t.order = true
+            } else if order == "hook" {
+                s.storyOrder = .hookFirst
+                t.order = true
+            }
         }
         // AI は頼まれていない項目にも false や 0 を返すことがあるので、はっきりした指定(正の秒・空でないタイトル・true)だけ使う。
         // 「全部使う」「〜しない」は言葉の手がかりの方で読む
@@ -283,5 +361,9 @@ enum AutoEditOrder {
         flag("transitions") { s.addTransitions = $0; t.transitions = true }
         flag("look") { s.applyLook = $0; t.look = true }
         flag("beats") { s.useBGMBeats = $0; t.beats = true }
+        // 「BGM なし」は言葉の手がかりの方で読む(AI は頼まれていなくても false を返すことがある)
+        if !t.music {
+            flag("music") { s.wantsMusic = $0; t.music = true }
+        }
     }
 }

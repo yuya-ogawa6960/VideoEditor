@@ -110231,6 +110231,578 @@
           }
         }
       }
+    },
+    "素材が足りないため、%@ではなく%@になりました。クリップを足すと長くできます": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not enough footage, so it came out %2$@ instead of %1$@. Add clips to make it longer"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No hay suficiente material, así que quedó en %2$@ en vez de %1$@. Añade clips para alargarlo"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não há material suficiente, então ficou com %2$@ em vez de %1$@. Adicione clipes para deixá-lo mais longo"
+          }
+        }
+      }
+    },
+    "短めのカットでテンポよく": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Short, snappy cuts"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cortes cortos y ágiles"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cortes curtos e ágeis"
+          }
+        }
+      }
+    },
+    "長めのカットでゆっくり": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Longer, slower cuts"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cortes más largos y pausados"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cortes mais longos e calmos"
+          }
+        }
+      }
+    },
+    "BGM をつける": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add background music"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Añadir música de fondo"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Adicionar música de fundo"
+          }
+        }
+      }
+    },
+    "BGM なし": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No background music"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sin música de fondo"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sem música de fundo"
+          }
+        }
+      }
+    },
+    "撮った順に並べる": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keep the order you filmed"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mantener el orden de grabación"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Manter a ordem de gravação"
+          }
+        }
+      }
+    },
+    "いちばんの見どころから始める": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open with the best moment"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Empezar con el mejor momento"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Começar com o melhor momento"
+          }
+        }
+      }
+    },
+    "動画に合わせて AI が選ぶ": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI picks to suit your video"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La IA elige según tu video"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A IA escolhe de acordo com o seu vídeo"
+          }
+        }
+      }
+    },
+    "選ばなければ、動画に合う曲を AI が選んでビートに合わせます": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "If you don't pick one, AI chooses a song that suits your video and cuts to the beat"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Si no eliges una, la IA elige una canción que encaje con tu video y corta al ritmo"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se você não escolher, a IA escolhe uma música que combine com o vídeo e corta no ritmo"
+          }
+        }
+      }
+    },
+    "合う曲を AI が選んでつける": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI adds a matching song"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La IA añade una canción adecuada"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A IA adiciona uma música adequada"
+          }
+        }
+      }
+    },
+    "用意された曲から選び、ビートに合わせて切り替えます": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Picks from the included songs and cuts to the beat"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Elige entre las canciones incluidas y corta al ritmo"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Escolhe entre as músicas incluídas e corta no ritmo"
+          }
+        }
+      }
+    },
+    "BGM に「%@」をつけました。あとで別の曲に変えられます": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Added “%@” as background music. You can change it later."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se añadió «%@» como música de fondo. Puedes cambiarla más tarde."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%@” foi adicionada como música de fundo. Você pode trocá-la depois."
+          }
+        }
+      }
+    },
+    "合う曲を用意できなかったため、BGM なしで作りました": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn't find a matching song, so the video was made without background music."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se encontró una canción adecuada, así que el video se hizo sin música de fondo."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível encontrar uma música adequada, então o vídeo foi feito sem música de fundo."
+          }
+        }
+      }
+    },
+    "曲を読み込めなかったため、BGM なしで作りました。通信できる場所で「BGMを選ぶ」から入れられます": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn't load a song, so the video was made without background music. When you're online, you can add one from “Choose music”."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo cargar una canción, así que el video se hizo sin música de fondo. Con conexión, puedes añadirla desde «Elegir música»."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível carregar uma música, então o vídeo foi feito sem música de fundo. Com conexão, você pode adicioná-la em “Escolher música”."
+          }
+        }
+      }
+    },
+    "AI のオーダー読み取りは、まだ使えません。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI reading of your request isn't available yet."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La lectura de tu pedido con IA aún no está disponible."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A leitura do seu pedido com IA ainda não está disponível."
+          }
+        }
+      }
+    },
+    "AI でオーダーを読み取る": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Read your request with AI"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Leer tu pedido con IA"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ler seu pedido com IA"
+          }
+        }
+      }
+    },
+    "オーダーの文と、場面ごとに写っているもの(「海」「夕日」などの言葉)・話している言葉の一部を AI に送ります。動画や写真そのものは送りません。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your request, what each scene shows (words like \"beach\" or \"sunset\") and part of what is said will be sent to AI. The videos and photos themselves are not sent."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se enviarán a la IA tu pedido, lo que se ve en cada escena (palabras como \"playa\" o \"atardecer\") y parte de lo que se dice. Los videos y las fotos no se envían."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seu pedido, o que aparece em cada cena (palavras como \"praia\" ou \"pôr do sol\") e parte do que é falado serão enviados à IA. Os vídeos e as fotos em si não são enviados."
+          }
+        }
+      }
+    },
+    "サーバーにつながりませんでした": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn't connect to the server"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo conectar con el servidor"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível conectar ao servidor"
+          }
+        }
+      }
+    },
+    "AI のオーダー読み取りを続けて使いすぎました。しばらくしてからお試しください。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You've used AI request reading too many times in a row. Please try again later."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usaste la lectura de pedidos con IA demasiadas veces seguidas. Inténtalo más tarde."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Você usou a leitura de pedidos com IA muitas vezes seguidas. Tente novamente mais tarde."
+          }
+        }
+      }
+    },
+    "このオーダーは AI で読み取れません。言葉を変えてお試しください。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI can't read this request. Try different wording."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La IA no puede leer este pedido. Prueba con otras palabras."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A IA não consegue ler este pedido. Tente com outras palavras."
+          }
+        }
+      }
+    },
+    "AI でくわしく読む(%lldpt)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Read in detail with AI (%lldpt)"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Leer en detalle con IA (%lldpt)"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ler em detalhes com IA (%lldpt)"
+          }
+        }
+      }
+    },
+    "AI で読み取れなかったため、言葉の手がかりだけで作りました": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI couldn't read your request, so it was made from the keywords only"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La IA no pudo leer tu pedido, así que se hizo solo con las palabras clave"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A IA não conseguiu ler seu pedido, então foi feito só com as palavras-chave"
+          }
+        }
+      }
+    },
+    "場面の順番と選び方を AI が決めました": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI chose the scenes and their order"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La IA eligió las escenas y su orden"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A IA escolheu as cenas e a ordem"
+          }
+        }
+      }
+    },
+    "AI が読み取った内容: %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "What AI understood: %@"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lo que entendió la IA: %@"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O que a IA entendeu: %@"
+          }
+        }
+      }
+    },
+    "ポイントが足りないため、AI では読み取らずに作りました": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You didn't have enough points, so it was made without the AI reading your request"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No tenías puntos suficientes, así que se hizo sin que la IA leyera tu pedido"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Você não tinha pontos suficientes, então foi feito sem a IA ler seu pedido"
+          }
+        }
+      }
+    },
+    "ログインの期限が切れたため、AI では読み取らずに作りました": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your sign-in expired, so it was made without the AI reading your request"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tu inicio de sesión caducó, así que se hizo sin que la IA leyera tu pedido"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seu login expirou, então foi feito sem a IA ler seu pedido"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

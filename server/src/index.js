@@ -20,6 +20,7 @@
 
 import { verifyAppTransaction, isSandbox } from "./appTransaction.js";
 import { isBGMPath, serveBGM } from "./bgm.js";
+import { PLAN_MAX_BODY_CHARS, parsePlanContent, parsePlanRequest, planMessages, sanitizePlan } from "./autoEditPlan.js";
 import { ensureSubscriptionTables, expirePlanPoints, forgetSubscriptions, handleNotification, subscriptionState, syncSubscriptions } from "./subscriptions.js";
 
 const POINTS = {
@@ -32,6 +33,7 @@ const POINTS = {
   adReward: 10,           // リワード広告 1 回
   adRewardDailyLimit: 3,  // リワード広告の 1 日の上限(日本時間)
   featureTrial: 50,       // 有料プランの機能を無料プランで 1 回使う(FEATURE_TRIALS)
+  autoEditPlan: 20,       // おまかせ編集のオーダーを AI が読んで場面の順番を決める 1 回(/v1/autoedit/plan。チャット 1 回と同じ値段)
 };
 // 無料プランでも 1 回 POINTS.featureTrial で使える有料の機能(アプリの PlanFeature の raw value。端末で動くので AI の費用はかからない)
 const FEATURE_TRIALS = new Set(["ai.fillerCut", "ai.editCheck", "ai.endScreen", "motion.bgRemoval", "color.aiQuality"]);
@@ -211,6 +213,7 @@ export default {
       if (request.method === "POST" && path === "/v1/audio/transcriptions") return await transcribe(request, user, env);
       if (request.method === "POST" && path === "/v1/chat/completions") return await chat(request, user, env);
       if (request.method === "POST" && path === "/v1/audio/speech") return await speech(request, user, env);
+      if (request.method === "POST" && path === "/v1/autoedit/plan") return await autoEditPlan(request, user, env);
       if (request.method === "POST" && path === "/v1/ads/claim") return await adClaim(request, user, env);
       if (request.method === "POST" && path === "/v1/subscription/sync") {
         const result = await syncSubscriptions(await request.json().catch(() => ({})), user.id, env);
@@ -563,6 +566,8 @@ async function me(user, env, request) {
     googleTTS: Boolean(env.GOOGLE_TTS_API_KEY),
     // OpenAI の声の名前(AIボイス)で「話し方」の指示が効くか。Google の声で代わりに読むときは効かないので、アプリは入力欄を出さない
     speechInstructions: !openAIVoicesViaGoogle(env, request),
+    // おまかせ編集の AI のオーダー読み取り(/v1/autoedit/plan)をこの要求の送り主が使えるか(wrangler.toml の AUTO_EDIT_PLANNER)
+    autoEditPlanner: modeAllows(env.AUTO_EDIT_PLANNER, request),
     // アプリ内課金のプラン(free / standard / pro)と期限(ミリ秒)。src/subscriptions.js
     subscription: await subscriptionState(env, user.id),
     ...(await adState(env, user.id)),
@@ -2263,4 +2268,77 @@ async function chat(request, user, env) {
     // x-vm-model: 実際に使ったモデル(読み替えの確認用。アプリは読まない)
     headers: { "content-type": "application/json; charset=utf-8", "x-vm-points": String(await balance(env, user.id)), "x-vm-model": upstream.model },
   });
+}
+
+// ---------------------------------------------------------------------
+// おまかせ編集の AI のオーダー読み取り(POST /v1/autoedit/plan。入力と答えの確かめは src/autoEditPlan.js)
+// - 「最後は夕日」「海の場面を多めに」「手ブレは使わないで」のようなオーダーと、場面の候補の短い一覧を AI(チャットと同じ
+//   CHAT_MODEL。OpenAI の終了に備えた後継の読み替え OPENAI_SUCCESSORS もチャットと同じ)に読ませ、場面の順番・入れる・外す場面を返す
+// - 値段は POINTS.autoEditPlan(チャット 1 回と同じ)。確保してから呼び、AI が失敗した・答えを読めなかったときは戻す
+// - wrangler.toml の AUTO_EDIT_PLANNER で使える人を決める(modeAllows):
+//   "test" … TestFlight 版のアプリからの要求(x-vm-test-build: 1)だけ / "1" … 全員 / それ以外 … 使えない(403。ポイントは引かない)
+// - 1 人 1 時間に PLAN_PER_USER_PER_HOUR 回まで(event_rate で数える。利用者の ID はそのまま入れない)
+// ---------------------------------------------------------------------
+const PLAN_PER_USER_PER_HOUR = 30;
+const PLAN_MAX_TOKENS = 1500;
+
+async function autoEditPlan(request, user, env) {
+  if (!modeAllows(env.AUTO_EDIT_PLANNER, request)) {
+    return error(403, "この機能はまだ使えません。", "planner_unavailable");
+  }
+  const raw = await request.text().catch(() => "");
+  if (raw.length > PLAN_MAX_BODY_CHARS) return error(413, "送る内容が大きすぎます。場面を減らしてお試しください。", "too_large");
+  let body = null;
+  try {
+    body = JSON.parse(raw);
+  } catch (_) {}
+  const parsed = parsePlanRequest(body);
+  if (!parsed) return error(400, "形式が正しくありません", "bad_request");
+  const rateKey = "planner:" + (await hmacHex("planner|" + user.id, env)).slice(0, 32);
+  if (!(await countEventPost(env, rateKey, PLAN_PER_USER_PER_HOUR))) return tooManyEvents();
+
+  // オーダーと話している言葉が不適切なら読まない(ポイントを確保する前)
+  const spoken = parsed.shots.map((s) => s.speech).filter(Boolean).join("\n");
+  if (await isContentFlagged(parsed.order + "\n" + spoken, env)) return contentBlocked();
+
+  const cost = POINTS.autoEditPlan;
+  const repeat = await chargedRepeat(request, user.id, raw, env);
+  let taken = null;
+  if (!repeat || !repeat.free) {
+    taken = await reserve(env, user.id, cost, "autoedit:plan");
+    if (!taken) return insufficient(cost, await balance(env, user.id));
+    await noteCharged(env, repeat);
+  }
+  const giveBack = async () => {
+    if (!taken) return;
+    await forgetCharged(env, repeat);
+    await refund(env, user.id, cost, "autoedit:plan:refund", taken.fromPlan);
+  };
+
+  const options = { messages: planMessages(parsed), maxTokens: PLAN_MAX_TOKENS, temperature: 0.2, format: "json_object" };
+  let upstream;
+  try {
+    upstream = await openAIChat(env, options, undefined, request);
+  } catch (_) {
+    await giveBack();
+    return error(502, "AI のサービスにつながりませんでした", "upstream_unreachable");
+  }
+  if (!upstream.ok) {
+    await giveBack();
+    if (upstream.status === 401 || upstream.status === 403) return upstreamAuthError();
+    return error(502, "AI のサービスがエラーを返しました(" + upstream.status + ")。ポイントは戻しました。", "upstream_error");
+  }
+  let content = null;
+  try {
+    content = JSON.parse(upstream.text).choices[0].message.content;
+  } catch (_) {}
+  const answer = parsePlanContent(content);
+  if (!answer) {
+    await giveBack();
+    return error(502, "AI の答えを読み取れませんでした。ポイントは戻しました。", "bad_ai_response");
+  }
+  const plan = sanitizePlan(answer, parsed.shots.map((s) => s.id));
+  await noteBackend(env, "autoedit:plan");
+  const points = await balance(env, user.id);
+  return json({ ...plan, points, spent: taken ? cost : 0 }, 200, { "x-vm-points": String(points), "x-vm-model": upstream.model });
 }

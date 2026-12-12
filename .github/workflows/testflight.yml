@@ -146,6 +146,140 @@ jobs:
           brew install xcodegen
           xcodegen generate --spec project.yml
 
+      # おまかせ編集の検査(Tests/AutoEdit。スキーム AutoEditTests)。合成した動画で 30 秒・60 秒・5 分・全部使う を作り、
+      # 長さ・1 カットの長さ・使ったクリップの数・話の整理で削った量を確かめ、できた動画を 720p で書き出す。
+      # Tests/Samples/ に .mov / .mp4 を置けば、その動画でも 30 秒・60 秒を作る。
+      # まだ様子見なので、失敗しても TestFlight への送信は続ける(continue-on-error)。結果の表はこの実行の Summary、
+      # 動画は Artifacts の「auto-edit-samples」。ビルドはアーカイブと別の場所(build-tests)でする
+      - name: Auto-edit sanity tests (simulator)
+        id: autoedit
+        if: steps.check.outputs.ready == 'true'
+        continue-on-error: true
+        timeout-minutes: 20
+        env:
+          AUTO_EDIT_OUT: ${{ runner.temp }}/auto-edit-samples
+        run: |
+          set +e
+          mkdir -p "$AUTO_EDIT_OUT"
+          # iOS 18 以上の iPhone シミュレータを選ぶ(いちばん新しい iOS)。無ければ作る
+          cat > "$RUNNER_TEMP/pick_simulator.py" <<'PY'
+          import json, re, subprocess, sys
+
+          def simctl(*args):
+              return subprocess.check_output(["xcrun", "simctl", *args], text=True)
+
+          def version(text):
+              m = re.search(r"iOS[- ](\d+)[-.](\d+)", text or "")
+              return (int(m.group(1)), int(m.group(2))) if m else None
+
+          best = None
+          for runtime, items in json.loads(simctl("list", "devices", "available", "-j")).get("devices", {}).items():
+              v = version(runtime)
+              if not v or v < (18, 0):
+                  continue
+              for d in items:
+                  name = d.get("name", "")
+                  if not d.get("isAvailable", True) or not name.startswith("iPhone"):
+                      continue
+                  key = (v, "SE" not in name, name)
+                  if best is None or key > best[0]:
+                      best = (key, d["udid"])
+          if best:
+              print(best[1])
+              sys.exit(0)
+
+          runtimes = []
+          for r in json.loads(simctl("list", "runtimes", "available", "-j")).get("runtimes", []):
+              v = version(r.get("identifier", "")) or version("iOS " + str(r.get("version", "")))
+              if v and v >= (18, 0) and "iOS" in r.get("identifier", ""):
+                  runtimes.append((v, r))
+          if not runtimes:
+              sys.exit(0)
+          runtimes.sort(key=lambda item: item[0])
+          runtime = runtimes[-1][1]
+          types = [t.get("identifier") for t in runtime.get("supportedDeviceTypes", []) if t.get("productFamily") == "iPhone"]
+          if not types:
+              types = [t["identifier"] for t in json.loads(simctl("list", "devicetypes", "-j")).get("devicetypes", [])
+                       if t.get("productFamily") == "iPhone" or "iPhone" in t.get("name", "")]
+          if not types:
+              sys.exit(0)
+          print(simctl("create", "AutoEdit iPhone", types[-1], runtime["identifier"]).strip())
+          PY
+          UDID=$(python3 "$RUNNER_TEMP/pick_simulator.py")
+          if [ -z "$UDID" ]; then
+            echo "::warning::No iOS 18+ iPhone simulator is available on this runner; auto-edit tests skipped"
+            xcrun simctl list runtimes
+            exit 1
+          fi
+          echo "Simulator: $UDID"
+          xcrun simctl list devices | grep "$UDID"
+          xcrun simctl boot "$UDID" 2>/dev/null
+          # テストに渡す環境変数(TEST_RUNNER_ を外した名前でテストに届く)
+          export TEST_RUNNER_AUTO_EDIT_OUTPUT_DIR="$AUTO_EDIT_OUT"
+          export TEST_RUNNER_AUTO_EDIT_SAMPLES_DIR="$GITHUB_WORKSPACE/Tests/Samples"
+          xcodebuild test \
+            -project VideoEditor.xcodeproj \
+            -scheme AutoEditTests \
+            -configuration Debug \
+            -destination "id=$UDID" \
+            -derivedDataPath build-tests \
+            -parallel-testing-enabled NO \
+            -quiet \
+            CODE_SIGNING_ALLOWED=NO \
+            2>&1 | tee "$AUTO_EDIT_OUT/xcodebuild-test.log"
+          STATUS=${PIPESTATUS[0]}
+          echo "xcodebuild test exit code: $STATUS"
+          exit $STATUS
+
+      # 結果の表をログと Summary に出し、シミュレータを止める(この後のアーカイブにメモリを残さない)
+      - name: Auto-edit summary
+        if: always() && steps.check.outputs.ready == 'true'
+        continue-on-error: true
+        env:
+          AUTO_EDIT_OUT: ${{ runner.temp }}/auto-edit-samples
+          AUTO_EDIT_OUTCOME: ${{ steps.autoedit.outcome }}
+        run: |
+          set +e
+          mkdir -p "$AUTO_EDIT_OUT"
+          if [ ! -f "$AUTO_EDIT_OUT/summary.md" ]; then
+            # 環境変数がテストに届かなかったときは、リポジトリの build/auto-edit-samples かシミュレータの中に書かれている
+            for CANDIDATE in "$GITHUB_WORKSPACE/build/auto-edit-samples" $(find "$HOME/Library/Developer/CoreSimulator/Devices" -type d -name auto-edit-samples 2>/dev/null); do
+              if [ -f "$CANDIDATE/summary.md" ]; then
+                echo "summary found in $CANDIDATE"
+                cp -R "$CANDIDATE"/. "$AUTO_EDIT_OUT"/
+                break
+              fi
+            done
+          fi
+          if [ -f "$AUTO_EDIT_OUT/summary.md" ]; then
+            cat "$AUTO_EDIT_OUT/summary.md"
+            cat "$AUTO_EDIT_OUT/summary.md" >> "$GITHUB_STEP_SUMMARY"
+          else
+            {
+              echo "## Auto-edit sanity check"
+              echo ""
+              echo "No summary was written (the tests did not build, or stopped before the first scenario)."
+              echo "Open the log of the step \"Auto-edit sanity tests (simulator)\" for the error."
+            } >> "$GITHUB_STEP_SUMMARY"
+            tail -n 100 "$AUTO_EDIT_OUT/xcodebuild-test.log" 2>/dev/null
+          fi
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "Test step outcome: **$AUTO_EDIT_OUTCOME** (does not block the TestFlight upload). Videos: artifact \`auto-edit-samples\`." >> "$GITHUB_STEP_SUMMARY"
+          ls -la "$AUTO_EDIT_OUT"
+          xcrun simctl shutdown all 2>/dev/null
+          exit 0
+
+      - name: Upload auto-edit samples
+        if: always() && steps.check.outputs.ready == 'true'
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: auto-edit-samples
+          path: ${{ runner.temp }}/auto-edit-samples
+          retention-days: 14
+          if-no-files-found: warn
+          overwrite: true
+
       - name: Write API key
         if: steps.check.outputs.ready == 'true'
         run: |

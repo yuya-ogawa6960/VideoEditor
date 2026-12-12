@@ -7,10 +7,13 @@ import UIKit
 //
 // build:
 //   1. ハイライト(渡されなければ HighlightAnalyzer で解析)からスコア順に区間を選び、
-//      targetDuration に収める(0 なら全クリップをそのまま使う)。各クリップから最低 1 件を
-//      優先して拾い、足りなければ区間を前後に延ばす
-//   2. スタイルに応じたトランジション、ルック(DocumentaryStyle / フィルタ)、BGM 音量、ダッキング
-//   3. useBGMBeats かつ BGM があれば、カットの位置を近いビートに寄せる(BeatDetector)
+//      targetDuration に収める(0 なら全クリップをそのまま使う)。1 カットはスタイルとテンポ(pace)の長さまで
+//      (長い話は文の切れ目で切る)。各クリップから最低 1 件を優先して拾い、足りなければ見どころ以外の所から足し、
+//      最後の手段として区間を前後に延ばす。並べ方は plan の orderPieces(撮った順・見どころから・planHints)
+//   2. トランジションは場面(クリップ)が変わる所だけ(cutTransitions)、ルック(DocumentaryStyle / フィルタ)、
+//      BGM 音量、ダッキング(話していない切れ端の音は BGM の下に下げる)
+//   3. useBGMBeats かつ BGM があれば、曲のテンポから拍の格子を作り、1 カットを拍の倍数にしてカットを拍に置く
+//      (「全部使う」は近いビートに寄せるだけ)。最後に長さを頼まれた長さの ±10% に収める
 //   4. addTitleCard なら先頭にタイトルカード
 //   5. 字幕・マーカー・テキスト・オーバーレイなど出力タイムライン上の部品は、残った区間に
 //      対応する新しい時刻へ移し替える(残らなかった部品は外す)
@@ -197,6 +200,10 @@ enum AutoEditor {
         var speed: Double
         /// 新しい出力タイムライン上の開始(トランジションの重なりは考慮しない)
         var timelineStart: Double = 0
+        /// 見どころの点数(並べ方・外す順に使う)
+        var score: Double = 0
+        /// 外から渡された区間(planHints.shots)の並び順。nil なら指定なし
+        var orderKey: Double? = nil
 
         var outputDuration: Double { max(0, end - start) / max(speed, 0.01) }
     }
@@ -229,9 +236,10 @@ enum AutoEditor {
         try Task.checkCancellation()
         // ディゾルブなどで音が重なる分だけ余白を広げる(文末がフェードで削られないように)
         let guardSpeech = SpeechGuard(snapshot: snapshot, pad: 0.15 + maxTransitionDuration(settings: settings))
-        var pieces = plan(clips: snapshot.clips, settings: settings, highlights: segments, guardSpeech: guardSpeech)
+        let shape = ShotShape(settings: settings)
+        var pieces = plan(clips: snapshot.clips, settings: settings, highlights: segments, guardSpeech: guardSpeech, shape: shape)
         guard !pieces.isEmpty else { throw AutoEditorError.noMaterial }
-        let transitions = transitionPlan(count: pieces.count, settings: settings)
+        var transitions = cutTransitions(pieces: pieces, settings: settings)
 
         if settings.useBGMBeats, let bgmURL = snapshot.audio.bgmURL {
             var beats: [Double] = []
@@ -247,11 +255,27 @@ enum AutoEditor {
             }
             try Task.checkCancellation()
             if !beats.isEmpty {
-                alignToBeats(&pieces, transitions: transitions, beats: beats, clips: snapshot.clips, guardSpeech: guardSpeech)
+                // 長さを決めて作るときは、曲のテンポから拍の格子を作り、1 カットを拍の倍数(テンポで 2・4・8 拍など)にして
+                // カットを拍の上に置く。「全部使う」と、テンポが読めない曲は、前と同じく近い拍に寄せるだけ
+                if settings.targetDuration > 0, let grid = beatGrid(onsets: beats) {
+                    fitToBeatGrid(&pieces, transitions: transitions, grid: grid, shape: shape,
+                                  clips: snapshot.clips, guardSpeech: guardSpeech)
+                } else {
+                    alignToBeats(&pieces, transitions: transitions, beats: beats, clips: snapshot.clips, guardSpeech: guardSpeech)
+                }
+            }
+        }
+        // 頼まれた長さの ±10% に収める(つなぎの重なりも引いた長さで見る)
+        if settings.targetDuration > 0 {
+            if fitToTarget(&pieces, transitions: transitions, target: settings.targetDuration, shape: shape,
+                           guardSpeech: guardSpeech) {
+                transitions = cutTransitions(pieces: pieces, settings: settings)
             }
         }
         progress?(0.85)
         layout(&pieces)
+        let hasMusic = snapshot.audio.bgmURL != nil
+        var anySpeechUnderMusic = false
 
         // クリップ
         var newClips: [Clip] = []
@@ -271,9 +295,21 @@ enum AutoEditor {
             }
             clip.startTime = piece.start
             clip.endTime = piece.end
-            clip.transition = (i == pieces.count - 1) ? ClipTransition() : transitions[i]
+            clip.transition = (i == pieces.count - 1 || i >= transitions.count) ? ClipTransition() : transitions[i]
             if settings.applyLook {
                 applyClipLook(&clip, style: settings.style)
+            }
+            // BGM があるときは、話していない切れ端の音(風・雑音・周りの音)を下げて曲を聞かせる。
+            // 話している切れ端はそのまま(BGM の方を話の間だけ下げる。下の autoDucking)
+            if hasMusic, clip.hasAudio, !clip.isMuted {
+                let share = guardSpeech.speechCoverage(start: piece.start, end: piece.end, clip: piece.clipIndex)
+                // 長い切れ端(「全部使う」など)は、少しでも話していれば下げない(話の所まで小さくなるため)
+                let quiet = piece.outputDuration > 12 ? share < 0.1 : share < 0.3
+                if quiet {
+                    clip.audio.volume = max(0, clip.audio.volume) * clipAudioUnderMusic(for: settings.style)
+                } else {
+                    anySpeechUnderMusic = true
+                }
             }
             newClips.append(clip)
         }
@@ -396,12 +432,14 @@ enum AutoEditor {
         var documentary = snapshot.documentary
         if settings.applyLook {
             documentary = lookStyle(base: documentary, style: settings.style)
-            // 縦長・正方形の画面では上下の黒帯を付けない(9:16 では映像の約 4 分の 3 が隠れるため)
-            if !isWideCanvas(snapshot) {
+            // 縦長・正方形の画面では上下の黒帯を付けない(9:16 では映像の約 4 分の 3 が隠れるため)。
+            // 黒帯はドキュメンタリーをはっきり選んだときだけ(素材から決めたときは付けない)
+            if !isWideCanvas(snapshot) || !settings.styleIsExplicit {
                 documentary.letterbox = false
             }
         }
-        if settings.preferSpeech && usesDucking(settings.style) {
+        // 話している間は BGM を下げる(話を優先するスタイル、または曲の下で話している切れ端があるとき)
+        if (settings.preferSpeech && usesDucking(settings.style)) || anySpeechUnderMusic {
             documentary.autoDucking = true
             documentary.duckingLevel = 0.3
         }
@@ -557,8 +595,68 @@ enum AutoEditor {
 
     // MARK: - 区間の選択
 
+    /// 1 カットの長さの目安(スタイル・テンポ・外からの方針で決める。秒は出力の秒)
+    private struct ShotShape {
+        /// 1 カットの目安
+        var target: Double
+        /// 1 カットの上限。話の途中でもここまでで切る(文の切れ目を優先)
+        var cap: Double
+        /// 1 カットの下限
+        var minimum: Double
+        /// ビートに合わせるときに使いたい拍数(テンポで変える)
+        var beatCounts: [Int]
+
+        init(settings: AutoEditSettings) {
+            var base: Double
+            var cap: Double
+            switch settings.style {
+            case .short:
+                base = 2.5
+                cap = 6
+            case .vlog:
+                base = 3.5
+                cap = 7
+            case .family:
+                base = 4
+                cap = 7
+            case .howto:
+                base = 4.5
+                cap = 8
+            case .documentary:
+                base = 5
+                cap = 8
+            }
+            switch settings.pace {
+            case .fast:
+                base *= 0.65
+                cap -= 1.5
+                beatCounts = [2, 4]
+            case .normal:
+                beatCounts = [4, 8]
+            case .slow:
+                base *= 1.4
+                cap += 2
+                beatCounts = [8, 16]
+            }
+            if let wanted = settings.planHints?.shotSeconds, wanted.isFinite, wanted > 0 {
+                base = min(max(wanted, 1), 10)
+                cap = max(cap, base * 1.6)
+            }
+            target = base
+            self.cap = max(cap, base + 1)
+            minimum = max(0.8, min(1.5, base * 0.45))
+        }
+    }
+
+    /// 区間を選ぶ。target > 0 のとき:
+    ///   0) planHints.shots(外から渡された必ず使う区間)
+    ///   1) 各クリップの最高の 1 件(点数の高いクリップから) 2) 残りの見どころを点数順
+    ///   3) まだ足りなければ、見どころ以外の所から 1 カット分ずつの切れ端(点数は低め)を足す
+    ///   4) それでも 9 割に届かないときだけ、選んだ切れ端を前後に延ばす(まず 1 カットの上限まで、次に上限なし)
+    ///   5) 切れ目を話の切れ目にそろえ(延ばすのは 1 カットの上限まで)、同じクリップで続く切れ端はつなぐ
+    ///   6) 並べ方(orderPieces): 撮った順を基本に、外からの方針・見どころから始める・落ち着いた切れ端で終える
     private static func plan(clips: [Clip], settings: AutoEditSettings, highlights: [HighlightSegment],
-                             guardSpeech: SpeechGuard) -> [Piece] {
+                             guardSpeech: SpeechGuard, shape: ShotShape) -> [Piece] {
         let target = settings.targetDuration
         if target <= 0 {
             var all: [Piece] = []
@@ -568,71 +666,96 @@ enum AutoEditor {
             return all
         }
 
+        let excluded = Set(settings.planHints?.excludedClipIDs ?? [])
         var indexByID: [UUID: Int] = [:]
         for (i, clip) in clips.enumerated() { indexByID[clip.id] = i }
 
+        // 素材が頼んだ長さとほぼ同じか短いなら、全部をそのままの順で使う(落とす所がない)
+        var footage = 0.0
+        for clip in clips where !excluded.contains(clip.id) { footage += clip.outputDuration }
+        if footage <= target * 1.02 {
+            var all: [Piece] = []
+            for (i, clip) in clips.enumerated() where clip.trimmedDuration > 0.05 && !excluded.contains(clip.id) {
+                all.append(Piece(clipIndex: i, start: clip.startTime, end: clip.endTime, speed: clip.speed))
+            }
+            if !all.isEmpty { return all }
+        }
+
+        // 0) 外から渡された「必ず使う区間」(この順に並べる)
+        var hinted: [Candidate] = []
+        for (order, shot) in (settings.planHints?.shots ?? []).enumerated() {
+            guard let index = indexByID[shot.clipID] else { continue }
+            let clip = clips[index]
+            let lo = max(clip.startTime, min(shot.start, shot.end))
+            let hi = min(clip.endTime, max(shot.start, shot.end))
+            guard hi - lo >= 0.3 else { continue }
+            let s = guardSpeech.safeStart(lo, clip: index, lower: clip.startTime)
+            let e = guardSpeech.safeEnd(hi, clip: index, upper: clip.endTime)
+            guard e - s >= 0.3 else { continue }
+            var piece = Piece(clipIndex: index, start: s, end: e, speed: clip.speed)
+            piece.orderKey = Double(order)
+            hinted.append(Candidate(piece: piece, score: 2))
+        }
+
         var candidates: [Candidate] = []
         for segment in highlights {
-            guard let index = indexByID[segment.clipID] else { continue }
+            guard let index = indexByID[segment.clipID], !excluded.contains(segment.clipID) else { continue }
             let clip = clips[index]
-            // 話の途中から始めたり、途中で終えたりしない(文の始まりから終わりまでに広げる)
+            // 話の途中から始めたり、途中で終えたりしない(文の始まりから終わりまでに広げる)。
+            // 長い話は 1 カットの上限で切る(文の切れ目を優先。shots)
             let s = guardSpeech.safeStart(max(clip.startTime, segment.start), clip: index, lower: clip.startTime)
             let e = guardSpeech.safeEnd(min(clip.endTime, segment.end), clip: index, upper: clip.endTime)
             guard e - s >= 0.8 else { continue }
-            candidates.append(Candidate(piece: Piece(clipIndex: index, start: s, end: e, speed: clip.speed),
-                                        score: segment.score))
+            candidates.append(contentsOf: shots(clipIndex: index, start: s, end: e, score: segment.score,
+                                                clip: clip, guardSpeech: guardSpeech, shape: shape))
         }
         if candidates.isEmpty {
-            return evenPlan(clips: clips, target: target, guardSpeech: guardSpeech)
+            // 見どころが無いときの代わり: 各クリップから長さに比例して均等に
+            candidates = evenCandidates(clips: clips, target: target, guardSpeech: guardSpeech, shape: shape, excluded: excluded)
         }
+        if candidates.isEmpty && hinted.isEmpty { return [] }
         candidates.sort { $0.score > $1.score }
 
         var chosen: [Piece] = []
         var total = 0.0
-        var taken = [Bool](repeating: false, count: candidates.count)
 
-        // 1) 各クリップから最高の 1 件。クリップ順ではなく、その 1 件の点数が高いクリップから入れる
-        //    (前はクリップ順だったので、クリップが多くて全部は入らないとき、先頭の数本だけで目標の長さが埋まり、
-        //     後ろのクリップの良い場面が使われなかった。選んだ区間は下でクリップ順に並べ直す)
-        var bestPerClip: [Int] = []
-        var seenClips = Set<Int>()
-        for ci in candidates.indices {
-            let clipIndex = candidates[ci].piece.clipIndex
-            if seenClips.contains(clipIndex) { continue }
-            seenClips.insert(clipIndex)
-            bestPerClip.append(ci)
-        }
-        for ci in bestPerClip {
-            if total >= target - 0.25 { break }
-            var piece = candidates[ci].piece
+        func take(_ candidate: Candidate) {
+            if total >= target - 0.25 { return }
+            var piece = candidate.piece
+            piece.score = candidate.score
+            if overlaps(piece, chosen) { return }
             if total + piece.outputDuration > target {
                 let allowed = target - total
-                if allowed < 1.5 { continue }
+                if allowed < shape.minimum { return }
                 // 話の途中で切らない: 話の切れ目まで戻す(短くなりすぎるなら使わない)
                 let cut = guardSpeech.retreatToSafe(piece.start + allowed * piece.speed, clip: piece.clipIndex)
-                if (cut - piece.start) / piece.speed < 1.5 { continue }
+                if (cut - piece.start) / max(piece.speed, 0.01) < shape.minimum { return }
                 piece.end = cut
             }
-            taken[ci] = true
             chosen.append(piece)
             total += piece.outputDuration
         }
 
-        // 2) 残りをスコア順
-        for ci in candidates.indices where !taken[ci] {
-            if total >= target - 0.25 { break }
-            var piece = candidates[ci].piece
-            if overlaps(piece, chosen) { continue }
-            if total + piece.outputDuration > target {
-                let allowed = target - total
-                if allowed < 1.5 { continue }
-                let cut = guardSpeech.retreatToSafe(piece.start + allowed * piece.speed, clip: piece.clipIndex)
-                if (cut - piece.start) / piece.speed < 1.5 { continue }
-                piece.end = cut
-            }
-            taken[ci] = true
-            chosen.append(piece)
-            total += piece.outputDuration
+        for candidate in hinted { take(candidate) }
+
+        // 1) 各クリップから最高の 1 件。クリップ順ではなく、その 1 件の点数が高いクリップから入れる
+        //    (クリップが多くて全部は入らないとき、先頭の数本だけで目標の長さが埋まらないように)
+        var seenClips = Set<Int>()
+        for candidate in candidates {
+            let clipIndex = candidate.piece.clipIndex
+            if seenClips.contains(clipIndex) { continue }
+            seenClips.insert(clipIndex)
+            take(candidate)
+        }
+        // 2) 残りを点数順
+        for candidate in candidates { take(candidate) }
+
+        // 3) 足りなければ、見どころ以外の所から 1 カット分ずつ足す(前は選んだ区間を全部均等に延ばしていたので、
+        //    素材が頼んだ長さより少し長いだけのとき、ほとんど元のままの動画になっていた)
+        if total < target * 0.95 {
+            let fills = fillCandidates(clips: clips, chosen: chosen, guardSpeech: guardSpeech, shape: shape,
+                                       settings: settings, excluded: excluded)
+            for candidate in fills { take(candidate) }
         }
 
         chosen.sort { a, b in
@@ -640,43 +763,53 @@ enum AutoEditor {
             return a.start < b.start
         }
 
-        // 3) 足りなければ前後に延ばす
+        // 4) それでも足りなければ前後に延ばす(最後の手段)。まず 1 カットの上限まで、それでも足りなければ上限なし
         if total < target * 0.9 && !chosen.isEmpty {
             var remaining = target - total
-            var passes = 0
-            while remaining > 0.3 && passes < 3 {
-                let share = remaining / Double(chosen.count)
-                var gained = 0.0
-                for i in chosen.indices {
-                    let clip = clips[chosen[i].clipIndex]
-                    var upper = clip.endTime
-                    if i + 1 < chosen.count, chosen[i + 1].clipIndex == chosen[i].clipIndex {
-                        upper = min(upper, chosen[i + 1].start - 0.05)
+            for limitToCap in [true, false] {
+                if !limitToCap && remaining <= target * 0.1 { break }
+                var passes = 0
+                while remaining > 0.3 && passes < 3 {
+                    let share = remaining / Double(chosen.count)
+                    var gained = 0.0
+                    for i in chosen.indices {
+                        let clip = clips[chosen[i].clipIndex]
+                        let speed = max(chosen[i].speed, 0.01)
+                        var room = Double.greatestFiniteMagnitude
+                        if limitToCap {
+                            room = max(0, shape.cap * speed - (chosen[i].end - chosen[i].start))
+                        }
+                        var upper = clip.endTime
+                        if i + 1 < chosen.count, chosen[i + 1].clipIndex == chosen[i].clipIndex {
+                            upper = min(upper, chosen[i + 1].start - 0.05)
+                        }
+                        let wantSource = min(share * speed, room)
+                        let forward = min(wantSource, max(0, upper - chosen[i].end))
+                        if forward > 0.01 {
+                            chosen[i].end += forward
+                            gained += forward / speed
+                        }
+                        var lower = clip.startTime
+                        if i > 0, chosen[i - 1].clipIndex == chosen[i].clipIndex {
+                            lower = max(lower, chosen[i - 1].end + 0.05)
+                        }
+                        let backward = min(max(0, wantSource - forward), max(0, chosen[i].start - lower))
+                        if backward > 0.01 {
+                            chosen[i].start -= backward
+                            gained += backward / speed
+                        }
                     }
-                    let wantSource = share * chosen[i].speed
-                    let forward = min(wantSource, max(0, upper - chosen[i].end))
-                    if forward > 0.01 {
-                        chosen[i].end += forward
-                        gained += forward / chosen[i].speed
-                    }
-                    var lower = clip.startTime
-                    if i > 0, chosen[i - 1].clipIndex == chosen[i].clipIndex {
-                        lower = max(lower, chosen[i - 1].end + 0.05)
-                    }
-                    let backward = min(max(0, wantSource - forward), max(0, chosen[i].start - lower))
-                    if backward > 0.01 {
-                        chosen[i].start -= backward
-                        gained += backward / chosen[i].speed
-                    }
+                    if gained < 0.01 { break }
+                    remaining -= gained
+                    passes += 1
                 }
-                if gained < 0.01 { break }
-                remaining -= gained
-                passes += 1
             }
         }
-        // 最後にもう一度、すべての切れ目を話の切れ目にそろえる(延ばした所が話の途中にならないように)
+        // 5) すべての切れ目を話の切れ目にそろえる(延ばした所が話の途中にならないように)。
+        //    話の終わりまで延ばすのは 1 カットの上限まで(前は話が続く限りどこまでも延びていた)
         for i in chosen.indices {
             let clip = clips[chosen[i].clipIndex]
+            let speed = max(chosen[i].speed, 0.01)
             var upper = clip.endTime
             if i + 1 < chosen.count, chosen[i + 1].clipIndex == chosen[i].clipIndex {
                 upper = min(upper, chosen[i + 1].start)
@@ -688,6 +821,11 @@ enum AutoEditor {
             let clipIndex = chosen[i].clipIndex
             var newStart = guardSpeech.safeStart(chosen[i].start, clip: clipIndex, lower: lower)
             var newEnd = guardSpeech.safeEnd(chosen[i].end, clip: clipIndex, upper: upper)
+            if newEnd > chosen[i].end + 0.01, chosen[i].orderKey == nil, (newEnd - newStart) / speed > shape.cap {
+                let capped = guardSpeech.cappedEnd(start: newStart, end: newEnd, clip: clipIndex,
+                                                   maxLength: shape.cap * speed, minLength: shape.minimum * speed)
+                newEnd = max(capped, min(chosen[i].end, newEnd))
+            }
             // 前後の区間が同じ発話の中で終わる/始まるなら、間を埋めてひと続きにする(区間を捨てない)
             if newEnd < chosen[i].start + 0.3, i + 1 < chosen.count, chosen[i + 1].clipIndex == clipIndex,
                guardSpeech.isInsideSpeech(chosen[i + 1].start, clip: clipIndex) {
@@ -701,36 +839,216 @@ enum AutoEditor {
             chosen[i].end = newEnd
         }
         chosen = chosen.filter { $0.end - $0.start > 0.3 }
-        return merged(chosen)
+        // 6) 並べ方。並べ替えで隣り合った同じクリップのほぼ続きの切れ端は、もう一度つなぐ
+        let ordered = orderPieces(merged(chosen), clips: clips, settings: settings, guardSpeech: guardSpeech, shape: shape)
+        return merged(ordered)
     }
 
-    /// ハイライトが無いときの代替: 各クリップの真ん中から長さに比例して切り出す
-    private static func evenPlan(clips: [Clip], target: Double, guardSpeech: SpeechGuard) -> [Piece] {
-        var totalOut = 0.0
-        for clip in clips { totalOut += clip.outputDuration }
-        guard totalOut > 0 else { return [] }
-        var pieces: [Piece] = []
-        if totalOut <= target {
-            for (i, clip) in clips.enumerated() where clip.trimmedDuration > 0.05 {
-                pieces.append(Piece(clipIndex: i, start: clip.startTime, end: clip.endTime, speed: clip.speed))
+    /// 見どころ 1 件を、1 カットの長さに合わせた切れ端の候補にする。話している所は上限(文の切れ目を優先)で、
+    /// 話していない長い所は目安の長さで切る。残りは次の候補(点数を少しずつ下げる)。話していない所は少し間をあける
+    /// (すぐ続きだと 1 カットに戻るため)
+    private static func shots(clipIndex: Int, start: Double, end: Double, score: Double, clip: Clip,
+                              guardSpeech: SpeechGuard, shape: ShotShape) -> [Candidate] {
+        let speed = max(clip.speed, 0.01)
+        var result: [Candidate] = []
+        var cursor = start
+        var factor = 1.0
+        var count = 0
+        while end - cursor >= shape.minimum * speed, count < 40 {
+            count += 1
+            let talking = guardSpeech.speechCoverage(start: cursor, end: end, clip: clipIndex) >= 0.3
+            let limit = (talking ? shape.cap : shape.target * 1.3) * speed
+            var pieceEnd = end
+            if end - cursor > limit {
+                pieceEnd = guardSpeech.cappedEnd(start: cursor, end: end, clip: clipIndex,
+                                                 maxLength: limit, minLength: shape.minimum * speed)
             }
-            return pieces
+            guard pieceEnd - cursor >= min(0.8, shape.minimum) * speed else { break }
+            result.append(Candidate(piece: Piece(clipIndex: clipIndex, start: cursor, end: pieceEnd, speed: clip.speed),
+                                    score: score * factor))
+            factor *= 0.85
+            cursor = talking ? pieceEnd : pieceEnd + max(1.0, shape.target * 0.3) * speed
         }
+        return result
+    }
+
+    /// 見どころが無いときの代わり: 各クリップから長さに比例した数の切れ端を、均等な間隔で取る
+    private static func evenCandidates(clips: [Clip], target: Double, guardSpeech: SpeechGuard, shape: ShotShape,
+                                       excluded: Set<UUID>) -> [Candidate] {
+        var totalOut = 0.0
+        for clip in clips where !excluded.contains(clip.id) { totalOut += clip.outputDuration }
+        guard totalOut > 0 else { return [] }
+        var result: [Candidate] = []
         for (i, clip) in clips.enumerated() {
-            let out = clip.outputDuration
-            let share = target * out / totalOut
-            guard share >= 1.0 else { continue }
-            let sourceLength = min(clip.trimmedDuration, share * clip.speed)
-            let center = (clip.startTime + clip.endTime) / 2
-            var s = max(clip.startTime, center - sourceLength / 2)
-            var e = min(clip.endTime, s + sourceLength)
-            // ここでも話の途中で切らない
-            s = guardSpeech.safeStart(s, clip: i, lower: clip.startTime)
-            e = guardSpeech.safeEnd(e, clip: i, upper: clip.endTime)
-            guard e - s > 0.3 else { continue }
-            pieces.append(Piece(clipIndex: i, start: s, end: e, speed: clip.speed))
+            guard !excluded.contains(clip.id), clip.trimmedDuration > 0.3 else { continue }
+            let share = target * clip.outputDuration / totalOut
+            guard share >= 0.8 else { continue }
+            let speed = max(clip.speed, 0.01)
+            let count = max(1, Int((share / shape.target).rounded()))
+            let length = min(clip.trimmedDuration / Double(count), share / Double(count) * speed)
+            for k in 0..<count {
+                let center = clip.startTime + clip.trimmedDuration * (Double(k) + 0.5) / Double(count)
+                var s = max(clip.startTime, center - length / 2)
+                var e = min(clip.endTime, s + length)
+                // ここでも話の途中で切らない(長い話は 1 カットの上限まで)
+                s = guardSpeech.safeStart(s, clip: i, lower: clip.startTime)
+                e = guardSpeech.safeEnd(e, clip: i, upper: clip.endTime)
+                if (e - s) / speed > shape.cap {
+                    e = guardSpeech.cappedEnd(start: s, end: e, clip: i, maxLength: shape.cap * speed,
+                                              minLength: shape.minimum * speed)
+                }
+                guard e - s > 0.3 else { continue }
+                result.append(Candidate(piece: Piece(clipIndex: i, start: s, end: e, speed: clip.speed), score: 0.5))
+            }
         }
-        return pieces
+        return result
+    }
+
+    /// 足りない分を埋める候補: 選んだ切れ端の外(前後 1 秒あける)から、1 カットの目安の長さで取る。
+    /// 点数は見どころより低くし、まだ使っていないクリップと(話を優先するとき)話している所を少し優先する
+    private static func fillCandidates(clips: [Clip], chosen: [Piece], guardSpeech: SpeechGuard, shape: ShotShape,
+                                       settings: AutoEditSettings, excluded: Set<UUID>) -> [Candidate] {
+        var result: [Candidate] = []
+        for (i, clip) in clips.enumerated() {
+            guard !excluded.contains(clip.id), clip.trimmedDuration > 0.3 else { continue }
+            let speed = max(clip.speed, 0.01)
+            let margin = 1.0 * speed
+            let used = chosen.filter { $0.clipIndex == i }.sorted { $0.start < $1.start }
+            // 空いている所
+            var free: [(start: Double, end: Double)] = []
+            var cursor = clip.startTime
+            for piece in used {
+                let gapEnd = piece.start - margin
+                if gapEnd > cursor { free.append((start: cursor, end: gapEnd)) }
+                cursor = max(cursor, piece.end + margin)
+            }
+            if clip.endTime > cursor { free.append((start: cursor, end: clip.endTime)) }
+            let unusedClipBonus = used.isEmpty ? 0.1 : 0
+            for region in free {
+                let length = shape.target * speed
+                var s = region.start
+                var count = 0
+                while region.end - s >= shape.minimum * speed, count < 200 {
+                    count += 1
+                    let windowEnd = min(region.end, s + length)
+                    let a = guardSpeech.safeStart(s, clip: i, lower: region.start)
+                    var b = guardSpeech.safeEnd(windowEnd, clip: i, upper: region.end)
+                    if (b - a) / speed > shape.cap {
+                        b = guardSpeech.cappedEnd(start: a, end: b, clip: i, maxLength: shape.cap * speed,
+                                                  minLength: shape.minimum * speed)
+                    }
+                    if b - a >= shape.minimum * speed {
+                        let talk = guardSpeech.speechCoverage(start: a, end: b, clip: i)
+                        let score = 0.1 + unusedClipBonus + (settings.preferSpeech ? 0.1 * talk : 0)
+                        result.append(Candidate(piece: Piece(clipIndex: i, start: a, end: b, speed: clip.speed), score: score))
+                    }
+                    // 次の切れ端は少し間をあける(続きだと 1 カットに戻るため)
+                    s = max(b, windowEnd) + max(1.0, shape.target * 0.3) * speed
+                }
+            }
+        }
+        return result.sorted { $0.score > $1.score }
+    }
+
+    /// できあがりの並べ方。基本は撮った順(クリップの順 → 素材の時刻)。
+    /// 外からの方針(planHints)があればそれに従う。見どころから始める(頼まれたとき・ショート)、
+    /// 最後は落ち着いた切れ端(話していない・点数が控えめ)で終える。「撮った順」と頼まれたら並べ替えない
+    private static func orderPieces(_ pieces: [Piece], clips: [Clip], settings: AutoEditSettings,
+                                    guardSpeech: SpeechGuard, shape: ShotShape) -> [Piece] {
+        var list = pieces.sorted { a, b in
+            if a.clipIndex != b.clipIndex { return a.clipIndex < b.clipIndex }
+            return a.start < b.start
+        }
+        guard list.count >= 2 else { return list }
+        let hints = settings.planHints
+        let hasShotHints = list.contains { $0.orderKey != nil }
+        if hasShotHints {
+            // 指定の区間をその順に先に並べ、残りは撮った順で後ろへ
+            let keyed = list.filter { $0.orderKey != nil }.sorted { ($0.orderKey ?? 0) < ($1.orderKey ?? 0) }
+            let rest = list.filter { $0.orderKey == nil }
+            list = keyed + rest
+        } else if let order = hints?.clipOrder, !order.isEmpty {
+            var rank: [Int: Int] = [:]
+            for (r, id) in order.enumerated() {
+                if let index = clips.firstIndex(where: { $0.id == id }), rank[index] == nil {
+                    rank[index] = r
+                }
+            }
+            let big = order.count
+            list = list.enumerated().sorted { a, b in
+                let ra = rank[a.element.clipIndex] ?? (big + a.element.clipIndex)
+                let rb = rank[b.element.clipIndex] ?? (big + b.element.clipIndex)
+                if ra != rb { return ra < rb }
+                return a.offset < b.offset
+            }.map { $0.element }
+        }
+        let chronological = settings.storyOrder == .chronological
+
+        // 最初
+        if let opening = hints?.openingClipID {
+            if let index = bestIndex(in: list, matching: { clips[$0.clipIndex].id == opening }), index != 0 {
+                let piece = list.remove(at: index)
+                list.insert(piece, at: 0)
+            }
+        } else if !chronological && !hasShotHints {
+            let wantsHook = settings.storyOrder == .hookFirst
+                || (settings.storyOrder == .auto && settings.style == .short)
+            if wantsHook, list.count >= 3, let index = bestIndex(in: list, matching: { _ in true }), index != 0 {
+                var hook = list.remove(at: index)
+                // つかみは短く(話していない長い切れ端は目安の 1.5 倍まで)
+                let speed = max(hook.speed, 0.01)
+                let limit = max(shape.target * 1.5, 2) * speed
+                if hook.end - hook.start > limit,
+                   guardSpeech.speechCoverage(start: hook.start, end: hook.end, clip: hook.clipIndex) < 0.3 {
+                    hook.end = guardSpeech.cappedEnd(start: hook.start, end: hook.end, clip: hook.clipIndex,
+                                                     maxLength: limit, minLength: shape.minimum * speed)
+                }
+                list.insert(hook, at: 0)
+            }
+        }
+
+        // 最後
+        if let ending = hints?.endingClipID {
+            if let index = list.lastIndex(where: { clips[$0.clipIndex].id == ending }), index != 0, index != list.count - 1 {
+                let piece = list.remove(at: index)
+                list.append(piece)
+            }
+        } else if !chronological && !hasShotHints && settings.style != .howto && list.count >= 3 {
+            // 落ち着いた切れ端で終える。並びを大きく崩さないよう、最後の 3 つから選ぶ
+            func calmness(_ p: Piece) -> Double {
+                let talk = guardSpeech.speechCoverage(start: p.start, end: p.end, clip: p.clipIndex)
+                let tooShort = p.outputDuration < shape.minimum * 1.5 ? 0.5 : 0
+                return (1 - talk) * 0.6 + (1 - min(max(p.score, 0), 1)) * 0.4 - tooShort
+            }
+            let lastIndex = list.count - 1
+            var calmIndex = lastIndex
+            var calmValue = calmness(list[lastIndex])
+            for index in max(1, list.count - 3)..<lastIndex {
+                let value = calmness(list[index])
+                if value > calmValue + 0.15 {
+                    calmValue = value
+                    calmIndex = index
+                }
+            }
+            if calmIndex != lastIndex {
+                let piece = list.remove(at: calmIndex)
+                list.append(piece)
+            }
+        }
+        return list
+    }
+
+    /// 条件に合う切れ端のうち点数がいちばん高いものの番号
+    private static func bestIndex(in list: [Piece], matching: (Piece) -> Bool) -> Int? {
+        var best: Int? = nil
+        var bestScore = -Double.greatestFiniteMagnitude
+        for (i, piece) in list.enumerated() where matching(piece) {
+            if piece.score > bestScore {
+                bestScore = piece.score
+                best = i
+            }
+        }
+        return best
     }
 
     private static func overlaps(_ piece: Piece, _ others: [Piece]) -> Bool {
@@ -740,12 +1058,18 @@ enum AutoEditor {
         return false
     }
 
-    /// 同じクリップで隣り合う(すき間 0.3 秒未満)区間をつなぐ
+    /// 並びで隣り合う、同じクリップのほぼ続き(すき間 0.5 秒未満)の切れ端をつなぐ
+    /// (細かいジャンプカットにしない。後ろへ戻る並びはつながない)
     private static func merged(_ pieces: [Piece]) -> [Piece] {
         var result: [Piece] = []
         for piece in pieces {
-            if var last = result.last, last.clipIndex == piece.clipIndex, piece.start - last.end < 0.3 {
+            if var last = result.last, last.clipIndex == piece.clipIndex,
+               piece.start >= last.start, piece.start - last.end < 0.5 {
                 last.end = max(last.end, piece.end)
+                last.score = max(last.score, piece.score)
+                if let key = piece.orderKey {
+                    last.orderKey = min(last.orderKey ?? key, key)
+                }
                 result[result.count - 1] = last
             } else {
                 result.append(piece)
@@ -765,6 +1089,7 @@ enum AutoEditor {
 
     // MARK: - トランジション・ビート
 
+    /// スライドショーのつなぎ(写真ごとに同じつなぎ)
     private static func transitionPlan(count: Int, settings: AutoEditSettings) -> [ClipTransition] {
         guard settings.addTransitions else {
             return [ClipTransition](repeating: ClipTransition(), count: count)
@@ -790,16 +1115,212 @@ enum AutoEditor {
         return result
     }
 
+    /// おまかせ編集のつなぎ: ほとんどはつなぎ無しのカット。場面(クリップ)が変わる所だけ、スタイルに合わせてときどき入れる
+    /// (前はすべてのカットに同じディゾルブ、ドキュメンタリーは 4 カットごとに黒へのフェードが入っていた)。
+    /// 途中に黒へのフェードは入れない(最後の黒へのフェードはルックの fadeFromToBlack)
+    private static func cutTransitions(pieces: [Piece], settings: AutoEditSettings) -> [ClipTransition] {
+        let count = pieces.count
+        var result = [ClipTransition](repeating: ClipTransition(), count: count)
+        guard settings.addTransitions, count >= 2 else { return result }
+        let pace = settings.pace
+        var totalOut = 0.0
+        for piece in pieces { totalOut += piece.outputDuration }
+        // ショート・Vlog の動きのあるつなぎ(ズーム・ホイップ)は 30 秒に 1 回まで(テンポ速めは全体で 1 回)
+        let flourishLimit = pace == .fast ? 1 : max(1, Int(totalOut / 30))
+        var flourishes = 0
+        var lastFlourishAt = -Double.greatestFiniteMagnitude
+        var sceneChanges = 0
+        var cursor = 0.0
+        for i in 0..<(count - 1) {
+            cursor += pieces[i].outputDuration
+            // 同じクリップの中のカットはつなぎ無し
+            guard pieces[i].clipIndex != pieces[i + 1].clipIndex else { continue }
+            sceneChanges += 1
+            let bothLong = pieces[i].outputDuration >= 1.5 && pieces[i + 1].outputDuration >= 1.5
+            let flourishReady = bothLong && flourishes < flourishLimit && cursor >= totalOut * 0.25
+            switch settings.style {
+            case .documentary:
+                if pace == .fast && sceneChanges % 2 == 0 { continue }
+                result[i] = ClipTransition(type: .dissolve, duration: pace == .slow ? 0.7 : (pace == .fast ? 0.3 : 0.5))
+            case .family:
+                if pace == .fast && sceneChanges % 2 == 0 { continue }
+                result[i] = ClipTransition(type: .dissolve, duration: pace == .slow ? 0.6 : (pace == .fast ? 0.3 : 0.4))
+            case .howto:
+                // 場面が変わる 2 回に 1 回だけ短く。テンポ速めならつなぎ無し
+                if pace == .fast || sceneChanges % 2 == 0 { continue }
+                result[i] = ClipTransition(type: .dissolve, duration: pace == .slow ? 0.4 : 0.25)
+            case .vlog:
+                if pace == .slow {
+                    result[i] = ClipTransition(type: .dissolve, duration: 0.4)
+                } else if flourishReady, cursor - lastFlourishAt >= 12 {
+                    result[i] = ClipTransition(type: flourishes % 2 == 0 ? .whipLeft : .whipRight, duration: 0.3)
+                    flourishes += 1
+                    lastFlourishAt = cursor
+                }
+            case .short:
+                if flourishReady, cursor - lastFlourishAt >= 8 {
+                    result[i] = ClipTransition(type: .zoomIn, duration: 0.25)
+                    flourishes += 1
+                    lastFlourishAt = cursor
+                }
+            }
+        }
+        return result
+    }
+
     /// スタイルで使うトランジションの最長(秒)。話し声の余白をこの分だけ広げる
     static func maxTransitionDuration(settings: AutoEditSettings) -> Double {
         guard settings.addTransitions else { return 0 }
+        let slow = settings.pace == .slow
         switch settings.style {
-        case .documentary: return 0.6
-        case .vlog: return 0.4
+        case .documentary: return slow ? 0.7 : 0.5
+        case .vlog: return slow ? 0.4 : 0.3
         case .short: return 0.25
-        case .family: return 0.5
-        case .howto: return 0.3
+        case .family: return slow ? 0.6 : 0.4
+        case .howto: return slow ? 0.4 : 0.25
         }
+    }
+
+    /// 曲の拍の格子(1 拍の秒と、最初の拍の位置。出力タイムラインの秒)
+    private struct BeatGridLine {
+        let period: Double
+        let origin: Double
+
+        /// t にいちばん近い拍(0 秒より前にはしない)
+        func nearest(_ t: Double) -> Double {
+            let k = ((t - origin) / period).rounded()
+            return origin + max(0, k) * period
+        }
+    }
+
+    /// 曲の拍(BeatDetector のオンセット)からテンポと拍の頭を求める(BGMBeatGrid と同じ求め方)。読めなければ nil
+    private static func beatGrid(onsets: [Double]) -> BeatGridLine? {
+        guard let bpm = BeatDetector.estimateBPM(onsets: onsets), bpm.isFinite, bpm > 0 else { return nil }
+        let period = 60 / bpm
+        var sx = 0.0
+        var sy = 0.0
+        for t in onsets {
+            let x = t / period
+            let angle = 2 * Double.pi * (x - floor(x))
+            sx += cos(angle)
+            sy += sin(angle)
+        }
+        var phase = atan2(sy, sx) / (2 * Double.pi)
+        if phase < 0 { phase += 1 }
+        return BeatGridLine(period: period, origin: phase * period)
+    }
+
+    /// 拍の格子に合わせて、各切れ端の長さを拍の倍数にし、カット(つなぎの中央)を拍の上に置く。
+    /// 拍数はテンポの候補(shape.beatCounts。速め 2・4 拍、ふつう 4・8 拍、ゆっくり 8・16 拍)と、いまの長さに近い偶数の拍から、
+    /// いまの長さに近いものを選ぶ(同じ拍数が 3 回続かないようにして変化をつける)。
+    /// 話の途中になる所・素材の外・ほかの切れ端と重なる所には動かさない(そのときは今の長さのまま)
+    private static func fitToBeatGrid(_ pieces: inout [Piece], transitions: [ClipTransition], grid: BeatGridLine,
+                                      shape: ShotShape, clips: [Clip], guardSpeech: SpeechGuard) {
+        guard !pieces.isEmpty, grid.period > 0.05 else { return }
+        var cursor = 0.0
+        var previousCounts: [Int] = []
+        for i in pieces.indices {
+            let out = pieces[i].outputDuration
+            let isLast = i == pieces.count - 1
+            let overlap: Double = (!isLast && i < transitions.count && transitions[i].isActive && !transitions[i].keepsContent)
+                ? transitions[i].duration : 0
+            let speed = max(pieces[i].speed, 0.01)
+            let clipIndex = pieces[i].clipIndex
+            // 素材の上限: クリップの終わりと、同じクリップで後ろにある切れ端の始まり
+            var limit = clips[clipIndex].endTime
+            for other in pieces where other.clipIndex == clipIndex && other.start >= pieces[i].end - 1e-6 {
+                limit = min(limit, other.start)
+            }
+            let endIsInsideSpeech = guardSpeech.isInsideSpeech(pieces[i].end, clip: clipIndex)
+            let near = max(2, Int((out / grid.period / 2).rounded()) * 2)
+            var counts = Set(shape.beatCounts)
+            counts.insert(near)
+            counts.insert(near + 2)
+            if near > 2 { counts.insert(near - 2) }
+            let recent = Array(previousCounts.suffix(2))
+            var best: (out: Double, count: Int, cost: Double)? = nil
+            for count in counts.sorted() {
+                let cut = grid.nearest(cursor + Double(count) * grid.period)
+                let newOut = cut - cursor + overlap / 2
+                guard newOut >= shape.minimum, newOut <= max(shape.cap * 1.25, out) + 1e-6 else { continue }
+                let newEnd = pieces[i].start + newOut * speed
+                guard newEnd > pieces[i].start, newEnd <= limit + 1e-6 else { continue }
+                // 話の途中で切らない(もともと話の途中で切っていた所=長い話を上限で切った所は、そのままでよい)
+                if !endIsInsideSpeech && guardSpeech.isInsideSpeech(newEnd, clip: clipIndex) { continue }
+                var cost = abs(newOut - out)
+                if !shape.beatCounts.contains(count) { cost += grid.period * 0.5 }
+                if recent.count == 2 && recent.allSatisfy({ $0 == count }) { cost += grid.period }
+                if let current = best, current.cost <= cost { continue }
+                best = (out: newOut, count: count, cost: cost)
+            }
+            var placedOut = out
+            if let best {
+                pieces[i].end = pieces[i].start + best.out * speed
+                placedOut = best.out
+                previousCounts.append(best.count)
+            }
+            cursor += placedOut - min(overlap, placedOut * 0.5)
+        }
+    }
+
+    /// できあがりの長さ(つなぎの重なりを引いた長さ。話を消さないつなぎ方は重ならない)
+    private static func placedLength(_ pieces: [Piece], transitions: [ClipTransition]) -> Double {
+        var total = 0.0
+        for (i, piece) in pieces.enumerated() {
+            let out = piece.outputDuration
+            total += out
+            if i + 1 < pieces.count, i < transitions.count, transitions[i].isActive, !transitions[i].keepsContent {
+                total -= min(transitions[i].duration, out * 0.5, pieces[i + 1].outputDuration * 0.5)
+            }
+        }
+        return total
+    }
+
+    /// 頼まれた長さより 8% 以上長いとき、+3% まで縮める: 長い切れ端の終わりから詰め(話の途中なら話の前まで戻す)、
+    /// それでも 10% を超えるときは点数の低い切れ端を外す(最初と最後は残す)。外したら true(つなぎを作り直す)
+    private static func fitToTarget(_ pieces: inout [Piece], transitions: [ClipTransition], target: Double,
+                                    shape: ShotShape, guardSpeech: SpeechGuard) -> Bool {
+        guard target > 0, placedLength(pieces, transitions: transitions) > target * 1.08 else { return false }
+        var excess = placedLength(pieces, transitions: transitions) - target * 1.03
+        var tried = Set<Int>()
+        while excess > 0.05 {
+            var pick: Int? = nil
+            var longest = 0.0
+            for i in pieces.indices where !tried.contains(i) {
+                let out = pieces[i].outputDuration
+                if out > shape.target, out > longest {
+                    longest = out
+                    pick = i
+                }
+            }
+            guard let i = pick else { break }
+            tried.insert(i)
+            let speed = max(pieces[i].speed, 0.01)
+            let out = pieces[i].outputDuration
+            let cut = min(excess, out - max(shape.target, shape.minimum))
+            guard cut > 0.05 else { continue }
+            var newEnd = pieces[i].start + (out - cut) * speed
+            if guardSpeech.isInsideSpeech(newEnd, clip: pieces[i].clipIndex) {
+                let back = guardSpeech.retreatToSafe(newEnd, clip: pieces[i].clipIndex)
+                guard (back - pieces[i].start) / speed >= shape.minimum else { continue }
+                newEnd = back
+            }
+            let gained = (pieces[i].end - newEnd) / speed
+            if gained > 0.01 {
+                pieces[i].end = newEnd
+                excess -= gained
+            }
+        }
+        var removed = false
+        while pieces.count > 2, placedLength(pieces, transitions: transitions) > target * 1.1 {
+            var low = 1
+            for i in 1..<(pieces.count - 1) where pieces[i].score < pieces[low].score {
+                low = i
+            }
+            pieces.remove(at: low)
+            removed = true
+        }
+        return removed
     }
 
     /// 各カット(トランジションの中央)が近いビートに乗るよう、区間の終わりを前後させる
@@ -832,8 +1353,11 @@ enum AutoEditor {
                 let candidateOut = beat - cursor + overlap / 2
                 let clip = clips[pieces[i].clipIndex]
                 var limit = clip.endTime
-                if pieces[i + 1].clipIndex == pieces[i].clipIndex {
-                    limit = min(limit, pieces[i + 1].start)
+                // 並べ替えたあとは、同じクリップの切れ端が離れた位置にあることもある。
+                // どの切れ端の中にも延ばさない(同じ映像が 2 回出ないように)
+                for (j, other) in pieces.enumerated() where j != i && other.clipIndex == pieces[i].clipIndex
+                    && other.start >= pieces[i].end - 1e-6 {
+                    limit = min(limit, other.start)
                 }
                 let newEnd = pieces[i].start + candidateOut * pieces[i].speed
                 // ビートに合わせても、話の途中になる所では動かさない
@@ -913,6 +1437,63 @@ enum AutoEditor {
         case .documentary, .howto, .family: return true
         case .vlog, .short: return false
         }
+    }
+
+    /// BGM があるときの、話していない切れ端の音(周りの音)の大きさ(元の音量に掛ける)
+    private static func clipAudioUnderMusic(for style: AutoEditStyle) -> Float {
+        switch style {
+        case .short, .vlog, .family: return 0.25
+        case .documentary, .howto: return 0.3
+        }
+    }
+
+    // MARK: - スタイルを素材から決める
+
+    /// 人がスタイルを選んでいないときに、素材から決める:
+    /// 縦の画面・縦のクリップが中心 → ショート、話している所が半分以上 → 解説・紹介、それ以外(話が少ない) → Vlog。
+    /// ドキュメンタリーは選ばない(はっきり頼まれたときだけ)。
+    /// 声の区間を使うので、先に HighlightAnalyzer.ensureVoiceRuns を済ませておく(済んでいなければ字幕だけで見る)
+    static func inferStyle(snapshot: ProjectSnapshot) -> AutoEditStyle {
+        let size = CompositionBuilder.renderSize(for: snapshot, purpose: .export)
+        if size.width > 0, size.height > size.width * 1.05 { return .short }
+        var portrait = 0.0
+        var total = 0.0
+        for clip in snapshot.clips {
+            let out = clip.outputDuration
+            total += out
+            let display = clip.displaySize
+            if display.height > display.width * 1.05 { portrait += out }
+        }
+        if total > 0, portrait / total > 0.6 { return .short }
+        return speechShare(snapshot: snapshot) >= 0.5 ? .howto : .vlog
+    }
+
+    /// 素材のうち話している割合 0...1(声の区間と字幕の多い方)
+    static func speechShare(snapshot: ProjectSnapshot) -> Double {
+        var voiced = 0.0
+        var footage = 0.0
+        for clip in snapshot.clips where !clip.isStill && clip.trimmedDuration > 0.05 {
+            footage += clip.trimmedDuration
+            var covered = 0.0
+            for run in HighlightAnalyzer.voiceRuns(for: clip.id) {
+                let a = max(clip.startTime, run.lowerBound)
+                let b = min(clip.endTime, run.upperBound)
+                if b > a { covered += b - a }
+            }
+            voiced += min(covered, clip.trimmedDuration)
+        }
+        let voiceShare = footage > 0 ? voiced / footage : 0
+        // 字幕が出ている時間(重なりはまとめる)
+        let total = snapshot.totalDuration
+        var captioned = 0.0
+        var reach = -Double.greatestFiniteMagnitude
+        for cue in snapshot.subtitles.sorted(by: { $0.start < $1.start }) {
+            let a = max(cue.start, reach)
+            if cue.end > a { captioned += cue.end - a }
+            reach = max(reach, cue.end)
+        }
+        let captionShare = total > 0 ? captioned / total : 0
+        return min(1, max(voiceShare, captionShare))
     }
 
     private static func bgmVolume(for style: AutoEditStyle) -> Float {
@@ -1039,7 +1620,8 @@ enum AutoEditor {
         }
 
         /// 区間の終わりの移し替え。終わりの瞬間が切られていたら、start〜end の中で残っている
-        /// 最後の区間の終わりに合わせる(mapRange は最初の区間の終わりで止まる。pieces は元の順に並んでいる)
+        /// 区間のうち、できあがりでいちばん後ろにある区間の終わりに合わせる
+        /// (mapRange は最初の区間の終わりで止まる。見どころから始める並べ方では pieces は元の順とは限らない)
         func mapEnd(start: Double, end: Double) -> Double? {
             if let mapped = map(max(start, end - 0.001)) { return mapped }
             var last: Double? = nil
@@ -1050,7 +1632,8 @@ enum AutoEditor {
                 let pieceStart = origin + (piece.start - clip.startTime) / speed
                 let pieceEnd = origin + (piece.end - clip.startTime) / speed
                 if pieceStart < end && pieceEnd > start {
-                    last = piece.timelineStart + piece.outputDuration
+                    let placedEnd = piece.timelineStart + piece.outputDuration
+                    last = max(last ?? placedEnd, placedEnd)
                 }
             }
             return last
@@ -1068,6 +1651,9 @@ struct SpeechGuard {
     private var intervals: [Int: [ClosedRange<Double>]] = [:]
     /// クリップの番号 → 素材として使える範囲(startTime...endTime)
     private var bounds: [Int: ClosedRange<Double>] = [:]
+    /// クリップの番号 → 話の中の切れ目(文の終わり・声の短い間。元素材の秒)。
+    /// 長い話を 1 カットの上限で切るときに、ここを優先する(cappedEnd)
+    private var breaks: [Int: [Double]] = [:]
     /// この間(秒)より短い間は同じ発話とみなしてつなぐ(文の途中の小さな間を切れ目にしない)
     static let joinGap: Double = 0.6
 
@@ -1107,6 +1693,60 @@ struct SpeechGuard {
             }
         }
         intervals = byClip
+
+        // 話の中の切れ目: 字幕の文の終わり(句点など・次の字幕まで 0.35 秒以上の間)と、声の区間どうしの 0.25 秒以上の間
+        var breakTimes: [Int: [Double]] = [:]
+        for (ci, cue) in cues.enumerated() {
+            let text = cue.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            let endsSentence = ["。", "!", "?", "！", "？", ".", "…"].contains { text.hasSuffix($0) }
+            let nextStart = ci + 1 < cues.count ? cues[ci + 1].start : cue.end + 1
+            guard endsSentence || nextStart - cue.end >= 0.35 else { continue }
+            // 文の終わりと次の文の始まりの間(次がすぐなら、終わりの少し後)
+            let point = min(cue.end + 0.1, (cue.end + max(nextStart, cue.end)) / 2)
+            for (index, clip) in snapshot.clips.enumerated() where index < layout.count {
+                let placement = layout[index]
+                guard point > placement.start, point < placement.end else { continue }
+                breakTimes[index, default: []].append(clip.sourceTime(atOutputOffset: point - placement.start))
+            }
+        }
+        for (index, clip) in snapshot.clips.enumerated() {
+            let runs = HighlightAnalyzer.voiceRuns(for: clip.id).sorted { $0.lowerBound < $1.lowerBound }
+            guard runs.count >= 2 else { continue }
+            for k in 1..<runs.count {
+                let gapStart = runs[k - 1].upperBound
+                let gapEnd = runs[k].lowerBound
+                if gapEnd - gapStart >= 0.25 {
+                    breakTimes[index, default: []].append((gapStart + gapEnd) / 2)
+                }
+            }
+        }
+        breaks = breakTimes.mapValues { $0.sorted() }
+    }
+
+    /// 区間 [start, end](元素材の秒)のうち、話している区間(余白を含む)の割合 0...1
+    func speechCoverage(start: Double, end: Double, clip: Int) -> Double {
+        guard end > start, let list = intervals[clip] else { return 0 }
+        var covered = 0.0
+        for range in list {
+            let a = max(start, range.lowerBound)
+            let b = min(end, range.upperBound)
+            if b > a { covered += b - a }
+        }
+        return min(1, covered / (end - start))
+    }
+
+    /// 終わりを長さの上限(start + maxLength)に収める。上限が話の外ならそこで、話の途中なら上限の中で最後の
+    /// 話の切れ目(文の終わり・声の間)で切る。切れ目が無ければ話が始まる前まで戻し、それも minLength より短く
+    /// なるときは上限で切る(長い話の途中で切れることがある)。end が上限より手前ならそのまま
+    func cappedEnd(start: Double, end: Double, clip: Int, maxLength: Double, minLength: Double) -> Double {
+        let limit = start + max(0.1, maxLength)
+        guard end > limit else { return end }
+        if !isInsideSpeech(limit, clip: clip) { return limit }
+        let lower = start + max(0, minLength)
+        if let point = (breaks[clip] ?? []).last(where: { $0 > lower && $0 <= limit }) { return point }
+        let back = retreatToSafe(limit, clip: clip)
+        if back >= lower, back < limit { return back }
+        return limit
     }
 
     /// 重なりと短い間(joinGap 未満)をつないでから、前後に pad の余白を付ける

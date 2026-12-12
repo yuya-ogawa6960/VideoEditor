@@ -21,6 +21,9 @@ GOOGLE_FOR_OPENAI_VOICES = "test"
 # OpenAI の時刻つきの文字起こし(2027-02-26 に終了)の代わりに、Cloudflare の Whisper(下の [ai])を先に試す(src/index.js の CF_TRANSCRIBE_MODEL)。
 #   "test": TestFlight 版のアプリからの要求だけ / "1": 全員 / "0": 終了日までは今までどおり OpenAI。終了日の後は、この値に関係なく Cloudflare を使う
 CLOUDFLARE_TRANSCRIBE = "test"
+# おまかせ編集の AI のオーダー読み取り(POST /v1/autoedit/plan。src/index.js の autoEditPlan。1 回 POINTS.autoEditPlan = 20pt)。
+#   "test": TestFlight 版のアプリからの要求だけ / "1": 全員(テスト版で確かめてから) / それ以外: 使えない(403、ポイントは引かない)
+AUTO_EDIT_PLANNER = "test"
 
 # 毎日 18:00 UTC(日本時間 3:00)に scheduled() を動かし、90 日より古い使い方の統計(events)を消す
 [triggers]

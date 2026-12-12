@@ -9,17 +9,24 @@ import SoundAnalysis
 // =====================================================================
 // 自動ハイライト解析(おまかせ編集の材料)。
 //
-// クリップごとに 1 秒刻みの特徴量を作り、重み付き合計をスコアにする:
-//   - 音量   : 16 kHz モノラルの 50 ms 窓 RMS(クリップ内の 95 パーセンタイルで正規化)
+// クリップごとに 0.25 秒刻みの特徴量を作り、重み付き合計に「画の質」を掛けてスコアにする:
+//   - 音量   : 16 kHz モノラルの 50 ms 窓 RMS(作品全体の 95 パーセンタイルで正規化し、
+//              クリップ内の 95 パーセンタイルでの正規化を少しだけ混ぜる)
 //   - 会話   : RMS がノイズ床を超え、ゼロ交差率が声の範囲にある窓の割合 × 音量の揺らぎ。
 //              字幕があればその区間は 1 とする
-//   - 動き   : 320 px・4 コマ/秒のコマ間の輝度差(クリップ内の 90 パーセンタイルで正規化)
+//   - 動き   : 320 px・4 コマ/秒のコマで、画面全体のずれ(手ぶれ・パン)を打ち消した後に残る差
+//              = 写っているものの動き(ShotQuality.swift)。作品全体の 90 パーセンタイルで正規化
 //   - 顔     : 1 コマ/秒の VNDetectFaceRectanglesRequest(人数と大きさ)
 //   - 画     : 2 秒に 1 コマ、顔検出と同じコマで「映したいものが映っているか」を見る。
 //              Vision の美しさスコア(記録用の画は 0)+ 景色(空・海・山・街並みなど)
 //              + 笑顔(CIDetector)+ カメラ目線で話す大きな顔(正面向き)の加点。
 //              誰も話していない景色や表情のいい場面も選ばれるようにするため
-// スコアの高い 2〜6 秒の窓を重ならないように選び、会話の途中で切れないよう前後に少し伸ばす。
+//   - 画の質 : 手ぶれ(画面全体のずれが細かく行ったり来たりする)、速いパン・振り回し、
+//              ピンぼけ(ラプラシアンの分散)、暗すぎ・白とび、素材の最初と最後の 0.7 秒
+//              (カメラを構える・下ろす所)を減点する(掛け算)
+// スタイルの目安の 0.7〜1.4 倍の長さの窓を 0.25 秒刻みで動かし、動きの少ない所で始まり・終わる窓を
+// 少し優先して、重ならないように選ぶ。会話の途中で切れないよう前後に少し伸ばす。
+// 最後に、作品全体で似た画(VNFeaturePrint・色と明暗の配置)の候補は点数の高い方だけ残す。
 // 戻り値はクリップ順・開始時刻順。時刻は元素材上の秒。
 // progress は 0...1 をバックグラウンドのスレッドから呼ぶことがある。
 // =====================================================================
@@ -27,9 +34,13 @@ import SoundAnalysis
 enum HighlightAnalyzer {
     static let analysisFPS: Double = 4
     static let frameDimension = 320
+    /// 特徴量の刻み(1 秒あたりのマス数 = 0.25 秒刻み)
+    private static let binsPerSecond = 4
     private static let audioSampleRate: Double = 16_000
     /// 50 ms
     private static let audioWindow = 800
+    /// 素材の最初と最後の、カメラを構える・下ろす所として減点する長さ(秒)
+    private static let edgeSeconds = 0.7
 
     private struct Weights {
         var loud: Double
@@ -48,25 +59,82 @@ enum HighlightAnalyzer {
         case toCamera = 3
     }
 
+    /// 0.25 秒ごとの特徴量(すべて同じ長さ bins)
     private struct ClipFeatures {
-        var seconds: Int
-        var loud: [Double]
+        var bins: Int
+        var hasAudio = false
+        var hasVideo = false
+        /// 平均 RMS(正規化前。作品全体でそろえるため)
+        var loudRaw: [Double]
         var speech: [Double]
-        var motion: [Double]
+        /// 写っているものの動き(画面全体のずれを打ち消した後の輝度差。正規化前)
+        var motionRaw: [Double]
+        /// 手ぶれ 0...1
+        var shake: [Double]
+        /// 速いパン・振り回し 0...1
+        var whip: [Double]
+        /// ラプラシアンの分散(測れなかったマスは -1)
+        var sharpness: [Double]
+        /// 暗すぎ・白とび 0...1
+        var exposure: [Double]
         var face: [Double]
         var visual: [Double]
         var visualKind: [VisualKind]
+        /// 似た画を見分けるための特徴(そのマスで最初に見たコマ)
+        var descriptors: [ShotDescriptor?]
+        /// 2 秒に 1 コマの VNFeaturePrint(マスの番号つき)
+        var prints: [(bin: Int, print: VNFeaturePrintObservation)]
 
-        init(seconds: Int) {
-            let n = max(1, seconds)
-            self.seconds = n
-            loud = [Double](repeating: 0, count: n)
+        init(bins: Int) {
+            let n = max(1, bins)
+            self.bins = n
+            loudRaw = [Double](repeating: 0, count: n)
             speech = [Double](repeating: 0, count: n)
-            motion = [Double](repeating: 0, count: n)
+            motionRaw = [Double](repeating: 0, count: n)
+            shake = [Double](repeating: 0, count: n)
+            whip = [Double](repeating: 0, count: n)
+            sharpness = [Double](repeating: -1, count: n)
+            exposure = [Double](repeating: 0, count: n)
             face = [Double](repeating: 0, count: n)
             visual = [Double](repeating: 0, count: n)
             visualKind = [VisualKind](repeating: .none, count: n)
+            descriptors = [ShotDescriptor?](repeating: nil, count: n)
+            prints = []
         }
+    }
+
+    /// 解析済みのクリップ
+    private struct AnalyzedClip {
+        var index: Int
+        var clip: Clip
+        var features: ClipFeatures
+    }
+
+    /// 作品全体でそろえるための基準
+    private struct ProjectNorm {
+        var loudP95: Double
+        var motionP90: Double
+        /// 2 件目以降の窓に求める最低点(作品全体のマスの点数の中央値から)
+        var scoreFloor: Double
+    }
+
+    /// マスごとの点数
+    private struct BinScores {
+        var score: [Double]
+        /// 0 音量 / 1 会話 / 2 動き / 3 顔 / 4 画
+        var dominant: [Int]
+        /// 正規化した動き 0...1(切れ目の選び方に使う)
+        var motion: [Double]
+    }
+
+    /// 似た画の取り除き前の候補
+    private struct Candidate {
+        var clipIndex: Int
+        var segment: HighlightSegment
+        /// 窓の中の会話の平均(話している所どうしは画が似ていても別の内容なので残す)
+        var speech: Double
+        var descriptor: ShotDescriptor?
+        var print: VNFeaturePrintObservation?
     }
 
     // MARK: - 公開 API
@@ -83,18 +151,23 @@ enum HighlightAnalyzer {
             cursor += clip.outputDuration
         }
 
-        var result: [HighlightSegment] = []
+        // 1) クリップごとに特徴量を集める(点数はまだ付けない。作品全体でそろえてから付ける)
+        var stills: [Candidate] = []
+        var analyzed: [AnalyzedClip] = []
         let total = Double(clips.count)
+        // 最後の 3% は似た画の取り除きの分
+        let scanShare = 0.97
         for (index, clip) in clips.enumerated() {
             try Task.checkCancellation()
-            let base = Double(index) / total
-            let share = 1.0 / total
+            let base = scanShare * Double(index) / total
+            let share = scanShare / total
 
             if clip.isStill {
                 let length = min(clip.trimmedDuration, 5)
                 if length > 0.2 {
-                    result.append(HighlightSegment(clipID: clip.id, start: clip.startTime,
-                                                   end: clip.startTime + length, score: 0.4, reason: String(localized: "写真")))
+                    let segment = HighlightSegment(clipID: clip.id, start: clip.startTime,
+                                                   end: clip.startTime + length, score: 0.4, reason: String(localized: "写真"))
+                    stills.append(Candidate(clipIndex: index, segment: segment, speech: 0, descriptor: nil, print: nil))
                 }
                 progress?(base + share)
                 continue
@@ -102,16 +175,17 @@ enum HighlightAnalyzer {
 
             let duration = clip.trimmedDuration
             guard duration > 0.3 else { continue }
-            let seconds = Int(duration.rounded(.up))
-            var features = ClipFeatures(seconds: seconds)
+            let bins = Int((duration * Double(binsPerSecond)).rounded(.up))
+            var features = ClipFeatures(bins: bins)
 
             if clip.hasAudio {
                 do {
-                    let audio = try await analyzeAudio(clip: clip, seconds: features.seconds) { fraction in
+                    let audio = try await analyzeAudio(clip: clip, bins: features.bins) { fraction in
                         progress?(base + share * 0.3 * fraction)
                     }
-                    features.loud = audio.loud
+                    features.loudRaw = audio.loud
                     features.speech = audio.speech
+                    features.hasAudio = true
                 } catch is CancellationError {
                     throw CancellationError()
                 } catch {
@@ -121,13 +195,20 @@ enum HighlightAnalyzer {
             applySubtitles(snapshot.subtitles, clip: clip, timelineStart: timelineStarts[index], into: &features)
 
             do {
-                let video = try await analyzeVideo(clip: clip, seconds: features.seconds) { fraction in
+                let video = try await analyzeVideo(clip: clip, bins: features.bins) { fraction in
                     progress?(base + share * (0.3 + 0.7 * fraction))
                 }
-                features.motion = video.motion
+                features.motionRaw = video.motion
+                features.shake = video.shake
+                features.whip = video.whip
+                features.sharpness = video.sharpness
+                features.exposure = video.exposure
                 features.face = video.face
                 features.visual = video.visual
                 features.visualKind = video.visualKind
+                features.descriptors = video.descriptors
+                features.prints = video.prints
+                features.hasVideo = true
             } catch is CancellationError {
                 throw CancellationError()
             } catch {
@@ -135,11 +216,48 @@ enum HighlightAnalyzer {
             }
             try Task.checkCancellation()
 
-            result.append(contentsOf: segments(for: clip, features: features, settings: settings))
+            analyzed.append(AnalyzedClip(index: index, clip: clip, features: features))
             progress?(base + share)
         }
+
+        // 2) 作品全体の基準(暗いクリップ・静かなクリップの「その中でいちばん」が、
+        //    よいクリップのいちばんと同じ点にならないように)
+        var loudPool: [Double] = []
+        var motionPool: [Double] = []
+        for item in analyzed {
+            if item.features.hasAudio { loudPool.append(contentsOf: item.features.loudRaw) }
+            if item.features.hasVideo { motionPool.append(contentsOf: item.features.motionRaw) }
+        }
+        var norm = ProjectNorm(loudP95: max(0.003, ShotQuality.percentile(loudPool, 0.95, fallback: 0.003)),
+                               motionP90: max(1.0, ShotQuality.percentile(motionPool, 0.9, fallback: 1.0)),
+                               scoreFloor: 0)
+        let w = weights(for: settings)
+        var scored: [(item: AnalyzedClip, scores: BinScores)] = []
+        var scorePool: [Double] = []
+        for item in analyzed {
+            let s = binScores(clip: item.clip, features: item.features, weights: w, norm: norm)
+            scorePool.append(contentsOf: s.score)
+            scored.append((item: item, scores: s))
+        }
+        norm.scoreFloor = 0.8 * ShotQuality.percentile(scorePool, 0.5, fallback: 0)
+
+        // 3) クリップごとに窓を選ぶ
+        var candidates: [Candidate] = stills
+        for entry in scored {
+            try Task.checkCancellation()
+            candidates.append(contentsOf: segments(for: entry.item.clip, clipIndex: entry.item.index,
+                                                   features: entry.item.features, scores: entry.scores,
+                                                   settings: settings, norm: norm))
+        }
+
+        // 4) 似た画の候補は点数の高い方だけ残す
+        let kept = removeDuplicates(candidates, target: settings.targetDuration)
         progress?(1)
-        return result
+        return kept
+            .sorted { a, b in
+                a.clipIndex != b.clipIndex ? a.clipIndex < b.clipIndex : a.segment.start < b.segment.start
+            }
+            .map { $0.segment }
     }
 
     // MARK: - 音声
@@ -173,9 +291,9 @@ enum HighlightAnalyzer {
         guard !pending.isEmpty else { return }
         for (i, clip) in pending.enumerated() {
             try Task.checkCancellation()
-            let seconds = Int(clip.trimmedDuration.rounded(.up))
+            let bins = Int((clip.trimmedDuration * Double(binsPerSecond)).rounded(.up))
             do {
-                _ = try await analyzeAudio(clip: clip, seconds: seconds) { _ in }
+                _ = try await analyzeAudio(clip: clip, bins: bins) { _ in }
             } catch is CancellationError {
                 throw CancellationError()
             } catch {
@@ -210,7 +328,8 @@ enum HighlightAnalyzer {
             && entry.upper >= clip.endTime - 0.05
     }
 
-    private static func analyzeAudio(clip: Clip, seconds: Int,
+    /// bins: 0.25 秒のマスの数。loud は正規化前の平均 RMS、speech は 0...1
+    private static func analyzeAudio(clip: Clip, bins: Int,
                                      progress: @escaping (Double) -> Void) async throws -> (loud: [Double], speech: [Double]) {
         final class Collector {
             var rms: [Float] = []
@@ -278,7 +397,7 @@ enum HighlightAnalyzer {
             ? nil
             : speechObserver.speechRanges(offset: start)
 
-        let n = max(1, seconds)
+        let n = max(1, bins)
         var loud = [Double](repeating: 0, count: n)
         var speech = [Double](repeating: 0, count: n)
         let rmsValues = collector.rms
@@ -288,7 +407,6 @@ enum HighlightAnalyzer {
         let sortedRMS = rmsValues.sorted()
         let lastIndex = sortedRMS.count - 1
         let floorValue = Double(sortedRMS[Int(Double(lastIndex) * 0.2)])
-        let p95 = Double(sortedRMS[Int(Double(lastIndex) * 0.95)])
         let speechThreshold = max(floorValue * 2.5, 0.004)
 
         // 50 ms ごとの声の有無から、声が続いている区間を作る(0.35 秒未満の息つぎはつなぐ)
@@ -331,15 +449,15 @@ enum HighlightAnalyzer {
         }
         storeVoiceRuns(runs, for: clip)
 
-        for s in 0..<n {
-            let lo = Int(Double(s) * windowsPerSecond)
-            let hi = min(rmsValues.count, Int(Double(s + 1) * windowsPerSecond))
+        let windowsPerBin = windowsPerSecond / Double(binsPerSecond)
+        let windowCount = min(rmsValues.count, zcrValues.count)
+        for b in 0..<n {
+            let lo = Int(Double(b) * windowsPerBin)
+            let hi = min(windowCount, Int(Double(b + 1) * windowsPerBin))
             guard hi > lo else { continue }
             let windows = Double(hi - lo)
             var sum = 0.0
             var speechWindows = 0
-            var dbValues: [Double] = []
-            dbValues.reserveCapacity(hi - lo)
             for i in lo..<hi {
                 let r = Double(rmsValues[i])
                 sum += r
@@ -347,39 +465,44 @@ enum HighlightAnalyzer {
                 if r > speechThreshold && z >= 0.02 && z <= 0.35 {
                     speechWindows += 1
                 }
-                dbValues.append(20 * log10(max(r, 1e-6)))
             }
-            let meanRMS = sum / windows
-            loud[s] = p95 > 0 ? min(1, meanRMS / p95) : 0
+            // 正規化は作品全体でそろえてから(binScores)
+            loud[b] = sum / windows
 
-            var dbSum = 0.0
-            for v in dbValues { dbSum += v }
-            let meanDB = dbSum / windows
-            var variance = 0.0
-            for v in dbValues {
-                let d = v - meanDB
-                variance += d * d
+            // 音節のリズムで音量が揺れるほど会話らしい(揺れは前後 0.5 秒を含めた 1 秒強で見る)
+            let mlo = max(0, Int(Double(b - 2) * windowsPerBin))
+            let mhi = min(windowCount, Int(Double(b + 3) * windowsPerBin))
+            var modulation = 0.4
+            if mhi - mlo >= 2 {
+                var dbSum = 0.0
+                for i in mlo..<mhi { dbSum += 20 * log10(max(Double(rmsValues[i]), 1e-6)) }
+                let spanCount = Double(mhi - mlo)
+                let meanDB = dbSum / spanCount
+                var variance = 0.0
+                for i in mlo..<mhi {
+                    let d = 20 * log10(max(Double(rmsValues[i]), 1e-6)) - meanDB
+                    variance += d * d
+                }
+                if sqrt(variance / spanCount) > 3 { modulation = 1.0 }
             }
-            let deviation = sqrt(variance / windows)
-            // 音節のリズムで音量が揺れるほど会話らしい
-            let modulation: Double = deviation > 3 ? 1.0 : 0.4
-            speech[s] = Double(speechWindows) / windows * modulation
+            speech[b] = Double(speechWindows) / windows * modulation
         }
         return (loud, speech)
     }
 
-    /// 字幕(出力タイムライン上)がかかっている秒は会話 = 1
+    /// 字幕(出力タイムライン上)がかかっているマスは会話 = 1
     private static func applySubtitles(_ subtitles: [SubtitleCue], clip: Clip, timelineStart: Double,
                                        into features: inout ClipFeatures) {
         guard !subtitles.isEmpty else { return }
         let speed = max(clip.speed, 0.01)
         let timelineEnd = timelineStart + clip.outputDuration
+        let perSecond = Double(binsPerSecond)
         for cue in subtitles {
             guard cue.end > timelineStart, cue.start < timelineEnd else { continue }
             let sourceStart = clip.startTime + (max(cue.start, timelineStart) - timelineStart) * speed
             let sourceEnd = clip.startTime + (min(cue.end, timelineEnd) - timelineStart) * speed
-            let first = max(0, Int((sourceStart - clip.startTime).rounded(.down)))
-            let last = min(features.seconds - 1, Int((sourceEnd - clip.startTime).rounded(.up)) - 1)
+            let first = max(0, Int(((sourceStart - clip.startTime) * perSecond).rounded(.down)))
+            let last = min(features.bins - 1, Int(((sourceEnd - clip.startTime) * perSecond).rounded(.up)) - 1)
             guard last >= first else { continue }
             for s in first...last {
                 features.speech[s] = 1
@@ -393,57 +516,93 @@ enum HighlightAnalyzer {
     private static let frontalYawLimit = 0.35
     private static let toCameraFaceHeight = 0.2
 
-    private static func analyzeVideo(clip: Clip, seconds: Int,
-                                     progress: @escaping (Double) -> Void) async throws
-        -> (motion: [Double], face: [Double], visual: [Double], visualKind: [VisualKind]) {
+    /// analyzeVideo の結果(すべて 0.25 秒のマスごと)
+    private struct VideoFeatures {
+        var motion: [Double]
+        var shake: [Double]
+        var whip: [Double]
+        var sharpness: [Double]
+        var exposure: [Double]
+        var face: [Double]
+        var visual: [Double]
+        var visualKind: [VisualKind]
+        var descriptors: [ShotDescriptor?]
+        var prints: [(bin: Int, print: VNFeaturePrintObservation)]
+    }
+
+    /// 1 組のコマの間の、画面全体のずれと残った動き
+    private struct FrameMotion {
+        var bin: Int
+        var dx: Double
+        var dy: Double
+        var residual: Double
+        var atLimit: Bool
+    }
+
+    private static func analyzeVideo(clip: Clip, bins: Int,
+                                     progress: @escaping (Double) -> Void) async throws -> VideoFeatures {
         final class VideoState {
-            var previousLuma: [Float] = []
-            var motionSum: [Double]
-            var motionCount: [Int]
+            var previous: ShotFrameMetrics?
+            var motions: [FrameMotion] = []
+            var sharpSum: [Double]
+            var exposureSum: [Double]
+            var metricCount: [Int]
+            var descriptors: [ShotDescriptor?]
             var faceScore: [Double]
+            var faceSampled: [Bool]
             var visual: [Double]
             var visualKind: [VisualKind]
             var visualSampled: [Bool]
+            var prints: [(bin: Int, print: VNFeaturePrintObservation)] = []
             var frameIndex = 0
-            var lastVisualSecond = -10
+            var lastVisualTime = -100.0
             let faceRequest = VNDetectFaceRectanglesRequest()
             let aestheticRequest = VNCalculateImageAestheticsScoresRequest()
             let classifyRequest = VNClassifyImageRequest()
-            init(seconds: Int) {
-                motionSum = [Double](repeating: 0, count: seconds)
-                motionCount = [Int](repeating: 0, count: seconds)
-                faceScore = [Double](repeating: 0, count: seconds)
-                visual = [Double](repeating: 0, count: seconds)
-                visualKind = [VisualKind](repeating: .none, count: seconds)
-                visualSampled = [Bool](repeating: false, count: seconds)
+            let printRequest = VNGenerateImageFeaturePrintRequest()
+            init(bins: Int) {
+                sharpSum = [Double](repeating: 0, count: bins)
+                exposureSum = [Double](repeating: 0, count: bins)
+                metricCount = [Int](repeating: 0, count: bins)
+                descriptors = [ShotDescriptor?](repeating: nil, count: bins)
+                faceScore = [Double](repeating: 0, count: bins)
+                faceSampled = [Bool](repeating: false, count: bins)
+                visual = [Double](repeating: 0, count: bins)
+                visualKind = [VisualKind](repeating: .none, count: bins)
+                visualSampled = [Bool](repeating: false, count: bins)
             }
         }
-        let n = max(1, seconds)
-        let state = VideoState(seconds: n)
+        let n = max(1, bins)
+        let state = VideoState(bins: n)
         let start = clip.startTime
         let end = clip.endTime
         let span = max(0.01, end - start)
         let faceEvery = max(1, Int(analysisFPS.rounded()))
+        let perSecond = Double(binsPerSecond)
 
         try await AnalysisFrameReader.readFrames(url: clip.url, start: start, end: end, fps: analysisFPS,
                                                  maxDimension: frameDimension) { buffer, time in
-            let second = min(n - 1, max(0, Int(time - start)))
-            let luma = AnalysisFrameReader.lumaSamples(of: buffer, stride: 4)
-            if !state.previousLuma.isEmpty, state.previousLuma.count == luma.count, !luma.isEmpty {
-                var difference = [Float](repeating: 0, count: luma.count)
-                let length = vDSP_Length(luma.count)
-                vDSP_vsub(state.previousLuma, 1, luma, 1, &difference, 1, length)
-                var mean: Float = 0
-                vDSP_meamgv(difference, 1, &mean, length)
-                state.motionSum[second] += Double(mean)
-                state.motionCount[second] += 1
+            let bin = min(n - 1, max(0, Int((time - start) * perSecond)))
+
+            // 画の質と動き(CPU だけの軽い計算)
+            if let metrics = ShotQuality.measure(buffer) {
+                if let previous = state.previous, let shift = ShotQuality.shift(from: previous, to: metrics) {
+                    state.motions.append(FrameMotion(bin: bin, dx: shift.dx, dy: shift.dy,
+                                                     residual: shift.residual, atLimit: shift.atLimit))
+                }
+                state.previous = metrics
+                state.sharpSum[bin] += metrics.sharpness
+                state.exposureSum[bin] += exposurePenalty(metrics)
+                state.metricCount[bin] += 1
+                if state.descriptors[bin] == nil { state.descriptors[bin] = metrics.descriptor }
+            } else {
+                state.previous = nil
             }
-            state.previousLuma = luma
 
             if state.frameIndex % faceEvery == 0 {
-                // 顔は 1 秒に 1 回。画のよさ(美しさ・景色)は 2 秒に 1 回、同じコマで見る
-                let sampleVisual = second - state.lastVisualSecond >= 2
-                if sampleVisual { state.lastVisualSecond = second }
+                // 顔は 1 秒に 1 回。画のよさ(美しさ・景色)と似た画の特徴は 2 秒に 1 回、同じコマで見る
+                let sampleVisual = time - state.lastVisualTime >= 1.9
+                if sampleVisual { state.lastVisualTime = time }
                 let handler = VNImageRequestHandler(cvPixelBuffer: buffer, orientation: .up, options: [:])
                 // 顔は単独で先に見る(画のよさの要求が失敗しても顔の結果を落とさないため)
                 VisionCompute.prepare([state.faceRequest])
@@ -453,11 +612,18 @@ enum HighlightAnalyzer {
                     let visualRequests: [VNRequest] = [state.aestheticRequest, state.classifyRequest]
                     VisionCompute.prepare(visualRequests)
                     visualOK = (try? handler.perform(visualRequests)) != nil
+                    // 似た画の見分け用(失敗しても他の結果には響かないよう別に実行)
+                    VisionCompute.prepare([state.printRequest])
+                    if (try? handler.perform([state.printRequest])) != nil,
+                       let observation = state.printRequest.results?.first {
+                        state.prints.append((bin: bin, print: observation))
+                    }
                 }
 
                 var largest = 0.0
                 var toCamera = false
                 if performed {
+                    state.faceSampled[bin] = true
                     let faces = state.faceRequest.results ?? []
                     if !faces.isEmpty {
                         for face in faces {
@@ -472,7 +638,7 @@ enum HighlightAnalyzer {
                         let countScore = min(1.0, Double(faces.count) * 0.6)
                         let sizeScore = min(1.0, max(0.3, largest / 0.12))
                         let score = countScore * sizeScore
-                        state.faceScore[second] = max(state.faceScore[second], score)
+                        state.faceScore[bin] = max(state.faceScore[bin], score)
                     }
                 }
 
@@ -481,9 +647,9 @@ enum HighlightAnalyzer {
                                              aesthetic: visualOK ? state.aestheticRequest.results?.first : nil,
                                              labels: visualOK ? (state.classifyRequest.results ?? []) : [],
                                              hasFace: largest > 0, toCamera: toCamera)
-                    state.visual[second] = judged.score
-                    state.visualKind[second] = judged.kind
-                    state.visualSampled[second] = true
+                    state.visual[bin] = judged.score
+                    state.visualKind[bin] = judged.kind
+                    state.visualSampled[bin] = true
                 }
             }
             state.frameIndex += 1
@@ -491,38 +657,135 @@ enum HighlightAnalyzer {
             return true
         }
 
+        // --- 動き・手ぶれ・パン ---
+        // コマ組ごとの「ずれの速さの変化」= 手ぶれ(一定の速さのパンは小さい、細かく行ったり来たりすると大きい)
+        var residualSum = [Double](repeating: 0, count: n)
+        var residualCount = [Int](repeating: 0, count: n)
+        var jitterSum = [Double](repeating: 0, count: n)
+        var jitterCount = [Int](repeating: 0, count: n)
+        var speedSum = [Double](repeating: 0, count: n)
+        var speedCount = [Int](repeating: 0, count: n)
+        var limitHit = [Bool](repeating: false, count: n)
+        var previousMotion: FrameMotion? = nil
+        for m in state.motions {
+            let b = m.bin
+            if m.atLimit {
+                // 振り回し: ずれも残りの差も当てにならないので、写っているものの動きには数えない
+                limitHit[b] = true
+                residualCount[b] += 1
+                previousMotion = nil
+                continue
+            }
+            residualSum[b] += m.residual
+            residualCount[b] += 1
+            speedSum[b] += (m.dx * m.dx + m.dy * m.dy).squareRoot()
+            speedCount[b] += 1
+            if let p = previousMotion {
+                let ax = m.dx - p.dx
+                let ay = m.dy - p.dy
+                jitterSum[b] += (ax * ax + ay * ay).squareRoot()
+                jitterCount[b] += 1
+            }
+            previousMotion = m
+        }
+
         var motion = [Double](repeating: 0, count: n)
-        var observed: [Double] = []
-        for s in 0..<n {
-            let c = state.motionCount[s]
-            if c > 0 {
-                motion[s] = state.motionSum[s] / Double(c)
-                observed.append(motion[s])
+        var motionMeasured = [Bool](repeating: false, count: n)
+        var shake = [Double](repeating: 0, count: n)
+        var whip = [Double](repeating: 0, count: n)
+        for b in 0..<n {
+            // 前後 0.5 秒(±2 マス)でならす
+            let lo = max(0, b - 2)
+            let hi = min(n - 1, b + 2)
+            var jSum = 0.0
+            var jCount = 0
+            var sSum = 0.0
+            var sCount = 0
+            var hit = false
+            for k in lo...hi {
+                jSum += jitterSum[k]
+                jCount += jitterCount[k]
+                sSum += speedSum[k]
+                sCount += speedCount[k]
+                if abs(k - b) <= 1 && limitHit[k] { hit = true }
+            }
+            let jitter = jCount > 0 ? jSum / Double(jCount) : 0
+            let speed = sCount > 0 ? sSum / Double(sCount) : 0
+            // 1 コマ(0.25 秒)あたり画面の 1.5% 未満の揺れは気にしない、6% で最大
+            shake[b] = clamp01((jitter - 0.015) / 0.045)
+            whip[b] = hit ? 1 : clamp01((speed - 0.06) / 0.10)
+            if residualCount[b] > 0 {
+                let residual = residualSum[b] / Double(residualCount[b])
+                // 手ぶれ中は回転やゆがみも差に出るので割り引く
+                motion[b] = residual * (1 - 0.5 * shake[b])
+                motionMeasured[b] = true
             }
         }
-        if !observed.isEmpty {
-            let sorted = observed.sorted()
-            let p90 = sorted[Int(Double(sorted.count - 1) * 0.9)]
-            let divisor = max(p90, 0.5)
-            for s in 0..<n {
-                motion[s] = min(1, motion[s] / divisor)
+        fillGaps(&motion, measured: motionMeasured)
+
+        // --- ピント・明るさ ---
+        var sharpness = [Double](repeating: -1, count: n)
+        var exposure = [Double](repeating: 0, count: n)
+        var metricMeasured = [Bool](repeating: false, count: n)
+        for b in 0..<n where state.metricCount[b] > 0 {
+            let c = Double(state.metricCount[b])
+            sharpness[b] = state.sharpSum[b] / c
+            exposure[b] = state.exposureSum[b] / c
+            metricMeasured[b] = true
+        }
+        fillGaps(&sharpness, measured: metricMeasured)
+        fillGaps(&exposure, measured: metricMeasured)
+        var descriptors = state.descriptors
+        var lastDescriptor: ShotDescriptor? = nil
+        for b in 0..<n {
+            if let d = descriptors[b] {
+                lastDescriptor = d
+            } else {
+                descriptors[b] = lastDescriptor
             }
         }
-        // 画のよさは 2 秒に 1 回しか見ないので、見ていない秒には直前の値を引き継ぐ
+
+        // 顔は 1 秒に 1 回、画のよさは 2 秒に 1 回しか見ないので、見ていないマスには直前の値を引き継ぐ
+        var face = state.faceScore
+        fillGaps(&face, measured: state.faceSampled)
         var visual = state.visual
         var visualKind = state.visualKind
         var lastValue = 0.0
         var lastKind = VisualKind.none
-        for s in 0..<n {
-            if state.visualSampled[s] {
-                lastValue = visual[s]
-                lastKind = visualKind[s]
+        for b in 0..<n {
+            if state.visualSampled[b] {
+                lastValue = visual[b]
+                lastKind = visualKind[b]
             } else {
-                visual[s] = lastValue
-                visualKind[s] = lastKind
+                visual[b] = lastValue
+                visualKind[b] = lastKind
             }
         }
-        return (motion, state.faceScore, visual, visualKind)
+        return VideoFeatures(motion: motion, shake: shake, whip: whip, sharpness: sharpness,
+                             exposure: exposure, face: face, visual: visual, visualKind: visualKind,
+                             descriptors: descriptors, prints: state.prints)
+    }
+
+    /// 暗すぎ・白とびの減点 0...1(夜景などもあるので強くはしない)
+    private static func exposurePenalty(_ m: ShotFrameMetrics) -> Double {
+        let under = max(clamp01((50 - m.meanLuma) / 35), clamp01((m.darkFraction - 0.45) / 0.4))
+        let over = max(clamp01((m.meanLuma - 210) / 35), clamp01((m.brightFraction - 0.25) / 0.4))
+        return max(under, over)
+    }
+
+    /// 測れなかったマスを直前の値で埋める(先頭は最初に測れた値で埋める)
+    private static func fillGaps(_ values: inout [Double], measured: [Bool]) {
+        guard values.count == measured.count else { return }
+        var last: Double? = nil
+        for i in 0..<values.count {
+            if measured[i] {
+                last = values[i]
+            } else if let last {
+                values[i] = last
+            }
+        }
+        guard let first = measured.firstIndex(of: true) else { return }
+        for i in 0..<first { values[i] = values[first] }
     }
 
     /// 1 コマの「映したいものが映っているか」を 0...1 にする。
@@ -610,16 +873,34 @@ enum HighlightAnalyzer {
         }
     }
 
-    private static func segments(for clip: Clip, features: ClipFeatures, settings: AutoEditSettings) -> [HighlightSegment] {
-        let n = features.seconds
-        guard n > 0 else { return [] }
-        let w = weights(for: settings)
+    /// マスごとの点数 = 重み付き合計 × 画の質。音量と動きは作品全体の基準 7 割・クリップ内の基準 3 割で正規化する
+    /// (クリップ内の分を少し残すのは、どのクリップもそのクリップのいちばんの所を出せるように)
+    private static func binScores(clip: Clip, features f: ClipFeatures, weights w: Weights,
+                                  norm: ProjectNorm) -> BinScores {
+        let n = f.bins
+        let clipLoud = max(0.003, ShotQuality.percentile(f.loudRaw, 0.95, fallback: 0.003))
+        let clipMotion = max(1.0, ShotQuality.percentile(f.motionRaw, 0.9, fallback: 1.0))
+        // ピント: そのクリップのふだんよりがくっと落ちた所(動きぶれ・ピント合わせ中)と、
+        // そもそもぼけている所を減点する。測れなかったマス(-1)は数えない
+        let measuredSharpness = f.sharpness.filter { $0 >= 0 }
+        let clipSharp = ShotQuality.percentile(measuredSharpness, 0.5, fallback: -1)
+        let perSecond = Double(binsPerSecond)
+        let sourceDuration = clip.duration
+
         var score = [Double](repeating: 0, count: n)
-        var dominant = [Int](repeating: 0, count: n)   // 0 音量 / 1 会話 / 2 動き / 3 顔 / 4 画
-        for s in 0..<n {
-            let parts: [Double] = [w.loud * features.loud[s], w.speech * features.speech[s],
-                                   w.motion * features.motion[s], w.face * features.face[s],
-                                   w.visual * features.visual[s]]
+        var dominant = [Int](repeating: 0, count: n)
+        var motion = [Double](repeating: 0, count: n)
+        for b in 0..<n {
+            let loud = f.hasAudio
+                ? 0.7 * min(1, f.loudRaw[b] / norm.loudP95) + 0.3 * min(1, f.loudRaw[b] / clipLoud)
+                : 0
+            let m = f.hasVideo
+                ? 0.7 * min(1, f.motionRaw[b] / norm.motionP90) + 0.3 * min(1, f.motionRaw[b] / clipMotion)
+                : 0
+            motion[b] = clamp01(m)
+            let parts: [Double] = [w.loud * clamp01(loud), w.speech * f.speech[b],
+                                   w.motion * motion[b], w.face * f.face[b],
+                                   w.visual * f.visual[b]]
             var total = 0.0
             var bestIndex = 0
             var bestValue = -1.0
@@ -630,86 +911,232 @@ enum HighlightAnalyzer {
                     bestIndex = i
                 }
             }
-            score[s] = total
-            dominant[s] = bestIndex
-        }
+            dominant[b] = bestIndex
 
+            // 画の質
+            var blur = 0.0
+            let sharp = f.sharpness[b]
+            if sharp >= 0 && clipSharp > 0 {
+                let dip = clamp01(1 - sharp / (0.55 * clipSharp))
+                let soft = clamp01((40 - sharp) / 30)
+                blur = max(0.8 * dip, soft)
+            }
+            // 素材の最初と最後(カメラを構える・下ろす所)。トリミングで切った端は弱めに見る
+            let t = clip.startTime + (Double(b) + 0.5) / perSecond
+            var edge = 0.0
+            edge = max(edge, clamp01(1 - t / edgeSeconds))
+            if sourceDuration.isFinite && sourceDuration > 0 {
+                edge = max(edge, clamp01(1 - (sourceDuration - t) / edgeSeconds))
+            }
+            let trimEdge = max(clamp01(1 - (t - clip.startTime) / edgeSeconds),
+                               clamp01(1 - (clip.endTime - t) / edgeSeconds))
+            edge = max(edge, 0.3 * trimEdge)
+            // 話し始めているなら構え始めでも残す(文の頭は SpeechGuard が守る)
+            edge *= 1 - 0.5 * clamp01(f.speech[b])
+
+            let quality = (1 - 0.5 * clamp01(f.shake[b]))
+                * (1 - 0.35 * blur)
+                * (1 - 0.3 * clamp01(f.exposure[b]))
+                * (1 - 0.3 * clamp01(f.whip[b]))
+                * (1 - 0.6 * edge)
+            score[b] = total * quality
+        }
+        return BinScores(score: score, dominant: dominant, motion: motion)
+    }
+
+    private static func segments(for clip: Clip, clipIndex: Int, features f: ClipFeatures, scores: BinScores,
+                                 settings: AutoEditSettings, norm: ProjectNorm) -> [Candidate] {
+        let n = f.bins
+        guard n > 0, scores.score.count == n else { return [] }
+        let score = scores.score
+        let perSecond = Double(binsPerSecond)
         let duration = clip.trimmedDuration
         let target = targetSegmentLength(for: settings.style)
-        let windowSeconds = max(2, min(6, Int(target.rounded())))
+        // 窓の長さは目安の 0.7〜1.4 倍(1.5〜7 秒)、0.25 秒刻み
+        let minBins = max(6, Int((max(1.5, target * 0.7) * perSecond).rounded()))
+        let maxBins = max(minBins, Int((min(7, target * 1.4) * perSecond).rounded()))
+        let targetBins = Double(max(minBins, min(maxBins, Int((target * perSecond).rounded()))))
 
-        if duration <= Double(windowSeconds) + 0.5 {
-            var sum = 0.0
-            for v in score { sum += v }
-            let mean = sum / Double(n)
-            return [HighlightSegment(clipID: clip.id, start: clip.startTime, end: clip.endTime,
-                                     score: clamp01(mean),
-                                     reason: reasonText(dominant: majority(dominant),
-                                                        visualKind: majorityKind(features.visualKind)))]
+        var prefix = [Double](repeating: 0, count: n + 1)
+        for b in 0..<n { prefix[b + 1] = prefix[b] + score[b] }
+        func meanScore(_ s: Int, _ e: Int) -> Double {
+            guard e > s else { return 0 }
+            return (prefix[e] - prefix[s]) / Double(e - s)
         }
-
-        let windows = n - windowSeconds + 1
-        guard windows > 0 else { return [] }
-        var windowScores = [Double](repeating: 0, count: windows)
-        for i in 0..<windows {
+        func speechMean(_ s: Int, _ e: Int) -> Double {
+            guard e > s else { return 0 }
             var sum = 0.0
-            for j in i..<(i + windowSeconds) { sum += score[j] }
-            windowScores[i] = sum / Double(windowSeconds)
+            for b in s..<e { sum += f.speech[b] }
+            return sum / Double(e - s)
         }
-        var bestOverall = 0.0
-        for v in windowScores where v > bestOverall { bestOverall = v }
-
-        var used = [Bool](repeating: false, count: n)
-        var picked: [(start: Int, end: Int, score: Double)] = []
-        let maxCount = min(12, max(2, Int(duration / (Double(windowSeconds) * 2.0))))
-
-        while picked.count < maxCount {
-            var bestIndex = -1
-            var bestValue = -1.0
-            for i in 0..<windows {
-                var free = true
-                for j in i..<(i + windowSeconds) where used[j] {
-                    free = false
-                    break
-                }
-                if free && windowScores[i] > bestValue {
-                    bestValue = windowScores[i]
-                    bestIndex = i
+        func makeCandidate(_ s: Int, _ e: Int) -> Candidate? {
+            let startTime = clip.startTime + Double(s) / perSecond
+            let endTime = min(clip.endTime, clip.startTime + Double(e) / perSecond)
+            guard endTime - startTime >= 1 else { return nil }
+            let dom = majority(Array(scores.dominant[s..<e]))
+            let kind = majorityKind(Array(f.visualKind[s..<e]))
+            let segment = HighlightSegment(clipID: clip.id, start: startTime, end: endTime,
+                                           score: clamp01(meanScore(s, e)),
+                                           reason: reasonText(dominant: dom, visualKind: kind))
+            // 似た画の見分けには窓の真ん中に近いコマを使う
+            let middle = (s + e) / 2
+            var descriptor: ShotDescriptor? = nil
+            if middle < f.descriptors.count { descriptor = f.descriptors[middle] }
+            var nearest: VNFeaturePrintObservation? = nil
+            var nearestGap = Int.max
+            for entry in f.prints where entry.bin >= s && entry.bin < e {
+                let gap = abs(entry.bin - middle)
+                if gap < nearestGap {
+                    nearestGap = gap
+                    nearest = entry.print
                 }
             }
-            guard bestIndex >= 0 else { break }
-            if !picked.isEmpty && bestValue < bestOverall * 0.35 { break }
+            return Candidate(clipIndex: clipIndex, segment: segment, speech: speechMean(s, e),
+                             descriptor: descriptor, print: nearest)
+        }
 
-            var s = bestIndex
-            var e = bestIndex + windowSeconds   // [s, e)
-            // 会話の途中で切らない: 終わりを最大 2 秒延ばし、始まりを最大 1 秒戻す(全体 6 秒まで)
+        // 短いクリップは丸ごと 1 件
+        if duration <= Double(minBins) / perSecond + 0.5 || n <= minBins {
+            return makeCandidate(0, n).map { [$0] } ?? []
+        }
+
+        let calmBonus = 0.04
+        let midSpeechPenalty = 0.04
+        let logRange = log(1.4)
+        /// 窓の良さ: 平均点 × 長さの目安からの離れ具合 + 切れ目の良さ
+        /// (動きの少ない所で始まり・終わる窓、話の途中で始まらない・終わらない窓を少し優先)
+        func windowValue(_ s: Int, _ length: Int) -> Double {
+            let e = s + length
+            let lengthFactor = 1 - 0.12 * min(1, abs(log(Double(length) / targetBins)) / logRange)
+            let calm = 1 - 0.5 * (scores.motion[s] + scores.motion[e - 1])
+            var cut = calmBonus * calm
+            if s > 0, f.speech[s] > 0.5, f.speech[s - 1] > 0.5 { cut -= midSpeechPenalty }
+            if e < n, f.speech[e - 1] > 0.5, f.speech[e] > 0.5 { cut -= midSpeechPenalty }
+            return meanScore(s, e) * lengthFactor + cut
+        }
+
+        var used = [Bool](repeating: false, count: n)
+        var picked: [(start: Int, end: Int)] = []
+        let maxCount = min(12, max(2, Int(duration / (target * 2.0))))
+        let maxTotalBins = max(Int(6 * perSecond), maxBins)
+        var firstScore = 0.0
+
+        while picked.count < maxCount {
+            var usedPrefix = [Int](repeating: 0, count: n + 1)
+            for b in 0..<n { usedPrefix[b + 1] = usedPrefix[b] + (used[b] ? 1 : 0) }
+            var bestStart = -1
+            var bestLength = 0
+            var bestValue = -Double.greatestFiniteMagnitude
+            for length in minBins...maxBins where length <= n {
+                for s in 0...(n - length) where usedPrefix[s + length] == usedPrefix[s] {
+                    let v = windowValue(s, length)
+                    if v > bestValue {
+                        bestValue = v
+                        bestStart = s
+                        bestLength = length
+                    }
+                }
+            }
+            guard bestStart >= 0 else { break }
+            let plain = meanScore(bestStart, bestStart + bestLength)
+            // 2 件目以降は、そのクリップのいちばんの 45% 以上、かつ作品全体で見て平凡以上のものだけ
+            if !picked.isEmpty && (plain < firstScore * 0.45 || plain < norm.scoreFloor) { break }
+            if picked.isEmpty { firstScore = plain }
+
+            var s = bestStart
+            var e = bestStart + bestLength   // [s, e)
+            // 会話の途中で切らない: 終わりを最大 2 秒延ばし、始まりを最大 1 秒戻す
             var extended = 0
-            while e < n, !used[e], features.speech[e] > 0.5, extended < 2, e - s < 6 {
+            while e < n, !used[e], f.speech[e] > 0.5, extended < 2 * binsPerSecond, e - s < maxTotalBins {
                 e += 1
                 extended += 1
             }
             var back = 0
-            while s > 0, !used[s - 1], features.speech[s - 1] > 0.5, back < 1, e - s < 6 {
+            while s > 0, !used[s - 1], f.speech[s - 1] > 0.5, back < binsPerSecond, e - s < maxTotalBins {
                 s -= 1
                 back += 1
             }
-            for j in s..<e { used[j] = true }
-            var sum = 0.0
-            for j in s..<e { sum += score[j] }
-            picked.append((start: s, end: e, score: sum / Double(e - s)))
+            for b in s..<e { used[b] = true }
+            picked.append((start: s, end: e))
         }
 
-        var result: [HighlightSegment] = []
+        var result: [Candidate] = []
         for p in picked {
-            let startTime = clip.startTime + Double(p.start)
-            let endTime = min(clip.endTime, clip.startTime + Double(p.end))
-            guard endTime - startTime >= 1 else { continue }
-            let dom = majority(Array(dominant[p.start..<p.end]))
-            let kind = majorityKind(Array(features.visualKind[p.start..<p.end]))
-            result.append(HighlightSegment(clipID: clip.id, start: startTime, end: endTime,
-                                           score: clamp01(p.score), reason: reasonText(dominant: dom, visualKind: kind)))
+            if let candidate = makeCandidate(p.start, p.end) { result.append(candidate) }
         }
-        return result.sorted { $0.start < $1.start }
+        return result
+    }
+
+    // MARK: - 似た画の取り除き
+
+    /// 作品全体で、すでに選んだ候補と似た画の候補を外す(点数の高い順に見る)。
+    /// 話している候補どうしは画が似ていても内容が違うので外さない。
+    /// 外しすぎて目標の長さに足りなくなるときは、外した中から点数を下げて戻す
+    private static func removeDuplicates(_ candidates: [Candidate], target: Double) -> [Candidate] {
+        guard candidates.count > 1 else { return candidates }
+        let ordered = candidates.sorted { $0.segment.score > $1.segment.score }
+
+        // VNFeaturePrint の距離は版によって大きさが違うので、候補どうしの距離の中央値に対する割合で判定する
+        var printThreshold: Double? = nil
+        let withPrints = ordered.compactMap { $0.print }.prefix(60)
+        if withPrints.count >= 4 {
+            var distances: [Double] = []
+            let list = Array(withPrints)
+            for i in 0..<list.count {
+                for j in (i + 1)..<list.count {
+                    if let d = printDistance(list[i], list[j]) { distances.append(d) }
+                }
+            }
+            if distances.count >= 6 {
+                let median = ShotQuality.percentile(distances, 0.5, fallback: 0)
+                if median > 0 { printThreshold = median * 0.4 }
+            }
+        }
+
+        func isDuplicate(_ a: Candidate, _ b: Candidate) -> Bool {
+            if a.speech > 0.4 && b.speech > 0.4 { return false }
+            if let threshold = printThreshold, let pa = a.print, let pb = b.print,
+               let d = printDistance(pa, pb) {
+                return d < threshold
+            }
+            if let da = a.descriptor, let db = b.descriptor {
+                let similarity = ShotQuality.similarity(da, db)
+                return similarity.color > 0.88 && similarity.layout > 0.9
+            }
+            return false
+        }
+
+        var kept: [Candidate] = []
+        var dropped: [Candidate] = []
+        for candidate in ordered {
+            if kept.contains(where: { isDuplicate(candidate, $0) }) {
+                dropped.append(candidate)
+            } else {
+                kept.append(candidate)
+            }
+        }
+
+        if target > 0 && !dropped.isEmpty {
+            var keptDuration = 0.0
+            for c in kept { keptDuration += c.segment.end - c.segment.start }
+            for var c in dropped {
+                if keptDuration >= target * 1.2 { break }
+                c.segment.score = clamp01(c.segment.score * 0.4)
+                keptDuration += c.segment.end - c.segment.start
+                kept.append(c)
+            }
+        }
+        return kept
+    }
+
+    private static func printDistance(_ a: VNFeaturePrintObservation, _ b: VNFeaturePrintObservation) -> Double? {
+        var distance: Float = 0
+        do {
+            try a.computeDistance(&distance, to: b)
+        } catch {
+            return nil
+        }
+        return distance.isFinite ? Double(distance) : nil
     }
 
     private static func clamp01(_ value: Double) -> Double {

@@ -24,6 +24,10 @@ struct TalkCleanupOptions: Equatable {
     var cutLookups = false
     /// 言いよどみ(「えー」「あのー」)も切る。テンプレートでは、言いよどみカットを使えるプランか試用のポイントがあるときだけ
     var cutFillers = true
+    /// 声の区間がクリップのこの割合より少なければ、話のクリップではなく B ロールとみなして触らない(0 なら判定しない)。
+    /// おまかせ編集では、旅行・家族の動画で一言二言の声(や声に聞こえた雑音)の前後がすべて詰められ、
+    /// 「5 分ぐらい」と頼んだのに 5 秒しか残らないことがあった
+    var minimumSpeechShare = 0.0
 
     init(cutNonSpeech: Bool = true, cutRetakes: Bool = true, cutLookups: Bool = false) {
         self.cutNonSpeech = cutNonSpeech
@@ -157,6 +161,11 @@ enum TalkCleanup {
             let talks = utterances(for: clip, placement: placement, cues: cues)
             // 声がまったく無いクリップは風景などの B ロールとみなして触らない
             guard !talks.isEmpty else { continue }
+            // 声が少しだけのクリップ(旅行・家族の動画など)も B ロールとして触らない
+            if options.minimumSpeechShare > 0 {
+                let spoken = talks.reduce(0.0) { $0 + $1.duration }
+                if spoken < options.minimumSpeechShare * (placement.end - placement.start) { continue }
+            }
             // トランジションで前後のクリップと重なる所(removeOutputRanges の扱い): 前のクリップの終わりと後ろのクリップの頭が
             // どちらも話していないときだけ、重なりごと詰める。そのときも話の前後には重なりの長さぶんの余白を残す
             // (重なりの中に声が入ると、前の文末と次の文頭がディゾルブの中で重なってフェードし、字幕もつなぎ目ごとに遅れていた)。

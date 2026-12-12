@@ -14,7 +14,7 @@ settings:
   base:
     SWIFT_VERSION: "5.0"
     # アプリと共有用の拡張機能で同じ番号にする(App Store の決まり)。上げるときはここだけ
-    MARKETING_VERSION: "1.12.123"
+    MARKETING_VERSION: "1.12.124"
     CURRENT_PROJECT_VERSION: "1"
     CODE_SIGN_STYLE: Manual
     CODE_SIGN_IDENTITY: ""
@@ -306,6 +306,27 @@ targets:
         SKIP_INSTALL: "YES"
   # <<< share-extension
 
+  # おまかせ編集の検査(Tests/AutoEdit)。アプリの中で動く単体テスト(@testable import VideoEditor)。
+  # TestFlight のワークフローがシミュレータで実行する。下のスキーム AutoEditTests だけが使い、
+  # アーカイブ(スキーム VideoEditor)・配布するアプリには入らない
+  VideoEditorTests:
+    type: bundle.unit-test
+    platform: iOS
+    deploymentTarget: "18.0"
+    sources:
+      - path: Tests/AutoEdit
+    dependencies:
+      - target: VideoEditor
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.yuyaogawa6960.videomania.autoedittests
+        GENERATE_INFOPLIST_FILE: "YES"
+        TARGETED_DEVICE_FAMILY: "1"
+        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/VideoEditor.app/VideoEditor"
+        BUNDLE_LOADER: "$(TEST_HOST)"
+        # 合成素材(音のサンプル計算)を速くする。アプリ本体の設定は変えない
+        SWIFT_OPTIMIZATION_LEVEL: "-O"
+
 schemes:
   VideoEditor:
     build:
@@ -315,3 +336,17 @@ schemes:
       config: Debug
     archive:
       config: Release
+  # おまかせ編集の検査を走らせるだけのスキーム(.github/workflows/testflight.yml の「Auto-edit sanity tests」)
+  AutoEditTests:
+    build:
+      targets:
+        VideoEditor: [run, test]
+        VideoEditorTests: [test]
+    run:
+      config: Debug
+    test:
+      config: Debug
+      gatherCoverageData: false
+      targets:
+        - name: VideoEditorTests
+          parallelizable: false
