@@ -241,7 +241,9 @@ enum AutoEditor {
         guard !pieces.isEmpty else { throw AutoEditorError.noMaterial }
         var transitions = cutTransitions(pieces: pieces, settings: settings)
 
-        if settings.useBGMBeats, let bgmURL = snapshot.audio.bgmURL {
+        // AI カットは、AI が選んだ所をそのまま使う(拍や長さに合わせて切れ目を動かさない)
+        let exclusive = settings.planHints?.exclusiveShots == true && settings.targetDuration > 0
+        if settings.useBGMBeats, !exclusive, let bgmURL = snapshot.audio.bgmURL {
             var beats: [Double] = []
             do {
                 // 使う長さ(できあがりの長さ + 少し)だけを読む(1 時間の曲を全部読むとメモリを使いすぎる)
@@ -266,7 +268,7 @@ enum AutoEditor {
             }
         }
         // 頼まれた長さの ±10% に収める(つなぎの重なりも引いた長さで見る)
-        if settings.targetDuration > 0 {
+        if settings.targetDuration > 0, !exclusive {
             if fitToTarget(&pieces, transitions: transitions, target: settings.targetDuration, shape: shape,
                            guardSpeech: guardSpeech, clips: snapshot.clips) {
                 transitions = cutTransitions(pieces: pieces, settings: settings)
@@ -700,6 +702,15 @@ enum AutoEditor {
             var piece = Piece(clipIndex: index, start: s, end: e, speed: clip.speed)
             piece.orderKey = Double(order)
             hinted.append(Candidate(piece: piece, score: 2))
+        }
+
+        // AI カット: 渡された区間だけを、その順に使う(話の切れ目・画の落ち着いた所への手直しと、続きのまとめだけする)
+        if settings.planHints?.exclusiveShots == true, !hinted.isEmpty {
+            var list = hinted.map { $0.piece }
+            polishCuts(&list, clips: clips, guardSpeech: guardSpeech, shape: shape)
+            list = list.filter { $0.end - $0.start > 0.3 }
+            // 話の切れ目まで広げて重なった所・すぐ続きの所(同じクリップで 0.6 秒より近い)は 1 つにする
+            return merged(list, joinGap: 0.6)
         }
 
         var candidates: [Candidate] = []

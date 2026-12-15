@@ -232,10 +232,13 @@ struct AutoEditPlanHints: Equatable {
     var musicMood: String? = nil
     /// 1 カットの目安の長さ(秒)。nil ならスタイルとテンポで決める
     var shotSeconds: Double? = nil
+    /// shots だけを使う(AI カット。ほかの見どころで埋めない・頼まれた長さに合わせて詰めたり延ばしたりしない)。
+    /// 話の途中で切らない・揺れている所で切らない、の手直しだけはする
+    var exclusiveShots: Bool = false
 
     init(shots: [AutoEditShotHint] = [], clipOrder: [UUID] = [], openingClipID: UUID? = nil,
          endingClipID: UUID? = nil, excludedClipIDs: [UUID] = [], musicMood: String? = nil,
-         shotSeconds: Double? = nil) {
+         shotSeconds: Double? = nil, exclusiveShots: Bool = false) {
         self.shots = shots
         self.clipOrder = clipOrder
         self.openingClipID = openingClipID
@@ -243,6 +246,7 @@ struct AutoEditPlanHints: Equatable {
         self.excludedClipIDs = excludedClipIDs
         self.musicMood = musicMood
         self.shotSeconds = shotSeconds
+        self.exclusiveShots = exclusiveShots
     }
 }
 

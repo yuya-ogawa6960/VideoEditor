@@ -21,6 +21,7 @@
 import { verifyAppTransaction, isSandbox } from "./appTransaction.js";
 import { isBGMPath, serveBGM } from "./bgm.js";
 import { PLAN_MAX_BODY_CHARS, parsePlanContent, parsePlanRequest, planMessages, sanitizePlan } from "./autoEditPlan.js";
+import { CUT_MAX_BODY_CHARS, CUT_MODEL, cutCostPoints, cutPayload, cutReservePoints, cutSpeechText, parseCutOutput, parseCutRequest, sanitizeCut } from "./aiCut.js";
 import { ensureSubscriptionTables, expirePlanPoints, forgetSubscriptions, handleNotification, subscriptionState, syncSubscriptions } from "./subscriptions.js";
 
 const POINTS = {
@@ -34,6 +35,11 @@ const POINTS = {
   adRewardDailyLimit: 3,  // リワード広告の 1 日の上限(日本時間)
   featureTrial: 50,       // 有料プランの機能を無料プランで 1 回使う(FEATURE_TRIALS)
   autoEditPlan: 20,       // おまかせ編集のオーダーを AI が読んで場面の順番を決める 1 回(/v1/autoedit/plan。チャット 1 回と同じ値段)
+  // AI カット(GPT-6.3 Astra。/v1/autoedit/cut)は、実際に使った分の AI の費用 1 ドルあたりこのポイント。
+  // 原価をポイントの売り上げの 30% にする(オーナー 2026-12-16「ポイントは原価30％になるように設定」)。
+  // 1pt の売り上げはいちばん安い Pro(1,490 円で 5,000pt。Apple の手数料 15% を引いて 0.253 円)で見る。
+  // 1 ドル 155 円 → 155 ÷ (0.3 × 0.253) ≒ 2,040pt
+  aiCutPerDollar: 2040,
 };
 // 無料プランでも 1 回 POINTS.featureTrial で使える有料の機能(アプリの PlanFeature の raw value。端末で動くので AI の費用はかからない)
 const FEATURE_TRIALS = new Set(["ai.fillerCut", "ai.editCheck", "ai.endScreen", "motion.bgRemoval", "color.aiQuality"]);
@@ -214,6 +220,7 @@ export default {
       if (request.method === "POST" && path === "/v1/chat/completions") return await chat(request, user, env);
       if (request.method === "POST" && path === "/v1/audio/speech") return await speech(request, user, env);
       if (request.method === "POST" && path === "/v1/autoedit/plan") return await autoEditPlan(request, user, env);
+      if (request.method === "POST" && path === "/v1/autoedit/cut") return await autoEditCut(request, user, env);
       if (request.method === "POST" && path === "/v1/ads/claim") return await adClaim(request, user, env);
       if (request.method === "POST" && path === "/v1/subscription/sync") {
         const result = await syncSubscriptions(await request.json().catch(() => ({})), user.id, env);
@@ -568,6 +575,8 @@ async function me(user, env, request) {
     speechInstructions: !openAIVoicesViaGoogle(env, request),
     // おまかせ編集の AI のオーダー読み取り(/v1/autoedit/plan)をこの要求の送り主が使えるか(wrangler.toml の AUTO_EDIT_PLANNER)
     autoEditPlanner: modeAllows(env.AUTO_EDIT_PLANNER, request),
+    // おまかせ編集の AI カット(GPT-6.3 Astra。/v1/autoedit/cut)をこの要求の送り主が使えるか(wrangler.toml の AI_CUT)
+    aiCut: modeAllows(env.AI_CUT, request),
     // アプリ内課金のプラン(free / standard / pro)と期限(ミリ秒)。src/subscriptions.js
     subscription: await subscriptionState(env, user.id),
     ...(await adState(env, user.id)),
@@ -2268,6 +2277,89 @@ async function chat(request, user, env) {
     // x-vm-model: 実際に使ったモデル(読み替えの確認用。アプリは読まない)
     headers: { "content-type": "application/json; charset=utf-8", "x-vm-points": String(await balance(env, user.id)), "x-vm-model": upstream.model },
   });
+}
+
+// ---------------------------------------------------------------------
+// おまかせ編集の AI カット(POST /v1/autoedit/cut。入力と答えの確かめは src/aiCut.js)
+// - クリップごとの話している言葉と、数秒おきの小さな静止画を GPT-6.3 Astra に見せ、起承転結の流れで「残す所」を選ばせる
+// - 値段は実際に使ったトークンの費用 × POINTS.aiCutPerDollar(原価 30%)。先に上限(cutReservePoints)を確保し、
+//   答えが来たら使った分との差を戻す。AI が失敗した・答えを読めなかったときは全部戻す
+// - wrangler.toml の AI_CUT で使える人を決める(modeAllows。"test" … TestFlight 版だけ / "1" … 全員)
+// - 1 人 1 時間に CUT_PER_USER_PER_HOUR 回まで
+// ---------------------------------------------------------------------
+const CUT_PER_USER_PER_HOUR = 10;
+
+async function autoEditCut(request, user, env) {
+  if (!modeAllows(env.AI_CUT, request)) {
+    return error(403, "この機能はまだ使えません。", "ai_cut_unavailable");
+  }
+  const raw = await request.text().catch(() => "");
+  if (raw.length > CUT_MAX_BODY_CHARS) return error(413, "送る内容が大きすぎます。クリップを減らしてお試しください。", "too_large");
+  let body = null;
+  try {
+    body = JSON.parse(raw);
+  } catch (_) {}
+  const parsed = parseCutRequest(body);
+  if (!parsed) return error(400, "形式が正しくありません", "bad_request");
+  const rateKey = "aicut:" + (await hmacHex("aicut|" + user.id, env)).slice(0, 32);
+  if (!(await countEventPost(env, rateKey, CUT_PER_USER_PER_HOUR))) return tooManyEvents();
+
+  if (await isContentFlagged(cutSpeechText(parsed), env)) return contentBlocked();
+
+  const reserved = cutReservePoints(parsed, POINTS.aiCutPerDollar);
+  const repeat = await chargedRepeat(request, user.id, raw, env);
+  let taken = null;
+  if (!repeat || !repeat.free) {
+    taken = await reserve(env, user.id, reserved, "autoedit:cut");
+    if (!taken) return insufficient(reserved, await balance(env, user.id));
+    await noteCharged(env, repeat);
+  }
+  const giveBack = async () => {
+    if (!taken) return;
+    await forgetCharged(env, repeat);
+    await refund(env, user.id, reserved, "autoedit:cut:refund", taken.fromPlan);
+  };
+
+  let upstream;
+  try {
+    const response = await fetch(OPENAI + "/v1/responses", {
+      method: "POST",
+      headers: { authorization: "Bearer " + env.OPENAI_API_KEY, "content-type": "application/json" },
+      body: JSON.stringify(cutPayload(parsed)),
+    });
+    upstream = { ok: response.ok, status: response.status, text: await response.text() };
+  } catch (_) {
+    await giveBack();
+    await noteBackend(env, "autoedit:cut:failed", "unreachable");
+    return error(502, "AI のサービスにつながりませんでした。ポイントは戻しました。", "upstream_unreachable");
+  }
+  if (!upstream.ok) {
+    await giveBack();
+    await noteBackend(env, "autoedit:cut:failed", "HTTP " + upstream.status);
+    if (upstream.status === 401 || upstream.status === 403) return upstreamAuthError();
+    return error(502, "AI のサービスがエラーを返しました(" + upstream.status + ")。ポイントは戻しました。", "upstream_error");
+  }
+  const cut = sanitizeCut(parseCutOutput(upstream.text), parsed);
+  if (!cut) {
+    await giveBack();
+    await noteBackend(env, "autoedit:cut:failed", "bad answer");
+    return error(502, "AI の答えを読み取れませんでした。ポイントは戻しました。", "bad_ai_response");
+  }
+  // 使った分だけにする(上限より多くは引かない)
+  let spent = 0;
+  if (taken) {
+    let usage = null;
+    try {
+      usage = JSON.parse(upstream.text).usage;
+    } catch (_) {}
+    const actual = cutCostPoints(usage, POINTS.aiCutPerDollar);
+    spent = actual == null ? reserved : Math.min(reserved, actual);
+    const back = reserved - spent;
+    if (back > 0) await refund(env, user.id, back, "autoedit:cut:unused", planShare(taken, reserved, back));
+  }
+  await noteBackend(env, "autoedit:cut");
+  const points = await balance(env, user.id);
+  return json({ ...cut, points, spent }, 200, { "x-vm-points": String(points), "x-vm-model": CUT_MODEL });
 }
 
 // ---------------------------------------------------------------------

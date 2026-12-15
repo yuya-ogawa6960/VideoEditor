@@ -76,6 +76,13 @@ struct AutoEditSheetView: View {
     @State private var lengthIsExplicit = false
     /// AI のオーダー読み取りのポイントの確認を出している間(「動画を作る」を二重に押せないように)
     @State private var isConfirmingPlanner = false
+    /// カットの決め方("standard" = いつもの自動、"astra" = AI カット(GPT-6.3 Astra)。前回の選択を覚える)
+    @AppStorage("vm.autoEdit.cutEngine") private var cutEngine = "standard"
+
+    /// AI カットを使うか(選べる版・設定で、プロジェクト全体を作るときだけ)
+    private var usesAICut: Bool {
+        cutEngine == "astra" && onlyClipID == nil && AICutEditor.isAvailable
+    }
 
     /// このクリップだけを編集するときのクリップ(まだプロジェクトにあれば)
     private var onlyClip: Clip? {
@@ -102,6 +109,9 @@ struct AutoEditSheetView: View {
                     VStack(alignment: .leading, spacing: 22) {
                         hero
                         orderSection
+                        if onlyClipID == nil && AICutEditor.isAvailable {
+                            cutEngineSection
+                        }
                         styleSection
                         lengthSection
                         // このクリップだけのときは BGM を変えないので出さない
@@ -353,6 +363,62 @@ struct AutoEditSheetView: View {
         let examples = AutoEditOrder.examples
         guard !examples.isEmpty else { return "" }
         return examples[exampleIndex % examples.count]
+    }
+
+    /// カットの決め方: いつもの自動(無料)か、AI カット(GPT-6.3 Astra。中身を見て起承転結で残す所を選ぶ。ポイント)
+    private var cutEngineSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Label("カットの決め方", systemImage: "scissors")
+                .font(.headline)
+                .foregroundStyle(.white)
+            HStack(spacing: 10) {
+                cutEngineCard(id: "standard", icon: "wand.and.stars", title: String(localized: "いつもの自動"),
+                              detail: String(localized: "見どころの点数で選びます。ポイントは使いません"))
+                cutEngineCard(id: "astra", icon: "brain.head.profile", title: String(localized: "AI カット"),
+                              detail: String(localized: "GPT-6.3 Astra が中身を見て、起承転結で必要な所を残します。\(aiCutEstimateText)"))
+            }
+        }
+    }
+
+    /// AI カットの目安のポイント(「約 N pt」)
+    private var aiCutEstimateText: String {
+        let cost = AICutEditor.estimate(snapshot: project.snapshot())
+        return String(localized: "約 \(cost.typical)pt")
+    }
+
+    private func cutEngineCard(id: String, icon: String, title: String, detail: String) -> some View {
+        let selected = cutEngine == id
+        return Button {
+            withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) { cutEngine = id }
+            UISelectionFeedbackGenerator().selectionChanged()
+        } label: {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 6) {
+                    Image(systemName: icon)
+                    Text(title)
+                        .font(.subheadline.weight(.semibold))
+                    Spacer(minLength: 0)
+                    Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                        .foregroundStyle(selected ? Color.accentColor : Color.secondary)
+                }
+                .foregroundStyle(.white)
+                Text(detail)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .multilineTextAlignment(.leading)
+            }
+            .padding(12)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .background(BrandStyle.surface, in: RoundedRectangle(cornerRadius: BrandStyle.Radius.card, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: BrandStyle.Radius.card, style: .continuous)
+                    .strokeBorder(selected ? Color.accentColor : Color.white.opacity(0.08), lineWidth: selected ? 2 : 1)
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     private var styleSection: some View {
@@ -860,6 +926,21 @@ struct AutoEditSheetView: View {
             buildClip(onlyClipID)
             return
         }
+        // AI カット(ポイントを使う): 作り始める前に確認を出し、「使う」のときだけ送る(「キャンセル」なら作らない)。
+        // 場面の選び方は AI カットが決めるので、オーダー読み取り(場面の順番)は使わない
+        if usesAICut {
+            isConfirmingPlanner = true
+            let snapshot = project.snapshot()
+            Task { @MainActor in
+                await Self.waitForPresentationsToSettle()
+                guard isConfirmingPlanner else { return }
+                let accepted = await AICutEditor.confirmSpend(snapshot: snapshot)
+                guard isConfirmingPlanner else { return }
+                isConfirmingPlanner = false
+                if accepted { startBuild(plannerOrder: nil, aiCut: true) }
+            }
+            return
+        }
         // AI のオーダー読み取り(ポイントを使う): オーダーに場面の選び方・順番・曲の指示があり、使える版・設定のときだけ。
         // 作り始める前に確認を出し、「使う」のときだけ送る(「キャンセル」なら言葉の手がかりだけで作る。ポイントは使わない)
         let order = orderText.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -899,7 +980,8 @@ struct AutoEditSheetView: View {
     }
 
     /// plannerOrder: AI のオーダー読み取りに送るオーダー(nil なら使わない。確認で「使う」を選んだときだけ渡す)
-    private func startBuild(plannerOrder: String?) {
+    /// aiCut: AI カット(GPT-6.3 Astra)で残す所を決める(確認で「使う」を選んだときだけ)
+    private func startBuild(plannerOrder: String?, aiCut: Bool = false) {
         let original = project.snapshot()
         let requested = settings
         let chosen = highlights
@@ -910,7 +992,7 @@ struct AutoEditSheetView: View {
         cleanup.minimumSpeechShare = 0.35
         let buildEnd = cleanup.isEnabled ? 0.8 : 1.0
         // AI のオーダー読み取りで見どころを先に探すときは、組み立ての進み具合を後ろにずらす
-        let buildStart = plannerOrder == nil ? 0.08 : 0.42
+        let buildStart = (plannerOrder == nil && !aiCut) ? 0.08 : 0.42
         analysis.run(title: String(localized: "自動編集を作成中")) { report in
             var snapshot = original
             // 1) スタイルが「おまかせ」なら素材から決める
@@ -960,6 +1042,37 @@ struct AutoEditSheetView: View {
                     if let note = Self.plannerFailureNote(error) { plannerNotes.append(note) }
                 }
             }
+            // 1.6) AI カット: 静止画と字幕の言葉を送り、起承転結で残す所を受け取って planHints(shots だけを使う)に入れる。
+            //      失敗したらいつもの自動で作り、一言だけ伝える
+            var talkOptions = cleanup
+            if aiCut {
+                do {
+                    let input = try await AICutEditor.collect(snapshot: snapshot) { fraction in
+                        report(0.04 + 0.16 * fraction)
+                    }
+                    try Task.checkCancellation()
+                    report(0.22)
+                    let cutPlan = try await AICutEditor.request(input, targetSeconds: current.targetDuration)
+                    try Task.checkCancellation()
+                    report(0.4)
+                    if let applied = AICutEditor.hints(from: cutPlan, clips: snapshot.clips, base: current.planHints) {
+                        current.planHints = applied.hints
+                        current.targetDuration = max(1, applied.seconds)
+                        candidates = []
+                        // 言い直しは AI が選び分けたので、整理では切らない(間を詰めるのはそのまま)
+                        talkOptions.cutRetakes = false
+                        let summary = AICutEditor.summary(cutPlan)
+                        if !summary.isEmpty { plannerNotes.append(summary) }
+                    } else {
+                        plannerNotes.append(String(localized: "AI カットの答えが使えなかったため、いつもの自動で作りました"))
+                    }
+                } catch is CancellationError {
+                    throw CancellationError()
+                } catch {
+                    if Task.isCancelled { throw CancellationError() }
+                    plannerNotes.append(Self.aiCutFailureNote(error))
+                }
+            }
             // 2) 曲が無く「BGM なし」と頼まれていなければ、用意された曲から合う曲を選んでつける
             //    (ビート合わせに使うので組み立ての前に。選べなくても BGM なしで作り、そう伝える)
             var musicNote: String? = nil
@@ -999,9 +1112,9 @@ struct AutoEditSheetView: View {
             // 話の整理(声の無い所・言い直し・調べ物)。「全部使う」でも同じようにかける。
             // 整理に失敗しても作った動画はそのまま使う(途中で止めたときだけ何もしない)
             var plan = TalkCleanupPlan()
-            if cleanup.isEnabled {
+            if talkOptions.isEnabled {
                 do {
-                    plan = try await TalkCleanup.plan(snapshot: result, subtitles: result.subtitles, options: cleanup) { fraction in
+                    plan = try await TalkCleanup.plan(snapshot: result, subtitles: result.subtitles, options: talkOptions) { fraction in
                         report(0.8 + 0.2 * fraction)
                     }
                 } catch is CancellationError {
@@ -1143,6 +1256,21 @@ struct AutoEditSheetView: View {
             .filter { !$0.isEmpty }
         guard !texts.isEmpty else { return nil }
         return String(texts.joined(separator: " ").prefix(200))
+    }
+
+    /// AI カットに失敗したときの一言(いつもの自動で作ったことを伝える)
+    private static func aiCutFailureNote(_ error: Error) -> String {
+        if let script = error as? ScriptWriterError {
+            switch script {
+            case .insufficientPoints:
+                return String(localized: "ポイントが足りないため、AI カットは使わずにいつもの自動で作りました")
+            case .sessionExpired:
+                return String(localized: "ログインの期限が切れたため、AI カットは使わずにいつもの自動で作りました")
+            default:
+                break
+            }
+        }
+        return String(localized: "AI カットが使えなかったため、いつもの自動で作りました(ポイントは引いていません)。詳細: ") + error.localizedDescription
     }
 
     /// AI のオーダー読み取りに失敗したときの一言(使えない版・設定のときは何も言わない)

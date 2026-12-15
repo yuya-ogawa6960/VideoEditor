@@ -24,6 +24,7 @@ CLOUDFLARE_TRANSCRIBE = "test"
 # おまかせ編集の AI のオーダー読み取り(POST /v1/autoedit/plan。src/index.js の autoEditPlan。1 回 POINTS.autoEditPlan = 20pt)。
 #   "test": TestFlight 版のアプリからの要求だけ / "1": 全員(テスト版で確かめてから) / それ以外: 使えない(403、ポイントは引かない)
 AUTO_EDIT_PLANNER = "test"
+AI_CUT = "test"
 
 # 毎日 18:00 UTC(日本時間 3:00)に scheduled() を動かし、90 日より古い使い方の統計(events)を消す
 [triggers]
