@@ -884,7 +884,8 @@ struct ContentView: View {
                 .foregroundStyle(.secondary)
             Button {
                 EditorHaptics.tap()
-                requestMediaAdd(appendAtEnd: false, kind: .videos)
+                // ツールバーの「追加」・タイムラインの「+」と同じ一覧を出す(カメラ・ファイルなども選べる)
+                requestMediaAdd(appendAtEnd: false)
             } label: {
                 Label("動画を追加", systemImage: "plus.circle.fill")
                     .font(.title2.bold())
@@ -1856,6 +1857,56 @@ struct ContentView: View {
         showMediaPicker = true
     }
 
+    /// 「追加」で出す取り込み元の一覧。下のツールバーの「追加」・タイムラインの「+」・空の画面の「動画を追加」で
+    /// 同じものを同じ順で出す(ボタンの場所によってカメラなどが出たり出なかったりしないように)
+    private func mediaSourceEntries(appendAtEnd: Bool) -> [EditorToolMenuEntry] {
+        var entries: [EditorToolMenuEntry] = []
+        // 動画と写真は分けて選ぶ(写真ライブラリには選んだほうだけが出る)
+        entries.append(EditorToolMenuEntry(String(localized: "動画を選ぶ"), systemImage: "video") {
+            requestMediaAdd(appendAtEnd: appendAtEnd, kind: .videos)
+        })
+        entries.append(EditorToolMenuEntry(choosePhotosTitle, systemImage: "photo") {
+            requestMediaAdd(appendAtEnd: appendAtEnd, kind: .photos)
+        })
+        // 動画と写真を一緒に選ぶ(撮った順に並べて足す)
+        entries.append(EditorToolMenuEntry(String(localized: "動画と写真を一緒に選ぶ"), systemImage: "photo.on.rectangle") {
+            requestMediaAdd(appendAtEnd: appendAtEnd, kind: .both)
+        })
+        entries.append(EditorToolMenuEntry(String(localized: "カメラで撮る"), systemImage: "camera") {
+            requestCameraAdd(appendAtEnd: appendAtEnd)
+        })
+        entries.append(EditorToolMenuEntry(String(localized: "ファイル"), systemImage: "folder") {
+            requestFileAdd(appendAtEnd: appendAtEnd)
+        })
+        if GoogleOAuth.isConfigured {
+            entries.append(EditorToolMenuEntry(String(localized: "Google フォト"), systemImage: "photo.on.rectangle.angled") {
+                requestGooglePhotosAdd(appendAtEnd: appendAtEnd)
+            })
+        }
+        #if OSMO_LIVE
+        if AppSettings.shared.developerMode {
+            entries.append(EditorToolMenuEntry(String(localized: "Osmo Pocket で撮る(実験)"), systemImage: "camera.aperture") {
+                requestOsmoAdd(appendAtEnd: appendAtEnd)
+            })
+        }
+        #endif
+        entries.append(EditorToolMenuEntry(String(localized: "カラーの画面"), systemImage: "rectangle.fill") {
+            if project.clips.isEmpty {
+                // 空の画面には下のパネルが無いので、黒 3 秒をそのまま入れる(空の画面の「カラー」と同じ)
+                guard !isImporting, !isLoadingPhotoMedia else { return }
+                history.record(project)
+                importAppendsAtEnd = true
+                insertColorScreen(hex: "#000000", seconds: 3)
+            } else {
+                requestColorScreenAdd(appendAtEnd: appendAtEnd)
+            }
+        })
+        entries.append(EditorToolMenuEntry(String(localized: "方眼紙の背景"), systemImage: "squareshape.split.3x3") {
+            addGridPaperBackground()
+        })
+        return entries
+    }
+
     private var mediaKindDialogShown: Binding<Bool> {
         Binding(get: { mediaKindQuestion != nil },
                 set: { if !$0 { mediaKindQuestion = nil } })
@@ -1863,14 +1914,15 @@ struct ContentView: View {
 
     @ViewBuilder
     private func mediaKindActions(_ question: MediaKindQuestion) -> some View {
-        Button("動画を選ぶ") { answerMediaKind(question, .videos) }
-        Button(choosePhotosTitle) { answerMediaKind(question, .photos) }
-        if !question.overlay {
-            // 動画と写真を一緒に選ぶ(撮った順に並べて足す)
-            Button("動画と写真を一緒に選ぶ") { answerMediaKind(question, .both) }
-        }
         if question.overlay {
+            Button("動画を選ぶ") { answerMediaKind(question, .videos) }
+            Button(choosePhotosTitle) { answerMediaKind(question, .photos) }
             Button("コピーした画像を貼り付け") { pasteImageAsOverlay() }
+        } else {
+            // 下のツールバーの「追加」と同じ一覧(カメラ・ファイルなども同じ順で出す)
+            ForEach(mediaSourceEntries(appendAtEnd: question.appendAtEnd)) { entry in
+                Button(entry.title) { answerMediaSource(entry) }
+            }
         }
         Button("キャンセル", role: .cancel) {}
     }
@@ -1914,6 +1966,16 @@ struct ContentView: View {
             if let range = project.outputRange(ofClip: project.clips[index].id) {
                 player.seek(to: range.start + 0.02)
             }
+        }
+    }
+
+    /// 「何を追加しますか?」で選んだ取り込み元。確認が閉じきってから開く(写真ライブラリ・カメラ・ファイルなど)
+    private func answerMediaSource(_ entry: EditorToolMenuEntry) {
+        mediaKindQuestion = nil
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+            // 待っている間に別の確認や写真ライブラリが開いていたら、重ねて出さない
+            guard mediaKindQuestion == nil, !showMediaPicker, !showOverlayPicker else { return }
+            entry.action()
         }
     }
 
@@ -2955,43 +3017,8 @@ struct ContentView: View {
     // 何も選んでいないとき: 足すもの と 全体にかけるもの だけを並べる
     private var rootItems: [EditorToolItem] {
         var items: [EditorToolItem] = []
-        // タップで写真ライブラリを開く。ファイル・Google フォトは長押しのメニュー
-        var sourceMenu: [EditorToolMenuEntry] = []
-        // 動画と写真は分けて選ぶ(写真ライブラリには選んだほうだけが出る)
-        sourceMenu.append(EditorToolMenuEntry(String(localized: "動画を選ぶ"), systemImage: "video") {
-            requestMediaAdd(appendAtEnd: false, kind: .videos)
-        })
-        sourceMenu.append(EditorToolMenuEntry(choosePhotosTitle, systemImage: "photo") {
-            requestMediaAdd(appendAtEnd: false, kind: .photos)
-        })
-        // 動画と写真を一緒に選ぶ(撮った順に並べて足す)
-        sourceMenu.append(EditorToolMenuEntry(String(localized: "動画と写真を一緒に選ぶ"), systemImage: "photo.on.rectangle") {
-            requestMediaAdd(appendAtEnd: false, kind: .both)
-        })
-        sourceMenu.append(EditorToolMenuEntry(String(localized: "方眼紙の背景"), systemImage: "squareshape.split.3x3") {
-            addGridPaperBackground()
-        })
-        sourceMenu.append(EditorToolMenuEntry(String(localized: "ファイル"), systemImage: "folder") {
-            requestFileAdd(appendAtEnd: false)
-        })
-        sourceMenu.append(EditorToolMenuEntry(String(localized: "カメラで撮る"), systemImage: "camera") {
-            requestCameraAdd(appendAtEnd: false)
-        })
-        #if OSMO_LIVE
-        if AppSettings.shared.developerMode {
-            sourceMenu.append(EditorToolMenuEntry(String(localized: "Osmo Pocket で撮る(実験)"), systemImage: "camera.aperture") {
-                requestOsmoAdd(appendAtEnd: false)
-            })
-        }
-        #endif
-        sourceMenu.append(EditorToolMenuEntry(String(localized: "カラーの画面"), systemImage: "rectangle.fill") {
-            requestColorScreenAdd(appendAtEnd: false)
-        })
-        if GoogleOAuth.isConfigured {
-            sourceMenu.append(EditorToolMenuEntry(String(localized: "Google フォト"), systemImage: "photo.on.rectangle.angled") {
-                requestGooglePhotosAdd(appendAtEnd: false)
-            })
-        }
+        // 「追加」のメニューは、空の画面・タイムラインの「+」と同じ一覧(mediaSourceEntries)
+        let sourceMenu = mediaSourceEntries(appendAtEnd: false)
         // 並び(その他/設定 の前に 8 つまで): 追加 / 分割 / テキスト / オーディオ / エフェクト / オーバーレイ / AI / 全体
         // タップでメニュー(動画を選ぶ / 写真を選ぶ / ファイル / カメラで撮る / カラーの画面 / Google フォト)。長押しは分かりにくいため
         items.append(EditorToolItem(String(localized: "追加"), systemImage: "plus.rectangle.on.rectangle",
