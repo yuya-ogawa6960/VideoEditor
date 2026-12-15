@@ -155,15 +155,15 @@ enum AutoEditHarness {
                                builtSeconds: builtSeconds,
                                finalSeconds: CompositionBuilder.totalDuration(for: finalSnapshot),
                                cleanupPlannedSeconds: plannedSeconds,
-                               jumpCuts: jumpCuts,
-                               shortPieces: shortPieces,
-                               roughCuts: roughCuts,
                                pieceSeconds: finalSnapshot.clips.map { $0.outputDuration },
                                distinctClips: Set(finalSnapshot.clips.map { $0.url }).count,
                                hasBGM: finalSnapshot.audio.bgmURL != nil,
                                analyzeSeconds: analyzeSeconds,
                                buildSeconds: buildSeconds,
-                               cleanupSeconds: cleanupSeconds)
+                               cleanupSeconds: cleanupSeconds,
+                               jumpCuts: jumpCuts,
+                               shortPieces: shortPieces,
+                               roughCuts: roughCuts)
     }
 
     /// 画面と同じく EditorProject に入れて詰める(TalkCleanup.apply は MainActor)
