@@ -108,6 +108,7 @@ final class AutoEditSanityTests: XCTestCase {
             row.finalSeconds = outcome.finalSeconds
             row.pieces = outcome.pieceSeconds.count
             row.longestPiece = outcome.longestPiece
+            row.notes.append("cuts: \(outcome.jumpCuts) jump, \(outcome.shortPieces) under 1s, \(outcome.roughCuts) during camera pan/shake")
             row.distinctClips = outcome.distinctClips
             row.cleanupPlanned = outcome.cleanupPlannedSeconds
             row.cleanupApplied = outcome.cleanupAppliedSeconds
@@ -168,6 +169,13 @@ final class AutoEditSanityTests: XCTestCase {
         if let cap = scenario.maxPieceSeconds, !usesWholeClips, outcome.longestPiece > cap + 0.05 {
             let over = outcome.pieceSeconds.filter { $0 > cap + 0.05 }.count
             problems.append("\(over) piece(s) longer than \(fmt(cap))s (longest \(fmt(outcome.longestPiece))s)")
+        }
+        // 切れ目: 同じ場面が少しだけ飛ぶカットと、1 秒未満のせわしないカットは作らない(素材を丸ごと使うときは見ない)
+        if !usesWholeClips, outcome.jumpCuts > 0 {
+            problems.append("\(outcome.jumpCuts) jump cut(s): same clip continues after a gap under 1.5s")
+        }
+        if !usesWholeClips, outcome.shortPieces > 0 {
+            problems.append("\(outcome.shortPieces) piece(s) shorter than 1s")
         }
         let needed = min(scenario.minDistinctClips, input.clipCount)
         if outcome.distinctClips < needed {

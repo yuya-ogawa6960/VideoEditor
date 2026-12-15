@@ -644,7 +644,8 @@ enum AutoEditor {
             }
             target = base
             self.cap = max(cap, base + 1)
-            minimum = max(0.8, min(1.5, base * 0.45))
+            // 1 秒より短いカットはせわしなく見えるので作らない
+            minimum = max(1.0, min(1.5, base * 0.45))
         }
     }
 
@@ -838,10 +839,16 @@ enum AutoEditor {
             chosen[i].start = newStart
             chosen[i].end = newEnd
         }
+        // 5b) 切れ目を画の落ち着いた所へ少し動かす(カメラを振っている途中・揺れている所・構える所で切らない)
+        polishCuts(&chosen, clips: clips, guardSpeech: guardSpeech, shape: shape)
         chosen = chosen.filter { $0.end - $0.start > 0.3 }
         // 6) 並べ方。並べ替えで隣り合った同じクリップのほぼ続きの切れ端は、もう一度つなぐ
-        let ordered = orderPieces(merged(chosen), clips: clips, settings: settings, guardSpeech: guardSpeech, shape: shape)
-        return merged(ordered)
+        // 同じクリップで 1.5 秒(ゆっくりなら目安の半分)より近い切れ端はつなぐ。少しだけ飛ぶ所は、
+        // 見る人には編集のミスに見える(ジャンプカット)
+        let joinGap = max(1.5, shape.target * 0.5)
+        let ordered = orderPieces(merged(chosen, joinGap: joinGap), clips: clips, settings: settings,
+                                  guardSpeech: guardSpeech, shape: shape)
+        return merged(ordered, joinGap: joinGap)
     }
 
     /// 見どころ 1 件を、1 カットの長さに合わせた切れ端の候補にする。話している所は上限(文の切れ目を優先)で、
@@ -867,7 +874,8 @@ enum AutoEditor {
             result.append(Candidate(piece: Piece(clipIndex: clipIndex, start: cursor, end: pieceEnd, speed: clip.speed),
                                     score: score * factor))
             factor *= 0.85
-            cursor = talking ? pieceEnd : pieceEnd + max(1.0, shape.target * 0.3) * speed
+            // 話していない所は 2 秒以上あける(すぐ続きだと、同じ場面が少しだけ飛ぶジャンプカットになる)
+            cursor = talking ? pieceEnd : pieceEnd + max(2.0, shape.target * 0.5) * speed
         }
         return result
     }
@@ -912,7 +920,8 @@ enum AutoEditor {
         for (i, clip) in clips.enumerated() {
             guard !excluded.contains(clip.id), clip.trimmedDuration > 0.3 else { continue }
             let speed = max(clip.speed, 0.01)
-            let margin = 1.0 * speed
+            // 選んだ切れ端のすぐ前後は使わない(同じ場面が少しだけ飛ぶジャンプカットになる)
+            let margin = 2.0 * speed
             let used = chosen.filter { $0.clipIndex == i }.sorted { $0.start < $1.start }
             // 空いている所
             var free: [(start: Double, end: Double)] = []
@@ -943,7 +952,7 @@ enum AutoEditor {
                         result.append(Candidate(piece: Piece(clipIndex: i, start: a, end: b, speed: clip.speed), score: score))
                     }
                     // 次の切れ端は少し間をあける(続きだと 1 カットに戻るため)
-                    s = max(b, windowEnd) + max(1.0, shape.target * 0.3) * speed
+                    s = max(b, windowEnd) + max(2.0, shape.target * 0.5) * speed
                 }
             }
         }
@@ -1058,13 +1067,13 @@ enum AutoEditor {
         return false
     }
 
-    /// 並びで隣り合う、同じクリップのほぼ続き(すき間 0.5 秒未満)の切れ端をつなぐ
+    /// 並びで隣り合う、同じクリップのほぼ続き(すき間 joinGap 秒未満。出力の秒)の切れ端をつなぐ
     /// (細かいジャンプカットにしない。後ろへ戻る並びはつながない)
-    private static func merged(_ pieces: [Piece]) -> [Piece] {
+    private static func merged(_ pieces: [Piece], joinGap: Double = 0.5) -> [Piece] {
         var result: [Piece] = []
         for piece in pieces {
             if var last = result.last, last.clipIndex == piece.clipIndex,
-               piece.start >= last.start, piece.start - last.end < 0.5 {
+               piece.start >= last.start, piece.start - last.end < joinGap * max(piece.speed, 0.01) {
                 last.end = max(last.end, piece.end)
                 last.score = max(last.score, piece.score)
                 if let key = piece.orderKey {
@@ -1226,11 +1235,8 @@ enum AutoEditor {
                 ? transitions[i].duration : 0
             let speed = max(pieces[i].speed, 0.01)
             let clipIndex = pieces[i].clipIndex
-            // 素材の上限: クリップの終わりと、同じクリップで後ろにある切れ端の始まり
-            var limit = clips[clipIndex].endTime
-            for other in pieces where other.clipIndex == clipIndex && other.start >= pieces[i].end - 1e-6 {
-                limit = min(limit, other.start)
-            }
+            // 素材の上限: クリップの終わりと、同じクリップで後ろにある切れ端の手前(ジャンプカットにならない所まで)
+            let limit = extendLimit(for: i, in: pieces, clipEnd: clips[clipIndex].endTime)
             let endIsInsideSpeech = guardSpeech.isInsideSpeech(pieces[i].end, clip: clipIndex)
             let near = max(2, Int((out / grid.period / 2).rounded()) * 2)
             var counts = Set(shape.beatCounts)
@@ -1247,6 +1253,8 @@ enum AutoEditor {
                 guard newEnd > pieces[i].start, newEnd <= limit + 1e-6 else { continue }
                 // 話の途中で切らない(もともと話の途中で切っていた所=長い話を上限で切った所は、そのままでよい)
                 if !endIsInsideSpeech && guardSpeech.isInsideSpeech(newEnd, clip: clipIndex) { continue }
+                // 拍に合わせても、カメラを振っている途中・揺れている所には動かさない
+                if isWorseCut(newEnd, than: pieces[i].end, clip: clips[clipIndex]) { continue }
                 var cost = abs(newOut - out)
                 if !shape.beatCounts.contains(count) { cost += grid.period * 0.5 }
                 if recent.count == 2 && recent.allSatisfy({ $0 == count }) { cost += grid.period }
@@ -1260,6 +1268,88 @@ enum AutoEditor {
                 previousCounts.append(best.count)
             }
             cursor += placedOut - min(overlap, placedOut * 0.5)
+        }
+    }
+
+    /// 切れ端 i の終わりを延ばしてよい上限: クリップの終わりと、同じクリップで後ろにある切れ端の 1.5 秒手前
+    /// (それより近づけると、同じ場面が少しだけ飛ぶジャンプカットになる)。すでに近いときは今の終わり(延ばさない)
+    private static func extendLimit(for i: Int, in pieces: [Piece], clipEnd: Double) -> Double {
+        var limit = clipEnd
+        let gap = 1.5 * max(pieces[i].speed, 0.01)
+        for (j, other) in pieces.enumerated() where j != i && other.clipIndex == pieces[i].clipIndex
+            && other.start >= pieces[i].end - 1e-6 {
+            limit = min(limit, max(pieces[i].end, other.start - gap))
+        }
+        return limit
+    }
+
+    /// t で切るのが、いまの切れ目 current よりはっきり悪いか(カメラを振っている途中・揺れている所)
+    private static func isWorseCut(_ t: Double, than current: Double, clip: Clip) -> Bool {
+        guard let cost = HighlightAnalyzer.cutCost(clipID: clip.id, at: t) else { return false }
+        let now = HighlightAnalyzer.cutCost(clipID: clip.id, at: current) ?? 0
+        return cost >= 0.6 && cost > now + 0.2
+    }
+
+    /// 切れ目の向かなさ: カメラを振っている・揺れている所、録画の始まり(構える所)と終わり(止めようとする所)
+    private static func cutPointCost(_ t: Double, clip: Clip) -> Double {
+        var cost = HighlightAnalyzer.cutCost(clipID: clip.id, at: t) ?? 0
+        if t < 0.6 { cost += 0.6 }
+        if clip.duration > 1.5, t > clip.duration - 0.8 { cost += 0.6 }
+        return cost
+    }
+
+    /// 各切れ端の始まりと終わりを、前後 0.5 秒(4 マス)の中で画のいちばん落ち着いた所へ動かす。
+    /// 話の中には動かさず、話をまたいでも動かさない(声を切ったり足したりしない)。
+    /// 同じクリップのほかの切れ端・素材の範囲は越えず、1 カットの下限より短くしない。
+    /// はっきり良くなるとき(0.15 以上)だけ動かす
+    private static func polishCuts(_ pieces: inout [Piece], clips: [Clip], guardSpeech: SpeechGuard, shape: ShotShape) {
+        for i in pieces.indices {
+            let ci = pieces[i].clipIndex
+            guard ci < clips.count else { continue }
+            let clip = clips[ci]
+            guard !clip.isStill else { continue }
+            let speed = max(pieces[i].speed, 0.01)
+            let minLength = shape.minimum * speed
+            var lower = clip.startTime
+            var upper = clip.endTime
+            for (j, other) in pieces.enumerated() where j != i && other.clipIndex == ci {
+                if other.end <= pieces[i].start + 1e-6 { lower = max(lower, other.end) }
+                if other.start >= pieces[i].end - 1e-6 { upper = min(upper, other.start) }
+            }
+            func movable(_ from: Double, _ to: Double) -> Bool {
+                !guardSpeech.isInsideSpeech(to, clip: ci)
+                    && guardSpeech.speechCoverage(start: min(from, to), end: max(from, to), clip: ci) <= 0.001
+            }
+            let s0 = pieces[i].start
+            if !guardSpeech.isInsideSpeech(s0, clip: ci) {
+                var best = s0
+                var bestCost = cutPointCost(s0, clip: clip)
+                for k in -4...4 where k != 0 {
+                    let t = s0 + Double(k) * 0.125 * speed
+                    guard t >= lower - 1e-6, pieces[i].end - t >= minLength, movable(s0, t) else { continue }
+                    let cost = cutPointCost(t, clip: clip) + 0.05 * Double(abs(k))
+                    if cost < bestCost - 0.15 {
+                        best = t
+                        bestCost = cost
+                    }
+                }
+                pieces[i].start = best
+            }
+            let e0 = pieces[i].end
+            if !guardSpeech.isInsideSpeech(e0, clip: ci) {
+                var best = e0
+                var bestCost = cutPointCost(e0, clip: clip)
+                for k in -4...4 where k != 0 {
+                    let t = e0 + Double(k) * 0.125 * speed
+                    guard t <= upper + 1e-6, t - pieces[i].start >= minLength, movable(e0, t) else { continue }
+                    let cost = cutPointCost(t, clip: clip) + 0.05 * Double(abs(k))
+                    if cost < bestCost - 0.15 {
+                        best = t
+                        bestCost = cost
+                    }
+                }
+                pieces[i].end = best
+            }
         }
     }
 
@@ -1292,11 +1382,7 @@ enum AutoEditor {
                     guard pieces[i].clipIndex < clips.count else { continue }
                     let clip = clips[pieces[i].clipIndex]
                     let speed = max(pieces[i].speed, 0.01)
-                    var upper = clip.endTime
-                    for (j, other) in pieces.enumerated() where j != i && other.clipIndex == pieces[i].clipIndex
-                        && other.start >= pieces[i].end - 1e-6 {
-                        upper = min(upper, other.start - 0.05)
-                    }
+                    let upper = extendLimit(for: i, in: pieces, clipEnd: clip.endTime)
                     // 1 回目は 1 カットの上限まで、2 回目は上限の 1.5 倍まで
                     let capOut = shape.cap * (pass == 0 ? 1.0 : 1.5)
                     let roomOut = min(capOut - pieces[i].outputDuration, (upper - pieces[i].end) / speed)
@@ -1386,17 +1472,14 @@ enum AutoEditor {
             if let beat = nearest, bestDistance <= tolerance {
                 let candidateOut = beat - cursor + overlap / 2
                 let clip = clips[pieces[i].clipIndex]
-                var limit = clip.endTime
                 // 並べ替えたあとは、同じクリップの切れ端が離れた位置にあることもある。
-                // どの切れ端の中にも延ばさない(同じ映像が 2 回出ないように)
-                for (j, other) in pieces.enumerated() where j != i && other.clipIndex == pieces[i].clipIndex
-                    && other.start >= pieces[i].end - 1e-6 {
-                    limit = min(limit, other.start)
-                }
+                // どの切れ端の中にも延ばさず、すぐ手前(ジャンプカットになる所)までも延ばさない
+                let limit = extendLimit(for: i, in: pieces, clipEnd: clip.endTime)
                 let newEnd = pieces[i].start + candidateOut * pieces[i].speed
                 // ビートに合わせても、話の途中になる所では動かさない
                 if candidateOut >= 0.8 && newEnd <= limit + 1e-6
-                    && !guardSpeech.isInsideSpeech(newEnd, clip: pieces[i].clipIndex) {
+                    && !guardSpeech.isInsideSpeech(newEnd, clip: pieces[i].clipIndex)
+                    && !isWorseCut(newEnd, than: pieces[i].end, clip: clip) {
                     pieces[i].end = newEnd
                     newOut = candidateOut
                 }

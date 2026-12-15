@@ -201,6 +201,7 @@ enum HighlightAnalyzer {
                 features.motionRaw = video.motion
                 features.shake = video.shake
                 features.whip = video.whip
+                storeCutCosts(whip: video.whip, shake: video.shake, for: clip)
                 features.sharpness = video.sharpness
                 features.exposure = video.exposure
                 features.face = video.face
@@ -301,6 +302,35 @@ enum HighlightAnalyzer {
             }
             progress?(Double(i + 1) / Double(pending.count))
         }
+    }
+
+    /// カットの切れ目に向かない度合い(0.25 秒ごと。カメラを大きく振っている所 1、揺れている所 0.5 まで)。
+    /// 自動編集が切れ目を選ぶときに使う(振っている途中・揺れている所で切らない)
+    private struct CutCostEntry {
+        var start: Double
+        var costs: [Double]
+    }
+    private static var cutCostCache: [UUID: CutCostEntry] = [:]
+
+    private static func storeCutCosts(whip: [Double], shake: [Double], for clip: Clip) {
+        let n = min(whip.count, shake.count)
+        guard n > 0 else { return }
+        var costs = [Double](repeating: 0, count: n)
+        for b in 0..<n {
+            costs[b] = clamp01(whip[b]) + 0.5 * clamp01(shake[b])
+        }
+        voiceLock.lock()
+        cutCostCache[clip.id] = CutCostEntry(start: clip.startTime, costs: costs)
+        voiceLock.unlock()
+    }
+
+    /// 元素材の t 秒で切ったときの向かなさ(0 = 静かな画、1.5 まで)。映像を解析していなければ nil
+    static func cutCost(clipID: UUID, at t: Double) -> Double? {
+        voiceLock.lock()
+        defer { voiceLock.unlock() }
+        guard let entry = cutCostCache[clipID], !entry.costs.isEmpty else { return nil }
+        let b = Int(((t - entry.start) * Double(binsPerSecond)).rounded(.down))
+        return entry.costs[min(max(0, b), entry.costs.count - 1)]
     }
 
     /// clip: 解析したときのクリップ(素材と startTime〜endTime を一緒に覚える)

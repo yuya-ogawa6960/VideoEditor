@@ -46,6 +46,14 @@ struct AutoEditOutcome {
     let buildSeconds: Double
     let cleanupSeconds: Double
 
+    /// おまかせ編集の直後(話の整理の前)の切れ目の検査
+    /// 同じ素材で、すぐ続き(1.5 秒未満あけて)のカットが並んだ数(少しだけ飛ぶジャンプカット)
+    let jumpCuts: Int
+    /// 1 秒未満のカットの数(最後のカット・写真を除く)
+    let shortPieces: Int
+    /// カメラを振っている途中・揺れている所(向かなさ 0.9 以上)で切った数(参考)
+    let roughCuts: Int
+
     var cleanupAppliedSeconds: Double { max(0, builtSeconds - finalSeconds) }
     var longestPiece: Double { pieceSeconds.max() ?? 0 }
 }
@@ -94,6 +102,23 @@ enum AutoEditHarness {
         let built = try await AutoEditor.build(snapshot: snapshot, settings: settings, highlights: highlights, progress: nil)
         let buildSeconds = Date().timeIntervalSince(clock)
         let builtSeconds = CompositionBuilder.totalDuration(for: built)
+        var jumpCuts = 0
+        var shortPieces = 0
+        var roughCuts = 0
+        // 編集後のクリップは新しい ID なので、映像の解析結果は元のクリップ(同じファイル)の ID で引く
+        let sourceID = Dictionary(snapshot.clips.map { ($0.url, $0.id) }, uniquingKeysWith: { a, _ in a })
+        for (i, clip) in built.clips.enumerated() {
+            if i + 1 < built.clips.count, !clip.isStill, clip.outputDuration < 0.95 { shortPieces += 1 }
+            if i > 0 {
+                let previous = built.clips[i - 1]
+                if previous.url == clip.url, !clip.isStill, clip.startTime >= previous.endTime - 0.01,
+                   (clip.startTime - previous.endTime) / max(clip.speed, 0.01) < 1.5 {
+                    jumpCuts += 1
+                }
+                if let a = HighlightAnalyzer.cutCost(clipID: sourceID[previous.url] ?? previous.id, at: previous.endTime - 0.05), a >= 0.9 { roughCuts += 1 }
+                if let b = HighlightAnalyzer.cutCost(clipID: sourceID[clip.url] ?? clip.id, at: clip.startTime + 0.05), b >= 0.9 { roughCuts += 1 }
+            }
+        }
 
         // 3. 話の整理(AutoEditSheetView.build と同じ条件)
         clock = Date()
@@ -130,6 +155,9 @@ enum AutoEditHarness {
                                builtSeconds: builtSeconds,
                                finalSeconds: CompositionBuilder.totalDuration(for: finalSnapshot),
                                cleanupPlannedSeconds: plannedSeconds,
+                               jumpCuts: jumpCuts,
+                               shortPieces: shortPieces,
+                               roughCuts: roughCuts,
                                pieceSeconds: finalSnapshot.clips.map { $0.outputDuration },
                                distinctClips: Set(finalSnapshot.clips.map { $0.url }).count,
                                hasBGM: finalSnapshot.audio.bgmURL != nil,
