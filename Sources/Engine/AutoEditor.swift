@@ -272,6 +272,10 @@ enum AutoEditor {
                 transitions = cutTransitions(pieces: pieces, settings: settings)
             }
         }
+        // 1 秒未満のせわしないカットを残さない(話の切れ目に合わせて縮んだ所など)。延ばせなければ外す
+        if settings.targetDuration > 0, enforceMinimum(&pieces, clips: snapshot.clips, guardSpeech: guardSpeech, shape: shape) {
+            transitions = cutTransitions(pieces: pieces, settings: settings)
+        }
         progress?(0.85)
         layout(&pieces)
         let hasMusic = snapshot.audio.bgmURL != nil
@@ -846,9 +850,10 @@ enum AutoEditor {
         // 同じクリップで 1.5 秒(ゆっくりなら目安の半分)より近い切れ端はつなぐ。少しだけ飛ぶ所は、
         // 見る人には編集のミスに見える(ジャンプカット)
         let joinGap = max(1.5, shape.target * 0.5)
-        let ordered = orderPieces(merged(chosen, joinGap: joinGap), clips: clips, settings: settings,
-                                  guardSpeech: guardSpeech, shape: shape)
-        return merged(ordered, joinGap: joinGap)
+        let maxOutput = max(shape.cap, shape.target * 1.6)
+        let ordered = orderPieces(merged(chosen, joinGap: joinGap, maxOutput: maxOutput, minOutput: shape.minimum),
+                                  clips: clips, settings: settings, guardSpeech: guardSpeech, shape: shape)
+        return merged(ordered, joinGap: joinGap, maxOutput: maxOutput, minOutput: shape.minimum)
     }
 
     /// 見どころ 1 件を、1 カットの長さに合わせた切れ端の候補にする。話している所は上限(文の切れ目を優先)で、
@@ -1069,9 +1074,25 @@ enum AutoEditor {
 
     /// 並びで隣り合う、同じクリップのほぼ続き(すき間 joinGap 秒未満。出力の秒)の切れ端をつなぐ
     /// (細かいジャンプカットにしない。後ろへ戻る並びはつながない)
-    private static func merged(_ pieces: [Piece], joinGap: Double = 0.5) -> [Piece] {
+    /// つなぐと 1 カットが maxOutput 秒を超えるときはつながず、後ろの切れ端の始まりを joinGap だけあけた所まで
+    /// 遅らせる(それで minOutput 秒より短くなるなら、後ろの切れ端は使わない)
+    private static func merged(_ pieces: [Piece], joinGap: Double = 0.5, maxOutput: Double = .infinity,
+                               minOutput: Double = 0) -> [Piece] {
         var result: [Piece] = []
-        for piece in pieces {
+        for original in pieces {
+            var piece = original
+            if let last = result.last, last.clipIndex == piece.clipIndex,
+               piece.start >= last.start, piece.start - last.end < joinGap * max(piece.speed, 0.01) {
+                let speed = max(piece.speed, 0.01)
+                let joinedOutput = (max(last.end, piece.end) - last.start) / speed
+                if joinedOutput > maxOutput {
+                    piece.start = max(piece.start, last.end + joinGap * speed)
+                    if (piece.end - piece.start) / speed >= max(minOutput, 0.3) {
+                        result.append(piece)
+                    }
+                    continue
+                }
+            }
             if var last = result.last, last.clipIndex == piece.clipIndex,
                piece.start >= last.start, piece.start - last.end < joinGap * max(piece.speed, 0.01) {
                 last.end = max(last.end, piece.end)
@@ -1281,6 +1302,51 @@ enum AutoEditor {
             limit = min(limit, max(pieces[i].end, other.start - gap))
         }
         return limit
+    }
+
+    /// 最後のカット以外で 1 カットの下限より短い切れ端を、まず後ろへ、次に前へ延ばす(話の途中・同じクリップの
+    /// ほかの切れ端の手前 1.5 秒・素材の外には延ばさない)。延ばせなければ外す。外したら true
+    private static func enforceMinimum(_ pieces: inout [Piece], clips: [Clip], guardSpeech: SpeechGuard,
+                                       shape: ShotShape) -> Bool {
+        var removed = false
+        var i = 0
+        while i < pieces.count {
+            let ci = pieces[i].clipIndex
+            guard ci < clips.count, i < pieces.count - 1, !clips[ci].isStill,
+                  pieces[i].outputDuration < shape.minimum - 0.01 else {
+                i += 1
+                continue
+            }
+            let clip = clips[ci]
+            let speed = max(pieces[i].speed, 0.01)
+            let need = shape.minimum * speed - (pieces[i].end - pieces[i].start)
+            let upper = extendLimit(for: i, in: pieces, clipEnd: clip.endTime)
+            var newEnd = min(upper, pieces[i].end + need)
+            if guardSpeech.isInsideSpeech(newEnd, clip: ci) {
+                newEnd = max(pieces[i].end, guardSpeech.retreatToSafe(newEnd, clip: ci))
+            }
+            pieces[i].end = newEnd
+            var lower = clip.startTime
+            for (j, other) in pieces.enumerated() where j != i && other.clipIndex == ci && other.end <= pieces[i].start + 1e-6 {
+                lower = max(lower, min(pieces[i].start, other.end + 1.5 * speed))
+            }
+            let stillNeed = shape.minimum * speed - (pieces[i].end - pieces[i].start)
+            if stillNeed > 0.01 {
+                var newStart = max(lower, pieces[i].start - stillNeed)
+                if guardSpeech.isInsideSpeech(newStart, clip: ci) {
+                    newStart = min(pieces[i].start, guardSpeech.safeStart(newStart, clip: ci, lower: lower))
+                    if newStart < lower { newStart = pieces[i].start }
+                }
+                pieces[i].start = newStart
+            }
+            if pieces[i].outputDuration < shape.minimum - 0.01, pieces.count > 2 {
+                pieces.remove(at: i)
+                removed = true
+                continue
+            }
+            i += 1
+        }
+        return removed
     }
 
     /// t で切るのが、いまの切れ目 current よりはっきり悪いか(カメラを振っている途中・揺れている所)
