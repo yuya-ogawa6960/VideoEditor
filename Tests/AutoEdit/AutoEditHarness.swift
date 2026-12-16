@@ -17,7 +17,7 @@ import AVFoundation
 
 /// 素材を読み込んだプロジェクト
 struct AutoEditInput {
-    fileprivate let snapshot: ProjectSnapshot
+    let snapshot: ProjectSnapshot
     /// 素材の合計の長さ(秒)
     let footageSeconds: Double
     let clipCount: Int
