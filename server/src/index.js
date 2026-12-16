@@ -21,7 +21,7 @@
 import { verifyAppTransaction, isSandbox } from "./appTransaction.js";
 import { isBGMPath, serveBGM } from "./bgm.js";
 import { PLAN_MAX_BODY_CHARS, parsePlanContent, parsePlanRequest, planMessages, sanitizePlan } from "./autoEditPlan.js";
-import { CUT_MAX_BODY_CHARS, CUT_MODEL, cutCostPoints, cutPayload, cutReservePoints, cutSpeechText, parseCutOutput, parseCutRequest, sanitizeCut } from "./aiCut.js";
+import { CUT_MAX_BODY_CHARS, CUT_MODEL, VIDEO_TOKEN_PATTERN, cutCostPoints, cutPayload, cutReservePoints, cutSpeechText, parseCutOutput, parseCutRequest, sanitizeCut } from "./aiCut.js";
 import { ensureSubscriptionTables, expirePlanPoints, forgetSubscriptions, handleNotification, subscriptionState, syncSubscriptions } from "./subscriptions.js";
 
 const POINTS = {
@@ -221,6 +221,7 @@ export default {
       if (request.method === "POST" && path === "/v1/audio/speech") return await speech(request, user, env);
       if (request.method === "POST" && path === "/v1/autoedit/plan") return await autoEditPlan(request, user, env);
       if (request.method === "POST" && path === "/v1/autoedit/cut") return await autoEditCut(request, user, env);
+      if (request.method === "POST" && path === "/v1/autoedit/video") return await autoEditVideo(request, user, env);
       if (request.method === "POST" && path === "/v1/ads/claim") return await adClaim(request, user, env);
       if (request.method === "POST" && path === "/v1/subscription/sync") {
         const result = await syncSubscriptions(await request.json().catch(() => ({})), user.id, env);
@@ -2301,6 +2302,16 @@ async function autoEditCut(request, user, env) {
   } catch (_) {}
   const parsed = parseCutRequest(body);
   if (!parsed) return error(400, "形式が正しくありません", "bad_request");
+  // 動画の印(この利用者が預けたものだけ)
+  const fileIDs = {};
+  const videoClips = new Set();
+  for (const clip of parsed.clips) {
+    if (!clip.video) continue;
+    const fileID = await videoFileFromToken(clip.video, user.id, env);
+    if (!fileID) return error(400, "動画の印が正しくありません。もう一度お試しください。", "bad_video");
+    fileIDs[clip.index] = fileID;
+    videoClips.add(clip.index);
+  }
   const rateKey = "aicut:" + (await hmacHex("aicut|" + user.id, env)).slice(0, 32);
   if (!(await countEventPost(env, rateKey, CUT_PER_USER_PER_HOUR))) return tooManyEvents();
 
@@ -2325,7 +2336,7 @@ async function autoEditCut(request, user, env) {
     const response = await fetch(OPENAI + "/v1/responses", {
       method: "POST",
       headers: { authorization: "Bearer " + env.OPENAI_API_KEY, "content-type": "application/json" },
-      body: JSON.stringify(cutPayload(parsed)),
+      body: JSON.stringify(cutPayload(parsed, fileIDs)),
     });
     upstream = { ok: response.ok, status: response.status, text: await response.text() };
   } catch (_) {
@@ -2339,7 +2350,7 @@ async function autoEditCut(request, user, env) {
     if (upstream.status === 401 || upstream.status === 403) return upstreamAuthError();
     return error(502, "AI のサービスがエラーを返しました(" + upstream.status + ")。ポイントは戻しました。", "upstream_error");
   }
-  const cut = sanitizeCut(parseCutOutput(upstream.text), parsed);
+  const cut = sanitizeCut(parseCutOutput(upstream.text), parsed, videoClips);
   if (!cut) {
     await giveBack();
     await noteBackend(env, "autoedit:cut:failed", "bad answer");
@@ -2357,9 +2368,122 @@ async function autoEditCut(request, user, env) {
     const back = reserved - spent;
     if (back > 0) await refund(env, user.id, back, "autoedit:cut:unused", planShare(taken, reserved, back));
   }
-  await noteBackend(env, "autoedit:cut");
+  await noteBackend(env, parsed.mode === "video" ? "autoedit:cut:video" : "autoedit:cut");
+  // 預けた動画はすぐ消す(消せなくても 1 時間で消える。VIDEO_EXPIRE_SECONDS)
+  for (const fileID of Object.values(fileIDs)) await deleteOpenAIFile(fileID, env);
   const points = await balance(env, user.id);
   return json({ ...cut, points, spent }, 200, { "x-vm-points": String(points), "x-vm-model": CUT_MODEL });
+}
+
+// ---------------------------------------------------------------------
+// AI カットの「動画で見せる」の預け入れ(POST /v1/autoedit/video。本文は小さくした mp4 そのもの)
+// - OpenAI の Files API(purpose user_data)にそのまま流し込み、1 時間で消える設定にする(使ったら autoEditCut がすぐ消す)
+// - 返すのは file id に利用者ごとの署名を付けた印。/v1/autoedit/cut はこの印だけを受ける(ほかの人の file は使えない)
+// - ポイントは引かない(AI の費用は /v1/autoedit/cut で、見た分だけ)。1 人 1 時間に VIDEO_UPLOADS_PER_HOUR 回まで
+// ---------------------------------------------------------------------
+const VIDEO_MAX_BYTES = 95 * 1024 * 1024;
+const VIDEO_EXPIRE_SECONDS = 3600;
+const VIDEO_UPLOADS_PER_HOUR = 120;
+
+async function autoEditVideo(request, user, env) {
+  if (!modeAllows(env.AI_CUT, request)) {
+    return error(403, "この機能はまだ使えません。", "ai_cut_unavailable");
+  }
+  const type = (request.headers.get("content-type") || "").toLowerCase();
+  if (!type.startsWith("video/mp4") && !type.startsWith("video/quicktime")) return error(400, "形式が正しくありません", "bad_request");
+  const length = Number(request.headers.get("content-length"));
+  if (!Number.isFinite(length) || length < 1024) return error(400, "形式が正しくありません", "bad_request");
+  if (length > VIDEO_MAX_BYTES) return error(413, "動画が大きすぎます。", "too_large");
+  const rateKey = "aivideo:" + (await hmacHex("aivideo|" + user.id, env)).slice(0, 32);
+  if (!(await countEventPost(env, rateKey, VIDEO_UPLOADS_PER_HOUR))) return tooManyEvents();
+
+  let upstream;
+  try {
+    upstream = await uploadVideoFile(request, length, env);
+  } catch (_) {
+    return error(502, "動画を AI のサービスに送れませんでした。", "upstream_unreachable");
+  }
+  if (!upstream.ok) {
+    await noteBackend(env, "autoedit:video:failed", "HTTP " + upstream.status);
+    if (upstream.status === 401 || upstream.status === 403) return upstreamAuthError();
+    return error(502, "AI のサービスが動画を受け取りませんでした(" + upstream.status + ")。", "upstream_error");
+  }
+  let fileID = "";
+  try {
+    fileID = String(JSON.parse(upstream.text).id || "");
+  } catch (_) {}
+  if (!/^file-[A-Za-z0-9_-]{6,80}$/.test(fileID)) return error(502, "AI のサービスの答えを読めませんでした。", "bad_ai_response");
+  return json({ video: fileID + "." + (await videoSignature(fileID, user.id, env)), bytes: length });
+}
+
+async function videoSignature(fileID, userID, env) {
+  return (await hmacHex("aivideo-file|" + userID + "|" + fileID, env)).slice(0, 32);
+}
+
+/** 印を確かめて file id を返す(この利用者のものでなければ null) */
+async function videoFileFromToken(token, userID, env) {
+  const match = VIDEO_TOKEN_PATTERN.exec(String(token || ""));
+  if (!match) return null;
+  return match[2] === (await videoSignature(match[1], userID, env)) ? match[1] : null;
+}
+
+/** 本文の mp4 を OpenAI の /v1/files に流す(multipart の前後だけを足す。Workers では FixedLengthStream で溜めずに流す) */
+async function uploadVideoFile(request, length, env) {
+  const boundary = "vm" + crypto.randomUUID().replace(/-/g, "");
+  const encoder = new TextEncoder();
+  const field = (name, value) => `--${boundary}\r\nContent-Disposition: form-data; name="${name}"\r\n\r\n${value}\r\n`;
+  const head = encoder.encode(
+    field("purpose", "user_data") + field("expires_after[anchor]", "created_at") + field("expires_after[seconds]", String(VIDEO_EXPIRE_SECONDS))
+      + `--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="clip.mp4"\r\nContent-Type: video/mp4\r\n\r\n`
+  );
+  const tail = encoder.encode(`\r\n--${boundary}--\r\n`);
+  let body;
+  if (typeof FixedLengthStream === "function" && request.body) {
+    // eslint-disable-next-line no-undef
+    const stream = new FixedLengthStream(head.byteLength + length + tail.byteLength);
+    const writer = stream.writable.getWriter();
+    (async () => {
+      try {
+        await writer.write(head);
+        const reader = request.body.getReader();
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          await writer.write(value);
+        }
+        await writer.write(tail);
+        await writer.close();
+      } catch (e) {
+        try {
+          await writer.abort(e);
+        } catch (_) {}
+      }
+    })();
+    body = stream.readable;
+  } else {
+    const bytes = new Uint8Array(await request.arrayBuffer());
+    if (bytes.byteLength !== length) throw new Error("length mismatch");
+    body = new Uint8Array(head.byteLength + bytes.byteLength + tail.byteLength);
+    body.set(head, 0);
+    body.set(bytes, head.byteLength);
+    body.set(tail, head.byteLength + bytes.byteLength);
+  }
+  const response = await fetch(OPENAI + "/v1/files", {
+    method: "POST",
+    headers: { authorization: "Bearer " + env.OPENAI_API_KEY, "content-type": "multipart/form-data; boundary=" + boundary },
+    body,
+  });
+  return { ok: response.ok, status: response.status, text: await response.text() };
+}
+
+/** OpenAI に預けたファイルを消す(失敗しても止めない) */
+async function deleteOpenAIFile(fileID, env) {
+  try {
+    await fetch(OPENAI + "/v1/files/" + encodeURIComponent(fileID), {
+      method: "DELETE",
+      headers: { authorization: "Bearer " + env.OPENAI_API_KEY },
+    });
+  } catch (_) {}
 }
 
 // ---------------------------------------------------------------------

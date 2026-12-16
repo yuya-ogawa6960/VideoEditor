@@ -67,6 +67,10 @@ final class AICutTests: XCTestCase {
         }
         let estimate = AICutEditor.estimate(snapshot: input.snapshot)
         XCTAssertGreaterThan(estimate.maximum, estimate.typical)
-        print("AI cut estimate for synthetic 3 min: typical \(estimate.typical)pt, max \(estimate.maximum)pt, frames \(collected.frames.count)")
+        // 動画で見せるほうが高い(3 分の素材は 12 分以内なので動画で見せられる)
+        XCTAssertTrue(AICutEditor.canUseVideo(input.snapshot))
+        let video = AICutEditor.estimate(snapshot: input.snapshot, source: .video)
+        XCTAssertGreaterThan(video.typical, estimate.typical)
+        print("AI cut estimate for synthetic 3 min: stills typical \(estimate.typical)pt max \(estimate.maximum)pt (\(collected.frames.count) frames); video typical \(video.typical)pt max \(video.maximum)pt, upload ~\(AICutEditor.videoUploadMB(input.snapshot))MB")
     }
 }

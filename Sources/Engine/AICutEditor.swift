@@ -6,7 +6,12 @@ import UIKit
 // =====================================================================
 // おまかせ編集の「AI カット」(GPT-6.3 Astra。サーバーの POST /v1/autoedit/cut。server/src/aiCut.js)。
 //   人の編集者がするカット編集を AI に任せる: 素材の中身を見て、起承転結の流れで必要な所を残し、いらない所を削る。
-//   1. collect: クリップごとの話している言葉(字幕から。元素材上の秒)と、数秒おきの小さな静止画(長い辺 320px の JPEG)を集める
+//   見せ方は 2 つ(画面で選ぶ。AICutSource):
+//   - 動画: クリップごとに小さくした動画(360p ほど)をサーバー経由で OpenAI に預け(POST /v1/autoedit/video)、
+//     Astra が動きと音を見て・聞いて決める。精度重視。動画の合計が 12 分まで(長いときは静止画にする)
+//   - 静止画: 1 秒おきの小さな静止画(長い辺 320px の JPEG)。安い
+//   1. collect: クリップごとの話している言葉(字幕から。元素材上の秒)と、静止画(動画のときは写真のクリップだけ)を集め、
+//      動画のときは小さくした動画を預けて印を受け取る
 //   2. request: サーバーに送り、残す所(クリップ番号・元素材上の秒・起承転結のどこか・理由)を受け取る
 //   3. 呼ぶ側(AutoEditViews)が planHints.shots + exclusiveShots に入れて AutoEditor.build で組み立てる
 //      (話の途中で切らない・揺れている所で切らない、の手直しは AutoEditor がする)
@@ -44,6 +49,10 @@ enum AICutError: LocalizedError {
     case unavailable
     /// 送れる静止画が 1 枚も作れなかった
     case noFrames
+    /// 動画を小さくできなかった
+    case videoExportFailed
+    /// 小さくしても動画が大きすぎる
+    case videoTooLarge
 
     var errorDescription: String? {
         switch self {
@@ -51,8 +60,20 @@ enum AICutError: LocalizedError {
             return String(localized: "AI カットは、まだ使えません。")
         case .noFrames:
             return String(localized: "動画から静止画を取り出せませんでした。")
+        case .videoExportFailed:
+            return String(localized: "AI に見せる動画を作れませんでした。")
+        case .videoTooLarge:
+            return String(localized: "クリップが長すぎて、動画では送れませんでした。")
         }
     }
+}
+
+/// AI カットで AI に見せるもの
+enum AICutSource: String {
+    /// 小さくした動画(動きと音までわかる)
+    case video
+    /// 1 秒おきの静止画
+    case stills
 }
 
 enum AICutEditor {
@@ -70,27 +91,53 @@ enum AICutEditor {
         Double(AccountService.shared.price("aiCutPerDollar", default: 2040))
     }
 
-    /// 静止画を何秒おきに取るか(素材が長いほど間をあけ、240 枚ほどに収める)
+    /// 静止画を何秒おきに取るか(1 秒おき。素材が長いほど間をあけ、480 枚ほどに収める)
     static func frameInterval(footageSeconds: Double) -> Double {
-        max(2.0, footageSeconds / 240)
+        max(1.0, footageSeconds / 480)
     }
 
     /// 送る静止画の枚数の上限(サーバーの CUT_MAX_FRAMES より少し少なく)
-    static let maxFrames = 280
+    static let maxFrames = 560
 
-    /// 使うポイントの目安と上限(作る前の確認に出す)。サーバーと同じ値段(1M トークンで入力 8 ドル・答え 40 ドル)で見積もる
-    static func estimate(snapshot: ProjectSnapshot) -> (typical: Int, maximum: Int) {
-        let footage = snapshot.clips.reduce(0) { $0 + ($1.isStill ? 0 : $1.trimmedDuration) }
+    /// 動画で見せられる、動画の合計の長さの上限(秒。サーバーの CUT_MAX_VIDEO_SECONDS)
+    static let maxVideoSeconds: Double = 12 * 60
+
+    /// 動画のクリップの長さの合計(秒。元素材の使う範囲)
+    static func videoSeconds(_ snapshot: ProjectSnapshot) -> Double {
+        snapshot.clips.reduce(0) { $0 + ($1.isStill ? 0 : $1.trimmedDuration) }
+    }
+
+    /// 動画で見せられるか(動画のクリップがあり、合計が上限以内)
+    static func canUseVideo(_ snapshot: ProjectSnapshot) -> Bool {
+        let seconds = videoSeconds(snapshot)
+        return seconds > 0.5 && seconds <= maxVideoSeconds
+    }
+
+    /// 小さくした動画の送る量の目安(MB。360p ほどで 1 分 約 5MB)
+    static func videoUploadMB(_ snapshot: ProjectSnapshot) -> Int {
+        max(1, Int((videoSeconds(snapshot) / 60 * 5).rounded(.up)))
+    }
+
+    /// 使うポイントの目安と上限(作る前の確認に出す)。サーバーと同じ値段(1M トークンで入力 8 ドル・答え 40 ドル)で見積もる。
+    /// 動画は 1 秒あたり、目安 150・上限 330 トークン(サーバーの VIDEO_TOKENS_PER_SECOND_MAX)
+    static func estimate(snapshot: ProjectSnapshot, source: AICutSource = .stills) -> (typical: Int, maximum: Int) {
+        let useVideo = source == .video && canUseVideo(snapshot)
+        let footage = videoSeconds(snapshot)
         let interval = frameInterval(footageSeconds: footage)
         var frames = 0
         for clip in snapshot.clips {
-            frames += clip.isStill ? 1 : max(1, Int((clip.trimmedDuration / interval).rounded(.up)))
+            if clip.isStill {
+                frames += 1
+            } else if !useVideo {
+                frames += max(1, Int((clip.trimmedDuration / interval).rounded(.up)))
+            }
         }
         frames = min(frames, maxFrames)
         let speech = snapshot.subtitles.reduce(0) { $0 + $1.text.count }
-        let text = Double(speech + snapshot.clips.count * 40 + frames * 20)
-        let typicalInput = 2500 + Double(frames) * 72 + text
-        let maximumInput = 2500 + Double(frames) * 110 + text
+        let text = Double(speech + snapshot.clips.count * 60 + frames * 20)
+        let video = useVideo ? footage : 0
+        let typicalInput = 2500 + Double(frames) * 72 + text + video * 150
+        let maximumInput = 2500 + Double(frames) * 110 + text + video * 330
         let perDollar = pointsPerDollar
         let typical = (typicalInput * 8 + 3000 * 40) / 1_000_000 * perDollar
         let maximum = (maximumInput * 8 + 8000 * 40) / 1_000_000 * perDollar
@@ -99,12 +146,17 @@ enum AICutEditor {
 
     /// 送る前の確認: 初回だけの送り先の同意と、ポイントの確認。「使う」で true
     @MainActor
-    static func confirmSpend(snapshot: ProjectSnapshot) async -> Bool {
+    static func confirmSpend(snapshot: ProjectSnapshot, source: AICutSource) async -> Bool {
         guard await CloudAIGateway.ensureConsent() else { return false }
-        let cost = estimate(snapshot: snapshot)
-        var detail = String(localized: "数秒おきの小さな静止画と、字幕の言葉を AI(OpenAI の GPT-6.3 Astra)に送ります。動画そのものは送りません。")
+        let cost = estimate(snapshot: snapshot, source: source)
+        var detail: String
+        if source == .video && canUseVideo(snapshot) {
+            detail = String(localized: "小さくした動画(約 \(videoUploadMB(snapshot))MB)と字幕の言葉を AI(OpenAI の GPT-6.3 Astra)に送ります。動画は使い終わるとすぐ消します。Wi-Fi をおすすめします。")
+        } else {
+            detail = String(localized: "1 秒おきの小さな静止画と、字幕の言葉を AI(OpenAI の GPT-6.3 Astra)に送ります。動画そのものは送りません。")
+        }
         detail += "\n" + String(localized: "ポイントは実際に AI が使った分だけ引きます(多くても \(cost.maximum)pt)。")
-        if snapshot.subtitles.isEmpty {
+        if snapshot.subtitles.isEmpty && !(source == .video && canUseVideo(snapshot)) {
             detail += "\n" + String(localized: "字幕が無いため、話の中身は見ずに画で決めます。先に字幕を作ると、話の中身でも選べます。")
         }
         return await CloudAIGateway.confirmPoints(cost.typical, title: String(localized: "AI カット(GPT-6.3 Astra)"), detail: detail)
@@ -115,10 +167,15 @@ enum AICutEditor {
     struct Input {
         var clips: [[String: Any]]
         var frames: [[String: Any]]
+        /// "video" か "stills"
+        var mode: String = "stills"
     }
 
-    /// クリップごとの言葉と、数秒おきの静止画を集める。キャンセルされたら CancellationError
-    static func collect(snapshot: ProjectSnapshot, progress: ((Double) -> Void)? = nil) async throws -> Input {
+    /// クリップごとの言葉と、静止画を集める(動画で見せるときは、写真のクリップの静止画と、小さくした動画の印)。
+    /// キャンセルされたら CancellationError
+    static func collect(snapshot: ProjectSnapshot, source: AICutSource = .stills,
+                        progress: ((Double) -> Void)? = nil) async throws -> Input {
+        let useVideo = source == .video && canUseVideo(snapshot)
         let layout = CompositionBuilder.timelineLayout(for: snapshot)
         var clips: [[String: Any]] = []
         for clip in snapshot.clips {
@@ -138,8 +195,26 @@ enum AICutEditor {
             clips.append(["start": round1(start), "end": round1(end), "still": clip.isStill, "lines": lines])
         }
 
-        // 静止画を取る時刻(クリップ番号と元素材上の秒)
-        let footage = snapshot.clips.reduce(0) { $0 + ($1.isStill ? 0 : $1.trimmedDuration) }
+        // 動画で見せるときは、動画のクリップを小さくして預け、印を付ける(進み具合の前半)
+        if useVideo {
+            let videoIndices = snapshot.clips.indices.filter { !snapshot.clips[$0].isStill && snapshot.clips[$0].trimmedDuration > 0.05 }
+            let total = max(0.1, videoIndices.reduce(0) { $0 + snapshot.clips[$1].trimmedDuration })
+            var done = 0.0
+            for index in videoIndices {
+                try Task.checkCancellation()
+                let clip = snapshot.clips[index]
+                let share = clip.trimmedDuration / total
+                let before = done
+                let token = try await uploadProxy(of: clip) { fraction in
+                    progress?(0.85 * (before + share * fraction))
+                }
+                clips[index]["video"] = token
+                done += share
+            }
+        }
+
+        // 静止画を取る時刻(クリップ番号と元素材上の秒)。動画で見せるときは写真のクリップだけ
+        let footage = videoSeconds(snapshot)
         var interval = frameInterval(footageSeconds: footage)
         func plannedTimes(_ step: Double) -> [(clip: Int, time: Double)] {
             var times: [(clip: Int, time: Double)] = []
@@ -148,6 +223,7 @@ enum AICutEditor {
                     times.append((index, clip.startTime))
                     continue
                 }
+                if useVideo { continue }
                 var t = clip.startTime + min(step / 2, clip.trimmedDuration / 2)
                 repeat {
                     times.append((index, t))
@@ -187,10 +263,81 @@ enum AICutEditor {
             if let image, let base64 = jpegBase64(image) {
                 frames.append(["clip": item.clip, "t": round1(item.time), "image": base64])
             }
-            progress?(Double(n + 1) / Double(max(1, times.count)))
+            let base = useVideo ? 0.85 : 0
+            progress?(base + (1 - base) * Double(n + 1) / Double(max(1, times.count)))
         }
-        guard !frames.isEmpty else { throw AICutError.noFrames }
-        return Input(clips: clips, frames: frames)
+        guard !frames.isEmpty || useVideo else { throw AICutError.noFrames }
+        return Input(clips: clips, frames: frames, mode: useVideo ? "video" : "stills")
+    }
+
+    // MARK: - 動画を小さくして預ける
+
+    /// クリップの使う範囲を 360p ほどの mp4 にして、サーバー経由で OpenAI に預ける。返すのはサーバーの印
+    private static func uploadProxy(of clip: Clip, progress: ((Double) -> Void)?) async throws -> String {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("AICutProxy", isDirectory: true)
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let file = directory.appendingPathComponent(UUID().uuidString + ".mp4")
+        defer { try? FileManager.default.removeItem(at: file) }
+
+        let asset = AVURLAsset(url: clip.url)
+        guard let session = AVAssetExportSession(asset: asset, presetName: AVAssetExportPresetMediumQuality) else {
+            throw AICutError.videoExportFailed
+        }
+        session.timeRange = CMTimeRange(start: CMTime(seconds: clip.startTime, preferredTimescale: 600),
+                                        end: CMTime(seconds: clip.endTime, preferredTimescale: 600))
+        session.shouldOptimizeForNetworkUse = true
+        do {
+            try await session.export(to: file, as: .mp4)
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            throw AICutError.videoExportFailed
+        }
+        progress?(0.4)
+        let size = (try? FileManager.default.attributesOfItem(atPath: file.path)[.size] as? NSNumber)?.intValue ?? 0
+        guard size > 1024 else { throw AICutError.videoExportFailed }
+        guard size <= 90 * 1024 * 1024 else { throw AICutError.videoTooLarge }
+
+        guard let base = AccountService.serverURL else { throw AICutError.unavailable }
+        let token = AccountService.shared.sessionToken
+        var request = URLRequest(url: base.appendingPathComponent("v1/autoedit/video"))
+        request.httpMethod = "POST"
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        request.setValue("video/mp4", forHTTPHeaderField: "Content-Type")
+        if AdsManager.usesTestAds {
+            request.setValue("1", forHTTPHeaderField: "x-vm-test-build")
+        }
+        request.timeoutInterval = 300
+        let (data, response): (Data, URLResponse)
+        do {
+            (data, response) = try await URLSession.shared.upload(for: request, fromFile: file)
+        } catch {
+            if let urlError = error as? URLError, urlError.code == .cancelled { throw CancellationError() }
+            throw ScriptWriterError.requestFailed(String(localized: "動画を送れませんでした: \(error.localizedDescription)"))
+        }
+        progress?(1)
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        guard (200..<300).contains(status) else {
+            let errorBody = CloudAIErrorBody(data: data)
+            switch status {
+            case 401:
+                await MainActor.run { AccountService.shared.handleSessionExpired(sentToken: token) }
+                throw ScriptWriterError.sessionExpired
+            case 403 where errorBody.code == "ai_cut_unavailable":
+                throw AICutError.unavailable
+            case 413:
+                throw AICutError.videoTooLarge
+            default:
+                let summary = String(localized: "動画を送れませんでした(\(status))")
+                let detail = errorBody.displayMessage
+                throw ScriptWriterError.requestFailed(detail.isEmpty ? summary : summary + ": " + detail)
+            }
+        }
+        struct Uploaded: Decodable { var video: String }
+        guard let uploaded = try? JSONDecoder().decode(Uploaded.self, from: data), !uploaded.video.isEmpty else {
+            throw ScriptWriterError.invalidResponse
+        }
+        return uploaded.video
     }
 
     private static func round1(_ value: Double) -> Double {
@@ -225,7 +372,8 @@ enum AICutEditor {
     /// エラー: AICutError.unavailable、ScriptWriterError(.sessionExpired・.insufficientPoints・.requestFailed・.invalidResponse)、CancellationError
     static func request(_ input: Input, targetSeconds: Double) async throws -> AICutPlan {
         guard CloudAIGateway.usesPoints, let base = AccountService.serverURL else { throw AICutError.unavailable }
-        var payload: [String: Any] = ["clips": input.clips, "frames": input.frames, "seconds": max(0, targetSeconds)]
+        var payload: [String: Any] = ["clips": input.clips, "frames": input.frames, "seconds": max(0, targetSeconds),
+                                      "mode": input.mode]
         if let language = Locale.preferredLanguages.first { payload["language"] = language }
         guard let body = try? JSONSerialization.data(withJSONObject: payload) else {
             throw ScriptWriterError.requestFailed(String(localized: "リクエストを作成できませんでした"))
@@ -243,8 +391,8 @@ enum AICutEditor {
         // 送り直しの印: 応答が届かずに同じ本文を送り直しても、サーバーはポイントを二重に引かない
         request.setValue(UUID().uuidString, forHTTPHeaderField: "x-vm-request-id")
         request.httpBody = body
-        // 静止画が多いと AI が考える時間も長いので、長めに待つ
-        request.timeoutInterval = 240
+        // 動画を見る・静止画が多いと AI が考える時間も長いので、長めに待つ
+        request.timeoutInterval = input.mode == "video" ? 480 : 240
 
         var result: (Data, URLResponse)? = nil
         for attempt in 0..<2 {

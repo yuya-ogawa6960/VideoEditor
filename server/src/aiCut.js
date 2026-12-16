@@ -1,22 +1,29 @@
 // =====================================================================
 // おまかせ編集の「AI カット(GPT-6.3 Astra)」(POST /v1/autoedit/cut)の、AI に渡す前と後の部分。
-// - アプリは、クリップごとの長さ・話している言葉(字幕から。元素材上の秒つき)と、
-//   2〜数秒おきの小さな静止画(JPEG。長い辺 320px ほど)を送る。動画そのものは送らない
+// 見せ方は 2 つ(アプリで選ぶ):
+// - 静止画: クリップごとの話している言葉(字幕から。元素材上の秒つき)と、1 秒おきほどの小さな静止画(JPEG。長い辺 320px)
+// - 動画: クリップごとに小さくした動画(POST /v1/autoedit/video で先に OpenAI に預けた file)を、
+//   Astra の video_read で見て・聞いてもらう(写真のクリップだけは静止画)。言葉も一緒に送る
 // - AI は内容を見て、起承転結(導入・展開・山場・締め)の流れで「残す所」を選ぶ。
 //   何も起きていない所・言い直し・同じ話の繰り返し・ただの移動・似た画の続きは削る
 // - parseCutRequest: 送られた本文を確かめる / cutPayload: OpenAI の Responses API に渡す本文を作る
 // - parseCutOutput / sanitizeCut: AI の答えを確かめる / cutCostPoints: 実際に使ったトークンからポイントを出す
-// ポイントの確保と AI の呼び出しは src/index.js の autoEditCut
+// ポイントの確保と AI の呼び出し・動画の預け入れと削除は src/index.js の autoEditCut / autoEditVideo
 // =====================================================================
 
 export const CUT_MODEL = "gpt-6.3-astra";
-/** 1M トークンあたりのドル(https://developers.openai.com/api/docs/models/gpt-6.3-astra 2026-12-16 確認。272k トークンまでの値段) */
+/** 1M トークンあたりのドル(https://developers.openai.com/api/docs/models/gpt-6.3-astra 2026-12-16 確認。272k トークンまでの値段。
+ *  画像・音声(動画の読み取り)も同じ入力の値段) */
 export const CUT_INPUT_USD_PER_M = 8;
 export const CUT_OUTPUT_USD_PER_M = 40;
-/** 本文(JSON の文字列)の上限。静止画 300 枚 × 40KB ほど */
-export const CUT_MAX_BODY_CHARS = 14 * 1024 * 1024;
-export const CUT_MAX_FRAMES = 300;
+/** 本文(JSON の文字列)の上限。静止画 600 枚 × 40KB ほど */
+export const CUT_MAX_BODY_CHARS = 28 * 1024 * 1024;
+export const CUT_MAX_FRAMES = 600;
 export const CUT_MAX_CLIPS = 60;
+/** 動画で見せるときの、動画の合計の長さの上限(秒)。これより長いと入力が 272k トークンを超えて値段が倍になりうる */
+export const CUT_MAX_VIDEO_SECONDS = 12 * 60;
+/** 動画の読み取り(video_read)の回数の上限 */
+export const CUT_MAX_TOOL_CALLS = 30;
 const MAX_IMAGE_CHARS = 60 * 1024;
 const MAX_LINES = 1200;
 const MAX_LINE_CHARS = 200;
@@ -25,8 +32,13 @@ const MAX_TOTAL_SPEECH_CHARS = 40000;
 export const CUT_MAX_OUTPUT_TOKENS = 8000;
 /** 静止画 1 枚のトークンの見積もり(320×180 は 32px の升 60 個 × 1.2 = 72。余裕を見て) */
 const IMAGE_TOKENS_ESTIMATE = 110;
+/** 動画 1 秒あたりのトークンの見積もり(上限用): 全体を 0.5 コマ/秒・768×432(1 コマ約 400)で見て、
+ *  音(20/秒)も聞き、気になる所を見直す分(1.5 倍)を足す */
+const VIDEO_TOKENS_PER_SECOND_MAX = 330;
 /** 指示文などの見積もり */
 const PROMPT_TOKENS_ESTIMATE = 2500;
+/** 動画の預け入れの印("file-…" + "." + 署名 32 文字) */
+export const VIDEO_TOKEN_PATTERN = /^(file-[A-Za-z0-9_-]{6,80})\.([0-9a-f]{32})$/;
 
 export const CUT_PARTS = ["intro", "development", "climax", "ending"];
 
@@ -45,17 +57,20 @@ function round1(n) {
 }
 
 /**
- * 送られた本文(JSON を読んだもの)を確かめる。形が違う・クリップか静止画が無いときは null。
- * 返すのは { seconds(0 = AI が決める, 5〜3600), language, clips: [{ index, start, end, still, lines: [{ start, end, text }] }],
- *           frames: [{ clip, t, image }] }(秒はどれも元素材上の秒)
+ * 送られた本文(JSON を読んだもの)を確かめる。形が違う・見せるもの(静止画か動画)が無いときは null。
+ * 返すのは { mode("stills" | "video"), seconds(0 = AI が決める, 5〜3600), language,
+ *           clips: [{ index, start, end, still, lines: [{ start, end, text }], video(預け入れの印 or null) }],
+ *           frames: [{ clip, t, image }] }(秒はどれも元素材上の秒)。
+ * 動画の印の署名は確かめない(src/index.js で利用者ごとに確かめる)
  */
 export function parseCutRequest(body) {
   if (!body || typeof body !== "object") return null;
   if (!Array.isArray(body.clips) || body.clips.length === 0 || body.clips.length > CUT_MAX_CLIPS) return null;
-  if (!Array.isArray(body.frames) || body.frames.length === 0) return null;
+  const mode = body.mode === "video" ? "video" : "stills";
   const clips = [];
   let lineCount = 0;
   let speechChars = 0;
+  let videoSeconds = 0;
   for (let i = 0; i < body.clips.length; i++) {
     const c = body.clips[i];
     if (!c || typeof c !== "object") return null;
@@ -73,24 +88,33 @@ export function parseCutRequest(body) {
       lineCount += 1;
       speechChars += text.length;
     }
-    clips.push({ index: i, start: round1(start), end: round1(end), still: c.still === true, lines });
+    let video = null;
+    if (mode === "video" && c.still !== true && typeof c.video === "string") {
+      if (!VIDEO_TOKEN_PATTERN.test(c.video)) return null;
+      video = c.video;
+      videoSeconds += end - start;
+    }
+    clips.push({ index: i, start: round1(start), end: round1(end), still: c.still === true, lines, video });
   }
+  if (videoSeconds > CUT_MAX_VIDEO_SECONDS + 5) return null;
   const frames = [];
-  for (const f of body.frames.slice(0, CUT_MAX_FRAMES)) {
+  for (const f of Array.isArray(body.frames) ? body.frames.slice(0, CUT_MAX_FRAMES) : []) {
     if (!f || typeof f !== "object") continue;
     const clip = finite(f.clip);
     const t = finite(f.t);
     const image = typeof f.image === "string" ? f.image : "";
     if (clip == null || !Number.isInteger(clip) || clip < 0 || clip >= clips.length || t == null) continue;
+    // 動画で見せるクリップの静止画は使わない(二重に払わない)
+    if (clips[clip].video) continue;
     if (!image || image.length > MAX_IMAGE_CHARS || !/^[A-Za-z0-9+/=]+$/.test(image)) continue;
     frames.push({ clip, t: round1(t), image });
   }
-  if (frames.length === 0) return null;
+  if (frames.length === 0 && !clips.some((c) => c.video)) return null;
   let seconds = finite(body.seconds);
   if (seconds == null || seconds <= 0) seconds = 0;
   else seconds = Math.min(Math.max(seconds, 5), 3600);
   const language = oneLine(body.language, 20) || "ja";
-  return { seconds, language, clips, frames };
+  return { mode, seconds, language, clips, frames };
 }
 
 /** 話している言葉の合計の文字数(不適切な内容の確かめと見積もりに使う) */
@@ -98,10 +122,16 @@ export function cutSpeechText(parsed) {
   return parsed.clips.flatMap((c) => c.lines.map((l) => l.text)).join("\n");
 }
 
+/** 動画で見せる長さの合計(秒) */
+export function cutVideoSeconds(parsed) {
+  return parsed.clips.reduce((sum, c) => sum + (c.video ? c.end - c.start : 0), 0);
+}
+
 /** 確保するポイント(多くてもこれだけ)。入力の見積もり + 答えの上限で計算する */
 export function cutReservePoints(parsed, pointsPerDollar) {
-  const textChars = cutSpeechText(parsed).length + parsed.clips.length * 40 + parsed.frames.length * 20;
-  const inputTokens = PROMPT_TOKENS_ESTIMATE + parsed.frames.length * IMAGE_TOKENS_ESTIMATE + textChars;
+  const textChars = cutSpeechText(parsed).length + parsed.clips.length * 60 + parsed.frames.length * 20;
+  const inputTokens = PROMPT_TOKENS_ESTIMATE + parsed.frames.length * IMAGE_TOKENS_ESTIMATE + textChars
+    + cutVideoSeconds(parsed) * VIDEO_TOKENS_PER_SECOND_MAX;
   return usdToPoints((inputTokens * CUT_INPUT_USD_PER_M + CUT_MAX_OUTPUT_TOKENS * CUT_OUTPUT_USD_PER_M) / 1e6, pointsPerDollar);
 }
 
@@ -112,7 +142,7 @@ export function cutCostPoints(usage, pointsPerDollar) {
   const output = finite(usage.output_tokens);
   if (input == null || output == null) return null;
   const cached = Math.max(0, Math.min(input, finite(usage.input_tokens_details && usage.input_tokens_details.cached_tokens) || 0));
-  // 長い入力(272k 超)は全体が倍の値段。ここまで大きくなることは無いが、念のため
+  // 長い入力(272k 超)は全体が倍の値段
   const longContext = input > 272000;
   const inRate = longContext ? CUT_INPUT_USD_PER_M * 2 : CUT_INPUT_USD_PER_M;
   const outRate = longContext ? 60 : CUT_OUTPUT_USD_PER_M;
@@ -126,39 +156,55 @@ function usdToPoints(usd, pointsPerDollar) {
 
 const SYSTEM_PROMPT = `You are a professional video editor. You receive the raw footage of one project as a list of clips.
 For each clip you get its usable range in seconds, the spoken lines with their times (from captions; may be missing),
-and small still frames taken every few seconds (each labelled with its clip number and time).
+and either its video (watch and listen with the video_read tool) or small still frames (each labelled with its clip number and time).
 
 Your job is the cut edit a skilled human editor would do: keep what the story needs and remove what it does not.
 - Build a clear flow like 起承転結: intro (sets the scene / hook), development, climax (the most interesting or emotional part), ending (a calm, satisfying close).
 - Remove: moments where nothing happens, camera fumbling and pointing at the ground, retakes and false starts (keep only the best/last take),
   repeated explanations of the same point, plain walking/driving with nothing new, many similar shots in a row (keep the best one),
   dead air before and after talking.
-- Keep: complete sentences (never start or end a range in the middle of a spoken line), key information, reactions, the best views.
-- Each kept range should be at least 1.5 seconds, except very short punchy reactions. Prefer range edges between spoken lines.
-- Use only times that exist inside each clip's range. Times are seconds in the clip's own source time.
+- Keep: complete sentences (never start or end a range in the middle of a spoken line), key information, reactions, laughter, the best views and actions.
+- Each kept range should be at least 1.5 seconds, except very short punchy reactions. Prefer range edges between spoken lines and where the camera is steady.
+- For video clips: first get an overview of the whole clip (low frame rate, with audio), then look closer only where a cut decision is unclear. Do not re-read parts you already understand.
+- Use only times that exist inside each clip's range, in the time base stated for that clip.
 - Keep the footage order unless a different order clearly tells the story better (then put the ranges in playing order).
 - Write reasons and part titles in the user's language.`;
 
-/** Responses API に渡す本文 */
-export function cutPayload(parsed) {
+/** Responses API に渡す本文。fileIDs: 動画で見せるクリップの番号 → OpenAI の file id(署名を確かめたもの) */
+export function cutPayload(parsed, fileIDs = {}) {
   const content = [];
   const target = parsed.seconds > 0
     ? `Target length of the finished video: about ${Math.round(parsed.seconds)} seconds (stay within ±15%).`
     : "No fixed length: keep everything the story needs and cut everything else.";
   content.push({ type: "input_text", text: `${target}\nUser language: ${parsed.language}\nClips:` });
+  let usesVideo = false;
   for (const clip of parsed.clips) {
-    const head = `Clip ${clip.index}: ${clip.still ? "photo" : "video"}, usable range ${clip.start}s–${clip.end}s.`;
+    const fileID = clip.video ? fileIDs[clip.index] : null;
+    if (fileID) {
+      // 動画のファイルは使う範囲だけを切り出したもの。答えも言葉も、ファイルの先頭からの秒で扱う
+      const length = round1(clip.end - clip.start);
+      const lines = clip.lines.length
+        ? clip.lines.map((l) => `  [${round1(l.start - clip.start)}–${round1(l.end - clip.start)}] ${l.text}`).join("\n")
+        : "  (no captions; listen to the audio)";
+      content.push({ type: "input_text", text: `Clip ${clip.index}: video, ${length}s long. Time base: seconds from the start of this clip's video file (0–${length}).\n${lines}` });
+      content.push({ type: "input_video_reference", execution: "server", file_id: fileID });
+      usesVideo = true;
+      continue;
+    }
+    const head = `Clip ${clip.index}: ${clip.still ? "photo" : "video shown as stills"}, usable range ${clip.start}s–${clip.end}s. Time base: source seconds.`;
     const lines = clip.lines.length
       ? clip.lines.map((l) => `  [${l.start}–${l.end}] ${l.text}`).join("\n")
       : "  (no spoken lines)";
     content.push({ type: "input_text", text: head + "\n" + lines });
   }
-  content.push({ type: "input_text", text: "Still frames (clip, time in seconds):" });
-  for (const f of parsed.frames) {
-    content.push({ type: "input_text", text: `clip ${f.clip} t=${f.t}` });
-    content.push({ type: "input_image", image_url: "data:image/jpeg;base64," + f.image, detail: "auto" });
+  if (parsed.frames.length) {
+    content.push({ type: "input_text", text: "Still frames (clip, time in seconds):" });
+    for (const f of parsed.frames) {
+      content.push({ type: "input_text", text: `clip ${f.clip} t=${f.t}` });
+      content.push({ type: "input_image", image_url: "data:image/jpeg;base64," + f.image, detail: "auto" });
+    }
   }
-  return {
+  const payload = {
     model: CUT_MODEL,
     reasoning: { effort: "low" },
     max_output_tokens: CUT_MAX_OUTPUT_TOKENS,
@@ -207,6 +253,11 @@ export function cutPayload(parsed) {
       },
     },
   };
+  if (usesVideo) {
+    payload.tools = [{ type: "video_read", execution: "server" }];
+    payload.max_tool_calls = CUT_MAX_TOOL_CALLS;
+  }
+  return payload;
 }
 
 /** Responses API の応答の本文(JSON の文字列)から、答えの文を取り出して読む。読めなければ null */
@@ -236,11 +287,12 @@ export function parseCutOutput(responseText) {
 }
 
 /**
- * AI の答えを確かめる: クリップ番号は送られたものだけ、秒はクリップの範囲の中、0.5 秒より短い所は捨てる、
- * 同じクリップで重なる所はつなぐ(順番は AI の順のまま)。残す所が無ければ null。
- * 返すのは { keep: [{ clip, start, end, part, reason }], parts: [{ part, title }], notes }
+ * AI の答えを確かめる: クリップ番号は送られたものだけ、動画で見せたクリップはファイルの秒を元素材の秒に直し、
+ * 秒はクリップの範囲の中、0.5 秒より短い所は捨てる、同じクリップで重なる所はつなぐ(順番は AI の順のまま)。
+ * 残す所が無ければ null。videoClips: 動画で見せたクリップの番号の集まり。
+ * 返すのは { keep: [{ clip, start, end, part, reason }](元素材上の秒), parts: [{ part, title }], notes }
  */
-export function sanitizeCut(answer, parsed) {
+export function sanitizeCut(answer, parsed, videoClips = new Set()) {
   if (!answer || !Array.isArray(answer.keep)) return null;
   const keep = [];
   for (const k of answer.keep.slice(0, 400)) {
@@ -252,6 +304,10 @@ export function sanitizeCut(answer, parsed) {
     let end = finite(k.end);
     if (start == null || end == null) continue;
     if (end < start) [start, end] = [end, start];
+    if (videoClips.has(clip)) {
+      start += range.start;
+      end += range.start;
+    }
     start = Math.max(range.start, start);
     end = Math.min(range.end, end);
     if (end - start < 0.5) continue;

@@ -190,3 +190,101 @@ test("AI カット: 値段の計算(上限と実際)", () => {
   assert.equal(cutCostPoints(null, 2040), null);
   assert.equal(sanitizeCut({ keep: [] }, parsed), null);
 });
+
+// ---------------------------------------------------------------------
+// 動画で見せる: 預け入れ(/v1/autoedit/video)→ AI カット(mode video)→ 使った動画を消す
+// ---------------------------------------------------------------------
+
+async function uploadVideo(env, bytes, headers = TESTFLIGHT, userID = "apple:a") {
+  const response = await worker.fetch(
+    new Request("https://videomania.test/v1/autoedit/video", {
+      method: "POST",
+      headers: { authorization: "Bearer " + (await sessionToken(userID)), "content-type": "video/mp4", "content-length": String(bytes.byteLength), ...headers },
+      body: bytes,
+    }),
+    env
+  );
+  return { status: response.status, body: await response.json().catch(() => null) };
+}
+
+function mockOpenAIVideo(log, answer, usage = { input_tokens: 60000, output_tokens: 3000 }) {
+  globalThis.fetch = async (url, init) => {
+    const target = String(url);
+    if (target.endsWith("/v1/moderations")) return new Response(JSON.stringify({ results: [{ flagged: false }] }), { status: 200 });
+    if (target.endsWith("/v1/files") && init.method === "POST") {
+      const text = Buffer.from(init.body).toString("latin1");
+      log.push({ upload: text });
+      return new Response(JSON.stringify({ id: "file-abc" + log.length + "xyz", object: "file" }), { status: 200 });
+    }
+    if (/\/v1\/files\/file-/.test(target) && init.method === "DELETE") {
+      log.push({ deleted: target.split("/").pop() });
+      return new Response(JSON.stringify({ deleted: true }), { status: 200 });
+    }
+    assert.match(target, /\/v1\/responses$/);
+    log.push({ responses: JSON.parse(init.body) });
+    return new Response(JSON.stringify({
+      output: [{ type: "video_read_call", status: "completed" }, { type: "message", content: [{ type: "output_text", text: JSON.stringify(answer) }] }],
+      usage,
+    }), { status: 200 });
+  };
+}
+
+test("AI カット(動画): 預けた動画を video_read で見せ、ファイルの秒を元素材の秒に直し、使った動画は消す", async () => {
+  const env = setup(5000);
+  const log = [];
+  mockOpenAIVideo(log, {
+    parts: [{ part: "climax", title: "見せ場" }],
+    keep: [{ clip: 0, start: 2, end: 6, part: "intro", reason: "あいさつ" }, { clip: 1, start: 0, end: 3, part: "ending", reason: "写真" }],
+    notes: "",
+  });
+  const uploaded = await uploadVideo(env, new Uint8Array(4096).fill(7));
+  assert.equal(uploaded.status, 200);
+  assert.match(uploaded.body.video, /^file-abc1xyz\.[0-9a-f]{32}$/);
+  // 預け入れ: user_data・1 時間で消える・本文はそのまま
+  assert.match(log[0].upload, /name="purpose"\r\n\r\nuser_data/);
+  assert.match(log[0].upload, /name="expires_after\[seconds\]"\r\n\r\n3600/);
+  assert.equal(points(env), 5000, "預け入れではポイントを引かない");
+
+  const request = {
+    mode: "video", seconds: 0, language: "ja",
+    clips: [
+      { start: 10, end: 70, video: uploaded.body.video, lines: [{ start: 12, end: 15, text: "こんにちは" }] },
+      { start: 0, end: 3, still: true, lines: [] },
+    ],
+    frames: [{ clip: 0, t: 11, image: IMAGE }, { clip: 1, t: 0, image: IMAGE }],
+  };
+  const result = await cut(env, request);
+  assert.equal(result.status, 200);
+  // 動画のクリップはファイルの 2〜6 秒 → 元素材の 12〜16 秒
+  assert.deepEqual(result.body.keep[0], { clip: 0, start: 12, end: 16, part: "intro", reason: "あいさつ" });
+  assert.deepEqual(result.body.keep[1], { clip: 1, start: 0, end: 3, part: "ending", reason: "写真" });
+  // 実際は 60000 × 8 + 3000 × 40 = $0.6 → 1224pt だが、先に確保した上限(60 秒の動画の見積もり)より多くは引かない
+  assert.equal(result.body.spent, 1021);
+  assert.equal(points(env), 5000 - 1021);
+  const sent = log.find((l) => l.responses).responses;
+  assert.deepEqual(sent.tools, [{ type: "video_read", execution: "server" }]);
+  assert.equal(sent.max_tool_calls, 30);
+  const content = sent.input[1].content;
+  assert.deepEqual(content.find((c) => c.type === "input_video_reference"), { type: "input_video_reference", execution: "server", file_id: "file-abc1xyz" });
+  // 動画のクリップの静止画は送らない(写真の 1 枚だけ)
+  assert.equal(content.filter((c) => c.type === "input_image").length, 1);
+  assert.match(content.map((c) => c.text || "").join("\n"), /\[2–5\] こんにちは/);
+  assert.deepEqual(log.filter((l) => l.deleted).map((l) => l.deleted), ["file-abc1xyz"]);
+});
+
+test("AI カット(動画): ほかの人の動画の印・書き換えた印は使えない", async () => {
+  const env = setup(5000);
+  env.DB.raw.prepare("INSERT INTO users (id, points, created_at) VALUES (?, ?, ?)").run("apple:b", 5000, "2026-06-01");
+  const log = [];
+  mockOpenAIVideo(log, { parts: [], keep: [{ clip: 0, start: 0, end: 3, part: "intro", reason: "" }], notes: "" });
+  const other = await uploadVideo(env, new Uint8Array(2048), TESTFLIGHT, "apple:b");
+  assert.equal(other.status, 200);
+  const request = { mode: "video", clips: [{ start: 0, end: 30, video: other.body.video, lines: [] }], frames: [] };
+  const stolen = await cut(env, request);
+  assert.equal(stolen.status, 400);
+  assert.equal(stolen.body.error.code, "bad_video");
+  assert.equal(points(env), 5000);
+  // App Store 版は預けられない・大きすぎる・動画でない
+  assert.equal((await uploadVideo(env, new Uint8Array(2048), {})).status, 403);
+  assert.equal((await uploadVideo(env, new Uint8Array(100))).status, 400);
+});

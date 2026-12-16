@@ -78,6 +78,12 @@ struct AutoEditSheetView: View {
     @State private var isConfirmingPlanner = false
     /// カットの決め方("standard" = いつもの自動、"astra" = AI カット(GPT-6.3 Astra)。前回の選択を覚える)
     @AppStorage("vm.autoEdit.cutEngine") private var cutEngine = "standard"
+    /// AI カットで見せるもの("video" = 動画、"stills" = 静止画。前回の選択を覚える)
+    @AppStorage("vm.autoEdit.aiCutSource") private var aiCutSourceRaw = "video"
+
+    private var aiCutSource: AICutSource {
+        AICutSource(rawValue: aiCutSourceRaw) ?? .video
+    }
 
     /// AI カットを使うか(選べる版・設定で、プロジェクト全体を作るときだけ)
     private var usesAICut: Bool {
@@ -375,15 +381,46 @@ struct AutoEditSheetView: View {
                 cutEngineCard(id: "standard", icon: "wand.and.stars", title: String(localized: "いつもの自動"),
                               detail: String(localized: "見どころの点数で選びます。ポイントは使いません"))
                 cutEngineCard(id: "astra", icon: "brain.head.profile", title: String(localized: "AI カット"),
-                              detail: String(localized: "GPT-6.3 Astra が中身を見て、起承転結で必要な所を残します。\(aiCutEstimateText)"))
+                              detail: String(localized: "GPT-6.3 Astra が中身を見て、起承転結で必要な所を残します"))
+            }
+            if cutEngine == "astra" {
+                aiCutSourcePicker
             }
         }
     }
 
-    /// AI カットの目安のポイント(「約 N pt」)
-    private var aiCutEstimateText: String {
-        let cost = AICutEditor.estimate(snapshot: project.snapshot())
-        return String(localized: "約 \(cost.typical)pt")
+    /// AI カットで AI に見せるもの: 動画(精度重視)か静止画(安い)
+    private var aiCutSourcePicker: some View {
+        let snapshot = project.snapshot()
+        let videoOK = AICutEditor.canUseVideo(snapshot)
+        let video = AICutEditor.estimate(snapshot: snapshot, source: .video)
+        let stills = AICutEditor.estimate(snapshot: snapshot, source: .stills)
+        return VStack(alignment: .leading, spacing: 8) {
+            Text("AI に見せるもの")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.white)
+            Picker("AI に見せるもの", selection: $aiCutSourceRaw) {
+                Text("動画(精度重視)").tag(AICutSource.video.rawValue)
+                Text("静止画(安い)").tag(AICutSource.stills.rawValue)
+            }
+            .pickerStyle(.segmented)
+            Group {
+                if aiCutSource == .video {
+                    if videoOK {
+                        Text(String(localized: "動きと音まで見て決めます。約 \(video.typical)pt(多くても \(video.maximum)pt)・送る量 約 \(AICutEditor.videoUploadMB(snapshot))MB。Wi-Fi をおすすめします"))
+                    } else {
+                        Text(String(localized: "動画の合計が 12 分を超えるため、静止画で見せます。約 \(stills.typical)pt"))
+                    }
+                } else {
+                    Text(String(localized: "1 秒おきの静止画と字幕で決めます。約 \(stills.typical)pt(多くても \(stills.maximum)pt)"))
+                }
+            }
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(12)
+        .background(BrandStyle.surface, in: RoundedRectangle(cornerRadius: BrandStyle.Radius.card, style: .continuous))
     }
 
     private func cutEngineCard(id: String, icon: String, title: String, detail: String) -> some View {
@@ -934,7 +971,7 @@ struct AutoEditSheetView: View {
             Task { @MainActor in
                 await Self.waitForPresentationsToSettle()
                 guard isConfirmingPlanner else { return }
-                let accepted = await AICutEditor.confirmSpend(snapshot: snapshot)
+                let accepted = await AICutEditor.confirmSpend(snapshot: snapshot, source: aiCutSource)
                 guard isConfirmingPlanner else { return }
                 isConfirmingPlanner = false
                 if accepted { startBuild(plannerOrder: nil, aiCut: true) }
@@ -983,6 +1020,7 @@ struct AutoEditSheetView: View {
     /// aiCut: AI カット(GPT-6.3 Astra)で残す所を決める(確認で「使う」を選んだときだけ)
     private func startBuild(plannerOrder: String?, aiCut: Bool = false) {
         let original = project.snapshot()
+        let cutSource = aiCutSource
         let requested = settings
         let chosen = highlights
         let keepsLength = lengthIsExplicit
@@ -1047,8 +1085,19 @@ struct AutoEditSheetView: View {
             var talkOptions = cleanup
             if aiCut {
                 do {
-                    let input = try await AICutEditor.collect(snapshot: snapshot) { fraction in
-                        report(0.04 + 0.16 * fraction)
+                    var input: AICutEditor.Input
+                    do {
+                        input = try await AICutEditor.collect(snapshot: snapshot, source: cutSource) { fraction in
+                            report(0.04 + 0.16 * fraction)
+                        }
+                    } catch let failure where cutSource == .video && !(failure is CancellationError) && !Task.isCancelled
+                        && (failure as? AICutError) != .unavailable {
+                        // 動画を作れない・送れないときは、静止画で見せる(ポイントはまだ引いていない)
+                        if case .sessionExpired? = failure as? ScriptWriterError { throw failure }
+                        input = try await AICutEditor.collect(snapshot: snapshot, source: .stills) { fraction in
+                            report(0.04 + 0.16 * fraction)
+                        }
+                        plannerNotes.append(String(localized: "動画を送れなかったため、静止画で AI に見せました"))
                     }
                     try Task.checkCancellation()
                     report(0.22)
