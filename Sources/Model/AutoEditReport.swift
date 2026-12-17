@@ -44,6 +44,19 @@ struct AutoEditReport: Equatable {
         var order: String
         /// 必ず残す場面(選んだ所・答えで決まった所・できあがったあとに「戻す」で戻した所)
         var keeps: [AutoEditShotHint]
+
+        /// 自動編集が実際に削った区間。あとから人が削った区間を自動で戻さないために使う。
+        /// 以前の保存形式には無いので Optional にする。
+        var automaticCuts: [AutoEditShotHint]? = nil
+
+        /// 自動編集直後のクリップ。あとから追加したクリップを自動で短縮しない。
+        var editableClipIDs: [UUID]? = nil
+
+        /// 直しを繰り返しても最初の依頼を失わないための保存用の文。
+        var initialOrder: String? = nil
+
+        /// 画面上で人が戻した場面。自動で長くした場面とは区別する。
+        var restoredKeeps: [AutoEditShotHint]? = nil
     }
 
     var id = UUID()
@@ -58,8 +71,47 @@ struct AutoEditReport: Equatable {
     /// 作品全体を作ったときだけ入る(クリップ 1 つの編集では nil。直しを頼む欄を出さない)
     var recipe: Recipe? = nil
 
-    /// 作ったあとは中身を変えないので、印だけで比べる(画面の更新のたびに元の作品まで比べない)
-    static func == (lhs: AutoEditReport, rhs: AutoEditReport) -> Bool { lhs.id == rhs.id }
+    /// 元の作品は大きいので比較しない。
+    /// 作成後に変更する記録は、履歴と保存の変更判定に含める。
+    static func == (lhs: AutoEditReport, rhs: AutoEditReport) -> Bool {
+        lhs.id == rhs.id
+            && lhs.recipe == rhs.recipe
+            && lhs.reasons == rhs.reasons
+            && lhs.requests == rhs.requests
+            && lhs.notes == rhs.notes
+            && lhs.usedAI == rhs.usedAI
+    }
+
+    /// 読み込み中に「戻す」などで変更された記録を上書きせず、
+    /// 読み込みの終わった元動画だけを取り込む。
+    func replacingLoadedOriginal(
+        from loaded: AutoEditReport
+    ) -> AutoEditReport? {
+        guard id == loaded.id,
+        let old = original.first,
+        let fresh = loaded.original.first,
+        old.clips.count == fresh.clips.count,
+        old.clips.map(\.id) == fresh.clips.map(\.id) else {
+            return nil
+        }
+        var result = self
+        result.original = [fresh]
+        return result
+    }
+
+    mutating func rememberRestoredScene(_ scene: AutoEditScene) {
+        guard var current = recipe else { return }
+        let hint = AutoEditShotHint(
+            clipID: scene.clipID,
+            start: scene.start,
+            end: scene.end
+        )
+        current.keeps = AutoEditScenes.merged(current.keeps + [hint])
+        current.restoredKeeps = AutoEditScenes.merged(
+            (current.restoredKeeps ?? []) + [hint]
+        )
+        recipe = current
+    }
 
     init(id: UUID = UUID(), original: ProjectSnapshot, reasons: [Reason] = [], requests: [Request] = [],
          notes: [String] = [], usedAI: Bool = false, recipe: Recipe? = nil) {
@@ -164,6 +216,27 @@ extension AutoEditReport {
         let lines = AutoEditScenes.lines(in: before)
         let hasCaptions = !before.subtitles.isEmpty
         let given = reasons
+
+        if var currentRecipe = recipe {
+            if currentRecipe.automaticCuts == nil {
+                let missing = missingRanges(current: current)
+                currentRecipe.automaticCuts = missing.compactMap { part in
+                    guard before.clips.indices.contains(part.clip) else { return nil }
+                    return AutoEditShotHint(
+                        clipID: before.clips[part.clip].id,
+                        start: part.start,
+                        end: part.end
+                    )
+                }
+            }
+            if currentRecipe.editableClipIDs == nil {
+                currentRecipe.editableClipIDs = current.map(\.id)
+            }
+            if currentRecipe.initialOrder == nil {
+                currentRecipe.initialOrder = currentRecipe.order
+            }
+            recipe = currentRecipe
+        }
         for range in missingRanges(current: current) {
             let known = given.filter { $0.clip == range.clip }.map { (start: $0.start, end: $0.end) }
             for part in EditorProject.subtracting(known, from: [(range.start, range.end)], minimumLength: 0.1) {

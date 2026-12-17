@@ -176,19 +176,8 @@ struct AutoEditTalk: Equatable {
             case .slower: return String(localized: "ゆったり")
             }
         }
-        var pace: AutoEditPace? {
-            switch self {
-            case .faster: return .fast
-            case .slower: return .slow
-            case .shorter, .longer: return nil
-            }
-        }
-        func length(current: Double, footage: Double) -> Double? {
-            switch self {
-            case .shorter: return AutoEditTalk.shorter(current)
-            case .longer: return AutoEditTalk.longer(current, footage: footage)
-            case .faster, .slower: return nil
-            }
+        var addsFootage: Bool {
+            self == .longer || self == .slower
         }
     }
 
@@ -205,7 +194,7 @@ struct AutoEditTalk: Equatable {
         let shorter = !aboutCuts && has(["短く", "短め", "短か", "shorter", "más corto", "más corta", "mais curto", "mais curta"])
         let longer = !aboutCuts && has(["長く", "長め", "longer", "más largo", "más larga", "mais longo", "mais longa"])
         let limit = max(5, footage)
-        if has(["全部使", "全部つか", "フル尺", "ノーカット", "full length", "use everything", "usar todo", "usar tudo"]) { return 0 }
+        if AutoEditOrder.requestsAllFootage(order) { return 0 }
         if let seconds = AutoEditOrder.parseDuration(order) {
             // 「10 秒短く」は今の長さから引く。「1 分に」「1 分くらいに短く」はその長さ
             let relative = order.range(of: #"(秒|分|半|seconds?|sec|minutes?|min|s)\s*(だけ|ほど|くらい|ぐらい)?\s*(短く|長く|shorter|longer)"#,
@@ -213,7 +202,7 @@ struct AutoEditTalk: Equatable {
             if relative && shorter { return min(limit, max(5, current - seconds)) }
             if relative && longer { return min(limit, max(5, current + seconds)) }
             // 「1 分 10 秒の所を切って」のような場所の秒は、長さとして読まない
-            let absolute = order.range(of: #"(秒|分|半)\s*(くらい|ぐらい|ほど|以内)?\s*(に|で|まで|$)"#, options: .regularExpression) != nil
+            let absolute = order.range(of: #"(秒|分|半)\s*(くらい|ぐらい|ほど)?\s*(に|で|まで|以内|以下|$)"#, options: .regularExpression) != nil
                 || order.range(of: #"\b(to|under|a|para|em)\s+\d"#, options: .regularExpression) != nil
             if absolute { return min(limit, max(5, seconds)) }
         }

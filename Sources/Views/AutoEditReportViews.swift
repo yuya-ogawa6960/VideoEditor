@@ -230,7 +230,7 @@ struct AutoEditReportView: View {
     @Bindable var project: EditorProject
     let player: PlayerController
     let history: EditorHistory
-    /// 「もう少し短く」などの直しを頼む(nil なら頼む欄を出さない
+    /// 文で希望を書いたときだけ、元の動画からの作り直しへ進む。
     var onFollowUp: ((AutoEditFollowUp) -> Void)? = nil
     /// 「これで編集へ」を押したとき(nil ならこの画面を閉じるだけ)
     var onEdit: (() -> Void)? = nil
@@ -239,6 +239,10 @@ struct AutoEditReportView: View {
     @State private var scenes: [AutoEditCutScene] = []
     /// 元の動画の読み込みが終わったか(見つからない動画が残っているかは cutVideosToLoad)
     @State private var finishedLoading = false
+    @State private var quickTask: Task<Void, Never>?
+    @State private var quickChange: AutoEditTalk.QuickChange?
+    @State private var quickMessage: String?
+    @State private var quickOperationID = UUID()
     @State private var followUp = ""
     /// 最後に戻した場面の一言
     @State private var restoredNote: String?
@@ -253,7 +257,12 @@ struct AutoEditReportView: View {
                     if let report {
                         preview
                         summaryCard(report)
-                        if let onFollowUp, report.recipe != nil { followUpSection(onFollowUp) }
+                        if report.recipe != nil {
+                            quickEditSection
+                            if let onFollowUp {
+                                followUpSection(onFollowUp)
+                            }
+                        }
                         if !report.requests.isEmpty { requestsSection(report) }
                         if project.sponsorBrief != nil { sponsorRow }
                         cutsSection(report)
@@ -295,8 +304,13 @@ struct AutoEditReportView: View {
         }
         .preferredColorScheme(.dark)
         .onAppear { refresh() }
-        .onDisappear { player.pause() }
-        .task(id: !cutVideosToLoad.isEmpty) { await loadCutVideos() }
+            .onDisappear {
+            player.pause()
+            cancelQuickEdit()
+        }
+            .task(id: !cutVideosToLoad.isEmpty) {
+            await loadCutVideos()
+        }
         // 「元に戻す」のボタンは、最後にしたことが「戻す」のときだけ出す(案件チェックの変更を戻してしまわないように)
         .onChange(of: showsSponsor) { _, _ in restoredNote = nil }
         .onChange(of: project.clips) { refresh() }
@@ -327,8 +341,17 @@ struct AutoEditReportView: View {
         defer { if !Task.isCancelled { finishedLoading = true } }
         guard let report, !expected.isEmpty else { return }
         _ = await PhotoMediaResolver.prepareDetailed(references: Array(expected.keys), expectedDurations: expected)
-        guard !Task.isCancelled, let fresh = await ProjectStore.reloaded(report), project.autoEditReport == report else { return }
-        project.autoEditReport = fresh
+        guard !Task.isCancelled,
+        let fresh = await ProjectStore.reloaded(report),
+        !Task.isCancelled,
+        let current = project.autoEditReport,
+        current.id == report.id,
+        let merged = current.replacingLoadedOriginal(from: fresh) else {
+            return
+        }
+
+        // 待っている間に「戻す」で増えた keeps やその他の編集記録は維持する。
+        project.autoEditReport = merged
         refresh()
     }
 
@@ -354,23 +377,200 @@ struct AutoEditReportView: View {
             .frame(maxWidth: .infinity)
     }
 
-    /// できあがったあとの直し: 選ぶか、ひとこと書く
-    private func followUpSection(_ send: @escaping (AutoEditFollowUp) -> Void) -> some View {
-        let isBlocked = !cutVideosToLoad.isEmpty
-        let status = !isBlocked
-            ? String(localized: "作る前に、内容をもう一度確かめます。元の動画から作り直すので、できあがったあとに手で直した所は消えます(「戻す」で戻した場面は残します)。")
-            : (finishedLoading ? String(localized: "元の動画の一部が見つからないため、作り直せません。")
-                               : String(localized: "元の動画を読み込んでいます…"))
-        let text = followUp.trimmingCharacters(in: .whitespacesAndNewlines)
-        return VStack(alignment: .leading, spacing: 10) {
-            Text("直したい所はありますか?")
+    private var quickEditSection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("今の動画を調整する")
                 .font(.headline)
                 .foregroundStyle(.white)
-            EditorChipFlow {
-                ForEach(AutoEditTalk.QuickChange.allCases) { change in
-                    EditorChip(title: change.label, isSelected: false) { send(AutoEditFollowUp(text: change.label, change: change)) }
+
+            Text("0ポイント。手で直した内容を残します。")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+
+            quickEditButtons
+
+            if let change = quickChange {
+                quickEditProgress(change)
+            }
+
+            if let quickMessage {
+                Text(quickMessage)
+                    .font(.caption)
+                    .foregroundStyle(.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+            .padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(
+            BrandStyle.surface,
+            in: RoundedRectangle(
+                cornerRadius: BrandStyle.Radius.card,
+                style: .continuous
+            )
+        )
+    }
+
+    private var quickEditButtons: some View {
+        EditorChipFlow {
+            ForEach(AutoEditTalk.QuickChange.allCases) { change in
+                EditorChip(
+                    title: change.label,
+                    isSelected: quickChange == change
+                ) {
+                    startQuickEdit(change)
+                }
+                    .disabled(quickChange != nil)
+            }
+        }
+    }
+
+    private func quickEditProgress(
+        _ change: AutoEditTalk.QuickChange
+    ) -> some View {
+        HStack(spacing: 12) {
+            ProgressView()
+                .controlSize(.small)
+
+            Text("調整しています…")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+
+            Spacer()
+
+            Button("中止") {
+                cancelQuickEdit()
+            }
+                .font(.caption.weight(.semibold))
+        }
+            .accessibilityElement(children: .contain)
+    }
+
+    private func cancelQuickEdit() {
+        quickOperationID = UUID()
+        quickTask?.cancel()
+        quickTask = nil
+        quickChange = nil
+    }
+
+    private func startQuickEdit(_ change: AutoEditTalk.QuickChange) {
+        guard quickChange == nil,
+        let report = project.autoEditReport,
+        report.recipe != nil else {
+            return
+        }
+
+        if change == .longer || change == .slower {
+            if !cutVideosToLoad.isEmpty {
+                quickMessage = finishedLoading
+                    ? String(localized: "元の動画の一部が見つからないため、場面を戻せません。")
+                    : String(localized: "元の動画を読み込んでいます…")
+                return
+            }
+
+            if let original = report.original.first,
+            original.clips.contains(where: {
+                    ProjectStore.isMissingMedia($0)
+                }) {
+                quickMessage = String(localized: "元の動画の一部が見つからないため、場面を戻せません。")
+                return
+            }
+        }
+
+        player.pause()
+        quickMessage = nil
+        restoredNote = nil
+
+        let expected = project.snapshot()
+        let operationID = UUID()
+        quickOperationID = operationID
+        quickChange = change
+
+        quickTask = Task { @MainActor in
+            defer {
+                if quickOperationID == operationID {
+                    quickChange = nil
+                    quickTask = nil
                 }
             }
+
+            do {
+                let result = try await AutoEditQuickEditor.make(
+                    change: change,
+                    snapshot: expected
+                )
+
+                guard !Task.isCancelled,
+                quickOperationID == operationID else {
+                    return
+                }
+
+                guard var result else {
+                    quickMessage = AutoEditQuickEditor.unavailableMessage(
+                        for: change
+                    )
+                    return
+                }
+
+                // 元動画の読み込みだけが先に終わった場合は、その情報を維持する。
+                if let latest = project.autoEditReport,
+                let edited = result.snapshot.autoEditReport,
+                latest.id == edited.id,
+                let merged = edited.replacingLoadedOriginal(from: latest) {
+                    result.snapshot.autoEditReport = merged
+                }
+
+                guard AutoEditQuickEditor.commit(
+                    result,
+                    replacing: expected,
+                    project: project,
+                    history: history
+                ) else {
+                    quickMessage = String(localized: "調整中に作品が変更されたため、調整を中止しました。")
+                    return
+                }
+
+                refresh()
+                player.seek(to: result.seekTime)
+                EditorHaptics.success()
+
+                withAnimation {
+                    restoredNote = result.message
+                }
+            } catch is CancellationError {
+                return
+            } catch {
+                guard !Task.isCancelled,
+                quickOperationID == operationID else {
+                    return
+                }
+
+                quickMessage = String(localized: "動画を調整できませんでした。今の作品は変更していません。")
+            }
+        }
+    }
+
+    /// 文で新しい希望を頼んだ場合だけ、作り直しへ進む。
+    private func followUpSection(_ send: @escaping (AutoEditFollowUp) -> Void) -> some View {
+        let isBlocked = !cutVideosToLoad.isEmpty || quickChange != nil
+        let status: String
+
+        if quickChange != nil {
+            status = String(localized: "調整が終わるまでお待ちください。")
+        } else if !cutVideosToLoad.isEmpty {
+            status = finishedLoading
+                ? String(localized: "元の動画の一部が見つからないため、作り直せません。")
+                : String(localized: "元の動画を読み込んでいます…")
+        } else {
+            status = String(localized: "元の動画から作り直します。手動の編集は消えます。料金は作る前に確認でき、作り直したあとも1回の「元に戻す」で前の版に戻せます。")
+        }
+
+        let text = followUp.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        return VStack(alignment: .leading, spacing: 10) {
+            Text("新しい希望を書いて作り直す")
+                .font(.headline)
+                .foregroundStyle(.white)
             HStack(spacing: 8) {
                 TextField("ほかの直しを書く", text: $followUp)
                     .submitLabel(.send)
@@ -532,7 +732,9 @@ struct AutoEditReportView: View {
                     .font(.caption2.monospacedDigit())
                     .foregroundStyle(.secondary)
                 if isUnavailable {
-                    Text("元の動画を読み込んでいます。見つからないときは戻せません")
+                    Text(finishedLoading
+                            ? String(localized: "元の動画が見つかりません。")
+                            : String(localized: "元の動画を読み込んでいます…"))
                         .font(.caption2)
                         .foregroundStyle(.orange)
                 }
@@ -543,23 +745,43 @@ struct AutoEditReportView: View {
             }
             .font(.subheadline.weight(.semibold))
             .buttonStyle(.bordered)
-            .disabled(isUnavailable)
+                .disabled(isUnavailable || quickChange != nil)
         }
         .padding(10)
         .background(BrandStyle.surface, in: RoundedRectangle(cornerRadius: BrandStyle.Radius.card, style: .continuous))
     }
 
     private func restore(_ item: AutoEditCutScene, report: AutoEditReport) {
-        player.pause()
-        history.record(project)
-        guard let time = project.restoreCutScene(item.scene, from: report) else {
-            history.discardLastIfUnchanged(project)
+        guard quickChange == nil,
+        var current = project.autoEditReport,
+        current.id == report.id,
+        current.cutScenes(current: project.clips).contains(where: {
+                $0.scene == item.scene
+            }) else {
             return
         }
+
+        player.pause()
+        quickMessage = nil
+
+        let before = project.snapshot()
+        let draft = EditorProject()
+        draft.restore(before)
+
+        guard let time = draft.restoreCutScene(item.scene, from: current) else {
+            quickMessage = String(localized: "この場面を戻せませんでした。今の作品は変更していません。")
+            return
+        }
+
+        current.rememberRestoredScene(item.scene)
+        draft.autoEditReport = current
+
+        guard project.snapshot() == before else { return }
+
+        history.record(project)
+        project.restore(draft.snapshot())
+        refresh()
         EditorHaptics.success()
-        // 作り直しでも残す(「元に戻す」なら、この印も一緒に戻る)
-        project.autoEditReport?.recipe?.keeps.append(
-            AutoEditShotHint(clipID: item.scene.clipID, start: item.scene.start, end: item.scene.end))
         player.seek(to: time)
         var note = String(localized: "\(SponsorCheck.clock(time)) の所に戻しました")
         if item.isManual {
@@ -578,9 +800,15 @@ struct AutoEditReportView: View {
                 .fixedSize(horizontal: false, vertical: true)
             Spacer()
             Button("元に戻す") {
+                guard quickChange == nil else { return }
+                player.pause()
                 history.undo(project)
+                refresh()
+                player.seek(to: 0)
+                quickMessage = nil
                 withAnimation { restoredNote = nil }
             }
+                .disabled(quickChange != nil || !history.canUndo)
             .font(.subheadline.weight(.semibold))
         }
         .padding(.horizontal, 16)

@@ -41,10 +41,25 @@ enum AutoEditOrder {
         var settings = current
         var touched = Touched()
         applyKeywords(order, to: &settings, touched: &touched)
+        let durationFromWords = settings.targetDuration
+        let hadDuration = touched.duration
+        let hasOnlySceneTime = hasSceneTime(order)
+            && parseDuration(order.precomposedStringWithCompatibilityMapping) == nil
+            && !requestsAllFootage(order)
+
         if SubtitlePolisher.isOnDeviceAvailable, !Task.isCancelled {
             if let raw = try? await ScriptWriter.generate(engine: .onDevice, instructions: instructions,
                                                          prompt: order, apiKey: "", temperature: 0.1) {
                 applyAIResponse(raw, to: &settings, touched: &touched)
+
+                // 区間の指定を、端末内AIが動画全体の長さに変えないようにする。
+                if hasOnlySceneTime {
+                    settings.targetDuration = current.targetDuration
+                    touched.duration = false
+                } else if hadDuration {
+                    settings.targetDuration = durationFromWords
+                    touched.duration = true
+                }
             }
         }
         let readLength = touched.duration
@@ -160,7 +175,7 @@ enum AutoEditOrder {
         }
 
         // 長さ: 「1分30秒」「3分半」「90秒」「2 min」。「全部」「フル」は全部使う
-        if contains(text, ["全部使", "全部つか", "フル尺", "ノーカット", "full length"]) {
+        if requestsAllFootage(text) {
             s.targetDuration = 0
             t.duration = true
         } else if let seconds = parseDuration(text) {
@@ -270,21 +285,120 @@ enum AutoEditOrder {
         }
     }
 
-    /// 文章の中の長さ(秒)。「2秒以上の無言」のような条件の秒は長さとみなさない
+    static func requestsAllFootage(_ raw: String) -> Bool {
+        let text = raw.precomposedStringWithCompatibilityMapping.lowercased()
+
+        let negative = [
+            #"全部\s*(使|つか)(わない|わず|いません|う必要はない|うのはやめ)"#,
+            #"フル尺(にしない|は不要|ではなく)"#,
+            #"ノーカット(にしない|ではなく|じゃなく)"#,
+            #"\b(don't|do not|never)\s+use\s+(everything|all)"#,
+            #"\b(not|no)\s+full length\b"#
+        ]
+
+        if negative.contains(where: {
+                text.range(of: $0, options: .regularExpression) != nil
+            }) {
+            return false
+        }
+
+        let positive = [
+            #"全部\s*(使|つか)(って|う|いたい|い切|え)"#,
+            #"フル尺"#,
+            #"ノーカット"#,
+            #"\bfull length\b"#,
+            #"\buse everything\b"#,
+            #"\busar todo\b"#,
+            #"\busar tudo\b"#
+        ]
+
+        return positive.contains {
+            text.range(of: $0, options: .regularExpression) != nil
+        }
+    }
+
+    static func explicitlyRemovesMusic(_ raw: String) -> Bool {
+        let text = raw.precomposedStringWithCompatibilityMapping
+            .lowercased()
+            .replacingOccurrences(of: " ", with: "")
+            .replacingOccurrences(of: " ", with: "")
+
+        let terms = [
+            "bgmなし", "bgm無し", "bgmはいらない", "bgmいらない",
+            "bgm不要", "bgmは不要", "bgmを外して", "bgmを消して",
+            "音楽なし", "音楽無し", "音楽はいらない", "音楽いらない",
+            "音楽を外して", "音楽を消して", "曲なし", "曲はいらない",
+            "曲を外して", "曲を消して", "nomusic", "withoutmusic",
+            "nobgm", "removemusic", "removebgm",
+            "sinmúsica", "semmúsica"
+        ]
+        return terms.contains { text.contains($0) }
+    }
+
+    static func hasSceneTime(_ raw: String) -> Bool {
+        let text = raw.precomposedStringWithCompatibilityMapping.lowercased()
+        let pattern = #"(から|開始|冒頭|最初|最後|ラスト|秒目|分目|秒の所|分の所|秒のところ|分のところ|までを|までの場面|までカット|まで削|以内の無言|以上の無言|first\s+\d|last\s+\d)"#
+        return text.range(of: pattern, options: .regularExpression) != nil
+    }
+
+    /// 文章の中の長さ(秒)。区間や無言の条件に使われた数値を除く。
     static func parseDuration(_ text: String) -> Double? {
         // 「1-minute」「30-second」のようにハイフンでつないだ書き方と、スペイン語・ポルトガル語の segundo(s) も読む
         // (minuto(s) は min に当たる)
         let pattern = #"(\d+(?:\.\d+)?)\s*[-‐–]?\s*(分半|分|min|minutes?|m(?![a-z])|秒|segundos?|seg(?![a-z])|sec|seconds?|s(?![a-z]))(?:\s*(\d+)\s*(秒|sec|s(?![a-z])))?"#
         guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) else { return nil }
         let ns = text as NSString
-        let conditions = ["以上", "以内", "未満", "以下", "前後", "ごと", "おき", "くらいの間", "の間", "or more", "or less"]
+        let conditions = [
+            "以上", "未満", "前後", "ごと", "おき", "くらいの間", "の間",
+            "以内の無言", "以下の無言", "以内の沈黙", "以下の沈黙",
+            "以内の間", "以下の間", "or more", "or less"
+        ]
         // 「最初の 5 秒」「10 秒目」のように、動画の一部を言っている秒は長さとして読まない
         let partHeads = ["最初の", "冒頭の", "冒頭", "はじめの", "初めの", "最後の", "ラスト", "終わりの",
                          "first", "last", "opening", "primeros", "últimos", "primeiros"]
         let matches = regex.matches(in: text, range: NSRange(location: 0, length: ns.length)).filter { match in
             let before = ns.substring(to: match.range.location).trimmingCharacters(in: .whitespaces).lowercased()
             let after = ns.substring(from: match.range.location + match.range.length).trimmingCharacters(in: .whitespaces)
-            return !partHeads.contains(where: { before.hasSuffix($0) }) && !after.hasPrefix("目")
+            if partHeads.contains(where: { before.hasSuffix($0) }) {
+                return false
+            }
+
+            if after.hasPrefix("目") { return false }
+
+            let positionSuffixes = [
+                "から", "の所", "のところ", "の位置", "地点",
+                "までを", "までの場面", "までカット", "まで削",
+                "まで切", "まで消", "以降", "以前"
+            ]
+
+            if positionSuffixes.contains(where: { after.hasPrefix($0) }) {
+                return false
+            }
+
+            if before.hasSuffix("開始から")
+                || before.hasSuffix("冒頭から")
+                || before.hasSuffix("最初から")
+                || before.hasSuffix("終わりから") {
+                return false
+            }
+
+            let clause = before.components(
+                separatedBy: CharacterSet(charactersIn: "、。,.!\n")
+            ).last ?? before
+
+            let rangeStart = #"\d+\s*(秒|分|分半)(\s*\d+\s*秒)?\s*(から|〜|～|-)\s*$"#
+
+            if clause.range(of: rangeStart, options: .regularExpression) != nil {
+                return false
+            }
+
+            if after.hasPrefix("〜")
+                || after.hasPrefix("～")
+                || after.hasPrefix("-") {
+                return false
+            }
+
+            return true
         }
         guard let m = matches.first(where: { match in
             let after = ns.substring(from: match.range.location + match.range.length)

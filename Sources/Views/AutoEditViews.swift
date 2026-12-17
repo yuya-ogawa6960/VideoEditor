@@ -29,8 +29,7 @@ private let autoEditAudioTypes: [UTType] = [.audio, .mp3, .mpeg4Audio, .wav, .ai
 /// できあがりの画面で頼まれた直し
 struct AutoEditFollowUp: Equatable {
     var text: String
-    /// ボタンで選んだ直し(nil なら text を読み取る)
-    var change: AutoEditTalk.QuickChange? = nil
+    /// 文で依頼した場合だけ、この型を使う。
 }
 
 /// 作品全体のときは会話(AutoEditTalkView)で決めて作る。クリップ 1 つのときは設定の画面
@@ -1336,7 +1335,7 @@ struct AutoEditSheetView: View {
         showsReport = true
     }
 
-    /// 「もう少し短く」など、できあがったあとの直し。前に作る前の作品から、前と同じ設定に直しを足して作り直す
+    /// 文で頼まれた新しい希望を、保存されている依頼と合わせて作り直す。
     private func beginFollowUp(_ wish: AutoEditFollowUp) {
         guard let report = project.autoEditReport, let recipe = report.recipe, var base = report.original.first else { return }
         talkTask?.cancel()
@@ -1351,20 +1350,27 @@ struct AutoEditSheetView: View {
         cutEngine = report.usedAI ? "astra" : "standard"
         // 案件の約束と曲は、いまのものを使う(変えた曲・外した曲を元に戻さない)
         base.sponsorBrief = project.sponsorBrief
-        base.audio.bgmURL = project.audio.bgmURL
-        base.audio.bgmName = project.audio.bgmName
-        base.audio.bgmSourceStart = project.audio.bgmSourceStart
-        base.audio.bgmVolume = project.audio.bgmVolume
+        // 現在の曲、音量、開始位置、フェード、ミュートに関わる音量設定を使用する。
+        base.audio = project.audio
+        base.markers.removeAll { $0.fromBGM }
+        base.markers.append(contentsOf: project.markers.filter { $0.fromBGM })
+
+        // 前の「BGMなし」を、現在存在する曲に適用しない。
+        settings.wantsMusic = project.audio.bgmURL != nil
+
         if project.audio.bgmURL == nil {
             settings.wantsMusic = false
             settings.useBGMBeats = false
         }
         redoBase = base
         // 言われたこと以外は変えない(長さも、いまの長さから始める)
-        let current = project.totalDuration
+        let current = CompositionBuilder.totalDuration(for: project.snapshot())
         let footage = CompositionBuilder.totalDuration(for: base)
-        let newLength = wish.change.map { $0.length(current: current, footage: footage) }
-            ?? AutoEditTalk.followUpLength(wish.text, current: current, footage: footage)
+        let newLength = AutoEditTalk.followUpLength(
+            wish.text,
+            current: current,
+            footage: footage
+        )
         if let newLength {
             settings.targetDuration = newLength
         } else if settings.automaticLength {
@@ -1377,21 +1383,20 @@ struct AutoEditSheetView: View {
         next.isFollowUp = true
         next.isStarted = true
         next.previousOrder = recipe.order
-        if let change = wish.change {
-            if let pace = change.pace { settings.pace = pace }
-            talk = next
-            return
-        }
         next.isReading = true
         talk = next
         talkTask = Task { @MainActor in
             await interpret(wish.text, notesLength: newLength == nil)
             guard !Task.isCancelled else { return }
             isUnread = newLength == nil && orderSummary.isEmpty
-            // 「BGM なしで」と言われたら、前の曲も外す
-            if settings.wantsMusic == false {
+            if AutoEditOrder.explicitlyRemovesMusic(wish.text) {
+                settings.wantsMusic = false
+                settings.useBGMBeats = false
                 redoBase?.audio.bgmURL = nil
                 redoBase?.audio.bgmName = nil
+                redoBase?.markers.removeAll { $0.fromBGM }
+            } else if project.audio.bgmURL != nil {
+                settings.wantsMusic = true
             }
             talk.isReading = false
         }
@@ -1598,6 +1603,7 @@ struct AutoEditSheetView: View {
 
     /// aiCut: AI カット(GPT-6.3 Astra)で残す所を決める
     private func startBuild(aiCut: Bool = false) {
+        let beforeBuilding = project.snapshot()
         let original = source
         let chosenSettings = settings
         let recipeKeeps = keeps + talk.keeps
@@ -1745,15 +1751,38 @@ struct AutoEditSheetView: View {
                     }
                 }
             }
-            history.record(project)
-            project.restore(result)
-            if !plan.isEmpty {
-                TalkCleanup.apply(plan, to: project)
+            // 作品のコピーにすべての変更を適用する。
+            // 失敗、中止、解析中の別編集では現在の作品を置き換えない。
+            guard !Task.isCancelled,
+            project.snapshot() == beforeBuilding,
+            !result.clips.isEmpty else {
+                if !Task.isCancelled {
+                    errorText = String(localized: "作成中に作品が変更されたため、元の作品を残しました。")
+                }
+                return
             }
-            player.seek(to: 0)
+
+            let completed = EditorProject()
+            completed.restore(result)
+
+            if !plan.isEmpty {
+                TalkCleanup.apply(plan, to: completed)
+            }
+
+            let completedSnapshot = completed.snapshot()
+            let completedDuration = CompositionBuilder.totalDuration(
+                for: completedSnapshot
+            )
+
+            guard !completedSnapshot.clips.isEmpty,
+            completedDuration.isFinite,
+            completedDuration > 0.05 else {
+                errorText = String(localized: "残せる場面がなかったため、元の作品を残しました。")
+                return
+            }
             // 素材が頼んだ長さに足りないときは、そう伝える(黙って短い動画になると、長さを無視したように見える)
             var notes: [String] = aiNotes
-            let finalLength = project.totalDuration
+            let finalLength = completedDuration
             if !aiCut, !keptScenes.isEmpty, requested.targetDuration > 0, !requested.automaticLength,
                finalLength > requested.targetDuration * 1.15 {
                 notes.append(String(localized: "必ず残す場面を優先したため、選んだ長さより長くなりました"))
@@ -1769,10 +1798,32 @@ struct AutoEditSheetView: View {
             var edit = AutoEditReport(original: original,
                                       reasons: reasons + AutoEditReport.reasons(for: plan, built: result, originals: original.clips),
                                       requests: requests, notes: notes, usedAI: aiCut,
-                                      recipe: AutoEditReport.Recipe(settings: made, order: wishes.order, keeps: recipeKeeps))
-            edit.fillReasons(current: project.clips)
-            project.autoEditReport = edit
-            dismiss()
+                                      recipe: AutoEditReport.Recipe(
+                                          settings: made,
+                                          order: wishes.order,
+                                          keeps: AutoEditScenes.merged(recipeKeeps),
+                                          initialOrder: beforeBuilding.autoEditReport?.recipe?.initialOrder
+                                              .flatMap { talk.isFollowUp ? $0 : nil }
+                                              ?? talk.request
+                                      ))
+                                  edit.fillReasons(current: completedSnapshot.clips)
+
+                                  var finalSnapshot = completedSnapshot
+                                  finalSnapshot.autoEditReport = edit
+
+                                  guard !Task.isCancelled,
+                                  project.snapshot() == beforeBuilding else {
+                                      if !Task.isCancelled {
+                                          errorText = String(localized: "作成中に作品が変更されたため、元の作品を残しました。")
+                                      }
+                                      return
+                                  }
+
+                                  // 一度だけ記録する。作り直し前の手動編集と編集記録をまとめて戻せる。
+                                  history.record(project)
+                                  project.restore(finalSnapshot)
+                                  player.seek(to: 0)
+                                  dismiss()
             onApplied(notes.isEmpty ? nil : notes.joined(separator: "\n"))
         } onError: { error in
             errorText = String(localized: "もう一度「これで作る」を押してください。続くときは、長さを変えるかクリップを減らしてお試しください。\n\n詳細: ") + error.localizedDescription
