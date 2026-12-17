@@ -265,8 +265,9 @@ enum MediaTools {
         guard url.pathExtension.lowercased() == "cube" else {
             throw MediaToolsError.invalidLUT(String(localized: "拡張子が .cube ではありません"))
         }
+        let cube: (size: Int, data: Data)
         do {
-            _ = try FilterLUT.loadCube(url: url)
+            cube = try FilterLUT.loadCube(url: url)
         } catch {
             throw MediaToolsError.invalidLUT(error.localizedDescription)
         }
@@ -275,12 +276,13 @@ enum MediaTools {
         var destination = directory.appendingPathComponent(url.lastPathComponent)
         if fm.fileExists(atPath: destination.path) {
             if fileSize(destination) == fileSize(url), fm.contentsEqual(atPath: destination.path, andPath: url.path) {
+                FilterLUT.install(cube, name: destination.lastPathComponent)
                 return destination.lastPathComponent
             }
             destination = uniqueURL(in: directory, fileName: url.lastPathComponent)
         }
         try fm.copyItem(at: url, to: destination)
-        FilterLUT.invalidateFileCache()
+        FilterLUT.install(cube, name: destination.lastPathComponent)
         return destination.lastPathComponent
     }
 

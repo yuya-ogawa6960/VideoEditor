@@ -60,7 +60,7 @@ enum GIFExporter {
                        progress: ((Double) -> Void)?) async throws -> URL {
         let built: BuiltComposition
         do {
-            built = try await CompositionBuilder.build(snapshot, purpose: .preview)
+            built = try await CompositionBuilder.build(snapshot, purpose: .preview, requireLUT: true)
         } catch let builderError as CompositionBuilderError {
             // どのクリップも読めなかった: 読めない素材として名前を伝える(動画の書き出しと同じ)
             if case .unreadableMedia(let items) = builderError,

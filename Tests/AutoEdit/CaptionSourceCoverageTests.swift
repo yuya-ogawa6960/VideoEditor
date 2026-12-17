@@ -9,6 +9,47 @@ final class CaptionSourceCoverageTests: XCTestCase {
         SubtitleCue(start: start, end: end, text: text)
     }
 
+    func testFrameTolerance() {
+        var c = CaptionSourceCoverage(frameRate: 30)
+        _ = c.take(url: url, source: 1..<4, timelineStart: 0.984)
+        XCTAssertTrue(c.take(url: url, source: 1..<4, timelineStart: 0.982).isEmpty)
+        XCTAssertTrue(c.take(url: url, source: 1..<4, timelineStart: 0.984 + 1.0/30).isEmpty)
+        XCTAssertEqual(c.take(url: url, source: 1..<4, timelineStart: 1.025), [1..<4])
+        var d = CaptionSourceCoverage(frameRate: 60)
+        _ = d.take(url: url, source: 0..<4, timelineStart: 0)
+        XCTAssertEqual(d.take(url: url, source: 0..<4, timelineStart: 0.02), [0..<4])
+    }
+
+    func testNearOffsetsDoNotSpread() {
+        var c = CaptionSourceCoverage()
+        _ = c.take(url: url, source: 0..<5, timelineStart: 0)
+        XCTAssertEqual(c.take(url: url, source: 0..<8, timelineStart: 0.03), [5..<8])
+        XCTAssertEqual(c.take(url: url, source: 0..<8, timelineStart: 0.06), [0..<5])
+    }
+
+    func testSpecialV1() {
+        var clip = Clip(url: url, duration: 9, naturalSize: .zero,
+            preferredTransform: .identity, hasAudio: true,
+            thumbnail: nil, name: "V1")
+        func skips(_ value: Clip, _ t: Double = 3) -> Bool {
+            var c = CaptionSourceCoverage()
+            c.noteV1(value, start: 2, end: 5)
+            return c.skipsNarration(url: url, middle: t)
+        }
+        XCTAssertFalse(skips(clip))
+        clip.speed = 2
+        XCTAssertTrue(skips(clip, 2))
+        XCTAssertFalse(skips(clip, 5))
+        clip.speed = 1
+        clip.speedCurve.enabled = true
+        XCTAssertTrue(skips(clip))
+        clip.speedCurve.enabled = false
+        clip.isReversed = true
+        XCTAssertTrue(skips(clip))
+        clip.isMuted = true
+        XCTAssertFalse(skips(clip))
+    }
+
     func testSameAudioAtSamePositionIsProcessedOnce() {
         var coverage = CaptionSourceCoverage()
         XCTAssertEqual(

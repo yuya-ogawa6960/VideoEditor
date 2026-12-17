@@ -9,6 +9,22 @@ struct CaptionSourceCoverage {
     }
 
     private var covered: [Key: [Range<Double>]] = [:]
+    private let tolerance: Double
+    private var special: [URL: [Range<Double>]] = [:]
+
+    init(frameRate: Int = 30) {
+        tolerance = 1 / Double(frameRate > 0 ? frameRate : 30)
+    }
+
+    mutating func noteV1(_ clip: Clip, start: Double, end: Double) {
+        guard clip.hasAudio, !clip.isMuted, start < end,
+        clip.speed != 1 || clip.speedCurve.enabled || clip.isReversed else { return }
+        special[clip.url, default: []].append(start..<end)
+    }
+
+    func skipsNarration(url: URL, middle: Double) -> Bool {
+        special[url]?.contains { $0.contains(middle) } ?? false
+    }
 
     /// 元素材上の、まだ文字起こしの対象にしていない範囲を返す。
     mutating func take(url: URL, source: Range<Double>,
@@ -19,7 +35,14 @@ struct CaptionSourceCoverage {
         !source.isEmpty else { return [] }
 
         let key = Key(url: url, offset: source.lowerBound - timelineStart)
-        let previous = covered[key] ?? []
+        // 判定は丸めずに行う。記録は実際の差ごとに保つ。
+        var previous: [Range<Double>] = []
+        for (other, spans) in covered where other.url == url {
+            if abs(other.offset - key.offset) <= tolerance + 1e-9 {
+                previous.append(contentsOf: spans)
+            }
+        }
+        previous.sort { $0.lowerBound < $1.lowerBound }
         var cursor = source.lowerBound
         var fresh: [Range<Double>] = []
 
@@ -40,7 +63,7 @@ struct CaptionSourceCoverage {
         guard !fresh.isEmpty else { return [] }
 
         var merged: [Range<Double>] = []
-        for range in (previous + fresh).sorted(by: {
+        for range in ((covered[key] ?? []) + fresh).sorted(by: {
                 $0.lowerBound < $1.lowerBound
             }) {
             if let last = merged.last, range.lowerBound <= last.upperBound {

@@ -311,6 +311,7 @@ enum ProjectStore {
         queue.async { writeBackup(data, projectID: projectID) }
         let restored = file.makeSnapshotHoldingUnresolved()
         setHeldUnresolvedItems(restored.unresolved, projectID: projectID)
+        FilterLUT.warm(FilterLUT.names(restored.snapshot))
         return .loaded(restored.snapshot, missingMediaItems: restored.unresolved?.missingMedia ?? [])
     }
 

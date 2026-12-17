@@ -361,8 +361,18 @@ enum FilterLUT {
     private static var fileCache: [String: (size: Int, data: NSData)] = [:]
     private static var fileMisses: [String: Date] = [:]
 
-    /// lutDirectory 内の .cube を読み込んで返す(キャッシュ付き)。無い / 壊れている場合は nil
+    private static let fileQueue = DispatchQueue(label: "VideoMania.LUT", qos: .userInitiated)
+
     static func fileCube(named name: String) -> (size: Int, data: NSData)? {
+        let key = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        lock.lock()
+        defer { lock.unlock() }
+        return fileCache[key]
+    }
+
+    private static func read(_ name: String) -> (size: Int, data: NSData)? {
+        guard (name as NSString).lastPathComponent == name,
+        name.lowercased().hasSuffix(".cube") else { return nil }
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
         lock.lock()
@@ -391,11 +401,57 @@ enum FilterLUT {
         return entry
     }
 
-    /// LUT を読み込み直したいとき(ファイルの差し替え後など)に呼ぶ
-    static func invalidateFileCache() {
+    static func names(_ s: ProjectSnapshot) -> Set<String> {
+        var result = Set<String>()
+        func add(_ f: FilterSettings) {
+            if f.lutIntensity > 0, let name = f.lutFileName { result.insert(name) }
+        }
+        for clip in s.clips { add(clip.filter) }
+        for item in s.overlays { add(item.filter) }
+        return result
+    }
+
+    static func warm(_ names: Set<String>, refresh: Bool = false) {
+        guard !names.isEmpty else { return }
+        fileQueue.async {
+            for name in names { _ = read(name) }
+            if refresh {
+                NotificationCenter.default.post(name: .compositionMaterialsDidChange, object: nil)
+            }
+        }
+    }
+
+    static func prepare(_ names: Set<String>, required: Bool) async throws {
+        guard !names.isEmpty else { return }
+        let ok: Bool = await withCheckedContinuation { continuation in
+            fileQueue.async {
+                var success = true
+                for name in names where read(name) == nil { success = false }
+                continuation.resume(returning: success)
+            }
+        }
+        if required && !ok { throw CubeError.unreadable }
+    }
+
+    static func importFile(_ url: URL) async throws -> String {
+        try await withCheckedThrowingContinuation { continuation in
+            fileQueue.async {
+                do {
+                    let name = try MediaTools.importLUT(from: url)
+                    continuation.resume(returning: name)
+                } catch {
+                    continuation.resume(throwing: error)
+                }
+            }
+        }
+    }
+
+    static func install(_ cube: (size: Int, data: Data), name: String) {
+        let key = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let data = cube.data as NSData
         lock.lock()
-        fileCache.removeAll()
-        fileMisses.removeAll()
+        fileCache[key] = (cube.size, data)
+        fileMisses[key] = nil
         lock.unlock()
     }
 

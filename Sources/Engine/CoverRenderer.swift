@@ -124,7 +124,7 @@ enum CoverRenderer {
             let needsLarger = previewSize.width + 1 < size.width || previewSize.height + 1 < size.height
             purpose = needsLarger ? .export : .preview
         }
-        let built = try await CompositionBuilder.build(buildSnapshot, purpose: purpose)
+        let built = try await CompositionBuilder.build(buildSnapshot, purpose: purpose, requireLUT: true)
         try Task.checkCancellation()
 
         let total = built.duration.seconds

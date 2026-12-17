@@ -243,8 +243,14 @@ enum CompositionBuilder {
 
     /// duckingCaptions: BGM を下げる区間に使う字幕(書き出しで字幕を焼き込まないときに渡す。nil なら snapshot の字幕)
     static func build(_ snapshot: ProjectSnapshot, purpose: RenderPurpose,
-                      duckingCaptions: [SubtitleCue]? = nil) async throws -> BuiltComposition {
+        duckingCaptions: [SubtitleCue]? = nil,
+        requireLUT: Bool = false) async throws -> BuiltComposition {
         guard !snapshot.clips.isEmpty else { throw CompositionBuilderError.noClips }
+        if !waitsForAudioMaterials || purpose == .export || requireLUT {
+            try await FilterLUT.prepare(FilterLUT.names(snapshot),
+                required: purpose == .export || requireLUT)
+            try Task.checkCancellation()
+        }
 
         let size = renderSize(for: snapshot, purpose: purpose)
         let composition = AVMutableComposition()

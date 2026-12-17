@@ -1350,6 +1350,7 @@ struct EditorLUTPanel: View {
     @Binding var clip: Clip
 
     @State private var names: [String] = []
+    @State private var importToken: UUID?
     @State private var showImporter = false
     @State private var errorText: String?
 
@@ -1373,8 +1374,11 @@ struct EditorLUTPanel: View {
                         }
                         ForEach(names, id: \.self) { name in
                             EditorChip(title: displayName(name), isSelected: clip.filter.lutFileName == name) {
+                                importToken = nil
                                 clip.filter.lutFileName = name
                                 if clip.filter.lutIntensity <= 0 { clip.filter.lutIntensity = 1 }
+                                errorText = nil
+                                FilterLUT.warm([name], refresh: true)
                             }
                         }
                     }
@@ -1409,6 +1413,8 @@ struct EditorLUTPanel: View {
             }
         }
         .padding(.top, 6)
+        .disabled(importToken != nil)
+        .onDisappear { importToken = nil }
         .onAppear {
             names = MediaTools.storedLUTNames()
         }
@@ -1418,16 +1424,22 @@ struct EditorLUTPanel: View {
             switch result {
             case .success(let urls):
                 guard let url = urls.first else { return }
-                let accessing = url.startAccessingSecurityScopedResource()
-                defer { if accessing { url.stopAccessingSecurityScopedResource() } }
-                do {
-                    let name = try MediaTools.importLUT(from: url)
-                    names = MediaTools.storedLUTNames()
-                    clip.filter.lutFileName = name
-                    if clip.filter.lutIntensity <= 0 { clip.filter.lutIntensity = 1 }
-                    errorText = nil
-                } catch {
-                    errorText = String(localized: "LUT を読み込めませんでした: \(error.localizedDescription)")
+                let token = UUID()
+                importToken = token
+                let id = clip.id
+                Task { @MainActor in
+                    defer { if importToken == token { importToken = nil } }
+                    do {
+                        let name = try await FilterLUT.importFile(url)
+                        guard importToken == token, clip.id == id else { return }
+                        names = MediaTools.storedLUTNames()
+                        clip.filter.lutFileName = name
+                        if clip.filter.lutIntensity <= 0 { clip.filter.lutIntensity = 1 }
+                        errorText = nil
+                    } catch {
+                        guard importToken == token else { return }
+                        errorText = String(localized: "LUT を読み込めませんでした: \(error.localizedDescription)")
+                    }
                 }
             case .failure(let error):
                 errorText = String(localized: "LUT を読み込めませんでした: \(error.localizedDescription)")

@@ -1270,7 +1270,7 @@ final class TranscriptionService {
         includingNarration: Bool = false
     ) -> [ClipJob] {
         var jobs: [ClipJob] = []
-        var coverage = CaptionSourceCoverage()
+        var coverage = CaptionSourceCoverage(frameRate: snapshot.canvas.frameRate)
         // 各クリップの開始位置は、再生・書き出しと同じ配置(トランジションの重なりを引いたもの)を使う。
         // 以前は長さを足すだけだったので、トランジションのたびに字幕が重なりの分だけ遅れ、
         // カットしてクリップが多いほど後半の字幕がどんどん遅れていた(1.12.47 まで)
@@ -1310,6 +1310,7 @@ final class TranscriptionService {
         var clipLanguages: [(start: Double, end: Double, language: CaptionLanguage?)] = []
         for (index, clip) in snapshot.clips.enumerated() where index < layout.count {
             let placement = layout[index]
+            coverage.noteV1(clip, start: placement.start, end: placement.end)
             if let clipIDs, clipIDs.contains(clip.id) {
                 selectedRanges.append((start: placement.start, end: placement.end))
             }
@@ -1323,6 +1324,7 @@ final class TranscriptionService {
             guard item.soundRecipeID == nil, !SoundEffectLibrary.isGenerated(item.url),
                   !isDubbing, !item.isMusic, item.duration >= 0.3 else { continue }
             let middle = (item.start + item.end) / 2
+            if coverage.skipsNarration(url: item.url, middle: middle) { continue }
             var ranges: [(start: Double, end: Double)] = []
             if clipIDs == nil {
                 ranges = [(start: item.start, end: item.end)]
