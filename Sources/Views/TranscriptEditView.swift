@@ -305,25 +305,51 @@ struct TranscriptEditView: View {
     // MARK: 削除する・元に戻す
 
     private func deleteSelection() {
-        let items = lines.flatMap { $0.items }.filter { selected.contains($0.id) && !$0.isDeleted }
-        guard !items.isEmpty else { return }
-        let ranges = TranscriptEditor.ranges(for: selected, in: lines)
+        let chosen = lines.flatMap { $0.items }.filter { selected.contains($0.id) && !$0.isDeleted }
+        guard !chosen.isEmpty else { return }
+        // トランジションの重なり・逆再生の所は映像を切れないので、そこの言葉は消さずに残す
+        // (前は字幕の言葉だけ消えて、声は残っていた)
+        let cuttable = project.cuttableOutputRanges(TranscriptEditor.ranges(for: selected, in: lines))
+        let items = chosen.filter { item in
+            let length = item.end - item.start
+            guard length > 0.001 else { return true }
+            let covered = cuttable.reduce(0.0) { $0 + max(0, min($1.end, item.end) - max($1.start, item.start)) }
+            return covered >= length * 0.6
+        }
+        let blocked = chosen.count - items.count
+        guard !items.isEmpty else {
+            showNotice(String(localized: "選んだ言葉は、クリップのつなぎ目の効果か逆再生に重なっているので削除できません。効果を外してからお試しください。"))
+            return
+        }
+        let removing = Set(items.map { $0.id })
+        let ranges = TranscriptEditor.ranges(for: removing, in: lines)
         guard !ranges.isEmpty else { return }
+        let hadTranslations = project.subtitles.filter { $0.translatedText != nil }.count
         player.pause()
         undoStack.append(UndoEntry(snapshot: project.snapshot(), lines: lines,
                                    count: deletedCount, seconds: deletedSeconds))
         // 先に字幕の文・単語を消してから、時間を詰める(removeOutputRanges が時刻をずらす)
+        let before = project.subtitles.count
         project.subtitles = TranscriptEditor.applyDeletion(to: project.subtitles, deleting: items)
+        let lostTranslation = before - project.subtitles.count
+            < hadTranslations - project.subtitles.filter { $0.translatedText != nil }.count
         let removed = project.removeOutputRanges(ranges)
         // 単語の番号と時刻を今の字幕に付け直す(続けて同じ行の単語を消しても、字幕から別の単語が消えないように)
-        lines = TranscriptEditor.resynced(TranscriptEditor.linesAfterDeletion(lines, deleted: selected, ranges: ranges),
+        lines = TranscriptEditor.resynced(TranscriptEditor.linesAfterDeletion(lines, deleted: removing, ranges: ranges),
                                           with: project.subtitles)
         deletedCount += ranges.count
         deletedSeconds += removed
         selected = []
         anchor = nil
         EditorHaptics.success()
-        showNotice(String(localized: "\(ranges.count) か所・\(String(format: "%.1f", removed)) 秒を削除しました"))
+        var notes = [String(localized: "\(ranges.count) か所・\(String(format: "%.1f", removed)) 秒を削除しました")]
+        if blocked > 0 {
+            notes.append(String(localized: "\(blocked) 個の言葉は、つなぎ目の効果か逆再生に重なっているので残しました"))
+        }
+        if lostTranslation {
+            notes.append(String(localized: "言葉を消した字幕の訳は外しました。もう一度翻訳してください"))
+        }
+        showNotice(notes.joined(separator: "\n"))
     }
 
     private func undoLast() {

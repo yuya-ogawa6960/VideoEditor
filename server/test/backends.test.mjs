@@ -32,11 +32,23 @@ function d1() {
   db.exec(readFileSync(new URL("../schema.sql", import.meta.url), "utf8"));
   const statement = (sql, args = []) => ({
     bind: (...values) => statement(sql, values),
+    runSync: () => ({ meta: { changes: Number(db.prepare(sql).run(...args).changes) } }),
     run: async () => ({ meta: { changes: Number(db.prepare(sql).run(...args).changes) } }),
     first: async () => db.prepare(sql).get(...args) ?? null,
     all: async () => ({ results: db.prepare(sql).all(...args) }),
   });
-  return { raw: db, prepare: (sql) => statement(sql), batch: async (list) => Promise.all(list.map((s) => s.run())) };
+  return { raw: db, prepare: (sql) => statement(sql), batch: async (list) => {
+      // D1 の batch と同じ: 順番に実行し、1 つでも失敗したら全部なかったことにする
+      db.exec("BEGIN");
+      try {
+        const results = list.map((s) => s.runSync());
+        db.exec("COMMIT");
+        return results;
+      } catch (e) {
+        db.exec("ROLLBACK");
+        throw e;
+      }
+    } };
 }
 
 function setup(extra = {}) {

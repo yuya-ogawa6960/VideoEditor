@@ -470,7 +470,7 @@ enum FaceMosaicPlanner {
     /// 映像を読むのは、V1 の顔に 1 回、範囲に重ねた素材があればその顔にもう 1 回(顔の数だけ読み直さない)
     static func plan(snapshot: ProjectSnapshot, time: Double,
                      progress: @escaping (Double) -> Void) async throws -> Plan {
-        let visible = CompositedFrameReader.videoOnly(snapshot)
+        let visible = CompositedFrameReader.videoOnly(snapshot, keepsEffects: false)
         // 重ねた素材を外した映像(V1 の顔を探して追う。B ロールで隠れている間も見失わない)。重ねた素材が無ければ同じもの
         var main = visible
         main.overlays = []

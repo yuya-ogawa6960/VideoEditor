@@ -1190,17 +1190,26 @@ struct ContentView: View {
         let clipIDs: [UUID] = project.clips
             .filter { ProjectStore.isUnavailablePhotoURL($0.url) && references.contains(ProjectStore.storedMediaName(for: $0.url)) }
             .map { $0.id }
-        if !clipIDs.isEmpty {
+        // 重ねた素材・分けた音声も、タイムラインに残しているもの(映らない・鳴らない)を外す
+        func isMissing(_ url: URL) -> Bool {
+            ProjectStore.isUnavailablePhotoURL(url) && references.contains(ProjectStore.storedMediaName(for: url))
+        }
+        let removesParts = project.overlays.contains { isMissing($0.url) } || project.narration.contains { isMissing($0.url) }
+        let changesTimeline = !clipIDs.isEmpty || removesParts
+        if changesTimeline {
             history.record(project)
             selection = nil
-            project.removeClips(ids: Set(clipIDs))
-            movePlayheadAfterDelete(to: player.currentTime)
+            project.overlays.removeAll { isMissing($0.url) }
+            project.narration.removeAll { isMissing($0.url) }
+            if !clipIDs.isEmpty {
+                project.removeClips(ids: Set(clipIDs))
+                movePlayheadAfterDelete(to: player.currentTime)
+            }
         }
-        // オーバーレイは編集画面に出さずに残しているので、保存ファイルから外す
         let discarded = ProjectStore.discardHeldPhotoReferences(projectID: projectID, references: references)
-        guard !clipIDs.isEmpty || discarded else { return }
+        guard changesTimeline || discarded else { return }
         ProjectStore.scheduleSave(project.snapshot(), projectID: projectID)
-        showToast(String(localized: "見つからない動画をプロジェクトから外しました"), undo: !clipIDs.isEmpty)
+        showToast(String(localized: "見つからない動画をプロジェクトから外しました"), undo: changesTimeline)
     }
 
     /// 保存ファイル(project.json)が読めなかったときに、空の画面・編集画面の代わりに出す。
@@ -7195,7 +7204,7 @@ struct ContentView: View {
         guard UserDefaults.standard.string(forKey: key) != signature else { return }
         UserDefaults.standard.set(signature, forKey: key)
         // メインのクリップは同じ長さの「映像なし」のクリップとして出している(どこにあるかを伝える)。
-        // ほかの項目(オーバーレイ・音声・BGM)は編集画面に出していない
+        // ほかの項目のうちオーバーレイ・音声はタイムラインに残していて、BGM は編集画面に出していない
         let places: [String] = missingClipPlaces(photoLibrary: false)
         let others: Int = max(0, items.count - places.count)
         var lines: [String] = []
@@ -7203,7 +7212,7 @@ struct ContentView: View {
             lines.append(Self.missingClipLine(places))
         }
         if others > 0 {
-            lines.append(String(localized: "素材のファイルが見つからない項目が \(others) 件ありました。プレビューと書き出しには入りませんが、プロジェクトからは消さずに残しています。"))
+            lines.append(String(localized: "素材のファイルが見つからない項目が \(others) 件ありました。映像や音は出ませんが、プロジェクトからは消さずに残しています。重ねた素材や音声が見つからないままだと書き出せないので、素材を置き換えるか、その部品をタイムラインから削除してください。"))
         }
         alertMessage = lines.joined(separator: "\n\n")
     }
@@ -8084,6 +8093,11 @@ enum LocalMediaImport {
     /// (deleteSourcesAfter で Media フォルダのファイルが渡されるのは、残した撮影の「もう一度取り込む」だけ)
     static func isCameraTake(_ url: URL) -> Bool {
         if CameraRecorder.isTemporaryRecording(url) { return true }
+        #if OSMO_LIVE
+        // Osmo の映像の録画も、ここにしか無い撮影
+        if url.deletingLastPathComponent().resolvingSymlinksInPath().path
+            == OsmoStreamRecorder.directory.resolvingSymlinksInPath().path { return true }
+        #endif
         return url.deletingLastPathComponent().resolvingSymlinksInPath().path
             == MediaStore.mediaDirectory.resolvingSymlinksInPath().path
     }

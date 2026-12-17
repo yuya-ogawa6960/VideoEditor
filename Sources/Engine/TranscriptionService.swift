@@ -436,6 +436,9 @@ final class TranscriptionService {
     /// 直近の文字起こし・取り込みで、AI 仕上げがポイント不足・通信エラーなどのために最後までできなかったときの理由
     /// (字幕は仕上げ前のまま出すので、完了の表示に 1 行出す。始めるたびに nil に戻す)
     private(set) var lastPolishFailure: String?
+    /// 直近の文字起こしで、途中で止まって文字起こしできなかった所(出力タイムラインの秒。始めるたびに空に戻す)。
+    /// 「置き換える」でも、ここにある今までの字幕は消さない
+    private(set) var lastUnfinishedRanges: [(start: Double, end: Double)] = []
 
     /// Whisper の準備がこれより長くかかったら、Apple 音声認識への切り替えを出す
     private static let switchOfferDelay: UInt64 = 60_000_000_000
@@ -546,6 +549,7 @@ final class TranscriptionService {
             self.lastCleanupReport = CaptionCleanup.Report()
             self.lastUntranslated = []
             self.lastPolishFailure = nil
+            self.lastUnfinishedRanges = []
         }
         await updateUI(running: true, progress: 0, status: String(localized: "準備中…"))
 
@@ -768,23 +772,70 @@ final class TranscriptionService {
         // クラウド: 全クリップの音声を先に切り出し、背景 URLSession にまとめて預ける(ロック中・アプリが止められた後も
         // 送信が続く)。作業フォルダを作れないなど使えないとき(nil)は、クリップごとの従来の経路
         var cloudTokens: [Int: [TimedToken]]? = nil
-        // まとめて送るのは、送るクリップがすべて同じ言語のときだけ(言語が混ざるときはクリップごとに送る)
-        let pendingLanguages = Set(pendingIndices.map { caption(of: jobs[$0]).spoken })
-        if engine == .cloud, pendingLanguages.count == 1, let batchLanguage = pendingLanguages.first {
-            let pendingJobs = pendingIndices.map { jobs[$0] }
-            if let batch = try await recognizeAllClipsWithCloud(jobs: pendingJobs, language: batchLanguage,
-                                                                apiKey: settings.cloudCredential,
-                                                                quality: settings.cloudQuality,
-                                                                pauseReporter: pauseReporter) {
-                var byJob: [Int: [TimedToken]] = [:]
-                for (offset, jobIndex) in pendingIndices.enumerated() {
+        // 言語ごとにまとめて送る
+        var languageGroups: [(language: TranscriptionLanguage, indices: [Int])] = []
+        for index in pendingIndices {
+            let spoken = caption(of: jobs[index]).spoken
+            if let g = languageGroups.firstIndex(where: { $0.language == spoken }) {
+                languageGroups[g].indices.append(index)
+            } else {
+                languageGroups.append((language: spoken, indices: [index]))
+            }
+        }
+        if engine == .cloud, !languageGroups.isEmpty {
+            let mixesLanguages = languageGroups.count > 1
+            /// 送る前に、全部の合計のポイントを 1 回だけ確かめる(前は言語が混ざると、確かめずに送っていた)
+            func confirmTotal(_ groups: [(language: TranscriptionLanguage, indices: [Int])]) async throws {
+                guard CloudAIGateway.usesPoints, !AppLifecycle.shared.isInBackground else { return }
+                var seconds = 0.0
+                for group in groups {
+                    seconds += await CloudTranscriber.unsentSeconds(of: group.indices.map { Self.cloudSource(jobs[$0]) },
+                                                                    language: group.language.languageCode,
+                                                                    quality: settings.cloudQuality)
+                }
+                guard seconds > 0 else { return }
+                guard await CloudTranscriber.confirmEstimate(seconds: seconds) else { throw CancellationError() }
+            }
+            if mixesLanguages { try await confirmTotal(languageGroups) }
+            var byJob: [Int: [TimedToken]] = [:]
+            for (position, group) in languageGroups.enumerated() {
+                let batch: [[TimedToken]]?
+                do {
+                    batch = try await recognizeAllClipsWithCloud(jobs: group.indices.map { jobs[$0] }, language: group.language,
+                                                                 apiKey: settings.cloudCredential,
+                                                                 quality: settings.cloudQuality,
+                                                                 confirmsPoints: !mixesLanguages,
+                                                                 pauseReporter: pauseReporter)
+                } catch {
+                    // 前の言語の分がもうできていれば、それは残す(中止したときは残さない)
+                    if error is CancellationError || Task.isCancelled || isCancelRequested || byJob.isEmpty { throw error }
+                    let unsent = languageGroups[position...].flatMap { $0.indices }
+                    CloudTranscriber.markUnsent(unsent.map { Self.cloudSource(jobs[$0]) }, doneClips: byJob.count, error: error)
+                    for index in unsent { byJob[index] = [] }
+                    break
+                }
+                guard let batch else {
+                    // まとめて送れない: 残りはクリップごとの経路で送る(そちらは確かめないので、ここで確かめる)
+                    if !mixesLanguages { try await confirmTotal([group]) }
+                    break
+                }
+                for (offset, jobIndex) in group.indices.enumerated() {
                     byJob[jobIndex] = offset < batch.count ? batch[offset] : []
                 }
-                cloudTokens = byJob
+                try checkCancelled()
+                // 途中で止まった(ポイント不足など)ら、次の言語は送らない
+                if group.indices.contains(where: { CloudTranscriber.isIncomplete(jobs[$0].clip.id) }) {
+                    let unsent = languageGroups[(position + 1)...].flatMap { $0.indices }
+                    CloudTranscriber.markUnsent(unsent.map { Self.cloudSource(jobs[$0]) }, doneClips: byJob.count, error: nil)
+                    for index in unsent { byJob[index] = [] }
+                    break
+                }
             }
+            cloudTokens = byJob.isEmpty ? nil : byJob
             try checkCancelled()
         }
 
+        var unfinished: [(start: Double, end: Double)] = []
         for (jobIndex, job) in jobs.enumerated() {
             try checkCancelled()
             let jobCaption = caption(of: job)
@@ -829,8 +880,8 @@ final class TranscriptionService {
                                                                       run: run, pauseReporter: whisperReporter)
                     run.finishClip(clipIndex: jobIndex)
                 case .cloud:
-                    if let cloudTokens {
-                        sourceTokens = cloudTokens[jobIndex] ?? []
+                    if let sent = cloudTokens?[jobIndex] {
+                        sourceTokens = sent
                     } else {
                         sourceTokens = try await recognizeClipWithCloud(job: job, language: jobLanguage, apiKey: settings.cloudCredential,
                                                                         quality: settings.cloudQuality,
@@ -840,7 +891,12 @@ final class TranscriptionService {
                     }
                 }
                 // クラウドで途中までしか文字起こしできなかったクリップ(ポイント不足)は残さない(作り直したときに残りも送るように)
-                if !CloudTranscriber.takeIncomplete(job.clip.id) {
+                if let missing = CloudTranscriber.takeIncomplete(job.clip.id) {
+                    unfinished += missing.map { range in
+                        (start: job.clipTimelineStart + job.clip.outputOffset(atSourceTime: range.start),
+                         end: job.clipTimelineStart + job.clip.outputOffset(atSourceTime: range.end))
+                    }
+                } else {
                     TranscriptCache.shared.store(sourceTokens ?? [], for: cacheKey(job, engine: engine))
                 }
             }
@@ -863,6 +919,9 @@ final class TranscriptionService {
                 await updateUI(progress: Double(doneUnits) / Double(totalUnits), status: nil)
             }
         }
+
+        let unfinishedRanges = unfinished
+        await MainActor.run { self.lastUnfinishedRanges = unfinishedRanges }
 
         // 言語ごとに AI 仕上げ(句読点・フィラー・分割)。失敗しても字幕はそのまま。
         // 継続処理が動いている間は pauseReporter.allowsBackgroundWork が true なので、ロック中でも待たずに進む。
@@ -1071,20 +1130,15 @@ final class TranscriptionService {
     /// 作業フォルダを作れないなど、この経路を使えないときは nil(呼び出し側はクリップごとの従来の経路へ)。
     /// 状態表示は「文字起こし中(クラウドAI・速度優先) 音声を準備中 3/12」→「文字起こし中(クラウドAI・速度優先) 5/12」
     private func recognizeAllClipsWithCloud(jobs: [ClipJob], language: TranscriptionLanguage, apiKey: String,
-                                            quality: CloudTranscriptionQuality,
+                                            quality: CloudTranscriptionQuality, confirmsPoints: Bool,
                                             pauseReporter: BackgroundPauseReporter) async throws -> [[TimedToken]]? {
         let label = String(localized: "文字起こし中(クラウドAI・\(quality.shortName))")
         await updateUI(progress: 0, status: label + "…")
-        let sources: [CloudTranscriber.ClipSource] = jobs.map { job in
-            CloudTranscriber.ClipSource(clipID: job.clip.id, name: job.clip.name, sourceURL: job.clip.url,
-                                        sourceStart: job.clip.startTime, sourceEnd: job.clip.endTime,
-                                        speed: job.clip.speed, timelineStart: job.clipTimelineStart,
-                                        timelineEnd: job.clipTimelineEnd)
-        }
+        let sources: [CloudTranscriber.ClipSource] = jobs.map { Self.cloudSource($0) }
         do {
             return try await CloudTranscriber.shared.transcribeClips(
                 sources, language: language.languageCode, localeIdentifier: language.rawValue,
-                apiKey: apiKey, quality: quality, pauseReporter: pauseReporter) { [weak self] update in
+                apiKey: apiKey, quality: quality, confirmsPoints: confirmsPoints, pauseReporter: pauseReporter) { [weak self] update in
                     guard let self else { return }
                     let text = TranscriptionService.cloudBatchStatus(label: label, update: update)
                     let value = TranscriptionService.cloudBatchProgress(update)
@@ -1099,6 +1153,13 @@ final class TranscriptionService {
             if isCancelRequested || Task.isCancelled || error is CancellationError { throw CancellationError() }
             throw error
         }
+    }
+
+    private static func cloudSource(_ job: ClipJob) -> CloudTranscriber.ClipSource {
+        CloudTranscriber.ClipSource(clipID: job.clip.id, name: job.clip.name, sourceURL: job.clip.url,
+                                    sourceStart: job.clip.startTime, sourceEnd: job.clip.endTime,
+                                    speed: job.clip.speed, timelineStart: job.clipTimelineStart,
+                                    timelineEnd: job.clipTimelineEnd)
     }
 
     private static func cloudBatchStatus(label: String, update: CloudTranscriber.BatchProgress) -> String {

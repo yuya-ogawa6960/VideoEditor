@@ -96,7 +96,8 @@ enum StorageEstimator {
     /// savingToPhotos: 「写真に保存」もするとき。写真アプリにもう 1 本同じ大きさの動画ができるので、その分も数える
     /// (前は書き出したファイルの分だけを見ていて、写真への保存で容量が足りなくなることがあった)
     static func estimate(for snapshot: ProjectSnapshot, savingToPhotos: Bool = false) -> StorageEstimate {
-        let duration = max(0, snapshot.totalDuration)
+        // 映像の終わりより後ろへはみ出した重ねた素材・声の分も、書き出す長さに入る
+        let duration = max(0, CompositionBuilder.playbackDuration(for: snapshot))
         let totalBitrate = Double(videoBitrate(for: snapshot) + audioBitrate(for: snapshot))
         let estimated = totalBitrate * duration / 8.0 * 1.05
         let estimatedBytes = Int64(estimated.rounded(.up))

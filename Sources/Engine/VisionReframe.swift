@@ -245,8 +245,11 @@ enum AnalysisFrameReader {
 enum CompositedFrameReader {
     /// 映像だけの状態(文字・ステッカー・モザイク・字幕・手書き・章タイトル・テロップ・透かし・ナレーションを外す)。
     /// 上に重ねた文字で顔や物を見失わないように、また、すでにあるモザイクで顔が隠れて見つからなくならないように
-    static func videoOnly(_ snapshot: ProjectSnapshot) -> ProjectSnapshot {
+    /// keepsEffects: 映像エフェクト(4 分割・左右対称など)も外さない。モザイクと重ねた素材はエフェクトの前に描くので、
+    /// それを追うとき(false)は外す(外さないと、4 分割のあとの顔の位置にモザイクを置いてしまい、顔が隠れなかった)
+    static func videoOnly(_ snapshot: ProjectSnapshot, keepsEffects: Bool) -> ProjectSnapshot {
         var s = snapshot
+        if !keepsEffects { s.videoEffects = [] }
         s.textClips = []
         s.subtitles = []
         s.drawings = []

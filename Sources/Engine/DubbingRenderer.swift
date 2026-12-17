@@ -245,11 +245,7 @@ enum DubbingRenderer {
             guard let onlyRange else { return true }
             return start >= onlyRange.start - 0.01 && start < onlyRange.end
         }
-        /// 区間(クリップだけのとき)に重なるか。全体のときはいつも true
-        func overlapsRange(_ start: Double, _ end: Double) -> Bool {
-            guard let onlyRange else { return true }
-            return end > onlyRange.start && start < onlyRange.end
-        }
+
         // 訳(訳が無かったキャプションだけに入れる)
         for i in project.subtitles.indices {
             if let text = translations[project.subtitles[i].id], !text.isEmpty {
@@ -280,10 +276,26 @@ enum DubbingRenderer {
                 project.clips[i].isMuted = true
             }
         }
+        // 区間だけの吹き替えでは、区間の端で切ってから音量を変える(前は、区間の外まで続く音も丸ごと小さくなっていた)
+        if let onlyRange, audioMode != .keep {
+            for edge in [onlyRange.start, onlyRange.end] {
+                for id in project.narration.filter({ $0.track != nil && $0.start < edge && $0.end > edge }).map({ $0.id }) {
+                    project.splitNarration(id: id, at: edge)
+                }
+                for id in project.overlays.filter({ !$0.isImage && $0.volume > 0 && $0.start < edge && $0.end > edge }).map({ $0.id }) {
+                    project.splitOverlay(id: id, at: edge)
+                }
+            }
+        }
+        /// 長さの半分より多くが区間に入っているか(端のごく短い所は切れないので、重なりだけでは決めない)
+        func mostlyInRange(_ start: Double, _ end: Double) -> Bool {
+            guard let onlyRange else { return true }
+            return min(end, onlyRange.end) - max(start, onlyRange.start) > (end - start) / 2
+        }
         // リンク解除した音声(A1/A2…。マルチカメラの書き出しで分けたメインの音声も)とオーバーレイの音にも同じようにかける
         // (前は V1 のクリップだけで、分けた元の声が吹き替えの下でそのまま鳴っていた)
         for i in project.narration.indices where project.narration[i].track != nil
-            && overlapsRange(project.narration[i].start, project.narration[i].end) {
+            && mostlyInRange(project.narration[i].start, project.narration[i].end) {
             switch audioMode {
             case .keep:
                 break
@@ -294,7 +306,7 @@ enum DubbingRenderer {
             }
         }
         for i in project.overlays.indices where project.overlays[i].volume > 0
-            && overlapsRange(project.overlays[i].start, project.overlays[i].start + project.overlays[i].duration) {
+            && mostlyInRange(project.overlays[i].start, project.overlays[i].start + project.overlays[i].duration) {
             switch audioMode {
             case .keep:
                 break

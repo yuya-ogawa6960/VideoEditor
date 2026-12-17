@@ -60,7 +60,9 @@ CREATE TABLE IF NOT EXISTS subscriptions (
   expires_at INTEGER NOT NULL,    -- 期限(ミリ秒)
   environment TEXT NOT NULL,      -- Production / Sandbox(TestFlight)
   revoked INTEGER NOT NULL DEFAULT 0, -- 返金・取り消し
-  updated_at TEXT NOT NULL
+  updated_at TEXT NOT NULL,
+  transaction_id TEXT,            -- いま記録している期間(更新のたびに変わる)
+  signed_at INTEGER NOT NULL DEFAULT 0 -- その記録に Apple が署名した時刻(ミリ秒。古い通知を見分ける)
 );
 
 CREATE INDEX IF NOT EXISTS subscriptions_user ON subscriptions (user_id);

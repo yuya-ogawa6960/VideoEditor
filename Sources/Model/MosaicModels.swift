@@ -78,6 +78,26 @@ extension TextClip {
         return (CGRect(x: cx - w / 2, y: cy - h / 2, width: w, height: h), r)
     }
 
+    /// モザイクの from〜to(作品の秒)だけを取り出し、newStart〜newEnd に置いたもの。map は元の時刻 → 新しい時刻
+    func mosaicSlice(from: Double, to: Double, newStart: Double, newEnd: Double, map: (Double) -> Double) -> TextClip {
+        var out = self
+        out.start = newStart
+        out.duration = max(0.001, newEnd - newStart)
+        guard !keyframes.isEmpty else { return out }
+        let fallback = KeyframeInterpolator.Value(center: center, scale: scale, rotation: rotation, opacity: opacity)
+        // 両端と、間のキー。なめらかな動きのキーは、途中で切っても同じ動きになるよう細かく取り直す
+        var times: [Double] = [from, to] + keyframes.map { start + $0.time }.filter { $0 > from + 0.001 && $0 < to - 0.001 }
+        if keyframes.contains(where: { $0.easing != .linear }) {
+            times += stride(from: from + 0.1, to: to - 0.05, by: 0.1)
+        }
+        out.keyframes = times.sorted().map { time in
+            let v = KeyframeInterpolator.value(at: time - start, keyframes: keyframes, fallback: fallback)
+            return Keyframe(time: min(max(map(time) - newStart, 0), out.duration), center: v.center, scale: v.scale,
+                            rotation: v.rotation, opacity: v.opacity, easing: .linear)
+        }
+        return out
+    }
+
     /// 回転したモザイクの範囲が画面(size)からはみ出さないように直す。
     /// 大きすぎるときは縦横比のまま縮め(scale)、はみ出した分は内側へ寄せる(center)。モザイク以外は何もしない
     mutating func keepMosaicInside(_ size: CGSize) {
@@ -119,7 +139,8 @@ extension TextClip {
 /// モザイクは画面(キャンバス)に対する割合で位置と大きさを持つので、作品の比率・収め方を変えたり、
 /// 「SNS パック」で別の向きの 1 本を作ったりすると、映像だけが動いてモザイクが顔から外れていた。
 /// 変える前と後で、その時刻に映っている V1 のクリップの同じ点に来るように置き直す(ClipCanvasMapping)。
-/// 重ねた素材の上にかけるモザイクで、重ねた素材の枠の中にあるものは、重ねた素材と同じく画面に対する位置のままにする
+/// 重ねた素材の上にかけるモザイクは、その素材の絵の同じ点に来るように置き直す(枠は同じ割合のままでも、
+/// 中の絵は素材の縦横比のまま収まるので、顔の位置は動く。前は画面に対する位置のままで、顔から外れていた)
 enum MosaicRemap {
     static func remapped(_ clips: [TextClip], from before: ProjectSnapshot, to after: ProjectSnapshot) -> [TextClip] {
         guard clips.contains(where: { $0.isMosaic }), !before.clips.isEmpty else { return clips }
@@ -131,7 +152,7 @@ enum MosaicRemap {
         if abs(oldAspect - newAspect) < 0.001, before.canvas.scaling == after.canvas.scaling { return clips }
         let layout = CompositionBuilder.timelineLayout(for: before)
         let context = Context(snapshot: before, layout: layout, oldSize: oldSize, newSize: newSize,
-                              newScaling: after.canvas.scaling)
+                              newScaling: after.canvas.scaling, newOverlays: after.overlays)
         return clips.map { clip in
             guard clip.isMosaic else { return clip }
             return remapped(clip, context: context)
@@ -144,13 +165,54 @@ enum MosaicRemap {
         let oldSize: CGSize
         let newSize: CGSize
         let newScaling: ScalingMode
+        let newOverlays: [OverlayClip]
+    }
+
+    /// モザイクが、time のとき重ねた素材 overlay の絵の上にあるか
+    static func lies(_ mosaic: TextClip, on overlay: OverlayClip, at time: Double, snapshot: ProjectSnapshot) -> Bool {
+        let size = CompositionBuilder.renderSize(for: snapshot, purpose: .preview)
+        guard let rect = mosaic.mosaicRect(at: time, in: CGSize(width: 1, height: 1)) else { return false }
+        return OverlayCanvasMapping.contains(NormalizedPoint(x: Double(rect.midX), y: Double(rect.midY)),
+                                             overlay: overlay, time: time, canvasSize: size)
+    }
+
+    /// 重ねた素材の絵に合わせた置き直し(素材の上に無ければ nil)
+    private static func remappedOnOverlay(_ clip: TextClip, at baseTime: Double, context: Context) -> TextClip? {
+        let point = clip.mosaicRect(at: baseTime, in: CGSize(width: 1, height: 1))
+            .map { NormalizedPoint(x: Double($0.midX), y: Double($0.midY)) } ?? clip.center
+        // 重なっているときは、いちばん小さく映っているもの(ワイプ)に付ける
+        let under = context.snapshot.overlays
+            .filter { OverlayCanvasMapping.contains(point, overlay: $0, time: baseTime, canvasSize: context.oldSize) }
+            .min { $0.frame.width * $0.frame.height < $1.frame.width * $1.frame.height }
+        guard let old = under, let new = context.newOverlays.first(where: { $0.id == old.id }) else { return nil }
+        func change(at time: Double) -> (move: CGAffineTransform, sx: Double, sy: Double)? {
+            guard let a = OverlayCanvasMapping.placement(old, at: time, canvasSize: context.oldSize),
+                  let b = OverlayCanvasMapping.placement(new, at: time, canvasSize: context.newSize) else { return nil }
+            let ratio = b.scale / a.scale
+            return (a.transform.inverted().concatenating(b.transform),
+                    ratio * Double(context.oldSize.width / context.newSize.width),
+                    ratio * Double(context.oldSize.height / context.newSize.height))
+        }
+        guard let base = change(at: baseTime), base.sx > 0.0001, base.sy > 0.0001 else { return nil }
+        var out = clip
+        out.center = apply(base.move, to: clip.center)
+        out.widthRatio = clip.widthRatio * base.sx
+        out.mosaic?.heightRatio = (clip.mosaic?.heightRatio ?? 0.22) * base.sy
+        out.keyframes = clip.keyframes.map { key in
+            var k = key
+            let c = change(at: clip.start + key.time) ?? base
+            k.center = apply(c.move, to: key.center)
+            k.scale = key.scale * c.sx / base.sx
+            return k
+        }
+        return out
     }
 
     private static func remapped(_ clip: TextClip, context: Context) -> TextClip {
         let baseTime = clip.start + min(0.05, max(0, clip.duration) / 2)
         if clip.mosaic?.coversOverlays ?? false,
-           liesOnOverlay(clip.center, time: baseTime, overlays: context.snapshot.overlays) {
-            return clip
+           let moved = remappedOnOverlay(clip, at: baseTime, context: context) {
+            return moved
         }
         guard let base = mapping(at: baseTime, context: context) else { return clip }
         let baseSX = Double(hypot(base.a, base.b))
@@ -191,14 +253,86 @@ enum MosaicRemap {
         let q = CGPoint(x: CGFloat(p.x), y: CGFloat(p.y)).applying(t)
         return NormalizedPoint(x: min(max(Double(q.x), -1), 2), y: min(max(Double(q.y), -1), 2))
     }
+}
 
-    /// time に見えている重ねた素材の枠の中か
-    private static func liesOnOverlay(_ p: NormalizedPoint, time: Double, overlays: [OverlayClip]) -> Bool {
-        overlays.contains { overlay in
-            guard overlay.contains(timelineTime: time) else { return false }
+/// 重ねた素材(V2 以上)の絵 → 画面 の対応(OverlayRenderer.image と同じ置き方)
+enum OverlayCanvasMapping {
+    /// 絵の割合(左上原点 0...1。ゆっくりズームの間は、そのとき映している範囲の割合)→ 画面の割合(左上原点)。
+    /// scale は絵の 1 ピクセルの画面での大きさ
+    static func placement(_ o: OverlayClip, at time: Double, canvasSize: CGSize) -> (transform: CGAffineTransform, scale: Double)? {
+        var content = o.displaySize
+        let local = min(max(time - o.start, 0), max(o.duration, 0))
+        let usesParallax = o.isImage && o.parallax.enabled
+        if o.kenBurns.enabled, !usesParallax {
+            let crop = o.kenBurns.crop(at: o.duration > 0 ? local / o.duration : 0).clamped()
+            content.width *= CGFloat(crop.width)
+            content.height *= CGFloat(crop.height)
+        }
+        guard content.width >= 1, content.height >= 1, canvasSize.width > 1, canvasSize.height > 1 else { return nil }
+        var frame = o.frame.rect(in: canvasSize)
+        var rotation = o.rotation
+        if !o.keyframes.isEmpty {
+            let fallback = KeyframeInterpolator.Value(center: NormalizedPoint(x: o.frame.midX, y: o.frame.midY),
+                                                      scale: 1, rotation: o.rotation, opacity: o.opacity)
+            let v = KeyframeInterpolator.value(at: time - o.start, keyframes: o.keyframes, fallback: fallback)
+            let w = frame.width * CGFloat(max(0.01, v.scale))
+            let h = frame.height * CGFloat(max(0.01, v.scale))
+            frame = CGRect(x: CGFloat(v.center.x) * canvasSize.width - w / 2,
+                           y: CGFloat(v.center.y) * canvasSize.height - h / 2, width: w, height: h)
+            rotation = v.rotation
+        }
+        guard frame.width >= 1, frame.height >= 1 else { return nil }
+        // 枠の中央に置く点(VideoCompositor の contentFocus と同じ条件)
+        var focus: NormalizedPoint?
+        if o.fit == .fill, !o.kenBurns.enabled, !usesParallax {
+            if o.reframe.isActive, !o.isImage {
+                focus = o.reframe.center(at: o.sourceStart + local * o.speed)
+            } else if o.contentZoom > 1.001 || abs(o.contentCenter.x - 0.5) > 0.0005 || abs(o.contentCenter.y - 0.5) > 0.0005 {
+                focus = o.contentCenter
+            }
+        }
+        let scale: CGFloat
+        if o.fit == .fill {
+            scale = max(frame.width / content.width, frame.height / content.height)
+                * (focus != nil ? CGFloat(min(max(o.contentZoom, 1), 4)) : 1)
+        } else {
+            scale = min(frame.width / content.width, frame.height / content.height)
+        }
+        guard scale.isFinite, scale > 0 else { return nil }
+        let width = content.width * scale
+        let height = content.height * scale
+        var x = frame.midX - width / 2
+        var y = frame.midY - height / 2
+        if let focus {
+            x = min(max(frame.midX - CGFloat(min(max(focus.x, 0), 1)) * width, frame.maxX - width), frame.minX)
+            y = min(max(frame.midY - CGFloat(min(max(focus.y, 0), 1)) * height, frame.maxY - height), frame.minY)
+        }
+        var t = CGAffineTransform(scaleX: width, y: height)
+            .concatenating(CGAffineTransform(translationX: x, y: y))
+        if o.flipHorizontal {
+            t = t.concatenating(CGAffineTransform(a: -1, b: 0, c: 0, d: 1, tx: 2 * frame.midX, ty: 0))
+        }
+        if abs(rotation) > 0.01 {
+            t = t.concatenating(CGAffineTransform(translationX: -frame.midX, y: -frame.midY))
+                .concatenating(CGAffineTransform(rotationAngle: CGFloat(rotation) * .pi / 180))
+                .concatenating(CGAffineTransform(translationX: frame.midX, y: frame.midY))
+        }
+        t = t.concatenating(CGAffineTransform(scaleX: 1 / canvasSize.width, y: 1 / canvasSize.height))
+        return (t, Double(scale))
+    }
+
+    /// 画面の点 p に、time のとき素材の絵が映っているか(枠の余白は含めない)
+    static func contains(_ p: NormalizedPoint, overlay: OverlayClip, time: Double, canvasSize: CGSize) -> Bool {
+        guard overlay.contains(timelineTime: time),
+              let placed = placement(overlay, at: time, canvasSize: canvasSize) else { return false }
+        let q = CGPoint(x: CGFloat(p.x), y: CGFloat(p.y)).applying(placed.transform.inverted())
+        guard q.x >= 0, q.x <= 1, q.y >= 0, q.y <= 1 else { return false }
+        // 「枠いっぱい」は枠の外にはみ出した分を切り抜くので、枠の中かも見る(動き・回転があるときは絵の中かだけで決める)
+        if overlay.fit == .fill, overlay.keyframes.isEmpty, abs(overlay.rotation) < 0.01 {
             let f = overlay.frame
             return p.x >= f.minX && p.x <= f.maxX && p.y >= f.minY && p.y <= f.maxY
         }
+        return true
     }
 }
 

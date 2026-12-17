@@ -175,7 +175,7 @@ export function cutPayload(parsed, fileIDs = {}) {
   const content = [];
   const target = parsed.seconds > 0
     ? `Target length of the finished video: about ${Math.round(parsed.seconds)} seconds (stay within ±15%).`
-    : "No fixed length: keep everything the story needs and cut everything else.";
+    : "No fixed length: the user chose to use all of the footage. Keep every scene and topic of every clip. Remove only dead air, false starts, repeated takes and clearly unusable shots (accidental recording, camera pointed at the ground). Do not shorten the story.";
   content.push({ type: "input_text", text: `${target}\nUser language: ${parsed.language}\nClips:` });
   let usesVideo = false;
   for (const clip of parsed.clips) {

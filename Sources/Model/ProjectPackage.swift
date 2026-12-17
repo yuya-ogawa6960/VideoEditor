@@ -375,12 +375,13 @@ enum ProjectPackage {
                               missingFontNames: missingFontNames)
     }
 
-    /// 素材を mediaDirectory にコピーする。同名で同じ大きさのファイルがあれば使い回し、違えば別名にする
+    /// 素材を mediaDirectory にコピーする。同名で中身も同じファイルがあれば使い回し、違えば別名にする
+    /// (大きさだけで比べると、名前と大きさが偶然同じ別の素材に入れ替わる)
     private static func copyMedia(from source: URL, preferredName name: String) throws -> URL {
         let fm = FileManager.default
         let direct = MediaStore.mediaDirectory.appendingPathComponent(name)
         if fm.fileExists(atPath: direct.path) {
-            if fileSize(direct) == fileSize(source) { return direct }
+            if fileSize(direct) == fileSize(source), fm.contentsEqual(atPath: direct.path, andPath: source.path) { return direct }
             let ext = source.pathExtension
             let base = MediaStore.displayName(for: source, fallback: "media")
             let destination = MediaStore.uniqueDestination(forFileName: ext.isEmpty ? base : "\(base).\(ext)")
@@ -391,7 +392,7 @@ enum ProjectPackage {
         return direct
     }
 
-    /// LUT を mediaDirectory/LUTs にコピーする(同名で同じ大きさなら使い回し)
+    /// LUT を mediaDirectory/LUTs にコピーする(同名で中身も同じなら使い回し)
     private static func copyLUT(from source: URL, preferredName name: String) throws -> URL {
         let fm = FileManager.default
         let dir = ProjectStore.lutDirectory
@@ -400,7 +401,7 @@ enum ProjectPackage {
         }
         let direct = dir.appendingPathComponent(name)
         if fm.fileExists(atPath: direct.path) {
-            if fileSize(direct) == fileSize(source) { return direct }
+            if fileSize(direct) == fileSize(source), fm.contentsEqual(atPath: direct.path, andPath: source.path) { return direct }
             let destination = dir.appendingPathComponent("\(UUID().uuidString)_\(name)")
             try fm.copyItem(at: source, to: destination)
             return destination

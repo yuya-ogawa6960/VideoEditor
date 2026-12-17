@@ -513,6 +513,7 @@ struct AutoEditSheetView: View {
     /// 長さの下の一言(何を選ぶのか)
     private var lengthCaption: String {
         let target = settings.targetDuration
+        if target <= 0, usesAICut { return String(localized: "場面はすべて残し、間・言い直し・失敗した所だけを削ります") }
         if target <= 0 { return String(localized: "素材をすべて使い、間だけ詰めます") }
         if target >= sourceTotal { return String(localized: "素材より長いので、ほぼすべて使います") }
         return String(localized: "\(MediaTimeText.precise(sourceTotal)) の素材から、いちばん良い \(autoEditSeconds(target)) を選びます")
@@ -966,6 +967,11 @@ struct AutoEditSheetView: View {
         // AI カット(ポイントを使う): 作り始める前に確認を出し、「使う」のときだけ送る(「キャンセル」なら作らない)。
         // 場面の選び方は AI カットが決めるので、オーダー読み取り(場面の順番)は使わない
         if usesAICut {
+            // 送れない数のときは、ポイントの確認を出す前に知らせる
+            guard project.clips.count <= AICutEditor.maxClips else {
+                errorText = AICutError.tooManyClips.errorDescription
+                return
+            }
             isConfirmingPlanner = true
             let snapshot = project.snapshot()
             Task { @MainActor in

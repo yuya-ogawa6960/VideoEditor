@@ -29,6 +29,7 @@ function d1() {
   db.exec(readFileSync(new URL("../schema.sql", import.meta.url), "utf8"));
   const statement = (sql, args = []) => ({
     bind: (...values) => statement(sql, values),
+    runSync: () => ({ meta: { changes: Number(db.prepare(sql).run(...args).changes) } }),
     run: async () => ({ meta: { changes: Number(db.prepare(sql).run(...args).changes) } }),
     first: async () => db.prepare(sql).get(...args) ?? null,
     all: async () => ({ results: db.prepare(sql).all(...args) }),
@@ -36,7 +37,18 @@ function d1() {
   return {
     raw: db,
     prepare: (sql) => statement(sql),
-    batch: async (list) => Promise.all(list.map((s) => s.run())),
+    batch: async (list) => {
+      // D1 の batch と同じ: 順番に実行し、1 つでも失敗したら全部なかったことにする
+      db.exec("BEGIN");
+      try {
+        const results = list.map((s) => s.runSync());
+        db.exec("COMMIT");
+        return results;
+      } catch (e) {
+        db.exec("ROLLBACK");
+        throw e;
+      }
+    },
   };
 }
 
@@ -216,4 +228,73 @@ test("偽の通知は受け付けない", async () => {
     payload: { notificationType: "DID_RENEW", data: { bundleId: BUNDLE_ID, signedTransactionInfo: transaction() } },
   });
   assert.equal((await handleNotification({ signedPayload }, env, options)).ok, false);
+});
+
+/** サーバー通知(type)で transaction(extra) を届ける */
+async function notify(env, type, extra = {}, opts = options) {
+  const signedPayload = makeJWS({
+    x5c: [certificate("leaf.pem"), certificate("inter.pem"), ROOT],
+    key: privateKey("leaf.key"),
+    payload: { notificationType: type, signedDate: SIGNED, data: { bundleId: BUNDLE_ID, environment: "Production", signedTransactionInfo: transaction(extra) } },
+  });
+  return await handleNotification({ signedPayload }, env, opts);
+}
+
+test("前の月の返金の通知では、いまのプランもポイントも消えない", async () => {
+  const env = setup();
+  await syncSubscriptions({ transactions: [transaction({ expiresDate: NOW + DAY })] }, "apple:a", env, options);
+  await syncSubscriptions({ transactions: [transaction({ productId: PRO, transactionId: "1001" })] }, "apple:a", env, options);
+  assert.equal(points(env, "apple:a"), 5030);
+  await notify(env, "REFUND", { expiresDate: NOW + DAY, signedDate: SIGNED + 500 });
+  assert.equal((await subscriptionState(env, "apple:a", NOW)).plan, "pro");
+  assert.equal(points(env, "apple:a"), 5030);
+  // いまの期間の返金なら外れる
+  await notify(env, "REFUND", { productId: PRO, transactionId: "1001", signedDate: SIGNED + 600 });
+  assert.equal((await subscriptionState(env, "apple:a", NOW)).plan, "free");
+  assert.equal(points(env, "apple:a"), 30);
+});
+
+test("返金のあとに、同じ期間の古い記録が届いても有効に戻らない", async () => {
+  const env = setup();
+  await syncSubscriptions({ transactions: [transaction()] }, "apple:a", env, options);
+  await notify(env, "REFUND", { signedDate: SIGNED + 500 });
+  const again = await syncSubscriptions({ transactions: [transaction()] }, "apple:a", env, options);
+  assert.equal(again.plan, "free");
+  assert.equal(again.granted, 0);
+  assert.equal(points(env, "apple:a"), 30);
+  // 返金の取り消し(あとから署名された記録)では有効に戻る
+  await notify(env, "REFUND_REVERSED", { signedDate: SIGNED + 900 });
+  assert.equal((await subscriptionState(env, "apple:a", NOW)).plan, "standard");
+});
+
+test("列を足す前の記録(transaction_id なし)も、送り直しと更新を反映する", async () => {
+  const env = setup();
+  await syncSubscriptions({ transactions: [transaction()] }, "apple:a", env, options);
+  env.DB.raw.prepare("UPDATE subscriptions SET transaction_id = NULL, signed_at = 0").run();
+  await syncSubscriptions({ transactions: [transaction()] }, "apple:a", env, options);
+  assert.equal(env.DB.raw.prepare("SELECT transaction_id FROM subscriptions").get().transaction_id, "1000");
+  assert.equal(points(env, "apple:a"), 1530);
+});
+
+test("毎月のポイントを付ける途中で失敗しても、次に送ったときに付く", async () => {
+  const env = setup();
+  env.DB.raw.exec("CREATE TRIGGER boom BEFORE UPDATE OF points ON users BEGIN SELECT RAISE(ABORT, 'boom'); END");
+  await assert.rejects(syncSubscriptions({ transactions: [transaction()] }, "apple:a", env, options));
+  env.DB.raw.exec("DROP TRIGGER boom");
+  assert.equal(points(env, "apple:a"), 30);
+  const again = await syncSubscriptions({ transactions: [transaction()] }, "apple:a", env, options);
+  assert.equal(again.granted, 1500);
+  assert.equal(points(env, "apple:a"), 1530);
+});
+
+test("同じ購入が同時に届いても 1 回だけ付き、期限切れの片付けが重なっても残高はマイナスにならない", async () => {
+  const { expirePlanPoints } = await import("../src/subscriptions.js");
+  const env = setup();
+  await Promise.all([1, 2, 3].map(() => syncSubscriptions({ transactions: [transaction()] }, "apple:a", env, options)));
+  assert.equal(points(env, "apple:a"), 1530);
+  const later = NOW + 90 * DAY;
+  await Promise.all([1, 2, 3].map(() => expirePlanPoints(env, "apple:a", later)));
+  assert.equal(points(env, "apple:a"), 30);
+  const sum = env.DB.raw.prepare("SELECT SUM(delta) AS n FROM ledger WHERE user_id = 'apple:a'").get().n;
+  assert.equal(sum, 0);
 });

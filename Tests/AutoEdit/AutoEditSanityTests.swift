@@ -122,7 +122,7 @@ final class AutoEditSanityTests: XCTestCase {
                 let exportStarted = Date()
                 do {
                     if let warning = try await AutoEditHarness.export(outcome, to: file) {
-                        row.notes.append(warning)
+                        row.problems.append(warning)
                     }
                     row.exportFile = file.lastPathComponent
                     row.timings += String(format: ", export %.0fs", Date().timeIntervalSince(exportStarted))

@@ -90279,29 +90279,6 @@
         }
       }
     },
-    "素材のファイルが見つからない項目が %lld 件ありました。プレビューと書き出しには入りませんが、プロジェクトからは消さずに残しています。": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Items with missing media files: %lld. They won't appear in the preview or exports, but they are kept in the project, not deleted."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Elementos cuyos archivos de material no se encontraron: %lld. No aparecerán en la vista previa ni en las exportaciones, pero se conservan en el proyecto, sin borrarse."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Itens cujos arquivos de mídia não foram encontrados: %lld. Eles não aparecerão na prévia nem nas exportações, mas continuam no projeto, sem ser apagados."
-          }
-        }
-      }
-    },
     "素材の合計は %@。目標より短いときは見どころを残します。": {
       "extractionState": "manual",
       "localizations": {
@@ -110800,6 +110777,213 @@
           "stringUnit": {
             "state": "translated",
             "value": "Seu login expirou, então foi feito sem a IA ler seu pedido"
+          }
+        }
+      }
+    },
+    "AI カットは、クリップが %lld 個までの作品で使えます。クリップを減らすか、標準のおまかせ編集を使ってください。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI Cut works with projects of up to %lld clips. Remove some clips or use the standard auto edit."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El corte con IA funciona con proyectos de hasta %lld clips. Quita algunos clips o usa la edición automática estándar."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O corte com IA funciona com projetos de até %lld clipes. Remova alguns clipes ou use a edição automática padrão."
+          }
+        }
+      }
+    },
+    "モザイクをかけた所は塗りつぶし、音を消したクリップは音を抜いて送ります。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mosaic areas are covered and muted clips are sent without sound."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Las zonas con mosaico se envían tapadas y los clips silenciados se envían sin sonido."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "As áreas com mosaico são enviadas cobertas e os clipes sem som são enviados sem áudio."
+          }
+        }
+      }
+    },
+    "素材のファイルが見つからない項目が %lld 件ありました。映像や音は出ませんが、プロジェクトからは消さずに残しています。重ねた素材や音声が見つからないままだと書き出せないので、素材を置き換えるか、その部品をタイムラインから削除してください。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Items with missing media files: %lld. They have no picture or sound, but they are kept in the project. You can't export while overlays or audio are missing, so replace the media or delete those items from the timeline."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Elementos cuyos archivos no se encontraron: %lld. No tienen imagen ni sonido, pero se conservan en el proyecto. No se puede exportar mientras falten superposiciones o audios: reemplaza el material o borra esos elementos de la línea de tiempo."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Itens cujos arquivos não foram encontrados: %lld. Eles ficam sem imagem e sem som, mas continuam no projeto. Não é possível exportar enquanto faltarem sobreposições ou áudios: substitua a mídia ou apague esses itens da linha do tempo."
+          }
+        }
+      }
+    },
+    "「%@」の動画をコピーできませんでした。iPhone の空き容量を確かめて、もう一度保存してください。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn't copy the video for “%@”. Check the free space on your iPhone and save it again."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo copiar el video de “%@”. Revisa el espacio libre del iPhone y guárdalo de nuevo."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível copiar o vídeo de “%@”. Verifique o espaço livre no iPhone e salve novamente."
+          }
+        }
+      }
+    },
+    "選んだ言葉は、クリップのつなぎ目の効果か逆再生に重なっているので削除できません。効果を外してからお試しください。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The selected words overlap a transition or a reversed clip, so they can't be deleted. Remove the effect and try again."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Las palabras elegidas coinciden con una transición o un clip en reversa, así que no se pueden borrar. Quita el efecto e inténtalo de nuevo."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "As palavras escolhidas coincidem com uma transição ou um clipe em reverso e não podem ser apagadas. Remova o efeito e tente novamente."
+          }
+        }
+      }
+    },
+    "%lld 個の言葉は、つなぎ目の効果か逆再生に重なっているので残しました": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Words kept because they overlap a transition or a reversed clip: %lld"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Palabras conservadas por coincidir con una transición o un clip en reversa: %lld"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Palavras mantidas por coincidirem com uma transição ou um clipe em reverso: %lld"
+          }
+        }
+      }
+    },
+    "言葉を消した字幕の訳は外しました。もう一度翻訳してください": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Translations were removed from the captions you cut. Translate them again"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se quitó la traducción de los subtítulos recortados. Tradúcelos de nuevo"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A tradução das legendas cortadas foi removida. Traduza-as novamente"
+          }
+        }
+      }
+    },
+    "同じ時間に重なっている動画や音が多すぎて、入れられない素材があります(「%@」)。重ねる動画は同時に %lld 本までにしてから、もう一度書き出してください。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Too many videos or sounds overlap at the same time, so some media can't be included (“%1$@”). Keep overlay videos to %2$lld at a time and export again."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hay demasiados videos o sonidos a la vez y algunos no caben (“%1$@”). Usa como máximo %2$lld videos superpuestos a la vez y exporta de nuevo."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Há vídeos ou sons demais ao mesmo tempo e alguns não cabem (“%1$@”). Use no máximo %2$lld vídeos sobrepostos ao mesmo tempo e exporte novamente."
+          }
+        }
+      }
+    },
+    "場面はすべて残し、間・言い直し・失敗した所だけを削ります": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keeps every scene and only cuts pauses, retakes and mistakes"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conserva todas las escenas y solo corta pausas, repeticiones y errores"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mantém todas as cenas e corta só pausas, repetições e erros"
           }
         }
       }

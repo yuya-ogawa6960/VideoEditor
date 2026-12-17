@@ -148,6 +148,8 @@ final class AccountService {
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
     /// 前回までの起動で結果が決まらないまま残った試用(起動時に 1 回だけ読む。この起動で引いた試用は入らない)
     @ObservationIgnored private var leftoverTrialIDs: [String] = []
+    /// 送ったのに応答が届かなかった試用(機能 → trialID)。もう一度使うときに同じ ID で送り、二重に引かれないようにする
+    @ObservationIgnored private var unconfirmedTrials: [PlanFeature: String] = [:]
     /// 残った試用を返している途中(起動時と前面に戻ったときが重なっても、二重に送らないように)
     @ObservationIgnored private var isRefundingLeftoverTrials = false
 
@@ -493,17 +495,43 @@ final class AccountService {
     @MainActor
     @discardableResult
     func spendForFeature(_ feature: PlanFeature) async throws -> String? {
-        let body = try JSONSerialization.data(withJSONObject: ["feature": feature.rawValue])
-        let json = try await request("v1/points/feature", method: "POST", body: body, authorized: true)
-        if let value = json["points"] as? Int { points = value }
-        let trialID = json["trialID"] as? String
-        if let trialID {
-            // 結果の前にアプリが終了しても、次の起動で返せるように覚える
-            var open = Self.openTrials()
-            open[trialID] = Date().timeIntervalSince1970
-            UserDefaults.standard.set(open, forKey: Self.openTrialsKey)
+        // 試用の ID はアプリで決めて、送る前に控える。応答が届かなかったとき(ポイントは引かれたかもしれない)は、
+        // もう一度押されたら同じ ID で送る(サーバーは同じ ID から二度引かない)。押されなければ、あとで返す
+        let reused = unconfirmedTrials[feature]
+        let trialID = reused ?? UUID().uuidString.lowercased()
+        leftoverTrialIDs.removeAll { $0 == trialID }
+        Self.rememberOpenTrial(trialID)
+        do {
+            let body = try JSONSerialization.data(withJSONObject: ["feature": feature.rawValue, "trialID": trialID])
+            let json = try await request("v1/points/feature", method: "POST", body: body, authorized: true)
+            unconfirmedTrials[feature] = nil
+            if let value = json["points"] as? Int { points = value }
+            let confirmed = json["trialID"] as? String
+            if confirmed != trialID {
+                // アプリの ID を知らない古いサーバー: サーバーが決めた ID を使う
+                closeFeatureTrial(trialID)
+                if let confirmed { Self.rememberOpenTrial(confirmed) }
+            }
+            return confirmed
+        } catch {
+            if case .server(_, let status, let code)? = error as? AccountError, (400..<500).contains(status) {
+                // サーバーが断った(引かれていない)
+                closeFeatureTrial(trialID)
+                // 前に送った回がもう返されていた: 新しい ID で 1 回だけやり直す
+                if reused != nil, code == "trial_closed" { return try await spendForFeature(feature) }
+            } else {
+                unconfirmedTrials[feature] = trialID
+                leftoverTrialIDs.append(trialID)
+            }
+            throw error
         }
-        return trialID
+    }
+
+    /// 結果の前にアプリが終了しても、次の起動で返せるように覚える
+    private static func rememberOpenTrial(_ trialID: String) {
+        var open = openTrials()
+        open[trialID] = Date().timeIntervalSince1970
+        UserDefaults.standard.set(open, forKey: openTrialsKey)
     }
 
     /// 試用のポイントを返す(結果が出なかった・キャンセルした・失敗した)。
@@ -527,6 +555,7 @@ final class AccountService {
     /// 試用の結果が決まった(結果を使った・返した): 控えから外す
     @MainActor
     func closeFeatureTrial(_ trialID: String) {
+        for (feature, id) in unconfirmedTrials where id == trialID { unconfirmedTrials[feature] = nil }
         var open = Self.openTrials()
         guard open.removeValue(forKey: trialID) != nil else { return }
         UserDefaults.standard.set(open, forKey: Self.openTrialsKey)
@@ -542,7 +571,10 @@ final class AccountService {
         isRefundingLeftoverTrials = true
         defer { isRefundingLeftoverTrials = false }
         var remaining: [String] = []
-        for trialID in leftoverTrialIDs {
+        let targets = leftoverTrialIDs
+        for trialID in targets {
+            // 待っている間に、同じ ID でもう一度使い始めた
+            guard leftoverTrialIDs.contains(trialID) else { continue }
             // もう片付いている(送り直しの列から返したなど)
             guard let chargedAt = Self.openTrials()[trialID] else { continue }
             if Date().timeIntervalSince1970 - chargedAt > Self.trialRefundWindow {
@@ -557,7 +589,8 @@ final class AccountService {
                 remaining.append(trialID)
             }
         }
-        leftoverTrialIDs = remaining
+        // 待っている間に増えた分(応答が届かなかった試用)は残す
+        leftoverTrialIDs = remaining + leftoverTrialIDs.filter { !targets.contains($0) }
     }
 
     /// 送れた・送っても意味が無い(サーバーが断った)なら true、通信できなかったなら false

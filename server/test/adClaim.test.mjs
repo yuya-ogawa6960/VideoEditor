@@ -3,10 +3,12 @@
 //   - 証明なし(App Store 版)→ 付与せず pending: true(AdMob の SSV を待つ)
 //   - 偽の連鎖(forge.mjs)・Production の証明 → 付与せず pending: true
 //   - 証明が無くても x-vm-test-build: 1 + TEST_AD_USERS のアカウントなら付与(古い端末向け。今まで通り)
-// Apple のルート証明書の取得(fetch)だけをテスト用のルートに差し替え、D1 は下の fakeDB で代わりにする。
+// Apple のルート証明書の取得(fetch)だけをテスト用のルートに差し替え、D1 は Node の SQLite で代わりにする。
 //   実行: cd server && node --test test/*.test.mjs
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
+import { DatabaseSync } from "node:sqlite";
+import { readFileSync } from "node:fs";
 import worker from "../src/index.js";
 import { certificate, privateKey, makeJWS } from "./helpers.mjs";
 
@@ -55,40 +57,35 @@ after(() => {
   globalThis.fetch = realFetch;
 });
 
-/** テスト用の D1 もどき(/v1/ads/claim が使う SQL だけ。知らない SQL は失敗にする) */
+/** D1 の代わりの SQLite(node:sqlite)。users / adRewards は今の中身を読む */
 function fakeDB(userIDs) {
-  const db = { users: new Map(userIDs.map((id) => [id, { id, points: 0, last_daily: null }])), adRewards: [], ledger: [] };
-  const exec = (sql, args) => {
-    const s = sql.replace(/\s+/g, " ").trim();
-    if (s === "SELECT id, points, last_daily FROM users WHERE id = ?") return { row: db.users.get(args[0]) ?? null };
-    if (s === "SELECT id FROM users WHERE id = ?") return { row: db.users.has(args[0]) ? { id: args[0] } : null };
-    if (s === "SELECT points FROM users WHERE id = ?") return { row: db.users.has(args[0]) ? { points: db.users.get(args[0]).points } : null };
-    if (s === "SELECT COUNT(*) AS n FROM ad_rewards WHERE user_id = ? AND day = ?") {
-      return { row: { n: db.adRewards.filter((r) => r.user_id === args[0] && r.day === args[1]).length } };
-    }
-    if (s.startsWith("INSERT OR IGNORE INTO ad_rewards ")) {
-      if (db.adRewards.some((r) => r.transaction_id === args[0])) return { changes: 0 };
-      db.adRewards.push({ transaction_id: args[0], user_id: args[1], amount: args[2], day: args[3], source: args[4] });
-      return { changes: 1 };
-    }
-    if (s === "UPDATE users SET points = points + ? WHERE id = ?") {
-      const user = db.users.get(args[1]);
-      if (user) user.points += args[0];
-      return { changes: user ? 1 : 0 };
-    }
-    if (s.startsWith("INSERT INTO ledger ")) {
-      db.ledger.push({ user_id: args[0], delta: args[1], reason: args[2] });
-      return { changes: 1 };
-    }
-    throw new Error("fakeDB: 未対応の SQL: " + s);
-  };
+  const db = new DatabaseSync(":memory:");
+  db.exec(readFileSync(new URL("../schema.sql", import.meta.url), "utf8"));
+  for (const id of userIDs) db.prepare("INSERT INTO users (id, points, created_at) VALUES (?, 0, '2026-06-01')").run(id);
   const statement = (sql, args = []) => ({
     bind: (...values) => statement(sql, values),
-    first: async () => exec(sql, args).row ?? null,
-    run: async () => ({ meta: { changes: exec(sql, args).changes ?? 0 } }),
+    runSync: () => ({ meta: { changes: Number(db.prepare(sql).run(...args).changes) } }),
+    run: async () => ({ meta: { changes: Number(db.prepare(sql).run(...args).changes) } }),
+    first: async () => db.prepare(sql).get(...args) ?? null,
+    all: async () => ({ results: db.prepare(sql).all(...args) }),
   });
-  db.prepare = (sql) => statement(sql);
-  return db;
+  return {
+    raw: db,
+    prepare: (sql) => statement(sql),
+    batch: async (list) => {
+      db.exec("BEGIN");
+      try {
+        const results = list.map((s) => s.runSync());
+        db.exec("COMMIT");
+        return results;
+      } catch (e) {
+        db.exec("ROLLBACK");
+        throw e;
+      }
+    },
+    users: { get: (id) => db.prepare("SELECT * FROM users WHERE id = ?").get(id) },
+    get adRewards() { return db.prepare("SELECT * FROM ad_rewards").all(); },
+  };
 }
 
 function makeEnv(db) {
@@ -180,4 +177,15 @@ test("証明が無くても、x-vm-test-build: 1 で TEST_AD_USERS のアカウ�
   const other = await claim(env, USER, { testBuildHeader: true });
   assert.equal(other.granted, false);
   assert.equal(other.pending, true);
+});
+
+test("別々の視聴が同時に届いても、1 日の上限を超えて付かない", async () => {
+  appleRoot = ROOT;
+  const db = fakeDB([USER]);
+  const env = makeEnv(db);
+  const results = await Promise.all(Array.from({ length: 8 }, () => claim(env, USER, { appTransaction: proof() })));
+  const limit = results[0].adRewardLimit;
+  assert.equal(results.filter((r) => r.granted).length, limit);
+  assert.equal(db.users.get(USER).points, results[0].adRewardPoints * limit);
+  assert.equal(db.adRewards.length, limit);
 });

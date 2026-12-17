@@ -119,19 +119,41 @@ final class CloudTranscriber: @unchecked Sendable {
 
     /// 途中で止まって(ポイント不足・通信エラーなど)一部しか文字起こしできなかったクリップ(TranscriptionService が取り出し、TranscriptCache に残さない)
     private static let incompleteLock = NSLock()
-    private static var incompleteClipIDs: Set<UUID> = []
+    /// クリップ → 文字起こしできなかった範囲(元素材上の秒)
+    private static var incompleteRanges: [UUID: [(start: Double, end: Double)]] = [:]
 
-    private static func markIncomplete(_ ids: Set<UUID>) {
+    private static func markIncomplete(_ clipID: UUID, start: Double, end: Double) {
         incompleteLock.lock()
-        incompleteClipIDs.formUnion(ids)
+        incompleteRanges[clipID, default: []].append((start, end))
         incompleteLock.unlock()
     }
 
-    /// このクリップが途中までしか文字起こしできていなければ true(1 回だけ。取り出すと消える)
-    static func takeIncomplete(_ clipID: UUID) -> Bool {
+    /// このクリップが途中までしか文字起こしできていなければ、できなかった範囲(元素材上の秒。1 回だけ。取り出すと消える)
+    static func takeIncomplete(_ clipID: UUID) -> [(start: Double, end: Double)]? {
         incompleteLock.lock()
         defer { incompleteLock.unlock() }
-        return incompleteClipIDs.remove(clipID) != nil
+        return incompleteRanges.removeValue(forKey: clipID)
+    }
+
+    /// このクリップが途中までしか文字起こしできていないか(取り出さない)
+    static func isIncomplete(_ clipID: UUID) -> Bool {
+        incompleteLock.lock()
+        defer { incompleteLock.unlock() }
+        return incompleteRanges[clipID] != nil
+    }
+
+    /// 前のクリップの途中で止まったので送らなかったクリップを、途中のものとして覚える。error があれば止まったことも知らせる
+    static func markUnsent(_ clips: [ClipSource], doneClips: Int, error: Error?) {
+        for clip in clips {
+            markIncomplete(clip.clipID, start: clip.sourceStart, end: clip.sourceEnd)
+        }
+        guard let error, !clips.isEmpty else { return }
+        var reason: String? = error.localizedDescription
+        if case .server(let status, _)? = error as? CloudTranscriptionError, status == 402 { reason = nil }
+        let total = doneClips + clips.count
+        Task { @MainActor in
+            CloudTranscriber.notifyStopped(done: doneClips, total: total, reason: reason)
+        }
     }
 
     private let session: URLSession
@@ -293,6 +315,7 @@ final class CloudTranscriber: @unchecked Sendable {
     /// progress はこの関数を呼んだタスク、または背景セッションのデリゲートのキューから呼ばれる(メインスレッドではない)
     func transcribeClips(_ clips: [ClipSource], language: String, localeIdentifier: String? = nil,
                          apiKey: String? = nil, quality: CloudTranscriptionQuality? = nil, projectID: UUID? = nil,
+                         confirmsPoints: Bool = true,
                          pauseReporter: BackgroundPauseReporter? = nil,
                          progress: @escaping (BatchProgress) -> Void) async throws -> [[TimedToken]] {
         let key = (apiKey ?? AppSettings.shared.cloudCredential).trimmingCharacters(in: .whitespacesAndNewlines)
@@ -330,14 +353,39 @@ final class CloudTranscriber: @unchecked Sendable {
             }
         }
         guard hasAudio else { throw CloudTranscriptionError.noAudio }
-        // どのクリップも無音だけなら、何も送らない
+        // 前に途中で止まったときに終わっていたピースは、送り直さずに前の結果を使う(ポイントも二重に使わない)
+        func pieceKey(_ clipOrder: Int, _ start: Double, _ end: Double) -> String {
+            TranscriptCache.pieceKey(variant: resolvedQuality.rawValue, language: language,
+                                     url: clips[clipOrder].sourceURL, start: start, end: end)
+        }
+        var finishedBefore = [[TimedToken]](repeating: [], count: clips.count)
+        plans = plans.filter { plan in
+            guard let cached = TranscriptCache.shared.tokens(for: pieceKey(plan.clipOrder, plan.range.start, plan.range.end)) else {
+                return true
+            }
+            finishedBefore[plan.clipOrder].append(contentsOf: cached)
+            return false
+        }
+        /// 終わったピースを覚えて、前に終わっていたピースと合わせる
+        func finish(job: CloudJobManifest, parsed: [Int: ParsedTranscription], skipMissing: Bool) throws -> [[TimedToken]] {
+            for piece in job.pieces {
+                guard let result = parsed[piece.index], clips.indices.contains(piece.clipOrder) else { continue }
+                TranscriptCache.shared.store(Self.sourceTokens(of: piece, result: result, language: job.language),
+                                             for: pieceKey(piece.clipOrder, piece.sourceStart, piece.sourceEnd))
+            }
+            let fresh = try Self.assembleTokens(job: job, parsed: parsed, skipMissing: skipMissing)
+            return clips.indices.map { order in
+                Self.stableSortedByStart(finishedBefore[order] + (order < fresh.count ? fresh[order] : []))
+            }
+        }
+        // どのクリップも無音だけ・前の結果だけで足りるなら、何も送らない
         guard !plans.isEmpty else {
             progress(BatchProgress(phase: .transcribing, completed: 1, total: 1, inBackgroundSession: false))
-            return clips.map { _ in [] }
+            return finishedBefore.map { Self.stableSortedByStart($0) }
         }
         // ポイントで使うときは、送る前に目安のポイントを見せる(声のある部分の合計の長さ。キャンセルなら送らない)。
         // バックグラウンドで始まったとき(画面ロックの間など)は、利用者がもう始めているのでそのまま進める
-        if CloudAIGateway.usesPoints, !AppLifecycle.shared.isInBackground {
+        if confirmsPoints, CloudAIGateway.usesPoints, !AppLifecycle.shared.isInBackground {
             let seconds = plans.reduce(0.0) { $0 + max(0, $1.range.end - $1.range.start) }
             guard await Self.confirmEstimate(seconds: seconds) else { throw CancellationError() }
         }
@@ -414,11 +462,12 @@ final class CloudTranscriber: @unchecked Sendable {
                         parsed[piece.index] = value
                     }
                 }
-                return try Self.partialResult(job: stopped, parsed: parsed, error: error)
+                try Self.noteStopped(job: stopped, parsed: parsed, error: error)
+                return try finish(job: stopped, parsed: parsed, skipMissing: true)
             }
             try Task.checkCancellation()
             let finished = uploader.job(withID: jobID) ?? manifest
-            return try Self.tokensByClipOrder(job: finished, results: results)
+            return try finish(job: finished, parsed: try Self.parseAll(job: finished, results: results), skipMissing: false)
         }
 
         progress(BatchProgress(phase: .transcribing, completed: 0, total: pieces.count, inBackgroundSession: false))
@@ -428,13 +477,31 @@ final class CloudTranscriber: @unchecked Sendable {
         }
         try Task.checkCancellation()
         if let failure = uploaded.stoppedBy {
-            return try Self.partialResult(job: manifest, parsed: uploaded.parsed, error: failure)
+            try Self.noteStopped(job: manifest, parsed: uploaded.parsed, error: failure)
+            return try finish(job: manifest, parsed: uploaded.parsed, skipMissing: true)
         }
-        return try Self.assembleTokens(job: manifest, parsed: uploaded.parsed)
+        return try finish(job: manifest, parsed: uploaded.parsed, skipMissing: false)
+    }
+
+    /// これから送る声のある部分の合計(秒。前に終わっているピースは除く)。言語が混ざるときなどに、送る前に 1 回だけ見積もる
+    static func unsentSeconds(of clips: [ClipSource], language: String, quality: CloudTranscriptionQuality) async -> Double {
+        var seconds = 0.0
+        for clip in clips {
+            let length = (try? await AVURLAsset(url: clip.sourceURL).load(.duration))?.seconds ?? 0
+            let start = max(0, clip.sourceStart)
+            let end = length.isFinite && length > 0 ? min(clip.sourceEnd, length) : clip.sourceEnd
+            guard end.isFinite, end > start + 0.05 else { continue }
+            for range in await speechPieces(url: clip.sourceURL, start: start, end: end) {
+                let key = TranscriptCache.pieceKey(variant: quality.rawValue, language: language, url: clip.sourceURL,
+                                                   start: range.start, end: range.end)
+                if TranscriptCache.shared.tokens(for: key) == nil { seconds += max(0, range.end - range.start) }
+            }
+        }
+        return seconds
     }
 
     /// ポイントで使う前の目安(1 分 N pt。サーバーは秒で数えて端数を持ち越す)。「使う」で true
-    private static func confirmEstimate(seconds: Double) async -> Bool {
+    static func confirmEstimate(seconds: Double) async -> Bool {
         let perMinute = AccountService.shared.price("transcribePerMinute", default: 10)
         let points = max(1, Int((seconds * Double(perMinute) / 60).rounded(.up)))
         let total = Int(seconds.rounded(.up))
@@ -445,12 +512,14 @@ final class CloudTranscriber: @unchecked Sendable {
         return await CloudAIGateway.confirmPoints(points, title: String(localized: "クラウド文字起こし"), detail: detail)
     }
 
-    /// 途中で止まった(ポイント不足・通信エラー・サーバーの障害など): 終わったピースだけでトークンを作り、
-    /// 途中だったクリップを覚えて(キャッシュに残さない)知らせる。1 つも終わっていなければ error をそのまま投げる
-    private static func partialResult(job: CloudJobManifest, parsed: [Int: ParsedTranscription],
-                                      error: CloudTranscriptionError) throws -> [[TimedToken]] {
+    /// 途中で止まった(ポイント不足・通信エラー・サーバーの障害など): 途中だったクリップと、できなかった範囲を覚えて
+    /// (クリップの結果はキャッシュに残さない)知らせる。1 つも終わっていなければ error をそのまま投げる
+    private static func noteStopped(job: CloudJobManifest, parsed: [Int: ParsedTranscription],
+                                    error: CloudTranscriptionError) throws {
         guard !parsed.isEmpty else { throw error }
-        markIncomplete(Set(job.pieces.filter { parsed[$0.index] == nil }.map { $0.clipID }))
+        for piece in job.pieces where parsed[piece.index] == nil {
+            markIncomplete(piece.clipID, start: piece.sourceStart, end: piece.sourceEnd)
+        }
         let done = parsed.count
         let total = job.pieces.count
         // ポイント不足(402)のときは今までどおりの文。それ以外は止まった理由(エラーの文)も知らせる
@@ -463,7 +532,6 @@ final class CloudTranscriber: @unchecked Sendable {
         Task { @MainActor in
             CloudTranscriber.notifyStopped(done: done, total: total, reason: reason)
         }
-        return try assembleTokens(job: job, parsed: parsed, skipMissing: true)
     }
 
     /// 途中で止まったことを知らせる(できた分の字幕は残る)。reason が nil ならポイント不足、そうでなければ止まった理由
@@ -488,12 +556,27 @@ final class CloudTranscriber: @unchecked Sendable {
     /// ジョブの応答(ピース番号 → JSON)から、clips の順(ClipInfo.order)に元素材上の秒のトークン列を作る。
     /// 解析・オフセット・範囲の丸め・並べ方は transcribe と同じ。応答が欠けていれば badResponse
     static func tokensByClipOrder(job: CloudJobManifest, results: [Int: Data]) throws -> [[TimedToken]] {
+        try assembleTokens(job: job, parsed: try parseAll(job: job, results: results))
+    }
+
+    private static func parseAll(job: CloudJobManifest, results: [Int: Data]) throws -> [Int: ParsedTranscription] {
         var parsed: [Int: ParsedTranscription] = [:]
         for piece in job.pieces {
             guard let data = results[piece.index] else { throw CloudTranscriptionError.badResponse }
             parsed[piece.index] = try parse(data)
         }
-        return try assembleTokens(job: job, parsed: parsed)
+        return parsed
+    }
+
+    /// 1 ピースの応答 → 元素材上の秒のトークン。ピースの範囲の外に出た時刻は、このピースの範囲内に収める(transcribeRange と同じ)
+    private static func sourceTokens(of piece: CloudJobManifest.Piece, result: ParsedTranscription,
+                                     language: String) -> [TimedToken] {
+        let offset = piece.extractStartOffset
+        return makeTokens(from: result, pieceDuration: piece.extractDuration, language: language).map { token in
+            let s = min(max(offset + token.start, piece.sourceStart), piece.sourceEnd)
+            let e = min(max(offset + token.end, s), piece.sourceEnd)
+            return TimedToken(text: token.text, start: s, end: e)
+        }
     }
 
     /// skipMissing: 応答の無いピースは飛ばす(途中で止まったときに、終わった分だけで作る)
@@ -506,14 +589,7 @@ final class CloudTranscriber: @unchecked Sendable {
                 throw CloudTranscriptionError.badResponse
             }
             guard piece.clipOrder >= 0, piece.clipOrder < perClip.count else { continue }
-            let pieceTokens = makeTokens(from: result, pieceDuration: piece.extractDuration, language: job.language)
-            // ピースの範囲の外に出た時刻は元素材上の秒でこのピースの範囲内に収める(transcribeRange と同じ)
-            let offset = piece.extractStartOffset
-            for token in pieceTokens {
-                let s = min(max(offset + token.start, piece.sourceStart), piece.sourceEnd)
-                let e = min(max(offset + token.end, s), piece.sourceEnd)
-                perClip[piece.clipOrder].append(TimedToken(text: token.text, start: s, end: e))
-            }
+            perClip[piece.clipOrder].append(contentsOf: sourceTokens(of: piece, result: result, language: job.language))
         }
         return perClip.map { Self.stableSortedByStart($0) }
     }

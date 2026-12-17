@@ -46,6 +46,8 @@ struct UnreadableMedia: Sendable {
     let name: String
     /// 音が鳴るはずだった素材か(音声だけの書き出しでは、これが true のものだけを数える)
     let affectsAudio: Bool
+    /// 読めないのではなく、同時に重ねられる数を超えて入れられなかった
+    var isOverLimit: Bool = false
 }
 
 /// 出力タイムライン上のクリップの位置(トランジションの重なりを反映した後の秒)
@@ -78,11 +80,11 @@ enum CompositionBuilder {
     static let timescale: CMTimeScale = 600
 
     /// オーバーレイ動画 / オーバーレイ音声 / ナレーションそれぞれのトラック数の上限
-    private static let overlayVideoTrackLimit = 4
-    private static let overlayAudioTrackLimit = 4
+    static let overlayVideoTrackLimit = 6
+    private static let overlayAudioTrackLimit = 6
     /// ナレーション・効果音・読み上げ・分けた音声は同じ瞬間に重なりやすいので多めにする
     /// (前は 4 本で、5 本目が丸ごと黙って鳴らなかった。音声トラックは軽く、使う分だけ作る)
-    private static let narrationTrackLimit = 12
+    private static let narrationTrackLimit = 24
 
     /// プレビュー用の合成でも、音声効果の処理済みファイルや声の区間ができるのを待つ(音声だけの書き出し)
     @TaskLocal static var waitsForAudioMaterials: Bool = false
@@ -493,6 +495,13 @@ enum CompositionBuilder {
                         failedAudioURLs.insert(audioURL)
                     }
                 }
+                // 音のトラックがあるはずなのに読めなかった: 無音のまま書き出さずに知らせる(音の無い素材・音量 0 は数えない)
+                if cachedAudio == nil, snapshot.audio.originalVolume > 0.001, clip.audio.volume > 0.001 {
+                    let audioTracks = try? await AVURLAsset(url: audioURL).loadTracks(withMediaType: .audio)
+                    if audioTracks?.isEmpty != true {
+                        unreadable.append(unreadableClip(clip, audio: snapshot.audio))
+                    }
+                }
                 if let audioEntry = cachedAudio {
                     let sourceAudio: AVAssetTrack = audioEntry.track
                     let audioRange: CMTimeRange = audioEntry.timeRange
@@ -585,7 +594,8 @@ enum CompositionBuilder {
                                                     curvedIn: curvedIn,
                                                     curvedOut: curvedOut)
                                 } catch {
-                                    // 音声が入らなくても映像は続行
+                                    // 音声が入らなくても映像は続行(書き出しでは読めない素材として知らせる)
+                                    if volume > 0.001 { unreadable.append(unreadableClip(clip, audio: snapshot.audio)) }
                                 }
                             }
                         }
@@ -649,12 +659,32 @@ enum CompositionBuilder {
                     guard (segOutEnd - segOutStart).seconds > 0.02 else { continue }
                     let segOut = segOutEnd - segOutStart
 
-                    let angleSrcStart = compositionTime(rangeStartSec, method: .roundTowardPositiveInfinity)
-                    var angleSrcEnd = compositionTime(rangeEndSec, method: .roundTowardZero)
+                    let angleTrackStart = angleSource.timeRange.start.convertScale(timescale, method: .roundTowardPositiveInfinity)
                     let angleTrackEnd = angleSource.timeRange.end.convertScale(timescale, method: .roundTowardZero)
-                    if angleSrcEnd > angleTrackEnd { angleSrcEnd = angleTrackEnd }
-                    guard angleSrcEnd > angleSrcStart else { continue }
-                    let angleSrcDuration = angleSrcEnd - angleSrcStart
+                    /// 入れる部分(アングル素材の範囲 → 出力の範囲)
+                    var angleParts: [(source: CMTimeRange, out: CMTimeRange)] = []
+                    if plan.count > 1 {
+                        // 速度カーブ: メインの映像・音と同じ区間ごとの速さで入れる(前は全体を同じ速さで伸び縮みさせていて、
+                        // アングルの口の動きが声とずれていた)
+                        for part in plan {
+                            let from = max(part.outRange.start, segOutStart)
+                            let to = min(part.outRange.end, segOutEnd)
+                            guard to > from else { continue }
+                            let mainStart = part.sourceRange.start.seconds + (from - part.outRange.start).seconds * part.speed
+                            let mainEnd = part.sourceRange.start.seconds + (to - part.outRange.start).seconds * part.speed
+                            let start = max(compositionTime(angle.angleTime(atMain: mainStart), method: .roundHalfAwayFromZero), angleTrackStart)
+                            let end = min(compositionTime(angle.angleTime(atMain: mainEnd), method: .roundHalfAwayFromZero), angleTrackEnd)
+                            guard end > start else { continue }
+                            angleParts.append((source: CMTimeRange(start: start, end: end), out: CMTimeRange(start: from, end: to)))
+                        }
+                    } else {
+                        let start = compositionTime(rangeStartSec, method: .roundTowardPositiveInfinity)
+                        let end = min(compositionTime(rangeEndSec, method: .roundTowardZero), angleTrackEnd)
+                        if end > start {
+                            angleParts.append((source: CMTimeRange(start: start, end: end), out: CMTimeRange(start: segOutStart, duration: segOut)))
+                        }
+                    }
+                    guard !angleParts.isEmpty else { continue }
 
                     // A/B 交互のアングルトラックへ配置
                     let slot = nextAngleTrackIndex % 2
@@ -667,22 +697,26 @@ enum CompositionBuilder {
                     }
                     let angleTrack = angleTracks[slot]
                     if trackEnd(angleTrack) > segOutStart { continue }
-                    compositionPad(angleTrack, to: segOutStart)
-                    do {
-                        try angleTrack.insertTimeRange(CMTimeRange(start: angleSrcStart, duration: angleSrcDuration),
-                                                       of: angleSource.track, at: segOutStart)
-                    } catch {
-                        print("[Multicam] アングルの区間を入れられませんでした: \(error)")
-                        angleInsertFailures += 1
-                        continue
+                    var insertedRange: CMTimeRange? = nil
+                    for part in angleParts {
+                        compositionPad(angleTrack, to: part.out.start)
+                        do {
+                            try angleTrack.insertTimeRange(part.source, of: angleSource.track, at: part.out.start)
+                        } catch {
+                            print("[Multicam] アングルの区間を入れられませんでした: \(error)")
+                            angleInsertFailures += 1
+                            break
+                        }
+                        if part.out.duration != part.source.duration {
+                            angleTrack.scaleTimeRange(CMTimeRange(start: part.out.start, duration: part.source.duration),
+                                                      toDuration: part.out.duration)
+                        }
+                        insertedRange = CMTimeRange(start: insertedRange?.start ?? part.out.start, end: part.out.end)
                     }
-                    if segOut != angleSrcDuration {
-                        angleTrack.scaleTimeRange(CMTimeRange(start: segOutStart, duration: angleSrcDuration),
-                                                  toDuration: segOut)
-                    }
+                    guard let insertedRange else { continue }
                     nextAngleTrackIndex += 1
                     segments.append(VideoCompositorAngleSegment(
-                        timeRange: CMTimeRange(start: segOutStart, duration: segOut),
+                        timeRange: insertedRange,
                         trackID: angleTrack.trackID,
                         transform: angleSource.transform))
                 }
@@ -1522,6 +1556,9 @@ enum CompositionBuilder {
             // 空いている映像トラック(重なるオーバーレイはそれぞれ別のトラックへ)
             guard let track = availableVideoTrack(in: &videoTracks, at: outStart,
                                                   composition: composition, limit: overlayVideoTrackLimit) else {
+                // 同時に重ねられる数を超えた: 黙って抜かずに知らせる
+                unreadable.append(UnreadableMedia(name: unreadableOverlay.name, affectsAudio: unreadableOverlay.affectsAudio,
+                                                  isOverLimit: true))
                 continue
             }
             compositionPad(track, to: outStart)
@@ -1550,9 +1587,12 @@ enum CompositionBuilder {
                         var aOut = scaledDuration(aDuration, speed: speed)
                         let outEnd = outStart + outDuration
                         if at + aOut > outEnd { aOut = outEnd - at }
-                        if aOut > .zero,
-                           let lane = availableAudioLane(in: &audioLanes, at: at,
-                                                         composition: composition, limit: overlayAudioTrackLimit) {
+                        let freeLane = aOut > .zero ? availableAudioLane(in: &audioLanes, at: at, composition: composition,
+                                                                         limit: overlayAudioTrackLimit) : nil
+                        if aOut > .zero, freeLane == nil {
+                            unreadable.append(UnreadableMedia(name: unreadableOverlay.name, affectsAudio: true, isOverLimit: true))
+                        }
+                        if let lane = freeLane {
                             compositionPad(lane.track, to: at)
                             do {
                                 try lane.track.insertTimeRange(CMTimeRange(start: aStart, duration: aDuration),
@@ -1563,7 +1603,8 @@ enum CompositionBuilder {
                                 }
                                 lane.addVolume(min(max(overlay.volume, 0), 1), at: at)
                             } catch {
-                                // 音声が入らなくても映像は続行
+                                // 音声が入らなくても映像は続行(書き出しでは読めない素材として知らせる)
+                                unreadable.append(unreadableOverlay)
                             }
                         }
                     }
@@ -1616,6 +1657,8 @@ enum CompositionBuilder {
         let sorted = clips.sorted { $0.start < $1.start }
         for clip in sorted {
             guard clip.duration > 0.01, clip.end > 0, clip.start < totalSeconds else { continue }
+            // 音量 0 のものは鳴らないので、同時に鳴らせる数を使わない
+            if clip.effectiveVolume.isFinite, clip.effectiveVolume <= 0.001 { continue }
 
             var timelineStart = clip.start
             var sourceStartSec = max(0, clip.sourceStart)
@@ -1665,6 +1708,7 @@ enum CompositionBuilder {
 
             guard let lane = availableAudioLane(in: &lanes, at: at,
                                                 composition: composition, limit: narrationTrackLimit) else {
+                unreadable.append(UnreadableMedia(name: unreadableSound.name, affectsAudio: true, isOverLimit: true))
                 continue
             }
             compositionPad(lane.track, to: at)

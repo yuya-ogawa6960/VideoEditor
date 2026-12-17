@@ -161,7 +161,10 @@ enum TranscriptEditor {
     static func applyDeletion(to cues: [SubtitleCue], deleting items: [Item]) -> [SubtitleCue] {
         var wholeLines = Set<UUID>()
         var wordIndices: [UUID: Set<Int>] = [:]
+        // 言いよどみだけを消したときは訳の意味は変わらない。言葉を消したら、消した内容が残る前の訳は外す
+        var changesMeaning = Set<UUID>()
         for item in items {
+            if !item.isFiller { changesMeaning.insert(item.cueID) }
             if let index = item.wordIndex {
                 wordIndices[item.cueID, default: []].insert(index)
             } else {
@@ -176,6 +179,7 @@ enum TranscriptEditor {
             result.text = textRemovingWords(cue.text, words: cue.words, removed: removed)
             result.words = cue.words.enumerated().filter { !removed.contains($0.offset) }.map { $0.element }
             if result.words.isEmpty || result.text.isEmpty { return nil }
+            if changesMeaning.contains(cue.id) { result.translatedText = nil }
             // 要確認の言葉は、文から消えたものを外す
             result.doubtfulWords = cue.doubtfulWords.filter { CaptionIssueCheck.containsWord($0, in: result.text) }
             return result

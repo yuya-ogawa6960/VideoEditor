@@ -2234,7 +2234,9 @@ struct EditorFormatKitPanel: View {
         guard !name.isEmpty else { return }
         let block = store.captureFromProject(project, range: saveRange, kind: saveKind, name: name)
         if !store.blocks.contains(where: { $0.id == block.id }) {
-            store.add(block)
+            store.add(block) {
+                message = String(localized: "「\(name)」の動画をコピーできませんでした。iPhone の空き容量を確かめて、もう一度保存してください。")
+            }
         }
         saveName = ""
         FormatKitDraft.name = ""

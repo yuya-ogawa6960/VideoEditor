@@ -90,7 +90,37 @@ enum AudioEffectsRenderer {
     static func cachedProcessedURL(for url: URL, effects: AudioEffects) -> URL? {
         guard !effects.isIdentity else { return nil }
         let target = cacheURL(for: url, effects: effects)
-        return FileManager.default.fileExists(atPath: target.path) ? target : nil
+        guard FileManager.default.fileExists(atPath: target.path) else { return nil }
+        markUsed(target)
+        return target
+    }
+
+    /// 処理済みファイルの合計の上限と、上限を超えたときに残す日数
+    private static let cacheLimitBytes: Int64 = 500 * 1024 * 1024
+    private static let cacheKeepDays: Double = 3
+
+    /// 使った日を覚える(古いものから片づけるため。1 日に 1 回だけ書く)
+    private static func markUsed(_ url: URL) {
+        let modified = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date
+        guard let modified, Date().timeIntervalSince(modified) > 24 * 3600 else { return }
+        try? FileManager.default.setAttributes([.modificationDate: Date()], ofItemAtPath: url.path)
+    }
+
+    /// 合計が上限を超えていたら、しばらく使っていないものから消す(消えても、必要になれば作り直す)
+    private static func trimCache() {
+        let fm = FileManager.default
+        let keys: Set<URLResourceKey> = [.contentModificationDateKey, .fileSizeKey]
+        guard let items = try? fm.contentsOfDirectory(at: cacheDirectory, includingPropertiesForKeys: Array(keys)) else { return }
+        var files: [(url: URL, date: Date, size: Int64)] = items.compactMap { url in
+            guard let values = try? url.resourceValues(forKeys: keys) else { return nil }
+            return (url: url, date: values.contentModificationDate ?? .distantPast, size: Int64(values.fileSize ?? 0))
+        }
+        var total = files.reduce(Int64(0)) { $0 + $1.size }
+        files.sort { $0.date < $1.date }
+        let cutoff = Date().addingTimeInterval(-cacheKeepDays * 24 * 3600)
+        for file in files where total > cacheLimitBytes && file.date < cutoff {
+            if (try? fm.removeItem(at: file.url)) != nil { total -= file.size }
+        }
     }
 
     /// 処理済みファイルを返す(無ければ作る)。effects が identity なら元の URL をそのまま返す。
@@ -239,6 +269,7 @@ enum AudioEffectsRenderer {
             try? fm.removeItem(at: target)
         }
         try fm.moveItem(at: rendered, to: target)
+        trimCache()
     }
 
     private static func renderBlocking(input inputURL: URL, output outputURL: URL, effects: AudioEffects) throws {

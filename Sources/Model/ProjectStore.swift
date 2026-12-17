@@ -414,6 +414,13 @@ enum ProjectStore {
         if let failure { throw failure }
     }
 
+    /// Projects フォルダの中のプロジェクトのフォルダ全部(project.json が無く、控えだけが残っているものも含む)。
+    /// フォルダの一覧を読めなければ nil(「1 つも無い」と区別する。素材の片づけが、全部使っていないと思い込まないように)
+    private static func projectFolderIDs() -> [UUID]? {
+        guard let names = try? FileManager.default.contentsOfDirectory(atPath: projectsDirectory.path) else { return nil }
+        return names.compactMap { UUID(uuidString: $0) }
+    }
+
     /// Projects フォルダ内で project.json を持つプロジェクト ID(一覧との突き合わせ用)
     static func storedProjectIDs() -> [UUID] {
         let fm = FileManager.default
@@ -512,6 +519,12 @@ enum ProjectStore {
         unavailableURLByReference[name] = url
         unavailableReferenceByPath[url.standardizedFileURL.path] = name
         return url
+    }
+
+    /// 見つからない素材 name("photos:<id>" かファイル名)の代わりに使う URL(storedMediaName で元の名前に戻る)
+    static func missingMediaURL(for name: String) -> URL {
+        PhotoMediaResolver.isReference(name) ? unavailablePhotoURL(forReference: name)
+            : MediaStore.mediaDirectory.appendingPathComponent(name)
     }
 
     /// unavailablePhotoURL で作った(写真ライブラリから読み出せないアングルの)URL か
@@ -921,7 +934,7 @@ enum ProjectStore {
     /// 取り込み直後のファイルを消さないよう、アプリに入ってから 1 日以上たったものだけを対象にする
     /// (recentlyFreed: いま消したプロジェクトだけが使っていた素材の名前。これは 1 日待たずに消す)。
     /// 読めないプロジェクトは、控えと同じく中の文字に名前が出てくる素材を残す(前は 1 つでもあると片づけ全体が止まっていた)。
-    /// 保存ファイルそのものを開けないときは、安全のため何も消さない。
+    /// 保存ファイルそのもの・プロジェクトの一覧・パーツの一覧を開けないときは、安全のため何も消さない。
     /// 戻せるように残している控え(project.json.bak・読めなかったファイル)が使っている素材と、
     /// 取り込めずに残したカメラの撮影(KeptCameraTakesStore)も消さない。消した合計バイト数を返す
     @discardableResult
@@ -929,12 +942,22 @@ enum ProjectStore {
         let fm = FileManager.default
         var referenced = Set<String>()
         var keptCopyTexts: [String] = []
-        for id in storedProjectIDs() {
-            guard let data = projectFileData(projectID: id) else { return 0 }
-            if let file = try? JSONDecoder().decode(ProjectFile.self, from: data) {
-                referenced.formUnion(file.referencedFileNames().media)
-            } else {
-                keptCopyTexts.append(String(decoding: data, as: UTF8.self))
+        // 一覧を読めないときは何も消さない(前は「プロジェクトが 1 つも無い」と取り違え、使っている素材まで消していた)
+        guard let folderIDs = projectFolderIDs() else { return 0 }
+        // まだ取り込んでいない旧形式の保存ファイルが使っている素材も残す
+        if hasLegacyProject {
+            guard let legacy = try? Data(contentsOf: legacyCurrentURL) else { return 0 }
+            keptCopyTexts.append(String(decoding: legacy, as: UTF8.self))
+        }
+        for id in folderIDs {
+            if let data = projectFileData(projectID: id) {
+                if let file = try? JSONDecoder().decode(ProjectFile.self, from: data) {
+                    referenced.formUnion(file.referencedFileNames().media)
+                } else {
+                    keptCopyTexts.append(String(decoding: data, as: UTF8.self))
+                }
+            } else if fm.fileExists(atPath: projectFileURL(projectID: id).path) {
+                return 0
             }
             for copy in keptProjectFileCopies(projectID: id) {
                 guard let copyData = try? Data(contentsOf: copy) else { return 0 }
@@ -946,7 +969,11 @@ enum ProjectStore {
             }
         }
         referenced.formUnion(KeptCameraTakesStore.storedNames())
-        let formatsText: String = (try? String(contentsOf: FormatKitStore.fileURL, encoding: .utf8)) ?? ""
+        var formatsText = ""
+        if fm.fileExists(atPath: FormatKitStore.fileURL.path) {
+            guard let text = try? String(contentsOf: FormatKitStore.fileURL, encoding: .utf8) else { return 0 }
+            formatsText = text
+        }
         let keys: [URLResourceKey] = [.isDirectoryKey, .addedToDirectoryDateKey, .creationDateKey,
                                       .contentModificationDateKey, .fileSizeKey]
         guard let items = try? fm.contentsOfDirectory(at: MediaStore.mediaDirectory,
@@ -2360,9 +2387,11 @@ private struct StoredOverlay: Codable {
         flipHorizontal = o.flipHorizontal ? true : nil
     }
 
-    /// 素材ファイルが消えていれば nil
-    func makeOverlay() -> OverlayClip? {
-        guard let url = ProjectStore.resolveMedia(file) else { return nil }
+    /// 素材ファイルが消えていれば nil。allowingMissingMedia: 素材が無くても、ファイルの無い URL を持つ部品を作る
+    /// (何も映らない。保存すると元のファイル名・"photos:<id>" に戻る。StoredClip.makeClip と同じ)
+    func makeOverlay(allowingMissingMedia: Bool = false) -> OverlayClip? {
+        guard let url = ProjectStore.resolveMedia(file)
+                ?? (allowingMissingMedia ? ProjectStore.missingMediaURL(for: file) : nil) else { return nil }
         var o = OverlayClip(id: id, url: url, isImage: isImage, name: name,
                             naturalSize: CGSize(width: width, height: height),
                             preferredTransform: transform.value,
@@ -2440,11 +2469,13 @@ private struct StoredNarration: Codable {
         music = n.isMusic ? true : nil
     }
 
-    /// 音声ファイルが消えていれば nil(内蔵の効果音は Caches から消えていても作り直す)
-    func makeNarration() -> NarrationClip? {
+    /// 音声ファイルが消えていれば nil(内蔵の効果音は Caches から消えていても作り直す)。
+    /// allowingMissingMedia: 音声が無くても、ファイルの無い URL を持つ部品を作る(鳴らない。保存すると元の名前に戻る)
+    func makeNarration(allowingMissingMedia: Bool = false) -> NarrationClip? {
         let restored = ProjectStore.resolveMedia(file)
             ?? SoundEffectLibrary.generatedURL(fileName: file)
             ?? soundRecipeID.flatMap { SoundEffectLibrary.url(forRecipeID: $0) }
+            ?? (allowingMissingMedia ? ProjectStore.missingMediaURL(for: file) : nil)
         guard let url = restored else { return nil }
         var n = NarrationClip(id: id, url: url, name: name, start: start, duration: duration)
         n.sourceStart = sourceStart
@@ -2872,6 +2903,11 @@ private struct ProjectFile: Codable {
         for stored in overlays ?? [] {
             if let overlay = stored.makeOverlay() {
                 restoredOverlays.append(overlay)
+            } else if let placeholder = stored.makeOverlay(allowingMissingMedia: true) {
+                // 素材が無くてもタイムラインに残す(映らない)。前は外して保存のたびに元の時刻のまま戻していたので、
+                // 前のほうを切ったあとに素材が戻ると、違う場所に出ていた。消しても「元に戻す」で戻せなかった
+                restoredOverlays.append(placeholder)
+                if !PhotoMediaResolver.isReference(stored.file) { missingMedia.append(stored.id.uuidString) }
             } else if PhotoMediaResolver.isReference(stored.file) {
                 if ProjectStore.keepsUnresolvedPhotoReference(stored.file) {
                     unresolvedOverlays.append(stored)
@@ -2887,6 +2923,10 @@ private struct ProjectFile: Codable {
         for stored in narration ?? [] {
             if let item = stored.makeNarration() {
                 restoredNarration.append(item)
+            } else if let placeholder = stored.makeNarration(allowingMissingMedia: true) {
+                // 音声もオーバーレイと同じく、鳴らないままタイムラインに残す
+                restoredNarration.append(placeholder)
+                missingMedia.append(stored.id.uuidString)
             } else {
                 unresolvedNarration.append(stored)
                 missingMedia.append(stored.id.uuidString)

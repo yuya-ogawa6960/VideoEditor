@@ -109,7 +109,8 @@ extension EditorProject {
         textClips = textClips.compactMap { item in
             let start = ripple.map(item.start)
             let end = ripple.map(item.start + item.duration)
-            guard end - start >= minimumLength else { return nil }
+            // モザイクは短い切れ端も残す(消すと、その一瞬だけ顔が映る)
+            guard end - start >= (item.isMosaic ? 0.01 : minimumLength) else { return nil }
             var result = item
             result.start = start
             result.duration = end - start

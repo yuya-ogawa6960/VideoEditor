@@ -53,6 +53,8 @@ enum AICutError: LocalizedError {
     case videoExportFailed
     /// 小さくしても動画が大きすぎる
     case videoTooLarge
+    /// クリップの数が多すぎる(サーバーが受け取れる数を超えた)
+    case tooManyClips
 
     var errorDescription: String? {
         switch self {
@@ -64,6 +66,8 @@ enum AICutError: LocalizedError {
             return String(localized: "AI に見せる動画を作れませんでした。")
         case .videoTooLarge:
             return String(localized: "クリップが長すぎて、動画では送れませんでした。")
+        case .tooManyClips:
+            return String(localized: "AI カットは、クリップが \(AICutEditor.maxClips) 個までの作品で使えます。クリップを減らすか、標準のおまかせ編集を使ってください。")
         }
     }
 }
@@ -98,6 +102,9 @@ enum AICutEditor {
 
     /// 送る静止画の枚数の上限(サーバーの CUT_MAX_FRAMES より少し少なく)
     static let maxFrames = 560
+
+    /// 送れるクリップの数(サーバーの CUT_MAX_CLIPS と同じ)
+    static let maxClips = 60
 
     /// 動画で見せられる、動画の合計の長さの上限(秒。サーバーの CUT_MAX_VIDEO_SECONDS)
     static let maxVideoSeconds: Double = 12 * 60
@@ -155,6 +162,7 @@ enum AICutEditor {
         } else {
             detail = String(localized: "1 秒おきの小さな静止画と、字幕の言葉を AI(OpenAI の GPT-6.3 Astra)に送ります。動画そのものは送りません。")
         }
+        detail += "\n" + String(localized: "モザイクをかけた所は塗りつぶし、音を消したクリップは音を抜いて送ります。")
         detail += "\n" + String(localized: "ポイントは実際に AI が使った分だけ引きます(多くても \(cost.maximum)pt)。")
         if snapshot.subtitles.isEmpty && !(source == .video && canUseVideo(snapshot)) {
             detail += "\n" + String(localized: "字幕が無いため、話の中身は見ずに画で決めます。先に字幕を作ると、話の中身でも選べます。")
@@ -175,8 +183,14 @@ enum AICutEditor {
     /// キャンセルされたら CancellationError
     static func collect(snapshot: ProjectSnapshot, source: AICutSource = .stills,
                         progress: ((Double) -> Void)? = nil) async throws -> Input {
+        // 受け取れない数は、送る前(時間もポイントも使う前)に断る
+        guard snapshot.clips.count <= maxClips else { throw AICutError.tooManyClips }
         let useVideo = source == .video && canUseVideo(snapshot)
         let layout = CompositionBuilder.timelineLayout(for: snapshot)
+        // モザイクをかけた所・消した音は、AI にも見せない
+        let privacies: [AICutPrivacy] = snapshot.clips.map { clip in
+            AICutPrivacy(clip: clip, placement: layout.first(where: { $0.clipID == clip.id }), snapshot: snapshot)
+        }
         var clips: [[String: Any]] = []
         for clip in snapshot.clips {
             var lines: [[String: Any]] = []
@@ -205,7 +219,7 @@ enum AICutEditor {
                 let clip = snapshot.clips[index]
                 let share = clip.trimmedDuration / total
                 let before = done
-                let token = try await uploadProxy(of: clip) { fraction in
+                let token = try await uploadProxy(of: clip, privacy: privacies[index]) { fraction in
                     progress?(0.85 * (before + share * fraction))
                 }
                 clips[index]["video"] = token
@@ -233,7 +247,9 @@ enum AICutEditor {
             return times
         }
         var times = plannedTimes(interval)
-        while times.count > maxFrames {
+        // どのクリップからも最低 1 枚は取るので、クリップの数より少なくはならない(そこで止める)
+        while times.count > max(maxFrames, snapshot.clips.count) {
+            try Task.checkCancellation()
             interval *= 1.25
             times = plannedTimes(interval)
         }
@@ -260,7 +276,11 @@ enum AICutEditor {
                 }
                 image = try? await generator.image(at: CMTime(seconds: max(0, item.time), preferredTimescale: 600)).image
             }
-            if let image, let base64 = jpegBase64(image) {
+            let privacy = privacies[item.clip]
+            let covered = image.flatMap {
+                AICutPrivacy.cover($0, rects: clip.isStill ? privacy.allRects : privacy.rects(at: item.time))
+            }
+            if let covered, let base64 = jpegBase64(covered) {
                 frames.append(["clip": item.clip, "t": round1(item.time), "image": base64])
             }
             let base = useVideo ? 0.85 : 0
@@ -273,7 +293,7 @@ enum AICutEditor {
     // MARK: - 動画を小さくして預ける
 
     /// クリップの使う範囲を 360p ほどの mp4 にして、サーバー経由で OpenAI に預ける。返すのはサーバーの印
-    private static func uploadProxy(of clip: Clip, progress: ((Double) -> Void)?) async throws -> String {
+    private static func uploadProxy(of clip: Clip, privacy: AICutPrivacy, progress: ((Double) -> Void)?) async throws -> String {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("AICutProxy", isDirectory: true)
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let file = directory.appendingPathComponent(UUID().uuidString + ".mp4")
@@ -287,6 +307,8 @@ enum AICutEditor {
                                         end: CMTime(seconds: clip.endTime, preferredTimescale: 600))
         session.shouldOptimizeForNetworkUse = true
         do {
+            if let composition = try await privacy.videoComposition(for: asset) { session.videoComposition = composition }
+            if let mix = try await privacy.audioMix(for: asset) { session.audioMix = mix }
             try await session.export(to: file, as: .mp4)
         } catch is CancellationError {
             throw CancellationError()

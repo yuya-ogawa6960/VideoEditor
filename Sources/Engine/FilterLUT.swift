@@ -229,21 +229,53 @@ enum FilterLUT {
     }
 
     /// .cube(3D LUT)を解析して CIColorCube 用の RGBA float32 データにする(赤が最も速く変化する順)
+    /// (大きいファイルを丸ごと文字にすると、一辺 256 で 1GB 近く使って落ちるので、1 行ずつ数にする)
     static func loadCube(url: URL) throws -> (size: Int, data: Data) {
-        let raw: String
-        if let s = try? String(contentsOf: url, encoding: .utf8) {
-            raw = s
-        } else if let s = try? String(contentsOf: url, encoding: .isoLatin1) {
-            raw = s
-        } else {
-            throw CubeError.unreadable
-        }
+        guard let raw = try? Data(contentsOf: url, options: .mappedIfSafe) else { throw CubeError.unreadable }
 
         var size = 0
         var values: [Float] = []
         values.reserveCapacity(33 * 33 * 33 * 3)
-        for rawLine in raw.split(whereSeparator: { $0 == "\n" || $0 == "\r" }) {
-            let line = rawLine.trimmingCharacters(in: .whitespaces)
+        // 数の行(ほとんどの行)は、文字列を作らずに読む
+        var buffer = [CChar](repeating: 0, count: 256)
+        func numbers(_ line: UnsafeRawBufferPointer) -> (Float, Float, Float)? {
+            guard line.count < buffer.count else { return nil }
+            var count = 0
+            for byte in line {
+                buffer[count] = CChar(bitPattern: byte)
+                count += 1
+            }
+            buffer[count] = 0
+            return buffer.withUnsafeMutableBufferPointer { pointer -> (Float, Float, Float)? in
+                guard var cursor = pointer.baseAddress else { return nil }
+                var result: [Float] = [0, 0, 0]
+                for k in 0..<3 {
+                    var end: UnsafeMutablePointer<CChar>? = nil
+                    result[k] = strtof(cursor, &end)
+                    guard let end, end > cursor else { return nil }
+                    cursor = end
+                }
+                return (result[0], result[1], result[2])
+            }
+        }
+        try raw.withUnsafeBytes { (bytes: UnsafeRawBufferPointer) in
+        var position = 0
+        while position < bytes.count {
+            var lineEnd = position
+            while lineEnd < bytes.count, bytes[lineEnd] != 10, bytes[lineEnd] != 13 { lineEnd += 1 }
+            let rawLine = UnsafeRawBufferPointer(rebasing: bytes[position..<lineEnd])
+            position = lineEnd + 1
+            guard let first = rawLine.first(where: { $0 != 32 && $0 != 9 }) else { continue }
+            let startsWithNumber = (first >= 48 && first <= 57) || first == 45 || first == 43 || first == 46
+            if startsWithNumber {
+                if let (r, g, b) = numbers(rawLine) {
+                    values.append(r)
+                    values.append(g)
+                    values.append(b)
+                }
+                continue
+            }
+            let line = String(decoding: rawLine, as: UTF8.self).trimmingCharacters(in: .whitespaces)
             if line.isEmpty || line.hasPrefix("#") { continue }
             let upper = line.uppercased()
             if upper.hasPrefix("TITLE") || upper.hasPrefix("DOMAIN_MIN") || upper.hasPrefix("DOMAIN_MAX") { continue }
@@ -253,16 +285,16 @@ enum FilterLUT {
                 if let last = parts.last, let n = Int(last) { size = n }
                 continue
             }
-            if parts.count >= 3, let r = Float(parts[0]), let g = Float(parts[1]), let b = Float(parts[2]) {
-                values.append(r)
-                values.append(g)
-                values.append(b)
-            }
+        }
         }
         guard size >= 2, size <= 256 else { throw CubeError.invalidFormat }
         let voxels = size * size * size
         guard values.count >= voxels * 3 else { throw CubeError.invalidFormat }
 
+        if size > maxFileCubeDimension {
+            let small = resampleCube(values, from: size, to: maxFileCubeDimension)
+            return (maxFileCubeDimension, small.withUnsafeBufferPointer { Data(buffer: $0) })
+        }
         var rgba = [Float](repeating: 1, count: voxels * 4)
         var src = 0
         var dst = 0
@@ -274,21 +306,15 @@ enum FilterLUT {
             src += 3
             dst += 4
         }
-        var finalSize = size
-        var finalValues = rgba
-        if size > maxFileCubeDimension {
-            finalValues = resampleCube(rgba, from: size, to: maxFileCubeDimension)
-            finalSize = maxFileCubeDimension
-        }
-        let data = finalValues.withUnsafeBufferPointer { Data(buffer: $0) }
-        return (finalSize, data)
+        let data = rgba.withUnsafeBufferPointer { Data(buffer: $0) }
+        return (size, data)
     }
 
-    /// 三線形補間で一辺 n → m に縮小
+    /// 三線形補間で一辺 n → m に縮小(values は RGB の 3 つずつ、戻り値は RGBA。0〜1 に収める)
     private static func resampleCube(_ values: [Float], from n: Int, to m: Int) -> [Float] {
         guard n >= 2, m >= 2 else { return values }
         var out = [Float](repeating: 1, count: m * m * m * 4)
-        func index(_ r: Int, _ g: Int, _ b: Int) -> Int { ((b * n + g) * n + r) * 4 }
+        func index(_ r: Int, _ g: Int, _ b: Int) -> Int { ((b * n + g) * n + r) * 3 }
         let scale = Float(n - 1) / Float(m - 1)
         var o = 0
         for bi in 0..<m {
@@ -321,7 +347,7 @@ enum FilterLUT {
                         let c11 = c011 + (c111 - c011) * tr
                         let c0 = c00 + (c10 - c00) * tg
                         let c1 = c01 + (c11 - c01) * tg
-                        out[o + c] = c0 + (c1 - c0) * tb
+                        out[o + c] = min(max(c0 + (c1 - c0) * tb, 0), 1)
                     }
                     out[o + 3] = 1
                     o += 4

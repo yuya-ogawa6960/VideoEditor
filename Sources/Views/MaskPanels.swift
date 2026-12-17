@@ -1040,13 +1040,16 @@ final class EditorTrackingController {
         // マルチカメラのアングル・重ねた素材(V2 以上)もそのまま追える(元の素材の座標から置き直すとずれていた)。
         // 追いかける部品そのものと文字・字幕は外す(自分を追ってしまわないように)
         var analysisSnapshot = project.snapshot()
+        // 文字・ステッカーだけは映像エフェクトの上に描く(モザイクと重ねた素材は、エフェクトの前の絵に置く)
+        var drawsAfterEffects = false
         switch target {
         case .text(let id):
+            drawsAfterEffects = !(analysisSnapshot.textClips.first(where: { $0.id == id })?.isMosaic ?? false)
             analysisSnapshot.textClips.removeAll { $0.id == id }
         case .overlay(let id):
             analysisSnapshot.overlays.removeAll { $0.id == id }
         }
-        let snapshotForAnalysis = CompositedFrameReader.videoOnly(analysisSnapshot)
+        let snapshotForAnalysis = CompositedFrameReader.videoOnly(analysisSnapshot, keepsEffects: drawsAfterEffects)
         guard !snapshotForAnalysis.clips.isEmpty else {
             errorText = String(localized: "再生位置にクリップがありません。")
             return

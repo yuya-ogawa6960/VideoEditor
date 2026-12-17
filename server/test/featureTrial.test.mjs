@@ -17,11 +17,23 @@ function d1() {
   db.exec(readFileSync(new URL("../schema.sql", import.meta.url), "utf8"));
   const statement = (sql, args = []) => ({
     bind: (...values) => statement(sql, values),
+    runSync: () => ({ meta: { changes: Number(db.prepare(sql).run(...args).changes) } }),
     run: async () => ({ meta: { changes: Number(db.prepare(sql).run(...args).changes) } }),
     first: async () => db.prepare(sql).get(...args) ?? null,
     all: async () => ({ results: db.prepare(sql).all(...args) }),
   });
-  return { raw: db, prepare: (sql) => statement(sql), batch: async (list) => Promise.all(list.map((s) => s.run())) };
+  return { raw: db, prepare: (sql) => statement(sql), batch: async (list) => {
+      // D1 の batch と同じ: 順番に実行し、1 つでも失敗したら全部なかったことにする
+      db.exec("BEGIN");
+      try {
+        const results = list.map((s) => s.runSync());
+        db.exec("COMMIT");
+        return results;
+      } catch (e) {
+        db.exec("ROLLBACK");
+        throw e;
+      }
+    } };
 }
 
 function setup(points, subPoints = 0) {
@@ -44,10 +56,10 @@ async function sessionToken(userID) {
   return "vm1." + body + "." + Buffer.from(signature).toString("base64url");
 }
 
-async function spend(env, feature) {
+async function spend(env, feature, trialID) {
   const headers = { "content-type": "application/json", authorization: "Bearer " + (await sessionToken("apple:a")) };
   const response = await worker.fetch(new Request("https://videomania.test/v1/points/feature", {
-    method: "POST", headers, body: JSON.stringify({ feature }),
+    method: "POST", headers, body: JSON.stringify({ feature, trialID }),
   }), env);
   return { status: response.status, body: await response.json() };
 }
@@ -83,4 +95,42 @@ test("知らない機能・プランだけの機能は 400", async () => {
     assert.equal(result.body.error.code, "unknown_feature");
   }
   assert.equal(row(env).points, 100);
+});
+
+async function refundTrial(env, trialID) {
+  const headers = { "content-type": "application/json", authorization: "Bearer " + (await sessionToken("apple:a")) };
+  const response = await worker.fetch(new Request("https://videomania.test/v1/points/feature/refund", {
+    method: "POST", headers, body: JSON.stringify({ trialID }),
+  }), env);
+  return { status: response.status, body: await response.json() };
+}
+
+const TRIAL = "0f8fad5b-d9cb-469f-a165-70867728950e";
+
+test("応答が届かずに同じ trialID で送り直しても、1 回しか引かない(同時でも)", async () => {
+  const env = setup(200, 0);
+  const results = await Promise.all([1, 2, 3].map(() => spend(env, "ai.fillerCut", TRIAL)));
+  for (const result of results) {
+    assert.equal(result.status, 200);
+    assert.equal(result.body.trialID, TRIAL);
+  }
+  assert.equal((await spend(env, "ai.fillerCut", TRIAL.toUpperCase())).body.trialID, TRIAL);
+  assert.equal(row(env).points, 150);
+  // 別の機能には使い回せない
+  assert.equal((await spend(env, "motion.bgRemoval", TRIAL)).status, 409);
+  // 返したあとの同じ ID は使えない
+  assert.equal((await refundTrial(env, TRIAL)).body.refunded, 50);
+  assert.equal((await spend(env, "ai.fillerCut", TRIAL)).status, 409);
+  assert.equal(row(env).points, 200);
+});
+
+test("返金の途中で失敗しても、送り直せば返る。二重には返らない", async () => {
+  const env = setup(100, 30);
+  const { body } = await spend(env, "ai.fillerCut");
+  env.DB.raw.exec("CREATE TRIGGER boom BEFORE UPDATE OF points ON users BEGIN SELECT RAISE(ABORT, 'boom'); END");
+  assert.equal((await refundTrial(env, body.trialID)).status, 500);
+  env.DB.raw.exec("DROP TRIGGER boom");
+  const results = await Promise.all([refundTrial(env, body.trialID), refundTrial(env, body.trialID)]);
+  assert.equal(results.reduce((n, r) => n + r.body.refunded, 0), 50);
+  assert.deepEqual({ ...row(env) }, { points: 100, sub_points: 30 });
 });

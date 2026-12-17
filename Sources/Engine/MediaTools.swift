@@ -274,7 +274,7 @@ enum MediaTools {
         let directory = lutDirectory
         var destination = directory.appendingPathComponent(url.lastPathComponent)
         if fm.fileExists(atPath: destination.path) {
-            if fileSize(destination) == fileSize(url) {
+            if fileSize(destination) == fileSize(url), fm.contentsEqual(atPath: destination.path, andPath: url.path) {
                 return destination.lastPathComponent
             }
             destination = uniqueURL(in: directory, fileName: url.lastPathComponent)

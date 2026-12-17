@@ -1140,11 +1140,17 @@ struct SubtitleEditorView: View {
                 if !placed.isEmpty {
                     // 入れ替える直前のキャプションを取っておく(「元に戻す」で、作り直す前に戻せる)
                     recordCueUndo()
+                    // 途中で止まって文字起こしできなかった所は、今までの字幕を残す(前は新しい字幕が無いのに消えていた)
+                    let unfinished = transcriber.lastUnfinishedRanges
+                    let isUnfinished: (SubtitleCue) -> Bool = { cue in
+                        let middle = (cue.start + cue.end) / 2
+                        return unfinished.contains { middle >= $0.start && middle <= $0.end }
+                    }
                     if let clipRange {
-                        project.subtitles.removeAll { SubtitleEditorView.isInside($0, clipRange) }
+                        project.subtitles.removeAll { SubtitleEditorView.isInside($0, clipRange) && !isUnfinished($0) }
                         project.subtitles.append(contentsOf: placed)
                     } else if replace && onlyClipID == nil {
-                        project.subtitles = placed
+                        project.subtitles = project.subtitles.filter { isUnfinished($0) } + placed
                     } else {
                         project.subtitles.append(contentsOf: placed)
                     }

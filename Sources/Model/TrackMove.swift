@@ -292,6 +292,12 @@ extension EditorProject {
         clip.mask = o.mask
         clip.backgroundRemoval = o.backgroundRemoval
         clip.geometry.flipHorizontal = o.flipHorizontal
+        // 音量も写す(写さないと、消した音・分けた音が V1 でもう一度鳴り、隠したい会話が聞こえていた)
+        if o.volume <= 0.001 {
+            clip.isMuted = true
+        } else {
+            clip.audio.volume = o.volume
+        }
         return clip
     }
 

@@ -37,13 +37,10 @@ let columnsEnsured = false;
 /** 既存の DB に sub_points(プランで付けたポイントの残り)と、課金の表を足す(あれば失敗するので無視。isolate ごとに 1 回) */
 export async function ensureSubscriptionTables(env) {
   if (columnsEnsured) return;
-  columnsEnsured = true;
-  try {
-    await env.DB.prepare("ALTER TABLE users ADD COLUMN sub_points INTEGER NOT NULL DEFAULT 0").run();
-  } catch (_) {}
+  let complete = await addColumn(env, "users", "sub_points INTEGER NOT NULL DEFAULT 0");
   await env.DB.batch([
     env.DB.prepare(
-      "CREATE TABLE IF NOT EXISTS subscriptions (original_transaction_id TEXT PRIMARY KEY, user_id TEXT NOT NULL, product_id TEXT NOT NULL, plan TEXT NOT NULL, expires_at INTEGER NOT NULL, environment TEXT NOT NULL, revoked INTEGER NOT NULL DEFAULT 0, updated_at TEXT NOT NULL)"
+      "CREATE TABLE IF NOT EXISTS subscriptions (original_transaction_id TEXT PRIMARY KEY, user_id TEXT NOT NULL, product_id TEXT NOT NULL, plan TEXT NOT NULL, expires_at INTEGER NOT NULL, environment TEXT NOT NULL, revoked INTEGER NOT NULL DEFAULT 0, updated_at TEXT NOT NULL, transaction_id TEXT, signed_at INTEGER NOT NULL DEFAULT 0)"
     ),
     env.DB.prepare("CREATE INDEX IF NOT EXISTS subscriptions_user ON subscriptions (user_id)"),
     env.DB.prepare(
@@ -51,6 +48,21 @@ export async function ensureSubscriptionTables(env) {
     ),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS sandbox_grants (user_id TEXT PRIMARY KEY, granted_at INTEGER NOT NULL)"),
   ]);
+  // どの期間の記録か(transaction_id)と、その記録に Apple が署名した時刻(signed_at)。遅れて届いた古い通知を見分ける
+  complete = (await addColumn(env, "subscriptions", "transaction_id TEXT")) && complete;
+  complete = (await addColumn(env, "subscriptions", "signed_at INTEGER NOT NULL DEFAULT 0")) && complete;
+  // 通信の失敗などで足せなかったときは、次の要求でもう一度足す
+  columnsEnsured = complete;
+}
+
+/** 列を足す。足せた・もうあるなら true */
+async function addColumn(env, table, definition) {
+  try {
+    await env.DB.prepare(`ALTER TABLE ${table} ADD COLUMN ${definition}`).run();
+    return true;
+  } catch (e) {
+    return /duplicate column/i.test(String(e && e.message));
+  }
 }
 
 /**
@@ -78,6 +90,7 @@ export async function verifyTransaction(jws, env, options = {}) {
     expires,
     environment: payload.environment,
     revoked: payload.revocationDate != null,
+    signedAt: Number(payload.signedDate) || 0,
   };
 }
 
@@ -108,20 +121,36 @@ export async function applyTransaction(env, userID, tx, now = Date.now()) {
   if (!owner) return { ok: false, reason: "unknown_owner", granted: 0 };
   const sandbox = tx.environment === "Sandbox";
 
-  await env.DB.prepare(
-    `INSERT INTO subscriptions (original_transaction_id, user_id, product_id, plan, expires_at, environment, revoked, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+  // 1 つの購入には、いちばん新しい期間だけを記録する。通知は順番どおりに届くとは限らないので、
+  // - 前の期間の記録(前の月の返金など)では、いまのプランもポイントも変えない
+  // - 同じ期間なら、Apple があとから署名した記録だけを反映する(返金のあとに古い「更新」が届いても、有効に戻さない)
+  const written = await env.DB.prepare(
+    `INSERT INTO subscriptions (original_transaction_id, user_id, product_id, plan, expires_at, environment, revoked, updated_at, transaction_id, signed_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(original_transaction_id) DO UPDATE SET product_id = excluded.product_id, plan = excluded.plan,
        expires_at = MAX(subscriptions.expires_at, excluded.expires_at), environment = excluded.environment,
-       revoked = excluded.revoked, updated_at = excluded.updated_at`
-  ).bind(tx.originalID, owner, tx.productID, tx.plan, tx.expires, tx.environment, tx.revoked ? 1 : 0, nowISO()).run();
+       revoked = excluded.revoked, updated_at = excluded.updated_at,
+       transaction_id = excluded.transaction_id, signed_at = excluded.signed_at
+     WHERE (subscriptions.transaction_id = excluded.transaction_id AND excluded.signed_at >= subscriptions.signed_at)
+        OR (subscriptions.transaction_id IS NULL AND excluded.expires_at >= subscriptions.expires_at)
+        OR (subscriptions.transaction_id <> excluded.transaction_id AND (excluded.expires_at > subscriptions.expires_at
+            OR (excluded.expires_at = subscriptions.expires_at AND excluded.revoked = 0 AND excluded.signed_at >= subscriptions.signed_at)))`
+  ).bind(tx.originalID, owner, tx.productID, tx.plan, tx.expires, tx.environment, tx.revoked ? 1 : 0, nowISO(),
+    tx.transactionID, tx.signedAt || 0).run();
+  const applied = Boolean(written.meta && written.meta.changes > 0);
 
   if (tx.revoked) {
-    // 返金・取り消し: プランで付けたポイントの残りを消す(使った分は戻さない)
-    await clearPlanPoints(env, owner, "subscription_revoked");
+    // 返金・取り消し: プランで付けたポイントの残りを消す(使った分は戻さない)。前の期間の返金なら何も消さない
+    if (applied) await env.DB.batch(clearPlanPoints(env, owner, "subscription_revoked"));
     return { ok: true, granted: 0, owner };
   }
   if (tx.expires <= now) return { ok: true, granted: 0, owner };
+  if (!applied) {
+    // 記録は新しくならなかった。いまの期間で取り消されていないときだけ、下で付け忘れのポイントを付ける
+    const current = await env.DB.prepare("SELECT transaction_id, revoked FROM subscriptions WHERE original_transaction_id = ?")
+      .bind(tx.originalID).first();
+    if (!current || current.revoked || current.transaction_id !== tx.transactionID) return { ok: true, granted: 0, owner };
+  }
 
   // Sandbox(TestFlight の早回しの更新)は、同じアカウントに実時間で SANDBOX_GRANT_INTERVAL_MS に 1 回だけ付ける
   // (本番のサーバーと同じポイントで本物の AI を使えるため。App Review が毎月のポイントを確かめられるよう、0 にはしない)
@@ -130,21 +159,31 @@ export async function applyTransaction(env, userID, tx, now = Date.now()) {
     if (last && now - Number(last.granted_at) < SANDBOX_GRANT_INTERVAL_MS) return { ok: true, granted: 0, owner };
   }
 
-  // この期間(transactionId)の毎月のポイントは 1 回だけ。前の期間の残りは繰り越さない
-  const inserted = await env.DB.prepare(
-    "INSERT OR IGNORE INTO subscription_grants (transaction_id, amount, created_at) VALUES (?, ?, ?)"
-  ).bind(tx.transactionID, tx.monthlyPoints, nowISO()).run();
-  if (!inserted.meta || inserted.meta.changes === 0) return { ok: true, granted: 0, owner };
-  await clearPlanPoints(env, owner, "subscription_reset");
-  await env.DB.prepare("UPDATE users SET points = points + ?, sub_points = ? WHERE id = ?")
-    .bind(tx.monthlyPoints, tx.monthlyPoints, owner).run();
-  await ledger(env, owner, tx.monthlyPoints, "subscription:" + tx.plan);
+  // この期間(transactionId)の毎月のポイントは 1 回だけ。前の期間の残りは繰り越さない。
+  // 残りを消す・足す・記録するを 1 つのまとまり(batch)で行う。途中で失敗したら全部なかったことになり、
+  // 次に送られたときにもう一度付く(前は「付けた」の記録だけが残り、その月のポイントが入らないことがあった)
+  const notGranted = "NOT EXISTS (SELECT 1 FROM subscription_grants WHERE transaction_id = ?)";
+  const statements = [
+    ...clearPlanPoints(env, owner, "subscription_reset", notGranted, [tx.transactionID]),
+    env.DB.prepare(`INSERT INTO ledger (user_id, delta, reason, created_at) SELECT id, ?, ?, ? FROM users WHERE id = ? AND ${notGranted}`)
+      .bind(tx.monthlyPoints, "subscription:" + tx.plan, nowISO(), owner, tx.transactionID),
+    env.DB.prepare(`UPDATE users SET points = points + ?, sub_points = ? WHERE id = ? AND ${notGranted}`)
+      .bind(tx.monthlyPoints, tx.monthlyPoints, owner, tx.transactionID),
+  ];
   if (sandbox) {
-    await env.DB.prepare(
-      "INSERT INTO sandbox_grants (user_id, granted_at) VALUES (?, ?) ON CONFLICT(user_id) DO UPDATE SET granted_at = excluded.granted_at"
-    ).bind(owner, now).run();
+    statements.push(env.DB.prepare(
+      `INSERT INTO sandbox_grants (user_id, granted_at) SELECT id, ? FROM users WHERE id = ? AND ${notGranted}
+       ON CONFLICT(user_id) DO UPDATE SET granted_at = excluded.granted_at`
+    ).bind(now, owner, tx.transactionID));
   }
-  return { ok: true, granted: tx.monthlyPoints, owner };
+  // 「付けた」の記録は最後(上の文はどれも、この記録がまだ無いことを条件にしている)
+  statements.push(env.DB.prepare(
+    "INSERT OR IGNORE INTO subscription_grants (transaction_id, amount, created_at) SELECT ?, ?, ? FROM users WHERE id = ?"
+  ).bind(tx.transactionID, tx.monthlyPoints, nowISO(), owner));
+  const results = await env.DB.batch(statements);
+  const last = results[results.length - 1];
+  const granted = last && last.meta && last.meta.changes > 0 ? tx.monthlyPoints : 0;
+  return { ok: true, granted, owner };
 }
 
 /**
@@ -155,25 +194,24 @@ export async function expirePlanPoints(env, userID, now = Date.now(), graceMs = 
   await ensureSubscriptionTables(env);
   const row = await env.DB.prepare("SELECT sub_points FROM users WHERE id = ?").bind(userID).first();
   if (!row || !(row.sub_points > 0)) return false;
-  const active = await env.DB.prepare(
-    "SELECT COUNT(*) AS n FROM subscriptions WHERE user_id = ? AND revoked = 0 AND expires_at > ?"
-  ).bind(userID, now - graceMs).first();
-  if (active && active.n > 0) return false;
-  await clearPlanPoints(env, userID, "subscription_expired");
-  return true;
+  // 有効なプランが無いことは、消す文の中でも確かめる(調べたあとに更新が届いても、付いたばかりのポイントを消さない)
+  const results = await env.DB.batch(clearPlanPoints(env, userID, "subscription_expired",
+    "NOT EXISTS (SELECT 1 FROM subscriptions WHERE user_id = ? AND revoked = 0 AND expires_at > ?)", [userID, now - graceMs]));
+  const last = results[results.length - 1];
+  return Boolean(last && last.meta && last.meta.changes > 0);
 }
 
-async function clearPlanPoints(env, userID, reason) {
-  const row = await env.DB.prepare("SELECT points, sub_points FROM users WHERE id = ?").bind(userID).first();
-  if (!row) return;
-  const remove = Math.min(Math.max(row.sub_points || 0, 0), Math.max(row.points || 0, 0));
-  await env.DB.prepare("UPDATE users SET points = points - ?, sub_points = 0 WHERE id = ?").bind(remove, userID).run();
-  if (remove > 0) await ledger(env, userID, -remove, reason);
-}
-
-async function ledger(env, userID, delta, reason) {
-  await env.DB.prepare("INSERT INTO ledger (user_id, delta, reason, created_at) VALUES (?, ?, ?, ?)")
-    .bind(userID, delta, reason, nowISO()).run();
+/** プランで付けたポイントの残りを消す文(台帳 → 残高の順。env.DB.batch で一度に実行する)。
+ *  引く量は文の中でそのときの残高から決めるので、同時に 2 回動いても二重に引かない(前は残高がマイナスになることがあった)。
+ *  condition は追加の条件(その値は values) */
+function clearPlanPoints(env, userID, reason, condition = "1 = 1", values = []) {
+  const remaining = "MIN(MAX(sub_points, 0), MAX(points, 0))";
+  return [
+    env.DB.prepare(`INSERT INTO ledger (user_id, delta, reason, created_at) SELECT id, -${remaining}, ?, ? FROM users WHERE id = ? AND ${remaining} > 0 AND ${condition}`)
+      .bind(reason, nowISO(), userID, ...values),
+    env.DB.prepare(`UPDATE users SET points = points - ${remaining}, sub_points = 0 WHERE id = ? AND sub_points <> 0 AND ${condition}`)
+      .bind(userID, ...values),
+  ];
 }
 
 /** POST /v1/subscription/sync の中身。{ transactions: [jws...] } → { plan, expiresAt, granted, rejected } */

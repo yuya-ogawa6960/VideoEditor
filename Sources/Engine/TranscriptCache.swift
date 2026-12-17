@@ -31,6 +31,16 @@ final class TranscriptCache: @unchecked Sendable {
         return url
     }
 
+    /// クラウドに送った 1 ピースぶんの記録の見出し(途中で止まったあとに作り直すとき、終わったピースを送り直さない)
+    static func pieceKey(variant: String, language: String, url: URL, start: Double, end: Double) -> String {
+        let attributes = try? FileManager.default.attributesOfItem(atPath: url.path)
+        let size = (attributes?[.size] as? NSNumber)?.int64Value ?? 0
+        return [piecePrefix, variant, language, url.lastPathComponent, String(size),
+                String(format: "%.3f", start), String(format: "%.3f", end)].joined(separator: "|")
+    }
+
+    private static let piecePrefix = "piece"
+
     /// 記録の見出し(素材ファイル名と大きさ・範囲・方式・モデル・言語)
     static func key(engine: String, variant: String, language: TranscriptionLanguage, clip: Clip) -> String {
         let attributes = try? FileManager.default.attributesOfItem(atPath: clip.url.path)
@@ -91,6 +101,8 @@ final class TranscriptCache: @unchecked Sendable {
             hash ^= UInt64(byte)
             hash = hash &* 0x100000001b3
         }
-        return directory?.appendingPathComponent(String(format: "%016llx", hash) + ".json")
+        // ピースの記録は、設定に出す数(storedCount。クリップの数)に入れないよう拡張子を分ける
+        let ext = key.hasPrefix(Self.piecePrefix + "|") ? ".piece" : ".json"
+        return directory?.appendingPathComponent(String(format: "%016llx", hash) + ext)
     }
 }

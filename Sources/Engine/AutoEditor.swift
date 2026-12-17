@@ -374,11 +374,27 @@ enum AutoEditor {
             lowerThirds.append(moved)
         }
         var overlays: [OverlayClip] = []
+        /// 重ねた素材の、できあがりでの動いた量(秒)。重ねた素材の上のモザイクも同じだけ動かす
+        var overlayShifts: [UUID: Double] = [:]
         for item in snapshot.overlays {
-            guard let time = mapper.map(item.start) else { continue }
+            if let time = mapper.map(item.start) {
+                var moved = item
+                moved.start = time
+                overlays.append(moved)
+                overlayShifts[item.id] = time - item.start
+                continue
+            }
+            // 始まりがカットされた所にあっても、後ろが残っていれば、残った所から出す(前は丸ごと消えていた)
+            guard let kept = mapper.fragments(from: item.start, to: item.end)
+                .filter({ $0.oldEnd - $0.oldStart >= 0.3 }).min(by: { $0.oldStart < $1.oldStart }) else { continue }
+            let removedHead = kept.oldStart - item.start
             var moved = item
-            moved.start = time
+            moved.start = kept.newStart
+            moved.duration = item.duration - removedHead
+            if !item.isImage { moved.sourceStart = item.sourceStart + removedHead * item.speed }
+            moved.keyframes = KeyframeInterpolator.shifted(item.keyframes, removingHead: removedHead)
             overlays.append(moved)
+            overlayShifts[item.id] = kept.newStart - kept.oldStart
         }
         var narration: [NarrationClip] = []
         for item in snapshot.narration {
@@ -399,6 +415,11 @@ enum AutoEditor {
         }
         var textClips: [TextClip] = []
         for item in snapshot.textClips {
+            // モザイクは、残ったどの区間でも同じ所を隠し続ける(前は始まりがカットされると丸ごと消え、顔が映っていた)
+            if item.isMosaic {
+                textClips.append(contentsOf: mosaicPieces(item, snapshot: snapshot, mapper: mapper, overlayShifts: overlayShifts))
+                continue
+            }
             // 長さも移す(章の全長のテキストが、縮んだ章の次の章へはみ出さないように)
             guard let time = mapper.map(item.start),
                   let end = mapper.mapEnd(start: item.start, end: item.end),
@@ -1737,6 +1758,35 @@ enum AutoEditor {
         return card
     }
 
+    // MARK: - モザイクの移し替え
+
+    /// モザイク item を、残った区間ごとに分けて移す。重ねた素材の上のモザイクは、その素材と一緒に動かす
+    private static func mosaicPieces(_ item: TextClip, snapshot: ProjectSnapshot, mapper: TimeMapper,
+                                     overlayShifts: [UUID: Double]) -> [TextClip] {
+        var result: [TextClip] = []
+        /// V1 の映像に付いている時間(重ねた素材に付いている時間を除いていく)
+        var onMain: [(start: Double, end: Double)] = [(item.start, item.end)]
+        if item.mosaic?.coversOverlays ?? false {
+            for overlay in snapshot.overlays {
+                let from = max(item.start, overlay.start)
+                let to = min(item.end, overlay.end)
+                guard to - from > 0.01, MosaicRemap.lies(item, on: overlay, at: (from + to) / 2, snapshot: snapshot) else { continue }
+                if let shift = overlayShifts[overlay.id] {
+                    result.append(item.mosaicSlice(from: from, to: to, newStart: from + shift, newEnd: to + shift) { $0 + shift })
+                }
+                onMain = EditorProject.subtracting([(from, to)], from: onMain, minimumLength: 0.01)
+            }
+        }
+        for range in onMain {
+            for part in mapper.fragments(from: range.start, to: range.end) {
+                result.append(item.mosaicSlice(from: part.oldStart, to: part.oldEnd,
+                                               newStart: part.newStart, newEnd: part.newEnd, map: part.map))
+            }
+        }
+        for i in result.indices where i > 0 { result[i].id = UUID() }
+        return result
+    }
+
     // MARK: - 時刻の移し替え
 
     /// 元の出力タイムライン上の時刻 → 新しい出力タイムライン上の時刻
@@ -1786,6 +1836,33 @@ enum AutoEditor {
             guard let located = locate(time) else { return nil }
             guard let found = pieceContaining(source: located.source, clipIndex: located.index) else { return nil }
             return found.timelineStart + (located.source - found.start) / max(found.speed, 0.01)
+        }
+
+        /// 区間 [from, to] のうち、できあがりに残っている所を全部(残った切れ端ごとに 1 つ)。
+        /// map は、その中の元の時刻 → 新しい時刻
+        func fragments(from: Double, to: Double)
+            -> [(oldStart: Double, oldEnd: Double, newStart: Double, newEnd: Double, map: (Double) -> Double)] {
+            var result: [(oldStart: Double, oldEnd: Double, newStart: Double, newEnd: Double, map: (Double) -> Double)] = []
+            for piece in pieces where piece.clipIndex < originals.count {
+                let clip = originals[piece.clipIndex]
+                let origin = originalStarts[piece.clipIndex]
+                let lower = origin + clip.outputOffset(atSourceTime: piece.start)
+                let upper = origin + clip.outputOffset(atSourceTime: piece.end)
+                let oldStart = max(from, lower)
+                let oldEnd = min(to, upper)
+                guard oldEnd - oldStart > 0.005 else { continue }
+                let placedStart = piece.timelineStart
+                let placedEnd = piece.timelineStart + piece.outputDuration
+                let map: (Double) -> Double = { time in
+                    let source = clip.sourceTime(atOutputOffset: time - origin)
+                    return min(max(placedStart + (source - piece.start) / max(piece.speed, 0.01), placedStart), placedEnd)
+                }
+                let newStart = oldStart <= lower + 0.0005 ? placedStart : map(oldStart)
+                let newEnd = oldEnd >= upper - 0.0005 ? placedEnd : map(oldEnd)
+                guard newEnd - newStart > 0.001 else { continue }
+                result.append((oldStart, oldEnd, newStart, newEnd, map))
+            }
+            return result
         }
 
         /// 区間 [start, end] の移し替え。片側だけ残るときは残った区間の端に合わせる

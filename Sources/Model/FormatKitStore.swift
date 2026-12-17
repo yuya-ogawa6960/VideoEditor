@@ -257,30 +257,44 @@ final class FormatKitStore {
 
     // MARK: - 追加 / 変更 / 削除
 
-    func add(_ block: FormatBlock) {
+    /// onCopyFailed: 写真ライブラリの動画をパーツ用にコピーできなかった(あとで使えなくなる)ときに呼ぶ
+    func add(_ block: FormatBlock, onCopyFailed: (() -> Void)? = nil) {
         if let i = blocks.firstIndex(where: { $0.id == block.id }) {
             blocks[i] = block
         } else {
             blocks.append(block)
         }
         write()
-        exportUsedRange(of: block)
+        exportUsedRange(of: block, onFailed: onCopyFailed)
     }
 
     /// パーツに保存した動画の使っている範囲を、別のファイル(Media フォルダ)に書き出してパーツの素材にする。
     /// 元の動画が写真ライブラリの一時ファイルなどで後から読めなくなっても、どのプロジェクトでも同じ映像が入るように。
     /// 書き出しが終わるまでと、書き出せなかったときは、元の動画の同じ範囲を使う(FormatMediaInfo)
-    private func exportUsedRange(of block: FormatBlock) {
-        // 長すぎる範囲(2 分超)は書き出さない(時間と容量がかかる。元の動画の範囲を使う)
-        guard let source = block.mediaURL, let info = block.mediaInfo, !MediaStore.isImageFile(source),
-              FileManager.default.fileExists(atPath: source.path), info.endTime > info.startTime + 0.05,
-              info.endTime - info.startTime <= 120 else { return }
+    private func exportUsedRange(of block: FormatBlock, onFailed: (() -> Void)?) {
+        guard let source = block.mediaURL, let info = block.mediaInfo, !MediaStore.isImageFile(source) else { return }
+        // アプリの中に取り込んだ動画なら、パーツが使っている間は消えない(元の範囲のまま使える)
+        let isInApp = source.deletingLastPathComponent().resolvingSymlinksInPath().path
+            == MediaStore.mediaDirectory.resolvingSymlinksInPath().path
+        guard FileManager.default.fileExists(atPath: source.path) else {
+            onFailed?()
+            return
+        }
+        guard info.endTime > info.startTime + 0.05 else { return }
+        // 長い範囲(2 分超)は時間と容量がかかるので、アプリの中の動画なら書き出さない。写真ライブラリの動画は
+        // コピーしないと次に使えなくなるので、画質を変えずに(作り直さずに)切り出す
+        let isLong = info.endTime - info.startTime > 120
+        if isLong, isInApp { return }
         let blockID = block.id
         Task { @MainActor [weak self] in
             let destination = MediaStore.uniqueDestination(forFileName: "part.mov")
             do {
                 let asset = AVURLAsset(url: source)
-                guard let session = AVAssetExportSession(asset: asset, presetName: AVAssetExportPresetHighestQuality) else { return }
+                guard let session = AVAssetExportSession(asset: asset, presetName: isLong ? AVAssetExportPresetPassthrough
+                                                                                          : AVAssetExportPresetHighestQuality) else {
+                    if !isInApp { onFailed?() }
+                    return
+                }
                 session.timeRange = CMTimeRange(start: CMTime(seconds: info.startTime, preferredTimescale: 600),
                                                 end: CMTime(seconds: info.endTime, preferredTimescale: 600))
                 try await session.export(to: destination, as: .mov)
@@ -297,6 +311,7 @@ final class FormatKitStore {
                 self.update(current)
             } catch {
                 try? FileManager.default.removeItem(at: destination)
+                if !isInApp { onFailed?() }
             }
         }
     }
@@ -357,7 +372,8 @@ final class FormatKitStore {
             copy.id = UUID()
             copy.start = start - lower
             copy.duration = end - start
-            copy.keyframes = copy.keyframes.map { k in
+            // 途中から取り込んだときは、キーフレームも同じだけ前へ(写さないと、追尾のモザイクが顔から遅れる)
+            copy.keyframes = KeyframeInterpolator.shifted(copy.keyframes, removingHead: start - text.start).map { k in
                 var kk = k
                 kk.id = UUID()
                 return kk
@@ -388,7 +404,7 @@ final class FormatKitStore {
                                                               preferredTransform: clip.preferredTransform,
                                                               hasAudio: clip.hasAudio, startTime: lowerSource,
                                                               endTime: upperSource, speed: min(max(speed, 0.25), 100),
-                                                              volume: clip.audio.volume)
+                                                              volume: clip.isMuted ? 0 : clip.audio.volume)
                         }
                     }
                 }
@@ -551,7 +567,8 @@ final class FormatKitStore {
                 clip.endTime = min(info.sourceDuration, max(clip.startTime + 0.1, info.endTime))
                 // 速度の上限は速度のパネルと同じ 100x(前は 4x で、早送りのクリップが遅くなっていた)
                 clip.speed = min(max(info.speed, 0.25), 100)
-                clip.audio.volume = info.volume
+                // 音を消して保存したパーツは、消したまま入れる
+                if info.volume <= 0.001 { clip.isMuted = true } else { clip.audio.volume = info.volume }
                 clip.transition = block.transitionOut
                 return clip
             }

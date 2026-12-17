@@ -966,7 +966,12 @@ final class ExportManager {
     /// (同じ素材を分割した切れ端は同じ名前。ほかの名前の素材もあるときは「など」を付ける)。
     /// audioOnly: 音声だけの書き出しでは、音が鳴るはずだった素材だけを数える。GIF の書き出し(GIFExporter)も同じ文を使う
     static func unreadableMediaMessage(_ items: [UnreadableMedia], audioOnly: Bool = false) -> String? {
-        let counted = audioOnly ? items.filter({ $0.affectsAudio }) : items
+        let relevant = audioOnly ? items.filter({ $0.affectsAudio }) : items
+        let counted = relevant.filter { !$0.isOverLimit }
+        // 読めない素材は無く、同時に重ねた数が多すぎるだけのとき
+        if counted.isEmpty, let over = relevant.first {
+            return String(localized: "同じ時間に重なっている動画や音が多すぎて、入れられない素材があります(「\(over.name)」)。重ねる動画は同時に \(CompositionBuilder.overlayVideoTrackLimit) 本までにしてから、もう一度書き出してください。")
+        }
         guard let name = counted.first?.name else { return nil }
         let count = counted.count
         if counted.contains(where: { $0.name != name }) {

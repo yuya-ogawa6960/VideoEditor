@@ -599,17 +599,21 @@ async function adState(env, userID) {
 async function grantAdReward(env, userID, transactionID, source) {
   const exists = await env.DB.prepare("SELECT id FROM users WHERE id = ?").bind(userID).first();
   if (!exists) return false;
-  const state = await adState(env, userID);
-  if (state.adRewardsToday >= POINTS.adRewardDailyLimit) return false;
-  const inserted = await env.DB.prepare(
-    "INSERT OR IGNORE INTO ad_rewards (transaction_id, user_id, amount, day, source, created_at) VALUES (?, ?, ?, ?, ?, ?)"
-  )
-    .bind(transactionID, userID, POINTS.adReward, todayJST(), source, nowISO())
-    .run();
-  if (!inserted.meta || inserted.meta.changes === 0) return false;
-  await env.DB.prepare("UPDATE users SET points = points + ? WHERE id = ?").bind(POINTS.adReward, userID).run();
-  await addLedger(env, userID, POINTS.adReward, "ad:" + source);
-  return true;
+  // 上限の確認・残高・台帳・視聴の記録を 1 つのまとまり(batch)で行う。別々の視聴が同時に届いても上限を超えず、
+  // 途中で失敗したら記録も残らない(次に届いたときに付く)。視聴の記録は最後(上の文はその記録がまだ無いことを条件にしている)
+  const day = todayJST();
+  const allowed = "NOT EXISTS (SELECT 1 FROM ad_rewards WHERE transaction_id = ?) AND (SELECT COUNT(*) FROM ad_rewards WHERE user_id = ? AND day = ?) < ?";
+  const values = [userID, transactionID, userID, day, POINTS.adRewardDailyLimit];
+  const results = await env.DB.batch([
+    env.DB.prepare(`INSERT INTO ledger (user_id, delta, reason, created_at) SELECT id, ?, ?, ? FROM users WHERE id = ? AND ${allowed}`)
+      .bind(POINTS.adReward, "ad:" + source, nowISO(), ...values),
+    env.DB.prepare(`UPDATE users SET points = points + ? WHERE id = ? AND ${allowed}`).bind(POINTS.adReward, ...values),
+    env.DB.prepare(
+      `INSERT INTO ad_rewards (transaction_id, user_id, amount, day, source, created_at) SELECT ?, id, ?, ?, ?, ? FROM users WHERE id = ? AND ${allowed}`
+    ).bind(transactionID, POINTS.adReward, day, source, nowISO(), ...values),
+  ]);
+  const last = results[results.length - 1];
+  return Boolean(last && last.meta && last.meta.changes > 0);
 }
 
 /** TestFlight でテスト広告のポイントを受け取ってよいアカウント(GitHub の secret TEST_AD_USERS。カンマ区切りの ID) */
@@ -1189,6 +1193,7 @@ async function daily(user, env) {
 }
 
 /** 有料プランの機能を 1 回だけポイントで使う(無料プラン向け)。使える機能と値段はサーバーで決める。
+ *  本文の trialID(アプリが作る UUID)があれば、それを試用の ID にする。応答が届かずに同じ ID で送り直されたら、もう引かない。
  *  返す trialID で、結果が出なかった・キャンセルした・失敗したときに FEATURE_TRIAL_REFUND_MS 以内なら 1 回だけ返せる
  *  (機能は端末の中で動くので、返すかどうかはアプリの申告による。AI の費用はかからない) */
 async function featureTrial(request, user, env) {
@@ -1196,14 +1201,35 @@ async function featureTrial(request, user, env) {
   const feature = String((body && body.feature) || "");
   if (!FEATURE_TRIALS.has(feature)) return error(400, "この機能はポイントで使えません。", "unknown_feature");
   const cost = POINTS.featureTrial;
-  const taken = await reserve(env, user.id, cost, "feature:" + feature);
-  if (!taken) return insufficient(cost, await balance(env, user.id));
   await ensureExtraTables(env);
-  const trialID = crypto.randomUUID();
-  await env.DB.prepare(
-    "INSERT INTO feature_trials (id, user_id, feature, amount, from_plan, state, created_at) VALUES (?, ?, ?, ?, ?, 'reserved', ?)"
-  ).bind(trialID, user.id, feature, cost, taken.fromPlan, nowISO()).run();
+  const asked = String((body && body.trialID) || "").toLowerCase();
+  const fromApp = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(asked);
+  const trialID = fromApp ? asked : crypto.randomUUID();
+  if (fromApp) {
+    const repeated = await repeatedTrial(env, user.id, feature, trialID);
+    if (repeated) return repeated;
+  }
+  let taken;
+  try {
+    taken = await reserve(env, user.id, cost, "feature:" + feature, { id: trialID, feature });
+  } catch (e) {
+    // 同じ ID の要求が同時に届いた(もう片方が引いた)ときは、その結果を返す。この要求の分は引かれていない
+    const repeated = fromApp ? await repeatedTrial(env, user.id, feature, trialID) : null;
+    if (repeated) return repeated;
+    throw e;
+  }
+  if (!taken) return insufficient(cost, await balance(env, user.id));
   return json({ points: await balance(env, user.id), spent: cost, trialID });
+}
+
+/** もう引いてある試用(trialID)の応答。まだ無ければ null */
+async function repeatedTrial(env, userID, feature, trialID) {
+  const row = await env.DB.prepare("SELECT user_id, feature, amount, state FROM feature_trials WHERE id = ?").bind(trialID).first();
+  if (!row) return null;
+  if (row.user_id !== userID || row.feature !== feature || row.state !== "reserved") {
+    return error(409, "この回はもう終わっています。もう一度お試しください。", "trial_closed");
+  }
+  return json({ points: await balance(env, userID), spent: row.amount, trialID });
 }
 
 /** 試用のポイントを返す(本文 { trialID })。同じ試用は 1 回だけ。プランの分から引いた分はプランの分に戻す */
@@ -1220,9 +1246,18 @@ async function featureTrialRefund(request, user, env) {
   if (!Number.isFinite(created) || Date.now() - created > FEATURE_TRIAL_REFUND_MS) {
     return error(409, "ポイントを戻せる時間を過ぎました", "refund_expired");
   }
-  const marked = await env.DB.prepare("UPDATE feature_trials SET state = 'refunded' WHERE id = ? AND state = 'reserved'").bind(trialID).run();
+  // 残高・台帳・「返した」の記録を 1 つのまとまりで行う(前は記録のあとで失敗すると、送り直しても返らなかった)
+  const open = "EXISTS (SELECT 1 FROM feature_trials WHERE id = ? AND state = 'reserved')";
+  const toPlan = Math.max(0, Math.min(row.amount, Number(row.from_plan) || 0));
+  const results = await env.DB.batch([
+    env.DB.prepare(`INSERT INTO ledger (user_id, delta, reason, created_at) SELECT id, ?, ?, ? FROM users WHERE id = ? AND ${open}`)
+      .bind(row.amount, "feature:refund", nowISO(), user.id, trialID),
+    env.DB.prepare(`UPDATE users SET points = points + ?, sub_points = sub_points + ? WHERE id = ? AND ${open}`)
+      .bind(row.amount, toPlan, user.id, trialID),
+    env.DB.prepare("UPDATE feature_trials SET state = 'refunded' WHERE id = ? AND state = 'reserved'").bind(trialID),
+  ]);
+  const marked = results[results.length - 1];
   if (!marked.meta || marked.meta.changes === 0) return json({ points: await balance(env, user.id), refunded: 0 });
-  await refund(env, user.id, row.amount, "feature:refund", row.from_plan);
   return json({ points: await balance(env, user.id), refunded: row.amount });
 }
 
@@ -1234,8 +1269,9 @@ async function addLedger(env, userID, delta, reason) {
 
 /** 足りていれば amount を引いて { fromPlan }(そのうちプランの分から引いた量)、足りなければ false
  *  (同時に使われても残高がマイナスにならない)。プランで付けたポイント(sub_points。月が替わると消える)から先に使う。
- *  期限が切れたプランの残りは、引く前に消す(src/subscriptions.js の expirePlanPoints) */
-async function reserve(env, userID, amount, reason) {
+ *  期限が切れたプランの残りは、引く前に消す(src/subscriptions.js の expirePlanPoints)。
+ *  残高と台帳(trial があれば試用の記録 { id, feature } も)は 1 つのまとまりで書く(片方だけ残らないように) */
+async function reserve(env, userID, amount, reason, trial = null) {
   await ensureSubscriptionTables(env);
   await expirePlanPoints(env, userID);
   for (let attempt = 0; attempt < 5; attempt++) {
@@ -1244,15 +1280,23 @@ async function reserve(env, userID, amount, reason) {
     const sub = Math.max(0, row.sub_points || 0);
     // プランの分がほかの送信で変わっていたら読み直す(最後の 1 回は変わっていても引く)
     const last = attempt === 4;
-    const result = await env.DB.prepare(
-      "UPDATE users SET points = points - ?, sub_points = MAX(sub_points - ?, 0) WHERE id = ? AND points >= ?" + (last ? "" : " AND sub_points = ?")
-    )
-      .bind(...(last ? [amount, amount, userID, amount] : [amount, amount, userID, amount, row.sub_points || 0]))
-      .run();
-    if (result.meta && result.meta.changes > 0) {
-      await addLedger(env, userID, -amount, reason);
-      return { fromPlan: Math.min(sub, amount) };
+    const condition = "id = ? AND points >= ?" + (last ? "" : " AND sub_points = ?");
+    const values = last ? [userID, amount] : [userID, amount, row.sub_points || 0];
+    const statements = [
+      env.DB.prepare(`INSERT INTO ledger (user_id, delta, reason, created_at) SELECT id, ?, ?, ? FROM users WHERE ${condition}`)
+        .bind(-amount, reason, nowISO(), ...values),
+    ];
+    if (trial) {
+      statements.push(env.DB.prepare(
+        `INSERT INTO feature_trials (id, user_id, feature, amount, from_plan, state, created_at) SELECT ?, id, ?, ?, MIN(MAX(sub_points, 0), ?), 'reserved', ? FROM users WHERE ${condition}`
+      ).bind(trial.id, trial.feature, amount, amount, nowISO(), ...values));
     }
+    // 残高は最後(上の文は、引く前の残高を条件にしている)
+    statements.push(env.DB.prepare(`UPDATE users SET points = points - ?, sub_points = MAX(sub_points - ?, 0) WHERE ${condition}`)
+      .bind(amount, amount, ...values));
+    const results = await env.DB.batch(statements);
+    const result = results[results.length - 1];
+    if (result.meta && result.meta.changes > 0) return { fromPlan: Math.min(sub, amount) };
   }
   return false;
 }
@@ -1262,8 +1306,10 @@ async function reserve(env, userID, amount, reason) {
 async function refund(env, userID, amount, reason, planPart = 0) {
   if (amount <= 0) return;
   const toPlan = Math.max(0, Math.min(amount, Number(planPart) || 0));
-  await env.DB.prepare("UPDATE users SET points = points + ?, sub_points = sub_points + ? WHERE id = ?").bind(amount, toPlan, userID).run();
-  await addLedger(env, userID, amount, reason);
+  await env.DB.batch([
+    env.DB.prepare("UPDATE users SET points = points + ?, sub_points = sub_points + ? WHERE id = ?").bind(amount, toPlan, userID),
+    env.DB.prepare("INSERT INTO ledger (user_id, delta, reason, created_at) VALUES (?, ?, ?, ?)").bind(userID, amount, reason, nowISO()),
+  ]);
 }
 
 /** reserved 引いたうち back だけ戻すとき、プランの分に戻す量(無料の分から先に戻す) */

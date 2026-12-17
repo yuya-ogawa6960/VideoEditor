@@ -125,6 +125,35 @@ enum FillerDetector {
 }
 
 extension EditorProject {
+    /// removeOutputRanges で実際に切れる所(出力タイムラインの秒)。トランジションの重なりの近くと、逆再生のクリップは切れない。
+    /// 先に字幕の言葉を消す画面(文字で編集)で、声だけ残る言葉を消さないために使う
+    func cuttableOutputRanges(_ input: [(start: Double, end: Double)]) -> [(start: Double, end: Double)] {
+        let layout = CompositionBuilder.timelineLayout(for: snapshot())
+        func overlap(_ k: Int) -> (start: Double, end: Double)? {
+            guard k >= 0, k + 1 < layout.count, layout[k].end > layout[k + 1].start + 0.0005 else { return nil }
+            return (start: layout[k + 1].start, end: layout[k].end)
+        }
+        func cutsThrough(_ r: (start: Double, end: Double), _ k: Int) -> Bool {
+            guard let o = overlap(k) else { return true }
+            return r.start < o.start - 0.01 && r.end > o.end + 0.01
+        }
+        var result: [(start: Double, end: Double)] = []
+        for (index, clip) in clips.enumerated() where index < layout.count && !(clip.isReversed && clip.reversedURL != nil) {
+            let placement = layout[index]
+            let inOverlap = overlap(index - 1).map { $0.end - $0.start } ?? 0
+            let outOverlap = overlap(index).map { $0.end - $0.start } ?? 0
+            for r in input where r.end > placement.start && r.start < placement.end {
+                let whole = r.start <= placement.start + 0.001 && r.end >= placement.end - 0.001
+                let lower = (whole || cutsThrough(r, index - 1))
+                    ? max(r.start, placement.start) : max(r.start, placement.start + 2 * inOverlap)
+                let upper = (whole || cutsThrough(r, index))
+                    ? min(r.end, placement.end) : min(r.end, placement.end - 2 * outOverlap)
+                if upper > lower + 0.01 { result.append((start: lower, end: upper)) }
+            }
+        }
+        return TranscriptEditor.merge(result)
+    }
+
     /// 出力タイムライン上の区間を取り除く。クリップは分割して詰め、字幕・テキスト(モザイク)・B ロール・ナレーション・マーカーなども
     /// クリップの削除と同じように消したり詰めたりする。トランジションの重なりの所は切らない。
     /// 実際に短くなった秒を返す(クリップの無い所は無視)
