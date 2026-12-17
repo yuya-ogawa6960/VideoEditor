@@ -217,7 +217,7 @@ Your job is the cut edit a skilled human editor would do: keep what the story ne
 export function cutPayload(parsed, fileIDs = {}) {
   const content = [];
   const target = parsed.seconds > 0
-    ? `Target length of the finished video: about ${Math.round(parsed.seconds)} seconds (stay within ±15%; MUST KEEP ranges may push it over).`
+    ? `Target length of the finished video: about ${Math.round(parsed.seconds)} seconds (stay within ±15%; MUST KEEP ranges may push it over). The user picked this length: if the request below names another total length, keep to this one and say so in "requests".`
     : parsed.autoLength ? "No fixed length: choose the length at which this footage is most worth watching to the end. Cut everything that does not earn its place, but keep all the points needed to follow the story."
     : "No fixed length: the user chose to use all of the footage. Keep every scene and topic of every clip. Remove only dead air, false starts, repeated takes and clearly unusable shots (accidental recording, camera pointed at the ground). Do not shorten the story.";
   const wishes = [];

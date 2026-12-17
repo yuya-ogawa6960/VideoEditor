@@ -18,10 +18,7 @@ private func autoEditPercent(_ value: Double) -> String {
 
 private func autoEditSeconds(_ value: Double) -> String {
     if value <= 0 { return String(localized: "全部使う") }
-    if value >= 60, value.truncatingRemainder(dividingBy: 60) == 0 {
-        return String(localized: "\(Int(value / 60)) 分")
-    }
-    return String(localized: "\(Int(value.rounded())) 秒")
+    return AutoEditOrder.durationText(value.rounded())
 }
 
 /// BGM に選べる音声ファイルの種類
@@ -41,12 +38,13 @@ struct AutoEditSheetView: View {
 
     @Environment(\.dismiss) private var dismiss
 
-    /// 初期値は 30 秒・スタイルは「おまかせ」(作る前に素材から決める。AutoEditor.inferStyle)
+    /// 初期値は、長さもスタイルも「おまかせ」(長さの目安は開いたときに素材から入れる。スタイルは AutoEditor.inferStyle)
     @State private var settings: AutoEditSettings = {
         var s = AutoEditSettings()
         s.style = .short
         s.styleIsExplicit = false
         s.targetDuration = 30
+        s.automaticLength = true
         return s
     }()
     @State private var highlights: [HighlightSegment]? = nil
@@ -74,6 +72,8 @@ struct AutoEditSheetView: View {
     @State private var exampleIndex = 0
     /// 長さを人(長さのボタン・オーダーの言葉)が決めたか。AI のオーダー読み取りの長さで上書きしないように
     @State private var lengthIsExplicit = false
+    /// 長さを画面で選んだか(オーダーの文章に別の長さがあっても、選んだ長さを使う)
+    @State private var lengthPickedByHand = false
     /// AI のオーダー読み取りのポイントの確認を出している間(「動画を作る」を二重に押せないように)
     @State private var isConfirmingPlanner = false
     /// カットの決め方("standard" = いつもの自動、"astra" = AI カット(GPT-6.3 Astra)。前回の選択を覚える)
@@ -83,8 +83,7 @@ struct AutoEditSheetView: View {
     @State private var showsKeepPicker = false
     @State private var showsSponsor = false
     @State private var showsReport = false
-    /// 長さを自由に決める欄を開いているか
-    @State private var showsCustomLength = false
+
     /// AI カットができなかった理由(いつもの自動で作るかを聞く)
     @State private var aiCutFailure: String?
     /// AI カットで見せるもの("video" = 動画、"stills" = 静止画。前回の選択を覚える)
@@ -112,9 +111,21 @@ struct AutoEditSheetView: View {
         return size.height > size.width
     }
 
-    /// 長さの選択肢。縦の作品はショートの長さだけ。0 = 全部使う
-    private var durationOptions: [Double] {
-        isVerticalProject ? [15, 30, 60, 0] : [15, 30, 60, 180, 600, 1800, 0]
+    /// 長さの決め方
+    private enum LengthMode: Hashable {
+        case automatic, custom, all
+    }
+
+    private var lengthMode: LengthMode {
+        if settings.automaticLength { return .automatic }
+        return settings.targetDuration <= 0 ? .all : .custom
+    }
+
+    /// 「長さを決める」でひと押しで入れられる長さ(細かくは分と秒で決める)
+    private let quickLengths: [Double] = [15, 30, 60, 180, 300, 600]
+
+    private var automaticTarget: Double {
+        AutoEditSettings.automaticTarget(footage: sourceTotal, vertical: isVerticalProject)
     }
 
     var body: some View {
@@ -123,8 +134,8 @@ struct AutoEditSheetView: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 22) {
                         hero
-                        orderSection
                         lengthSection
+                        orderSection
                         promisesSection
                         if onlyClipID == nil && AICutEditor.isAvailable {
                             cutEngineSection
@@ -245,6 +256,7 @@ struct AutoEditSheetView: View {
                 }
             }
             if orderText.isEmpty, !AutoEditDraft.clipIDs.isDisjoint(with: ids) { orderText = AutoEditDraft.order }
+            if settings.automaticLength { settings.targetDuration = automaticTarget }
             // タイトルが空ならスタイルの既定のタイトル(「ある日の記録」など)を使う。
             // クリップ名は写真アプリの元のファイル名(IMG_1234 など)なので、初期値には入れない
             if project.audio.bgmURL == nil {
@@ -326,7 +338,7 @@ struct AutoEditSheetView: View {
                 .font(.title2.weight(.bold))
                 .foregroundStyle(.white)
             Text(onlyClipID == nil
-                 ? String(localized: "どんな動画にしたいかを書いて、長さを選ぶだけ。あとからカットした場面を見て、戻すこともできます")
+                 ? String(localized: "長さを選ぶだけで作れます。あとからカットした場面を見て、戻すこともできます")
                  : String(localized: "選んだクリップの見どころを AI が探して、ほかの所を詰めます。ほかのクリップ・BGM・タイトルはそのままです"))
                 .font(.subheadline)
                 .foregroundStyle(Color.white.opacity(0.8))
@@ -360,14 +372,14 @@ struct AutoEditSheetView: View {
     /// オーダー: やりたいことを文章で書く(入力例が入れ替わりで出る)。「動画を作る」で読み取って設定に入れる
     private var orderSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .firstTextBaseline) {
-                Label("AI にオーダー", systemImage: "text.bubble.fill")
+            VStack(alignment: .leading, spacing: 3) {
+                Label("どんな内容にしたい?", systemImage: "text.bubble.fill")
                     .font(.headline)
                     .foregroundStyle(.white)
-                Spacer()
-                Text("下の項目は自由に変えられます")
+                Text("書かなくても作れます。長さは上で選んだものを使います")
                     .font(.caption)
                     .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             ZStack(alignment: .topLeading) {
                 TextEditor(text: $orderText)
@@ -462,7 +474,7 @@ struct AutoEditSheetView: View {
     }
 
     private var currentExample: String {
-        let examples = AutoEditOrder.examples
+        let examples = AutoEditOrder.examples(aiCut: usesAICut)
         guard !examples.isEmpty else { return "" }
         return examples[exampleIndex % examples.count]
     }
@@ -589,30 +601,24 @@ struct AutoEditSheetView: View {
             Label("長さ", systemImage: "timer")
                 .font(.headline)
                 .foregroundStyle(.white)
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    EditorChip(title: String(localized: "おまかせ"), isSelected: settings.automaticLength) {
-                        setLength(AutoEditSettings.automaticTarget(footage: sourceTotal, vertical: isVerticalProject), automatic: true)
-                        showsCustomLength = false
-                    }
-                    ForEach(durationOptions, id: \.self) { option in
-                        EditorChip(title: autoEditSeconds(option),
-                                   isSelected: !settings.automaticLength && !showsCustomLength
-                                       && abs(settings.targetDuration - option) < 0.5) {
+            // 3 つとも横に流さずに見えるようにする(前は「自由に決める」が右端に隠れていた)
+            Picker("長さ", selection: lengthModeBinding) {
+                Text("おまかせ").tag(LengthMode.automatic)
+                Text("長さを決める").tag(LengthMode.custom)
+                Text("全部使う").tag(LengthMode.all)
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            if lengthMode == .custom {
+                customLengthPicker
+                EditorChipFlow {
+                    ForEach(quickLengths, id: \.self) { option in
+                        EditorChip(title: autoEditSeconds(option), isSelected: abs(settings.targetDuration - option) < 0.5) {
                             setLength(option)
-                            showsCustomLength = false
                         }
-                    }
-                    EditorChip(title: String(localized: "自由に決める"), isSelected: isCustomLength) {
-                        if settings.targetDuration <= 0 || settings.automaticLength {
-                            setLength(max(5, (settings.targetDuration > 0 ? settings.targetDuration : 45)))
-                        }
-                        withAnimation { showsCustomLength = true }
                     }
                 }
-                .padding(.vertical, 2)
             }
-            if isCustomLength { customLengthPicker }
             Text(lengthCaption)
                 .font(.footnote)
                 .foregroundStyle(.secondary)
@@ -625,13 +631,23 @@ struct AutoEditSheetView: View {
             settings.automaticLength = automatic
         }
         lengthIsExplicit = !automatic
+        lengthPickedByHand = !automatic
         UISelectionFeedbackGenerator().selectionChanged()
     }
 
-    /// 選択肢に無い長さ(オーダーで読み取った長さも含む)か、自由に決める欄を開いているとき
-    private var isCustomLength: Bool {
-        if settings.automaticLength { return false }
-        return showsCustomLength || !durationOptions.contains { abs($0 - settings.targetDuration) < 0.5 }
+    private var lengthModeBinding: Binding<LengthMode> {
+        Binding<LengthMode>(
+            get: { lengthMode },
+            set: { mode in
+                guard mode != lengthMode else { return }
+                switch mode {
+                case .automatic: setLength(automaticTarget, automatic: true)
+                // 素材から決めた目安から始めて、分と秒を変えてもらう
+                case .custom: setLength(max(5, automaticTarget.rounded()))
+                case .all: setLength(0)
+                }
+            }
+        )
     }
 
     /// 分と秒を回して決める
@@ -658,7 +674,7 @@ struct AutoEditSheetView: View {
         settings.targetDuration = Double(min(max(seconds, 5), 3600))
         settings.automaticLength = false
         lengthIsExplicit = true
-        showsCustomLength = true
+        lengthPickedByHand = true
     }
 
     /// 守ってほしいこと: 必ず残す場面と、案件の約束
@@ -982,21 +998,16 @@ struct AutoEditSheetView: View {
         orderFocused = false
         isReadingOrder = true
         Task { @MainActor in
-            let result = await AutoEditOrder.interpret(order, current: settings)
+            let result = await AutoEditOrder.interpret(order, current: settings, keepsLength: lengthPickedByHand)
             isReadingOrder = false
             lastReadOrder = order.trimmingCharacters(in: .whitespacesAndNewlines)
             let hasBGM = project.audio.bgmURL != nil
             // 曲が無くても、BGM なしと頼まれていなければ AI が曲を選ぶので、ビートに合わせられる
             let musicComing = hasBGM || result.settings.wantsMusic != false
             let beatsLabel = String(localized: "BGM のビートに合わせて切り替える")
-            // オーダーで長さを言っていれば(読み取りで長さが変わった・長さの言葉がある)、AI のオーダー読み取りで変えない
-            if result.settings.targetDuration != settings.targetDuration || AutoEditOrder.parseDuration(order) != nil {
-                lengthIsExplicit = true
-            }
+            // 長さが「おまかせ」で、オーダーに長さが書いてあればそれを使う(長さの欄にも出る。AI のオーダー読み取りでは変えない)
+            if result.usesOrderLength { lengthIsExplicit = true }
             withAnimation(.spring(response: 0.4, dampingFraction: 0.8)) {
-                if result.settings.targetDuration != settings.targetDuration || AutoEditOrder.parseDuration(order) != nil {
-                    showsCustomLength = false
-                }
                 settings = result.settings
                 if lengthIsExplicit { settings.automaticLength = false }
                 if !hasBGM { settings.useBGMBeats = false }
@@ -1460,7 +1471,7 @@ struct AutoEditSheetView: View {
                finalLength > requested.targetDuration * 1.15 {
                 notes.append(String(localized: "必ず残す場面を優先したため、選んだ長さより長くなりました"))
             }
-            if current.targetDuration > 0, finalLength < current.targetDuration * 0.8 {
+            if !requested.automaticLength, current.targetDuration > 0, finalLength < current.targetDuration * 0.8 {
                 notes.append(String(localized: "素材が足りないため、\(AutoEditOrder.durationText(current.targetDuration))ではなく\(AutoEditOrder.durationText(finalLength))になりました。クリップを足すと長くできます"))
             }
             if let summary = plan.summaryText { notes.append(summary) }

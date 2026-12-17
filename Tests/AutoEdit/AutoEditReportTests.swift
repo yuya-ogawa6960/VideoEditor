@@ -500,4 +500,28 @@ final class AutoEditReportTests: XCTestCase {
         XCTAssertNil(AutoEditOrder.parseDuration("10秒目の笑顔を残して"))
         XCTAssertEqual(AutoEditOrder.parseDuration("1分30秒のVlog"), 90)
     }
+
+    func testPickedLengthWinsOverTheOrderText() async {
+        var settings = AutoEditSettings()
+        settings.targetDuration = 60
+        let picked = await AutoEditOrder.interpret("30秒のショートに", current: settings, keepsLength: true)
+        XCTAssertEqual(picked.settings.targetDuration, 60)
+        XCTAssertFalse(picked.usesOrderLength)
+        XCTAssertEqual(picked.settings.style, .short)
+        let open = await AutoEditOrder.interpret("30秒のショートに", current: settings)
+        XCTAssertEqual(open.settings.targetDuration, 30)
+        XCTAssertTrue(open.usesOrderLength)
+    }
+
+    func testExamplesDoNotAskForALength() {
+        for example in AutoEditOrder.examples(aiCut: true) + AutoEditOrder.examples(aiCut: false) {
+            XCTAssertNil(AutoEditOrder.parseDuration(example), example)
+        }
+    }
+
+    func testAutomaticLengthIsNotLongerThanTheFootage() {
+        XCTAssertEqual(AutoEditSettings.automaticTarget(footage: 12, vertical: false), 12)
+        XCTAssertEqual(AutoEditSettings.automaticTarget(footage: 600, vertical: false), 210)
+        XCTAssertEqual(AutoEditSettings.automaticTarget(footage: 600, vertical: true), 60)
+    }
 }

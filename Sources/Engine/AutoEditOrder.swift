@@ -13,20 +13,27 @@ enum AutoEditOrder {
         var settings: AutoEditSettings
         /// 読み取った内容の短い言葉(「ショート」「30 秒」など)
         var summary: [String]
+        /// 文章に書かれた長さを設定に入れたか
+        var usesOrderLength = false
     }
 
-    /// 入力欄に入れ替わりで見せる入力例
-    static var examples: [String] {
-        [
-            String(localized: "旅行の動画を1分のVlogに。BGMのビートに合わせてテンポよく"),
-            String(localized: "30秒のショートに。笑顔の場面を中心に、「えー」などの間はカット"),
-            String(localized: "子どもの運動会を3分の家族の記録に。タイトルは「はじめての運動会」"),
+    /// 入力欄に入れ替わりで見せる入力例。長さは別の欄で選ぶので、例には入れない。
+    /// 中身を見ないとできない頼み(「オチ」など)は、AI カットを選んでいるときだけ見せる
+    static func examples(aiCut: Bool) -> [String] {
+        let content = aiCut ? [
+            String(localized: "失敗した所は切って、オチは必ず残して"),
+            String(localized: "商品の使い心地を話している所を多めに"),
+        ] : []
+        return content + [
+            String(localized: "笑顔の場面を中心に、テンポよく"),
+            String(localized: "「えー」などの間はカットして、言い直しは最後だけ残して"),
+            String(localized: "旅行のVlogに。撮った順のままで"),
             String(localized: "商品レビューを解説動画に。言い直しは最後だけ残して"),
-            String(localized: "10分のドキュメンタリー風に。色味はそのままで"),
         ]
     }
 
-    static func interpret(_ text: String, current: AutoEditSettings) async -> Result {
+    /// keepsLength: 長さを画面で選んであるとき true。文章に別の長さが書いてあっても、選んだ長さを変えない
+    static func interpret(_ text: String, current: AutoEditSettings, keepsLength: Bool = false) async -> Result {
         let order = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !order.isEmpty else { return Result(settings: current, summary: []) }
         var settings = current
@@ -38,7 +45,19 @@ enum AutoEditOrder {
                 applyAIResponse(raw, to: &settings, touched: &touched)
             }
         }
-        return Result(settings: settings, summary: summary(settings, touched: touched))
+        let readLength = touched.duration
+        var note: String? = nil
+        if keepsLength, readLength {
+            if abs(settings.targetDuration - current.targetDuration) >= 0.5 {
+                note = current.targetDuration > 0
+                    ? String(localized: "長さは、選んだ \(durationText(current.targetDuration)) のまま")
+                    : String(localized: "長さは、選んだ「全部使う」のまま")
+            }
+            settings.targetDuration = current.targetDuration
+            touched.duration = false
+        }
+        return Result(settings: settings, summary: summary(settings, touched: touched) + (note.map { [$0] } ?? []),
+                      usesOrderLength: readLength && !keepsLength)
     }
 
     // MARK: - 読み取った項目

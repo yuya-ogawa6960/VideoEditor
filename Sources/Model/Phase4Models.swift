@@ -202,7 +202,8 @@ struct AutoEditSettings: Equatable {
     /// 長さを「おまかせ」にしたときの目安(秒)。縦の動画は 15〜60 秒、横の動画は 30 秒〜10 分
     static func automaticTarget(footage: Double, vertical: Bool) -> Double {
         let wanted = vertical ? min(max(footage * 0.4, 15), 60) : min(max(footage * 0.35, 30), 600)
-        return (wanted / 5).rounded() * 5
+        // 素材より長い目安は出さない
+        return min((wanted / 5).rounded() * 5, max(footage, 5))
     }
 }
 
