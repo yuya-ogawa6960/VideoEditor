@@ -50,7 +50,8 @@ enum TranscriptionEngine: String, CaseIterable, Identifiable {
             if AccountService.shared.usesPoints {
                 return String(localized: "クラウドの音声認識(速度優先 / 精度優先)を使います。高精度で端末の負荷も小さい反面、音声がサーバーを通して OpenAI か Cloudflare に送られ、1分 \(PointPriceText.transcribePerMinute)pt を使います。")
             }
-            return String(localized: "OpenAI の音声認識(速度優先: whisper-1 / 精度優先: gpt-4o-transcribe 系)をクラウドで実行します。高精度で端末の負荷も小さい反面、音声を OpenAI のサーバーへ送信し、API 利用料(目安 約0.9円/分)がかかります。")
+            if DirectOpenAI.ended(CloudAIGateway.transcriptionsURL) { return DirectOpenAI.message }
+            return String(localized: "音声を OpenAI に送信し、使った分だけ OpenAI から請求されます。")
         }
     }
 
@@ -123,15 +124,16 @@ enum CloudTranscriptionQuality: String, CaseIterable, Identifiable {
     var detail: String {
         // ポイントで使っているときはポイント、そうでなければ自分のキーの料金を出す
         let usesPoints = AccountService.shared.usesPoints
+        if DirectOpenAI.ended(CloudAIGateway.transcriptionsURL) { return DirectOpenAI.message }
         switch self {
         case .fast:
             if usesPoints {
-                return String(localized: "whisper-1 で認識します。応答が速く、単語ごとの時刻も付くので字幕のタイミングが正確です。1分 \(PointPriceText.transcribePerMinute)pt。")
+                return String(localized: "速度優先で文字起こしします。1分 \(PointPriceText.transcribePerMinute)pt。")
             }
             return String(localized: "whisper-1 で認識します。応答が速く、単語ごとの時刻も付くので字幕のタイミングが正確です。料金の目安は約0.9円/分。")
         case .accurate:
             if usesPoints {
-                return String(localized: "gpt-4o-transcribe 系(話者分離対応モデル)で認識します。聞き取りにくい音声や固有名詞で誤認識が少し減ることがありますが、処理にかなり時間がかかります。ポイントは速度優先と同じです。")
+                return String(localized: "精度優先で文字起こしします。ポイントは速度優先と同じです。")
             }
             return String(localized: "gpt-4o-transcribe 系(話者分離対応モデル)で認識します。聞き取りにくい音声や固有名詞で誤認識が少し減ることがありますが、処理にかなり時間がかかります。料金の目安は速度優先とほぼ同じです。")
         }
@@ -165,9 +167,9 @@ enum PolishEngine: String, CaseIterable, Identifiable {
         case .cloud:
             // ポイントで使っているときはポイント(80 行ごと)、そうでなければ自分のキーの料金
             if AccountService.shared.usesPoints {
-                return String(localized: "OpenAI(gpt-4o-mini)で仕上げます。字幕テキストを送信し、80行ごとに \(PointPriceText.chat)pt を使います。")
+                return String(localized: "字幕をサーバーで仕上げます。80行ごとに \(PointPriceText.chat)pt を使います。")
             }
-            return String(localized: "OpenAI(gpt-4o-mini)で仕上げます。字幕テキストを送信し、使った分だけ OpenAI から請求されます。")
+            return String(localized: "OpenAI で仕上げます。字幕テキストを送信し、使った分だけ OpenAI から請求されます。")
         case .none: return String(localized: "音声認識の結果をそのまま使います。")
         }
     }

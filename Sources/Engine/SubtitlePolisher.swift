@@ -594,16 +594,18 @@ enum SubtitlePolisher {
                 ["role": "user", "content": prompt],
             ],
         ]
-        guard let body = try? JSONSerialization.data(withJSONObject: payload) else { return nil }
+        let viaServer = CloudAIGateway.usesPoints
+        let endpoint = cloudEndpoint
+        guard viaServer == (endpoint.host != "api.openai.com"),
+        key == CloudAIGateway.credential.trimmingCharacters(in: .whitespacesAndNewlines),
+        let body = try? JSONSerialization.data(withJSONObject: DirectOpenAI.chat(payload, points: viaServer))
+        else { return nil }
         // 通信の途中でバックグラウンドへ入ったかを判定できるように、監視を始めておく
         await BackgroundEpoch.install()
 
         /// フォアグラウンドで起きた一時的な通信エラーの回数
         var networkFailures = 0
-        // どちらに送るか(ポイントのサーバー / 自分の OpenAI キー)は、受け取った鍵に合わせて最初に 1 回だけ決める。
-        // 途中でサインアウトされても、セッションの鍵を OpenAI へ送らないように
-        let viaServer = CloudAIGateway.usesPoints
-        let endpoint = cloudEndpoint
+        // 再送時にも最初の宛先と本文を使う。
         // 送り直しの印(ポイントのサーバーへ送るときだけ付ける)。このバッチを送り直す間は同じ値を使う(本文も同じ)。
         // サーバーは、同じ印・同じ本文でもうポイントを確保していれば、二重に確保しない(server/src/index.js の chargedRepeat)
         let requestID = UUID().uuidString

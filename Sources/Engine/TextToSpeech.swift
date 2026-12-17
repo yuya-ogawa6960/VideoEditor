@@ -333,6 +333,9 @@ enum CloudTextToSpeech {
         let viaServer = CloudAIGateway.usesPoints
         // Google の声は自分の OpenAI キーでは作れない(サーバーが Google に頼む)
         if voice.isGoogle, !viaServer { throw CloudTextToSpeechError.googleNeedsPoints }
+        let endpoint = CloudAIGateway.speechURL
+        guard viaServer == (endpoint.host != "api.openai.com") else { throw CancellationError() }
+        if DirectOpenAI.ended(endpoint) { throw DirectOpenAI.speech }
         let credential = CloudAIGateway.credential
         guard !credential.isEmpty else { throw CloudTextToSpeechError.notConfigured }
         // 自分のキーで OpenAI に直接送るときは、先に moderation で確かめる(ScriptWriter.swift の OpenAIModeration。ポイントの経路はサーバーが確かめる)
@@ -357,7 +360,8 @@ enum CloudTextToSpeech {
         if viaServer, !voice.isGoogle, let language, !language.isEmpty {
             body["language"] = language
         }
-        var request = URLRequest(url: CloudAIGateway.speechURL)
+        guard viaServer == CloudAIGateway.usesPoints else { throw CancellationError() }
+        var request = URLRequest(url: endpoint)
         request.httpMethod = "POST"
         request.setValue("Bearer \(credential)", forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -368,6 +372,7 @@ enum CloudTextToSpeech {
         request.timeoutInterval = 120
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
 
+        if DirectOpenAI.ended(endpoint) { throw DirectOpenAI.speech }
         let (data, response) = try await URLSession.shared.data(for: request)
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard (200..<300).contains(status) else {

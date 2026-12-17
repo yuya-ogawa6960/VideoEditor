@@ -480,16 +480,18 @@ enum ScriptWriter {
                 ["role": "user", "content": prompt],
             ],
         ]
-        guard let body = try? JSONSerialization.data(withJSONObject: payload) else {
-            throw ScriptWriterError.requestFailed(String(localized: "リクエストを作成できませんでした"))
-        }
-        // どちらに送ったか(エラーの見せ方を決める。送っている間に設定が変わっても、送った宛先で判断する)
         let viaServer = CloudAIGateway.usesPoints
+        let endpoint = cloudEndpoint
+        guard viaServer == (endpoint.host != "api.openai.com"),
+        key == CloudAIGateway.credential.trimmingCharacters(in: .whitespacesAndNewlines)
+        else { throw ScriptWriterError.noEngine }
+        let body = try JSONSerialization.data(withJSONObject: DirectOpenAI.chat(payload, points: viaServer))
         // 自分のキーで OpenAI に直接送るときは、先に moderation で確かめる(ポイントの経路はサーバーが確かめる)
         if !viaServer {
             try await OpenAIModeration.check(prompt, apiKey: key)
         }
-        var request = URLRequest(url: cloudEndpoint)
+        guard viaServer == CloudAIGateway.usesPoints else { throw CancellationError() }
+        var request = URLRequest(url: endpoint)
         request.httpMethod = "POST"
         request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")

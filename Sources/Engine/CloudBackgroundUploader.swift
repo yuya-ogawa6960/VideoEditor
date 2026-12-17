@@ -174,6 +174,8 @@ struct CloudJobManifest: Codable, Identifiable, Equatable {
 extension CloudJobManifest.Failure {
     static func from(_ error: CloudTranscriptionError) -> CloudJobManifest.Failure {
         switch error {
+        case .retired:
+            return CloudJobManifest.Failure(code: "retired", status: nil, message: "")
         case .missingAPIKey:
             return CloudJobManifest.Failure(code: "missingAPIKey", status: nil, message: "")
         case .invalidAPIKey:
@@ -200,6 +202,7 @@ extension CloudJobManifest.Failure {
     /// 利用者に見せるエラー(CloudTranscriptionError)に戻す
     var error: Error {
         switch code {
+        case "retired": return CloudTranscriptionError.retired
         case "missingAPIKey": return CloudTranscriptionError.missingAPIKey
         case "invalidAPIKey": return CloudTranscriptionError.invalidAPIKey
         case "rateLimited": return CloudTranscriptionError.rateLimited(message)
@@ -493,6 +496,9 @@ final class CloudBackgroundUploader: NSObject, URLSessionDataDelegate, @unchecke
             throw CloudBackgroundUploaderError.unavailable(String(localized: "送信の準備に失敗しました(\(error.localizedDescription))"))
         }
 
+        if requests.contains(where: { DirectOpenAI.ended($0.request.url) }) {
+            throw CloudTranscriptionError.retired
+        }
         let inBackground = AppLifecycle.shared.isInBackground
         var tasks: [URLSessionTask] = []
         lock.lock()
@@ -766,6 +772,7 @@ final class CloudBackgroundUploader: NSObject, URLSessionDataDelegate, @unchecke
     /// 1 回の送信結果の扱い(HTTP 応答、または通信エラー)
     private static func disposition(for piece: CloudJobManifest.Piece, status: Int?, data: Data,
                                     error: Error?) -> CloudTranscriber.UploadDisposition {
+        if let e = error as? CloudTranscriptionError { return .fail(e) }
         if let error {
             return CloudTranscriber.disposition(forTransportError: error, attempt: piece.attempts,
                                                 maxAttempts: maxAttempts)
@@ -914,6 +921,7 @@ final class CloudBackgroundUploader: NSObject, URLSessionDataDelegate, @unchecke
             request = CloudTranscriber.makeUploadRequest(apiKey: key, contentType: contentType, model: model)
         }
 
+        if DirectOpenAI.ended(request.url, at: Date().addingTimeInterval(delay)) { return .retired }
         let pieceKey = PieceKey(jobID: job.id, index: index)
         let inBackground = createdInBackground ?? AppLifecycle.shared.isInBackground
         if inBackground, let gate = inProcessRetryGates[job.id], gate() {
@@ -952,6 +960,7 @@ final class CloudBackgroundUploader: NSObject, URLSessionDataDelegate, @unchecke
             var receivedData = Data()
             var failure: Error? = nil
             do {
+                if DirectOpenAI.ended(request.url) { throw CloudTranscriptionError.retired }
                 let (data, response) = try await uploadSession.upload(for: request, fromFile: bodyURL)
                 receivedData = data
                 receivedStatus = (response as? HTTPURLResponse)?.statusCode
@@ -1222,6 +1231,7 @@ final class CloudBackgroundUploader: NSObject, URLSessionDataDelegate, @unchecke
     // MARK: - 起動時の確認
 
     private func reconcile(with tasks: [URLSessionTask]) {
+        var delivery = CloudUploadDelivery()
         var stale: [URLSessionTask] = []
         var suspended: [URLSessionTask] = []
         lock.lock()
@@ -1233,6 +1243,15 @@ final class CloudBackgroundUploader: NSObject, URLSessionDataDelegate, @unchecke
             if let job = jobs[key.jobID] {
                 guard job.status == .running, job.pieces.indices.contains(key.index),
                       job.pieces[key.index].status != .done else {
+                    stale.append(task)
+                    continue
+                }
+                if task.countOfBytesSent == 0, DirectOpenAI.ended(task.originalRequest?.url) {
+                    var stopped = job
+                    failLocked(&stopped, error: .retired, delivery: &delivery)
+                    jobs[job.id] = stopped
+                    persistLocked(stopped)
+                    collectWaiterUpdatesLocked(for: stopped, into: &delivery)
                     stale.append(task)
                     continue
                 }
@@ -1265,7 +1284,8 @@ final class CloudBackgroundUploader: NSObject, URLSessionDataDelegate, @unchecke
         for task in stale {
             task.cancel()
         }
-        for task in suspended {
+        delivery.run()
+        for task in suspended where !delivery.tasksToCancel.contains(task) {
             task.resume()
         }
         for continuation in waiting {

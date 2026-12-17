@@ -636,7 +636,7 @@ enum VoicePreset: String, CaseIterable, Identifiable {
     }
 }
 
-struct AudioEffects: Equatable {
+struct AudioEffects: Hashable {
     /// dB -12 ... 12
     var eqLow: Double = 0
     var eqMid: Double = 0

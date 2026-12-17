@@ -2569,7 +2569,7 @@ struct ContentView: View {
             }
         case .audioEffects(let clipID):
             if let clip = project.clipBinding(id: clipID) {
-                EditorAudioEffectsPanel(url: clip.wrappedValue.url,
+                EditorAudioEffectsPanel(url: FXPlan.source(clip.wrappedValue), itemID: clipID,
                                         name: clip.wrappedValue.name,
                                         effects: clip.audio.effects,
                                         project: project)
@@ -2724,7 +2724,7 @@ struct ContentView: View {
             }
         case .narrationEffects(let narrationID):
             if let narration = project.narrationBinding(id: narrationID) {
-                EditorAudioEffectsPanel(url: narration.wrappedValue.url,
+                EditorAudioEffectsPanel(url: narration.wrappedValue.url, itemID: narrationID,
                                         name: narration.wrappedValue.name,
                                         effects: narration.effects,
                                         project: project)

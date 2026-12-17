@@ -41,6 +41,7 @@ import UIKit
 // =====================================================================
 
 enum CloudTranscriptionError: LocalizedError {
+    case retired
     case missingAPIKey
     case invalidAPIKey
     case rateLimited(String)
@@ -54,6 +55,7 @@ enum CloudTranscriptionError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
+        case .retired: return DirectOpenAI.message
         case .missingAPIKey:
             // ポイントで使う設定ならサインイン、そうでなければ API キーを案内する
             return CloudAIGateway.notConfiguredMessage
@@ -199,6 +201,7 @@ final class CloudTranscriber: @unchecked Sendable {
                     pieceProgress: ((_ completed: Int, _ total: Int) -> Void)? = nil) async throws -> [TimedToken] {
         let key = (apiKey ?? AppSettings.shared.cloudCredential).trimmingCharacters(in: .whitespacesAndNewlines)
         guard !key.isEmpty else { throw CloudTranscriptionError.missingAPIKey }
+        if DirectOpenAI.ended(Self.endpoint) { throw CloudTranscriptionError.retired }
         // 送信・切り出しの途中でバックグラウンドへ入ったかを判定できるように、監視を始めておく
         await BackgroundEpoch.install()
         let resolvedQuality = quality ?? AppSettings.shared.cloudQuality
@@ -321,6 +324,7 @@ final class CloudTranscriber: @unchecked Sendable {
         let key = (apiKey ?? AppSettings.shared.cloudCredential).trimmingCharacters(in: .whitespacesAndNewlines)
         guard !key.isEmpty else { throw CloudTranscriptionError.missingAPIKey }
         guard !clips.isEmpty else { throw CloudTranscriptionError.noAudio }
+        if DirectOpenAI.ended(Self.endpoint) { throw CloudTranscriptionError.retired }
         // 切り出し・送信の途中でバックグラウンドへ入ったかを判定できるように、監視を始めておく
         await BackgroundEpoch.install()
         let resolvedQuality = quality ?? AppSettings.shared.cloudQuality
@@ -1041,6 +1045,7 @@ final class CloudTranscriber: @unchecked Sendable {
             throw CloudTranscriptionError.invalidAPIKey
         }
         let request = Self.makeUploadRequest(apiKey: apiKey, contentType: body.contentType, model: model)
+        if DirectOpenAI.ended(request.url) { throw CloudTranscriptionError.retired }
 
         do {
             let (data, response) = try await session.upload(for: request, from: body.data)

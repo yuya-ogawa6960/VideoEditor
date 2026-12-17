@@ -6,10 +6,8 @@ import CryptoKit
 // =====================================================================
 // 音声エフェクト(EQ・ピッチ・ボイスプリセット・ノイズ低減)の事前レンダリング。
 //
-// ファイル全体を一度だけ AVAudioEngine のオフライン描画で処理し、
-// Caches/ProcessedAudio/<hash>.m4a に保存する。CompositionBuilder は
-// cachedProcessedURL(for:effects:) が返すファイルを元素材の代わりに使う
-// (処理済みファイルは元素材と同じタイムラインを持つ)。
+// 処理した音声は Caches/ProcessedAudio/<hash>.m4a に保存し、CompositionBuilder が元素材の代わりに使う。
+// 長い素材の一部だけを使うときは、作品で使う範囲(FXPlan)だけを処理する。その m4a の 0 秒は範囲の先頭になる。
 //
 // ノイズ低減(noiseReduction > 0)は、まず AI の音声分離(AudioVoiceIsolator。声だけを残す)を使い、
 // 使えないときは次の 2 段構え:
@@ -19,6 +17,73 @@ import CryptoKit
 //      ゲインは周波数方向 3 ビン平均・時間方向に緩やかに戻してミュージカルノイズを抑える
 //   2. 従来のハイパス + 軽いノイズゲート(EQ / ピッチのチェーンの中)
 // =====================================================================
+
+/// 音声効果で処理する範囲。合成 1 回ごとに作り、同じ素材・同じ効果の全区間を 1 つにまとめる
+final class FXPlan {
+    struct Key: Hashable {
+        let url: URL
+        let fx: AudioEffects
+    }
+
+    @TaskLocal static var span: Range<Double>? = nil
+    private var bounds: [Key: Range<Double>] = [:]
+    private var full = Set<Key>()
+    typealias File = (url: URL, start: Double)
+    var files: [Key: File?] = [:]
+
+    static func source(_ c: Clip) -> URL {
+        c.isReversed ? (c.reversedURL ?? c.url) : c.url
+    }
+
+    init(_ s: ProjectSnapshot, changing id: UUID? = nil, to value: AudioEffects? = nil) {
+        func include(_ k: Key, _ a: Double, _ b: Double) {
+            guard !k.fx.isIdentity else { return }
+            guard a.isFinite, b.isFinite, b > a else { full.insert(k); return }
+            let r = bounds[k] ?? (a..<b)
+            bounds[k] = min(r.lowerBound, a)..<max(r.upperBound, b)
+        }
+        for (i, c) in s.clips.enumerated() {
+            let fx = c.id == id ? (value ?? c.audio.effects) : c.audio.effects
+            if fx.isIdentity { continue }
+            let k = Key(url: c.url, fx: fx)
+            if c.speedCurve.enabled || c.isReversed {
+                full.insert(k)
+                full.insert(Key(url: Self.source(c), fx: fx))
+                continue
+            }
+            let before = i > 0 ? CompositionBuilder.contentHandle(from: s.clips[i-1], to: c) : 0
+            let after = i+1 < s.clips.count ? CompositionBuilder.contentHandle(from: c, to: s.clips[i+1]) : 0
+            let speed = max(c.speed, 0.01)
+            include(k, c.startTime - max(before * speed, c.audio.audioLeadIn),
+                c.endTime + max(after * speed, c.audio.audioTailOut))
+        }
+        for n in s.narration {
+            let fx = n.id == id ? (value ?? n.effects) : n.effects
+            include(Key(url: n.url, fx: fx), n.sourceStart, n.sourceEnd)
+        }
+    }
+
+    func range(_ k: Key, duration: Double) -> Range<Double>? {
+        guard !full.contains(k), let r = bounds[k],
+        duration.isFinite, duration > 0 else { return nil }
+        let a = max(0, floor((r.lowerBound - 4) / 30) * 30)
+        let b = min(duration, ceil((r.upperBound + 4) / 30) * 30)
+        guard b > a, b - a <= duration / 2 else { return nil }
+        return a..<b
+    }
+
+    func resolve(_ k: Key) async -> Range<Double>? {
+        guard !full.contains(k), bounds[k] != nil else { return nil }
+        let asset = AVURLAsset(url: k.url)
+        guard let duration = try? await asset.load(.duration),
+        let r = range(k, duration: duration.seconds),
+        let tracks = try? await asset.loadTracks(withMediaType: .audio),
+        tracks.count == 1, let t = tracks.first,
+        let time = try? await t.load(.timeRange),
+        time.start == .zero, time.end.seconds > r.lowerBound else { return nil }
+        return r
+    }
+}
 
 enum AudioEffectsRendererError: LocalizedError {
     case noAudioTrack
@@ -78,6 +143,9 @@ enum AudioEffectsRenderer {
         components.append(effects.voicePreset.rawValue)
         components.append(String(format: "%.3f", effects.noiseReduction))
         components.append("v3")
+        if let r = FXPlan.span {
+            components += ["range", String(r.lowerBound), String(r.upperBound)]
+        }
         let digest = SHA256.hash(data: Data(components.joined(separator: "|").utf8))
         return digest.prefix(16).map { String(format: "%02x", $0) }.joined()
     }
@@ -133,7 +201,7 @@ enum AudioEffectsRenderer {
 
         let task = startTask(key: key, source: url, effects: effects, target: target,
                              supersedesPrevious: supersedesPrevious)
-        defer { finishTask(key: key, countedWaiter: !supersedesPrevious) }
+        defer { finishTask(key: key, task: task, countedWaiter: !supersedesPrevious) }
         return try await task.value
     }
 
@@ -158,7 +226,8 @@ enum AudioEffectsRenderer {
         if let existing = inFlight[key], !existing.isCancelled {
             task = existing
         } else {
-            task = Task.detached(priority: .userInitiated) { () async throws -> URL in
+            task = Task(priority: .userInitiated) { () async throws -> URL in
+                if FileManager.default.fileExists(atPath: target.path) { return target }
                 try await AudioEffectsRenderer.render(source: source, effects: effects, to: target)
                 return target
             }
@@ -170,13 +239,14 @@ enum AudioEffectsRenderer {
         return task
     }
 
-    private static func finishTask(key: String, countedWaiter: Bool) {
+    private static func finishTask(key: String, task: Task<URL, Error>, countedWaiter: Bool) {
         lock.lock()
         defer { lock.unlock() }
         if countedWaiter {
             let remaining = (otherWaiters[key] ?? 1) - 1
             otherWaiters[key] = remaining > 0 ? remaining : nil
         }
+        guard inFlight[key] == task else { return }
         inFlight[key] = nil
         for (sourceKey, request) in panelRequests where request.key == key {
             panelRequests[sourceKey] = nil
@@ -190,7 +260,7 @@ enum AudioEffectsRenderer {
         guard !effects.isIdentity else { return }
         let key = cacheKey(for: url, effects: effects)
         guard claimBackgroundKey(key) else { return }
-        Task.detached(priority: .utility) {
+        Task(priority: .utility) {
             do {
                 _ = try await AudioEffectsRenderer.processedURL(for: url, effects: effects)
                 NotificationCenter.default.post(name: .compositionMaterialsDidChange, object: nil)
@@ -240,7 +310,8 @@ enum AudioEffectsRenderer {
             try? fm.removeItem(at: rendered)
         }
         // 動画コンテナでも確実に読めるよう、まず音声だけを m4a に取り出す
-        try await MediaTools.exportAudio(from: source, start: nil, end: nil, to: extracted)
+        let r = FXPlan.span
+        try await MediaTools.exportAudio(from: source, start: r?.lowerBound, end: r?.upperBound, to: extracted)
         try Task.checkCancellation()
 
         // ノイズ低減: まず AI の音声分離(声だけを残す)。使えなければスペクトルゲート。

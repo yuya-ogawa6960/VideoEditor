@@ -26023,29 +26023,6 @@
         }
       }
     },
-    "OpenAI の音声認識(速度優先: whisper-1 / 精度優先: gpt-4o-transcribe 系)をクラウドで実行します。高精度で端末の負荷も小さい反面、音声を OpenAI のサーバーへ送信し、API 利用料(目安 約0.9円/分)がかかります。": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Runs OpenAI speech recognition in the cloud (speed: whisper-1 / accuracy: gpt-4o-transcribe family). High accuracy with little load on the device, but the audio is sent to OpenAI's servers and API fees apply (about $0.006 per minute)."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ejecuta el reconocimiento de voz de OpenAI en la nube (velocidad: whisper-1 / precisión: familia gpt-4o-transcribe). Alta precisión y poca carga en el dispositivo, pero el audio se envía a los servidores de OpenAI y se cobra el uso de la API (aprox. $0.006 por minuto)."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Executa o reconhecimento de fala da OpenAI na nuvem (velocidade: whisper-1 / precisão: família gpt-4o-transcribe). Alta precisão e pouca carga no aparelho, mas o áudio é enviado aos servidores da OpenAI e há cobrança da API (cerca de US$ 0,006 por minuto)."
-          }
-        }
-      }
-    },
     "OpenAI サーバーがエラーを返しました(%lld): %@": {
       "extractionState": "manual",
       "localizations": {
@@ -26069,29 +26046,6 @@
         }
       }
     },
-    "OpenAI(gpt-4o-mini)で仕上げます。字幕テキストを送信し、80行ごとに %lldpt を使います。": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Cleans up with OpenAI (gpt-4o-mini). The caption text is sent and %lld pt are used per 80 lines."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Acabado con OpenAI (gpt-4o-mini). Se envía el texto de los subtítulos y se usan %lld pt por cada 80 líneas."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Acabamento com a OpenAI (gpt-4o-mini). O texto das legendas é enviado e são usados %lld pt a cada 80 linhas."
-          }
-        }
-      }
-    },
     "OpenAI(gpt-4o-mini)で仕上げます。字幕テキストを送信し、わずかな利用料がかかります。": {
       "extractionState": "manual",
       "localizations": {
@@ -26111,29 +26065,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Acabamento com a OpenAI (gpt-4o-mini). O texto das legendas é enviado e há uma pequena cobrança."
-          }
-        }
-      }
-    },
-    "OpenAI(gpt-4o-mini)で仕上げます。字幕テキストを送信し、使った分だけ OpenAI から請求されます。": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Cleans up with OpenAI (gpt-4o-mini). The caption text is sent and OpenAI bills you only for what you use."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Acabado con OpenAI (gpt-4o-mini). Se envía el texto de los subtítulos y OpenAI te cobra solo lo que uses."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Acabamento com a OpenAI (gpt-4o-mini). O texto das legendas é enviado e a OpenAI cobra apenas o que você usar."
           }
         }
       }
@@ -27679,29 +27610,6 @@
         }
       }
     },
-    "gpt-4o-transcribe 系(話者分離対応モデル)で認識します。聞き取りにくい音声や固有名詞で誤認識が少し減ることがありますが、処理にかなり時間がかかります。ポイントは速度優先と同じです。": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Recognizes with the gpt-4o-transcribe family (speaker-diarization capable). Slightly fewer mistakes on unclear audio and proper nouns, but processing takes much longer. Uses the same points as the speed option."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Reconoce con la familia gpt-4o-transcribe (admite separación de hablantes). Algo menos de errores con audio poco claro y nombres propios, pero tarda mucho más. Usa los mismos puntos que la opción rápida."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Reconhece com a família gpt-4o-transcribe (com separação de falantes). Um pouco menos de erros em áudio difícil e nomes próprios, mas o processamento demora bem mais. Usa os mesmos pontos da opção rápida."
-          }
-        }
-      }
-    },
     "gpt-4o-transcribe 系(話者分離対応モデル)で認識します。聞き取りにくい音声や固有名詞で誤認識が少し減ることがありますが、処理にかなり時間がかかります。料金の目安は速度優先とほぼ同じです。": {
       "extractionState": "manual",
       "localizations": {
@@ -27997,29 +27905,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Digite sk-…"
-          }
-        }
-      }
-    },
-    "whisper-1 で認識します。応答が速く、単語ごとの時刻も付くので字幕のタイミングが正確です。1分 %lldpt。": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Recognizes with whisper-1. Fast responses with per-word timing, so caption timing is accurate. %lld pt per minute."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Reconoce con whisper-1. Respuesta rápida y tiempos por palabra, así que la sincronización de los subtítulos es precisa. %lld pt por minuto."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Reconhece com o whisper-1. Resposta rápida e tempo por palavra, então a sincronia das legendas é precisa. %lld pt por minuto."
           }
         }
       }
@@ -107763,28 +107648,6 @@
         }
       }
     },
-    "この字幕を、ほかの字幕と同じ位置に戻しました": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "This caption is back in line with the others"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Este subtítulo volvió a la misma posición que los demás"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Esta legenda voltou à mesma posição das outras"
-          }
-        }
-      }
-    },
     "プレビューで線をドラッグで移動、2 本指で向き": {
       "localizations": {
         "en": {
@@ -116087,6 +115950,397 @@
           "stringUnit": {
             "state": "translated",
             "value": "Não havia cenas para manter, então o original foi mantido."
+          }
+        }
+      }
+    },
+    "自分のキーでの OpenAI の読み上げは終了しました。端末の声かポイントを使ってください。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "OpenAI voices with your own key have ended. Use a device voice or points instead."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Las voces de OpenAI con tu propia clave han dejado de estar disponibles. Usa una voz del dispositivo o puntos."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "As vozes da OpenAI com sua própria chave foram encerradas. Use uma voz do aparelho ou pontos."
+          }
+        }
+      }
+    },
+    "自分のキーでの OpenAI の文字起こしは終了しました。端末の文字起こしかポイントを使ってください。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "OpenAI transcription with your own key has ended. Use on-device transcription or points instead."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La transcripción de OpenAI con tu propia clave ha dejado de estar disponible. Usa la transcripción del dispositivo o puntos."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A transcrição da OpenAI com sua própria chave foi encerrada. Use a transcrição do aparelho ou pontos."
+          }
+        }
+      }
+    },
+    "音声を OpenAI に送信し、使った分だけ OpenAI から請求されます。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Audio is sent to OpenAI, and OpenAI bills you for what you use."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El audio se envía a OpenAI, y OpenAI te cobra según el uso."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O áudio é enviado à OpenAI, e a OpenAI cobra pelo que você usar."
+          }
+        }
+      }
+    },
+    "速度優先で文字起こしします。1分 %lldpt。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Transcribes with a focus on speed. %lld pt per minute."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Transcribe dando prioridad a la velocidad. %lld pt por minuto."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Transcreve priorizando a velocidade. %lld pt por minuto."
+          }
+        }
+      }
+    },
+    "精度優先で文字起こしします。ポイントは速度優先と同じです。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Transcribes with a focus on accuracy. Costs the same points as the speed option."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Transcribe dando prioridad a la precisión. Cuesta los mismos puntos que la opción rápida."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Transcreve priorizando a precisão. Custa os mesmos pontos da opção rápida."
+          }
+        }
+      }
+    },
+    "字幕をサーバーで仕上げます。80行ごとに %lldpt を使います。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Polishes captions on the server. Uses %lld pt per 80 lines."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pule los subtítulos en el servidor. Usa %lld pt por cada 80 líneas."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aprimora as legendas no servidor. Usa %lld pt a cada 80 linhas."
+          }
+        }
+      }
+    },
+    "OpenAI で仕上げます。字幕テキストを送信し、使った分だけ OpenAI から請求されます。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Polishes captions with OpenAI. Caption text is sent, and OpenAI bills you for what you use."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pule los subtítulos con OpenAI. Se envía el texto de los subtítulos, y OpenAI te cobra según el uso."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aprimora as legendas com a OpenAI. O texto das legendas é enviado, e a OpenAI cobra pelo que você usar."
+          }
+        }
+      }
+    },
+    "この字幕のデザイン": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This Caption's Style"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Estilo de este subtítulo"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Estilo desta legenda"
+          }
+        }
+      }
+    },
+    "字幕全体のデザイン": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "All Captions' Style"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Estilo de todos los subtítulos"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Estilo de todas as legendas"
+          }
+        }
+      }
+    },
+    "全体の見た目に戻す": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Match All Captions"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Igualar a todos los subtítulos"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Igualar a todas as legendas"
+          }
+        }
+      }
+    },
+    "字幕全体の見た目に戻しました": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Now matches all captions"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ahora coincide con todos los subtítulos"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Agora igual a todas as legendas"
+          }
+        }
+      }
+    },
+    "現在は字幕全体と同じ見た目です": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Currently matches all captions"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Actualmente coincide con todos los subtítulos"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No momento, igual a todas as legendas"
+          }
+        }
+      }
+    },
+    "この字幕だけ原文・訳文の表示を変える": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Change original/translation display for this caption only"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cambiar la vista de original y traducción solo en este subtítulo"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mudar a exibição de original e tradução só nesta legenda"
+          }
+        }
+      }
+    },
+    "文字起こしするクリップを選び直してください。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Please reselect the clip to transcribe."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vuelve a seleccionar el clip que quieres transcribir."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Selecione novamente o clipe que deseja transcrever."
+          }
+        }
+      }
+    },
+    "追加する字幕はありません": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No captions to add"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No hay subtítulos que añadir"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nenhuma legenda para adicionar"
+          }
+        }
+      }
+    },
+    "同じ時刻に同じ字幕があるため、今ある字幕を残しました。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The same captions already exist at the same times, so your current captions were kept."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ya existen los mismos subtítulos en los mismos momentos, así que se conservaron los actuales."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "As mesmas legendas já existem nos mesmos momentos, então as atuais foram mantidas."
+          }
+        }
+      }
+    },
+    "同じ時刻に同じ字幕があるため、今ある字幕を残しました。前回の結果は破棄していません。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The same captions already exist at the same times, so your current captions were kept. The previous result has not been discarded."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ya existen los mismos subtítulos en los mismos momentos, así que se conservaron los actuales. El resultado anterior no se ha descartado."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "As mesmas legendas já existem nos mesmos momentos, então as atuais foram mantidas. O resultado anterior não foi descartado."
           }
         }
       }

@@ -762,6 +762,7 @@ struct SpeedCurveGraphView: View {
 struct EditorAudioEffectsPanel: View {
     /// 処理する音声ファイル(クリップの url / ナレーションの url)
     let url: URL
+    let itemID: UUID
     let name: String
     @Binding var effects: AudioEffects
     /// ✕ / 元に戻す で開いたときの状態に戻されたか(restoreCount)を見るため。無ければ閉じるときにそのまま反映する
@@ -906,7 +907,13 @@ struct EditorAudioEffectsPanel: View {
         }
         do {
             // 前の値の処理は止める(AudioEffectsRenderer)
-            _ = try await AudioEffectsRenderer.processedURL(for: url, effects: newValue, supersedesPrevious: true)
+            guard let project else { return }
+            let plan = FXPlan(project.snapshot(), changing: itemID, to: newValue)
+            let r = await plan.resolve(.init(url: url, fx: newValue))
+            try Task.checkCancellation()
+            _ = try await FXPlan.$span.withValue(r) {
+                try await AudioEffectsRenderer.processedURL(for: url, effects: newValue, supersedesPrevious: true)
+            }
             // 待っている間に ✕ で閉じられた / 次の変更が入ったら、この結果は書かない
             guard !Task.isCancelled else { return }
             effects = newValue

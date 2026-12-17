@@ -276,6 +276,7 @@ enum CompositionBuilder {
         // メインのクリップの素材(ファイルごとに 1 回だけ開く。読めなかったファイルも覚えておき、開き直さない)
         var videoSources: [URL: CompositionAngleSource] = [:]
         var failedVideoURLs: Set<URL> = []
+        let fxPlan = FXPlan(snapshot)
         var audioSources: [URL: CompositionAudioSource] = [:]
         var failedAudioURLs: Set<URL> = []
         var angleInsertFailures = 0
@@ -487,9 +488,11 @@ enum CompositionBuilder {
             //     10x より速い等速のクリップは音を入れない(聞き取れない音になるだけで、音の伸縮も 32 倍までしかできない)
             if !clip.isMuted && clip.hasAudio && clipAudioAudible(clip) {
                 var audioURL = sourceURL
+                var origin = CMTime.zero
                 if !clip.audio.effects.isIdentity,
-                   let processed = await processedAudioURL(for: sourceURL, effects: clip.audio.effects, purpose: purpose) {
-                    audioURL = processed
+                let f = await processedAudioURL(fxPlan, sourceURL, clip.audio.effects, purpose) {
+                    audioURL = f.url
+                    origin = CMTime(seconds: f.start, preferredTimescale: timescale)
                 }
                 // 音声も、同じファイルは 1 回だけ開く(元の素材のままなら、映像で開いたものを使う)
                 var cachedAudio: CompositionAudioSource? = audioSources[audioURL]
@@ -553,8 +556,8 @@ enum CompositionBuilder {
                             let crossIn = handleIn > 0.001 && !userLead
                             let crossOut = handleOut > 0.001 && !userTail
                             if let audioPlacement = clipAudioPlacement(audioRange: audioRange,
-                                                                       srcStart: first.sourceRange.start,
-                                                                       srcEnd: first.sourceRange.end,
+                                                                       srcStart: first.sourceRange.start - origin,
+                                                                       srcEnd: first.sourceRange.end - origin,
                                                                        speed: speed,
                                                                        leadIn: crossIn ? handleIn * speed : clip.audio.audioLeadIn,
                                                                        tailOut: crossOut ? handleOut * speed : clip.audio.audioTailOut,
@@ -859,7 +862,7 @@ enum CompositionBuilder {
 
         // --- ナレーション
         var narrationLanes: [AudioLane] = []
-        let narrationRanges = await insertNarration(snapshot.narration,
+        let narrationRanges = await insertNarration(snapshot.narration, fxPlan,
                                                     into: composition,
                                                     totalSeconds: totalSeconds,
                                                     purpose: purpose,
@@ -1650,7 +1653,7 @@ enum CompositionBuilder {
 
     /// ナレーションを音声レーンへ入れる(音声エフェクトは処理済みファイルがあればそれを使う)。
     /// 戻り値はダッキング用の区間(タイムライン秒)。読めなかった音声(ナレーション・効果音・追加の曲)は unreadable に足す
-    private static func insertNarration(_ clips: [NarrationClip],
+    private static func insertNarration(_ clips: [NarrationClip], _ fxPlan: FXPlan,
                                         into composition: AVMutableComposition,
                                         totalSeconds: Double,
                                         purpose: RenderPurpose,
@@ -1680,8 +1683,9 @@ enum CompositionBuilder {
 
             var url = clip.url
             if !clip.effects.isIdentity,
-               let processed = await processedAudioURL(for: clip.url, effects: clip.effects, purpose: purpose) {
-                url = processed
+            let f = await processedAudioURL(fxPlan, clip.url, clip.effects, purpose) {
+                url = f.url
+                sourceStartSec -= f.start
             }
             // 読めなかったときに知らせる内容(音量を 0 にしているものは、鳴らないのは同じなので数えない)
             let unreadableSound = UnreadableMedia(name: mediaName(clip.name, fallback: clip.url.lastPathComponent),
@@ -1747,13 +1751,22 @@ enum CompositionBuilder {
 
     /// 音声効果の処理済みファイル。無ければ、書き出しは作り終えるのを待ち、プレビューは元の音のまま作って裏で作る
     /// (できたら .compositionMaterialsDidChange でプレビューを作り直す)
-    private static func processedAudioURL(for url: URL, effects: AudioEffects, purpose: RenderPurpose) async -> URL? {
-        if let cached = AudioEffectsRenderer.cachedProcessedURL(for: url, effects: effects) { return cached }
-        if purpose == .export || waitsForAudioMaterials {
-            return try? await AudioEffectsRenderer.processedURL(for: url, effects: effects)
+    private static func processedAudioURL(_ plan: FXPlan, _ url: URL, _ fx: AudioEffects,
+        _ purpose: RenderPurpose) async -> FXPlan.File? {
+        let k = FXPlan.Key(url: url, fx: fx)
+        if let saved = plan.files[k] { return saved }
+        let r = await plan.resolve(k)
+        let file: URL? = await FXPlan.$span.withValue(r) {
+            if let hit = AudioEffectsRenderer.cachedProcessedURL(for: url, effects: fx) { return hit }
+            if purpose == .export || waitsForAudioMaterials {
+                return try? await AudioEffectsRenderer.processedURL(for: url, effects: fx)
+            }
+            AudioEffectsRenderer.prepareInBackground(url, effects: fx)
+            return nil
         }
-        AudioEffectsRenderer.prepareInBackground(url, effects: effects)
-        return nil
+        let result = file.map { (url: $0, start: r?.lowerBound ?? 0) }
+        plan.files.updateValue(result, forKey: k)
+        return result
     }
 
     /// クリップの音の中で声が続いている区間(出力タイムライン秒)。音から見つけた声の区間(HighlightAnalyzer)を使うので、
