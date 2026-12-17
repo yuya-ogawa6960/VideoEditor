@@ -183,9 +183,12 @@ enum SponsorCheck {
 
     /// 画面に出している訳文(「訳文」「両方」のとき)
     private static func translations(_ snapshot: ProjectSnapshot) -> [(start: Double, end: Double, text: String)] {
-        let mode = snapshot.subtitleStyle.displayMode
-        guard mode != .original else { return [] }
-        return snapshot.subtitles.map { ($0.start, $0.end, $0.displayLines(mode: mode).joined(separator: " ")) }
+        return snapshot.subtitles.compactMap { cue -> (start: Double, end: Double, text: String)? in
+            let mode = cue.resolvedStyle(snapshot.subtitleStyle).displayMode
+            guard mode != .original else { return nil }
+            let text = cue.displayLines(mode: mode).joined(separator: " ")
+            return (start: cue.start, end: cue.end, text: text)
+        }
     }
 
     /// 音が出ているのに、字幕が 1 つも付いていないクリップ・録音があるか

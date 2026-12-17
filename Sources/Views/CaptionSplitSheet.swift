@@ -171,7 +171,7 @@ enum CaptionSplit {
         head.end = boundary
         var tail = SubtitleCue(start: boundary, end: c.end, text: second)
         tail.bilingual = c.bilingual
-        tail.placement = c.placement
+        tail.copyAppearance(from: c)
         if let translation = splitTranslation(c.translatedText, firstCount: first.count, secondCount: second.count) {
             head.translatedText = translation.head
             tail.translatedText = translation.tail

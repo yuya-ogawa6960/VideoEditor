@@ -2143,6 +2143,7 @@ struct SubtitleEditorView: View {
         let a = project.subtitles[i]
         let b = project.subtitles[i + 1]
         var merged = a
+        merged.inheritMergedAppearance(from: b)
         merged.end = max(a.end, b.end)
         merged.text = SubtitleEditorView.joined(a.text, b.text)
         let translatedA = a.translatedText?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
@@ -2625,7 +2626,7 @@ struct SubtitleCueEditView: View {
         .onChange(of: cue.wrappedValue.text) { _, _ in
             // 文字を変えたら単語タイミングを付け直す(単語を使うテンプレートのとき、または元々付いていたとき)
             var c = cue.wrappedValue
-            guard !c.words.isEmpty || project.subtitleStyle.template != .plain else { return }
+            guard !c.words.isEmpty || c.resolvedStyle(project.subtitleStyle).template != .plain else { return }
             c.words = SubtitleWordTiming.distribute(cue: c)
             cue.wrappedValue = c
         }
@@ -2670,7 +2671,7 @@ struct SubtitleCueEditView: View {
         head.end = boundary
         var tail = SubtitleCue(start: boundary, end: c.end, text: second)
         tail.bilingual = c.bilingual
-        tail.placement = c.placement
+        tail.copyAppearance(from: c)
         // 訳文も本文の文字数の比で 2 つに分ける(CaptionSplit.split と同じ。前は前半に全文が残り、後半は訳文が無くなっていた)
         if let translation = CaptionSplit.splitTranslation(c.translatedText, firstCount: first.count, secondCount: second.count) {
             head.translatedText = translation.head

@@ -621,7 +621,74 @@ struct SubtitleCue: Identifiable, Equatable {
     /// プレビューで字幕をドラッグすると入る(1.12.116。SubtitleRenderer.positioned が合成とプレビューの枠の両方で使う)
     var placement: NormalizedPoint? = nil
 
+    /// この字幕だけの見た目。nil のときは作品全体の設定を使う。
+    var individualStyle: SubtitleStyle? = nil
+
+    /// 原文・訳文の表示もこの字幕だけ指定するか。
+    /// 色や大きさを変えただけでは翻訳の表示を固定しない。
+    var ownsDisplayMode: Bool = false
+
     var duration: Double { max(0, end - start) }
+
+    /// プレビュー・書き出し・選択枠で同じ設定を使う。
+    func resolvedStyle(_ global: SubtitleStyle) -> SubtitleStyle {
+        guard var local = individualStyle else { return global }
+        if !ownsDisplayMode {
+            local.displayMode = global.displayMode
+        }
+        return local
+    }
+
+    /// この字幕だけのデザインを書き込む。
+    mutating func applyIndividualStyle(_ style: SubtitleStyle,
+        global: SubtitleStyle) {
+        var local = style
+        if !ownsDisplayMode {
+            local.displayMode = global.displayMode
+        }
+        individualStyle = local
+        if words.isEmpty,
+        local.template != .plain,
+        local.template != .outlineBig {
+            words = SubtitleWordTiming.distribute(cue: self)
+        }
+    }
+
+    /// この字幕だけ原文・訳文の表示を指定する。
+    mutating func setIndividualDisplayMode(_ enabled: Bool,
+        global: SubtitleStyle) {
+        var local = resolvedStyle(global)
+        ownsDisplayMode = enabled
+        if !enabled {
+            local.displayMode = global.displayMode
+        }
+        individualStyle = local
+    }
+
+    /// 分割した字幕などへ見た目を引き継ぐ。
+    mutating func copyAppearance(from source: SubtitleCue) {
+        individualStyle = source.individualStyle
+        ownsDisplayMode = source.individualStyle != nil && source.ownsDisplayMode
+        placement = source.placement
+    }
+
+    /// 前の字幕の個別設定を優先する。
+    /// 後ろの字幕だけに設定があるときは、その設定を残す。
+    mutating func inheritMergedAppearance(from other: SubtitleCue) {
+        if individualStyle == nil, other.individualStyle != nil {
+            individualStyle = other.individualStyle
+            ownsDisplayMode = other.ownsDisplayMode
+        }
+        if placement == nil {
+            placement = other.placement
+        }
+    }
+
+    mutating func resetIndividualAppearance() {
+        individualStyle = nil
+        ownsDisplayMode = false
+        placement = nil
+    }
 
     /// 表示モードに応じた行(上から順)。空なら表示しない
     func displayLines(mode: SubtitleDisplayMode) -> [String] {

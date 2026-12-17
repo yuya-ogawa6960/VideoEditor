@@ -126,6 +126,8 @@ struct PreviewGestureOverlay: View {
     let project: EditorProject
     let history: EditorHistory
     let selection: EditorSelection?
+    /// この字幕だけのデザインを変更しているときに限り指定する。
+    let individualCaptionID: UUID?
     /// 設定するとマスクの中心・大きさ・角度をプレビュー上で操作するモードになる
     var maskTarget: PreviewMaskTarget? = nil
     /// 設定すると四角の範囲選択モードになる(通常の枠は出さない)
@@ -160,6 +162,8 @@ struct PreviewGestureOverlay: View {
     @State private var captionShiftStart: CaptionShiftStart? = nil
     /// 字幕の大きさを 2 本指で変え始めたときの文字サイズ
     @State private var captionPinchStart: CGFloat? = nil
+    /// 拡大開始時の対象を固定する。指を動かす途中で再生位置が変わっても別の字幕に書かない。
+    @State private var captionResizeID: UUID? = nil
     /// 字幕の右下のつまみで大きさを変え始めたときの文字サイズと、中心から角への矢印
     @State private var captionKnobStart: CaptionKnobStart? = nil
     /// マスクの四隅の●をドラッグし始めたときの中心と幅・高さ(短辺比)
@@ -224,13 +228,18 @@ struct PreviewGestureOverlay: View {
         guard rectSelection == nil, maskTarget == nil, selection?.subtitleID != nil else { return false }
         // 字幕が映っていない所では受けない(前は何も出ていないのに、2 本指で字幕の大きさだけが変わっていた)
         guard let time = player?.currentTime else { return true }
+        if let individualCaptionID {
+            return project.subtitles.contains {
+                $0.id == individualCaptionID && time >= $0.start && time < $0.end
+            }
+        }
         return project.subtitles.contains { time >= $0.start && time < $0.end }
     }
 
-    /// 枠を出す字幕。選んでいる字幕が再生位置に映っていればそれ、映っていなければ、いま映っている字幕。
-    /// 位置・大きさは字幕全部で共通なので、どの字幕からでも動かせるようにする
-    /// (前は最初に選んだ字幕が映っている間しか枠が出ず、別の字幕まで進むとドラッグできなかった)
+    /// 個別デザインの操作中は選んだ字幕に固定する。
+    /// 通常の字幕操作では従来どおり、いま映っている字幕を優先できる。
     private func captionFrameID(selected id: UUID) -> UUID {
+        if let individualCaptionID { return individualCaptionID }
         guard let time = player?.currentTime else { return id }
         if let cue = project.subtitles.first(where: { $0.id == id }), time >= cue.start, time < cue.end {
             return id
@@ -241,6 +250,7 @@ struct PreviewGestureOverlay: View {
     init(project: EditorProject,
          history: EditorHistory,
          selection: EditorSelection?,
+         individualCaptionID: UUID? = nil,
          maskTarget: PreviewMaskTarget? = nil,
          rectSelection: PreviewRectSelection? = nil,
          player: PlayerController? = nil,
@@ -251,6 +261,7 @@ struct PreviewGestureOverlay: View {
         self.project = project
         self.history = history
         self.selection = selection
+        self.individualCaptionID = individualCaptionID
         self.maskTarget = maskTarget
         self.rectSelection = rectSelection
         self.player = player
@@ -317,6 +328,7 @@ struct PreviewGestureOverlay: View {
                 captionShiftStart = nil
                 captionPinchStart = nil
                 captionKnobStart = nil
+                captionResizeID = nil
                 finishInteractionIfNeeded()
             }
         }
@@ -395,7 +407,9 @@ struct PreviewGestureOverlay: View {
     private var showsCaptionCoachMark: Bool {
         guard !captionCoachShown, hasCaptionPinchTarget, let id = selection?.subtitleID else { return false }
         let framed = captionFrameID(selected: id)
-        return project.subtitles.first(where: { $0.id == framed })?.placement == nil
+        guard individualCaptionID == nil,
+        let cue = project.subtitles.first(where: { $0.id == framed }) else { return false }
+        return cue.placement == nil && cue.individualStyle == nil
     }
 
     private var captionCoachMark: some View {
@@ -1481,7 +1495,7 @@ struct PreviewGestureOverlay: View {
                              style override: SubtitleStyle? = nil) -> CGRect? {
         guard let canvas = player?.renderSize, canvas.width > 0, canvas.height > 0,
               size.width > 0, size.height > 0 else { return nil }
-        let style: SubtitleStyle = override ?? project.subtitleStyle
+        let style: SubtitleStyle = override ?? cue.resolvedStyle(project.subtitleStyle)
         let lines: [String] = cue.displayLines(mode: style.displayMode)
         guard !lines.isEmpty else { return nil }
         let bar: CGFloat = DocumentaryRenderer.letterboxBarHeight(canvasSize: canvas, style: project.documentary)
@@ -1536,7 +1550,7 @@ struct PreviewGestureOverlay: View {
 
     /// 字幕の代わりの絵(ドラッグ中だけ枠の中に出す。実際の描画は指を離したあとに合成が作り直す)
     private func captionProxy(_ cue: SubtitleCue, height: CGFloat) -> some View {
-        let lines: [String] = cue.displayLines(mode: project.subtitleStyle.displayMode)
+        let lines: [String] = cue.displayLines(mode: cue.resolvedStyle(project.subtitleStyle).displayMode)
         let fontSize: CGFloat = max(10, height / CGFloat(max(lines.count, 1)) * 0.5)
         return Text(lines.joined(separator: "\n"))
             .font(.system(size: fontSize, weight: .bold))
@@ -1574,7 +1588,9 @@ struct PreviewGestureOverlay: View {
                     history.record(project)
                     openInteraction()
                     session.lastWrite = 0
-                    if binding.wrappedValue.placement != nil {
+                    let current = binding.wrappedValue
+                    if current.placement != nil || current.individualStyle != nil ||
+                    individualCaptionID == current.id {
                         captionDragStart = NormalizedPoint(x: Double(rect.midX / max(size.width, 1)),
                                                            y: Double(rect.midY / max(size.height, 1)))
                     } else {
@@ -1653,7 +1669,7 @@ struct PreviewGestureOverlay: View {
                     history.record(project)
                     openInteraction()
                     session.lastWrite = 0
-                    captionPinchStart = project.subtitleStyle.sizeRatio
+                    captionPinchStart = beginCaptionResize()
                 }
                 guard let start = captionPinchStart else { return }
                 let now = CFAbsoluteTimeGetCurrent()
@@ -1678,7 +1694,7 @@ struct PreviewGestureOverlay: View {
                     history.record(project)
                     openInteraction()
                     session.lastWrite = 0
-                    captionKnobStart = CaptionKnobStart(sizeRatio: project.subtitleStyle.sizeRatio,
+                    captionKnobStart = CaptionKnobStart(sizeRatio: beginCaptionResize(),
                                                         corner: CGSize(width: max(rect.width, 28) / 2,
                                                                        height: max(rect.height, 28) / 2))
                 }
@@ -1704,9 +1720,37 @@ struct PreviewGestureOverlay: View {
     }
 
     /// 字幕デザインの文字サイズを書く(スライダーと同じ範囲に収める)
+    private func beginCaptionResize() -> CGFloat {
+        captionResizeID = nil
+        guard let selected = selection?.subtitleID else {
+            return project.subtitleStyle.sizeRatio
+        }
+        let id = captionFrameID(selected: selected)
+        guard let cue = project.subtitles.first(where: { $0.id == id }) else {
+            return project.subtitleStyle.sizeRatio
+        }
+        if cue.individualStyle != nil || individualCaptionID == id {
+            captionResizeID = id
+        }
+        return cue.resolvedStyle(project.subtitleStyle).sizeRatio
+    }
+
     private func writeCaptionSize(_ ratio: CGFloat) {
         guard ratio.isFinite else { return }
-        let clamped: CGFloat = min(max(ratio, SubtitleStyle.sizeRange.lowerBound), SubtitleStyle.sizeRange.upperBound)
+        let clamped: CGFloat = min(max(ratio, SubtitleStyle.sizeRange.lowerBound),
+            SubtitleStyle.sizeRange.upperBound)
+
+        if let id = captionResizeID {
+            guard let i = project.subtitles.firstIndex(where: { $0.id == id }) else { return }
+            var cue = project.subtitles[i]
+            var style = cue.resolvedStyle(project.subtitleStyle)
+            guard abs(style.sizeRatio - clamped) > 0.0002 else { return }
+            style.sizeRatio = clamped
+            cue.applyIndividualStyle(style, global: project.subtitleStyle)
+            project.subtitles[i] = cue
+            return
+        }
+
         if abs(project.subtitleStyle.sizeRatio - clamped) > 0.0002 {
             project.subtitleStyle.sizeRatio = clamped
         }

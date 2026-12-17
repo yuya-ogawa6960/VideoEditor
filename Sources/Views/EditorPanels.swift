@@ -13,7 +13,7 @@ enum EditorPanel: Hashable {
     case volume(UUID)
     case filter(UUID)
     case textEdit(UUID)
-    case subtitleStyle
+    case subtitleStyle(UUID)
     case aspect
     case bgmVolume
     /// ドキュメンタリー風の全体演出
@@ -157,7 +157,7 @@ enum EditorPanel: Hashable {
         case .volume: return String(localized: "音量")
         case .filter: return String(localized: "カラープリセット")
         case .textEdit: return String(localized: "文字を直す")
-        case .subtitleStyle: return String(localized: "字幕デザイン")
+        case .subtitleStyle: return String(localized: "この字幕のデザイン")
         case .aspect: return String(localized: "比率")
         case .bgmVolume: return String(localized: "BGM の音量")
         case .documentary: return String(localized: "全体の仕上げ")
@@ -198,7 +198,7 @@ enum EditorPanel: Hashable {
         case .drawingTiming: return String(localized: "表示する時間")
         case .markerName: return String(localized: "マーカーの名前")
         case .markerKind: return String(localized: "色・種類")
-        case .captionTemplate: return String(localized: "字幕デザイン")
+        case .captionTemplate: return String(localized: "字幕全体のデザイン")
         case .watermark: return String(localized: "ロゴ・透かし")
         case .formatKit: return String(localized: "パーツ")
         case .textToSpeech: return String(localized: "AI読み上げ")
@@ -236,8 +236,8 @@ enum EditorPanel: Hashable {
             return .clip(id)
         case .overlayBackgroundRemoval(let id):
             return .overlay(id)
-        case .textEdit(let id):
-            return .subtitle(id)
+        case .textEdit(let id), .subtitleStyle(let id):
+        return .subtitle(id)
         case .overlayPlacement(let id), .overlayKenBurns(let id), .overlayVolume(let id),
              .overlaySpeed(let id), .overlayFilter(let id), .overlayKeyframes(let id), .overlayBlend(let id), .overlayTransition(let id), .overlayOpacity(let id),
              .overlayMask(let id), .overlayParallax(let id), .overlayTracking(let id):
@@ -257,7 +257,7 @@ enum EditorPanel: Hashable {
             return .videoEffect(id)
         case .videoEffectAdd:
             return nil
-        case .subtitleStyle, .captionTemplate, .aspect, .documentary, .titleCard, .lowerThird,
+        case .captionTemplate, .aspect, .documentary, .titleCard, .lowerThird,
              .narrationRecord, .sticker, .colorScreen, .drawingCanvas, .watermark, .formatKit, .textToSpeech,
              .autoEditTemplates, .pacing, .dubbing, .soundEffects:
             return nil
@@ -340,10 +340,10 @@ enum EditorPanel: Hashable {
             return selection == .clip(id)
         case .overlayBackgroundRemoval(let id):
             return selection == .overlay(id)
-        case .textEdit(let id):
-            return selection == .subtitle(id)
-        case .subtitleStyle, .captionTemplate:
-            return selection?.subtitleID != nil
+        case .textEdit(let id), .subtitleStyle(let id):
+        return selection == .subtitle(id)
+        case .captionTemplate:
+        return selection?.subtitleID != nil
         case .aspect:
             return true
         case .bgmVolume:
@@ -1367,12 +1367,49 @@ struct EditorTextEditPanel: View {
 }
 
 extension EditorProject {
-    /// 1 件ずつ決めた字幕の置き場所(SubtitleCue.placement)を全部外す(変わるものがあるときだけ書く)
+    /// 全体の位置を変えても、個別デザインがある字幕は動かさない。
     func clearSubtitlePlacements() {
-        guard subtitles.contains(where: { $0.placement != nil }) else { return }
+        guard subtitles.contains(where: {
+                $0.placement != nil && $0.individualStyle == nil
+            }) else { return }
         var cues = subtitles
-        for i in cues.indices { cues[i].placement = nil }
+        for i in cues.indices where cues[i].individualStyle == nil {
+            cues[i].placement = nil
+        }
         subtitles = cues
+    }
+
+    /// ID から毎回対象を探す。並べ替えや取り消しの後も別の字幕には書き込まない。
+    func individualSubtitleStyleBinding(id: UUID) -> Binding<SubtitleStyle> {
+        Binding(
+            get: { [weak self] in
+                guard let self else { return SubtitleStyle.starter }
+                guard let cue = self.subtitles.first(where: { $0.id == id }) else {
+                    return self.subtitleStyle
+                }
+                return cue.resolvedStyle(self.subtitleStyle)
+            },
+            set: { [weak self] style in
+                guard let self,
+                let i = self.subtitles.firstIndex(where: { $0.id == id }) else { return }
+                var cue = self.subtitles[i]
+                let previous = cue.resolvedStyle(self.subtitleStyle)
+                if previous.position != style.position ||
+                previous.offsetX != style.offsetX ||
+                previous.offsetY != style.offsetY {
+                    cue.placement = nil
+                }
+                cue.applyIndividualStyle(style, global: self.subtitleStyle)
+                self.subtitles[i] = cue
+            }
+        )
+    }
+
+    func resetIndividualSubtitleStyle(id: UUID) {
+        guard let i = subtitles.firstIndex(where: { $0.id == id }) else { return }
+        var cue = subtitles[i]
+        cue.resetIndividualAppearance()
+        subtitles[i] = cue
     }
 }
 
@@ -1421,26 +1458,124 @@ struct CaptionShiftSlider: View {
     }
 }
 
-// MARK: - キャプションのデザイン(全キャプション共通)
+// MARK: - キャプションのデザイン
 
-/// テンプレート → 色 → サイズ → 位置 → フォントの順に 1 つのパネルにまとめる
-/// (前は「スタイル」と「デザイン」の 2 つの入口に分かれていた)
+extension EditorPanel {
+    var individualCaptionID: UUID? {
+        if case .subtitleStyle(let id) = self { return id }
+        return nil
+    }
+}
+
 struct EditorSubtitleStylePanel: View {
     @Bindable var project: EditorProject
+    var cueID: UUID? = nil
+
+    private var selectedCue: SubtitleCue? {
+        guard let cueID else { return nil }
+        return project.subtitles.first(where: { $0.id == cueID })
+    }
+
+    private var design: Binding<SubtitleStyle> {
+        if let cueID {
+            return project.individualSubtitleStyleBinding(id: cueID)
+        }
+        return $project.subtitleStyle
+    }
+
+    private var ownsMode: Binding<Bool> {
+        Binding(
+            get: { selectedCue?.ownsDisplayMode ?? false },
+            set: { enabled in
+                guard let cueID,
+                let i = project.subtitles.firstIndex(where: { $0.id == cueID }) else { return }
+                var cue = project.subtitles[i]
+                cue.setIndividualDisplayMode(enabled, global: project.subtitleStyle)
+                project.subtitles[i] = cue
+            }
+        )
+    }
+
+    private var positionBinding: Binding<SubtitlePosition> {
+        Binding(
+            get: { design.wrappedValue.position },
+            set: { position in
+                var style = design.wrappedValue
+                style.presetPosition = position
+                design.wrappedValue = style
+                if let cueID {
+                    guard let i = project.subtitles.firstIndex(where: { $0.id == cueID }) else { return }
+                    project.subtitles[i].placement = nil
+                } else {
+                    project.clearSubtitlePlacements()
+                }
+            }
+        )
+    }
+
+    @ViewBuilder
+    private var individualHeader: some View {
+        if let cueID, let cue = selectedCue {
+            VStack(alignment: .leading, spacing: 8) {
+                Text(verbatim: cue.text)
+                    .font(.subheadline.weight(.semibold))
+                    .lineLimit(2)
+
+                if cue.individualStyle != nil || cue.placement != nil {
+                    Button {
+                        EditorHaptics.tap()
+                        project.resetIndividualSubtitleStyle(id: cueID)
+                    } label: {
+                        Label("全体の見た目に戻す", systemImage: "arrow.uturn.backward")
+                            .font(.subheadline.weight(.medium))
+                            .frame(minHeight: 44)
+                    }
+                        .buttonStyle(.plain)
+                        .foregroundStyle(BrandStyle.coral)
+                } else {
+                    Text("現在は字幕全体と同じ見た目です")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            Divider()
+        }
+    }
+
+    @ViewBuilder
+    private var displayModeSection: some View {
+        if cueID != nil {
+            Toggle("この字幕だけ原文・訳文の表示を変える", isOn: ownsMode)
+                .font(.subheadline)
+                .tint(.accentColor)
+
+            if selectedCue?.ownsDisplayMode == true {
+                row(String(localized: "表示")) {
+                    CaptionDisplayModePicker(selection: design.displayMode)
+                }
+            }
+        } else {
+            row(String(localized: "表示")) {
+                CaptionDisplayModePicker(selection: design.displayMode)
+            }
+        }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
+            individualHeader
+
             row(String(localized: "テンプレート")) {
-                CaptionTemplatePicker(selection: $project.subtitleStyle.template)
+                CaptionTemplatePicker(selection: design.template)
             }
 
             row(String(localized: "色")) {
                 HStack(spacing: 14) {
                     ForEach(SubtitleColor.allCases) { color in
-                        let isSelected = project.subtitleStyle.color == color
+                        let isSelected = design.wrappedValue.color == color
                         Button {
                             EditorHaptics.tap()
-                            project.subtitleStyle.color = color
+                            design.wrappedValue.color = color
                         } label: {
                             Circle()
                                 .fill(color.color)
@@ -1467,36 +1602,29 @@ struct EditorSubtitleStylePanel: View {
                 .padding(.vertical, 4)
             }
 
-            EditorColorRow(title: String(localized: "強調色"), color: EditorColorHex.binding($project.subtitleStyle.highlightColorHex))
+            EditorColorRow(title: String(localized: "強調色"),
+                color: EditorColorHex.binding(design.highlightColorHex))
 
             EditorSliderRow(title: String(localized: "文字サイズ"),
-                            value: $project.subtitleStyle.sizeRatio,
-                            range: SubtitleStyle.sizeRange,
-                            display: "\(Int((project.subtitleStyle.sizeRatio * 1000).rounded()))")
+                value: design.sizeRatio,
+                range: SubtitleStyle.sizeRange,
+                display: "\(Int((design.wrappedValue.sizeRatio * 1000).rounded()))")
 
-            Toggle("背景をつける", isOn: $project.subtitleStyle.hasBackground)
+            Toggle("背景をつける", isOn: design.hasBackground)
                 .font(.subheadline)
                 .tint(.accentColor)
 
             row(String(localized: "位置")) {
                 VStack(alignment: .leading, spacing: 6) {
-                    // 上・中央・下を選び直したら、1 件ずつ決めた置き場所も外す(全部の字幕が選んだ場所に出るように。
-                    // 前は 1 件ずつ置いた字幕だけ、選び直しても動かなかった)
-                    CaptionPositionPicker(selection: Binding(
-                        get: { project.subtitleStyle.position },
-                        set: { newValue in
-                            project.subtitleStyle.presetPosition = newValue
-                            project.clearSubtitlePlacements()
-                        }))
-                    CaptionShiftSlider(style: $project.subtitleStyle)
+                    CaptionPositionPicker(selection: positionBinding)
+                    CaptionShiftSlider(style: design)
                 }
             }
 
-            row(String(localized: "表示")) {
-                CaptionDisplayModePicker(selection: $project.subtitleStyle.displayMode)
-            }
+            displayModeSection
 
-            EditorFontPickerRow(title: String(localized: "フォント"), fontName: $project.subtitleStyle.fontName)
+            EditorFontPickerRow(title: String(localized: "フォント"),
+                fontName: design.fontName)
         }
         .padding(.top, 6)
     }

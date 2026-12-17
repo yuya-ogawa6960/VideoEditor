@@ -16,7 +16,7 @@ import Photos
 // 旧バージョンの単一ファイル Documents/Projects/current.json は、一覧が空のときに
 // ProjectLibrary が 1 回だけ取り込んで削除する(importLegacyProject)。
 //
-// 保存形式(project.json)は version 4(ProjectFile.supportedVersion。これより新しい番号のファイルは、古いアプリが
+// 保存形式(project.json)は version 5(ProjectFile.supportedVersion。これより新しい番号のファイルは、古いアプリが
 // 知らない項目を消してしまわないよう開かない。項目を増やして古いアプリで消えると困るときは番号を上げる)。
 // version 2 まで: 第3弾で増えた項目(トランジション、アニメーション、
 // 切り抜き、速度カーブ、逆再生、静止画、HSL/LUT、字幕テンプレート、単語タイミング、
@@ -942,8 +942,11 @@ enum ProjectStore {
         }
         for source in [file] + (file.autoEditReport?.original ?? []) {
             for text in source.textClips ?? [] { add(text.style.fontName) }
+            add(source.subtitleStyle?.fontName)
+            for cue in source.subtitles {
+                add(cue.individualStyle?.fontName)
+            }
         }
-        add(file.subtitleStyle?.fontName)
         add(file.cover?.fontName)
         return names
     }
@@ -2284,6 +2287,9 @@ private struct StoredCue: Codable {
     /// この字幕だけの置き場所(1.12.116 で追加したので省略可能。両方あるときだけ使う)
     var placementX: Double?
     var placementY: Double?
+    /// version 5。この字幕だけの見た目を使ったときだけ保存する。
+    var individualStyle: StoredSubtitleStyle?
+    var ownsDisplayMode: Bool?
 
     init(_ c: SubtitleCue) {
         id = c.id
@@ -2293,6 +2299,8 @@ private struct StoredCue: Codable {
         translatedText = c.translatedText
         placementX = c.placement?.x
         placementY = c.placement?.y
+        individualStyle = c.individualStyle.map { StoredSubtitleStyle($0) }
+        ownsDisplayMode = c.individualStyle != nil && c.ownsDisplayMode ? true : nil
         bilingual = c.bilingual ? true : nil
         words = c.words.isEmpty ? nil : c.words.map { StoredWord(text: $0.text, start: $0.start, end: $0.end) }
         doubtfulWords = c.doubtfulWords.isEmpty ? nil : c.doubtfulWords
@@ -2302,6 +2310,8 @@ private struct StoredCue: Codable {
     var value: SubtitleCue {
         var cue = SubtitleCue(id: id, start: start, end: end, text: text, translatedText: translatedText)
         cue.words = (words ?? []).map { SubtitleWord(text: $0.text, start: $0.start, end: $0.end) }
+        cue.individualStyle = individualStyle?.value
+        cue.ownsDisplayMode = individualStyle != nil && ownsDisplayMode == true
         cue.bilingual = bilingual ?? false
         cue.doubtfulWords = doubtfulWords ?? []
         cue.issueDismissed = issueDismissed ?? false
@@ -2756,13 +2766,26 @@ private struct ProjectFile: Codable {
     /// (古いアプリが新しいファイルを開いて、知らない項目を落としたまま保存し直さないようにするため。open で比べる)。
     /// 3: 一部だけの BGM(bgmStart / bgmEnd)・字幕の位置ずらし(offsetX / offsetY)・追加した曲(music)
     /// 4: オーバーレイの左右反転(flipHorizontal)・名前テロップとロゴを指で動かした分(offsetX / offsetY)。
-    ///    4 の項目を 1 つも使っていないプロジェクトは 3 のまま書く(refreshVersion)。新しいアプリで開いて閉じただけで、
-    ///    前の版のアプリで開けなくならないようにするため
-    static let supportedVersion = 4
-    var version = 4
+    /// 5: 字幕ごとのデザイン。使っていなければ従来の 3 または 4 で保存する。
+    static let supportedVersion = 5
+    var version = 5
 
-    /// 保存する直前に呼ぶ: 4 で増えた項目を使っているときだけ 4、使っていなければ 3 と書く
+    /// おまかせ編集の元の作品に残る字幕のデザインも保護する。
+    private var needsIndividualSubtitleVersion: Bool {
+        if subtitles.contains(where: { $0.individualStyle != nil }) {
+            return true
+        }
+        return autoEditReport?.original.contains(where: {
+                $0.needsIndividualSubtitleVersion
+            }) ?? false
+    }
+
+    /// 保存する項目に応じて必要な版だけを付ける。
     mutating func refreshVersion() {
+        if needsIndividualSubtitleVersion {
+            version = 5
+            return
+        }
         let flipped = (overlays ?? []).contains { $0.flipHorizontal == true }
         let movedTelop = (lowerThirds ?? []).contains {
             $0.offsetX != nil || $0.offsetY != nil || $0.look != nil || $0.barColor != nil || $0.size != nil
@@ -3133,7 +3156,11 @@ private struct StoredAutoEditReport: Codable {
 
     init(_ report: AutoEditReport) {
         id = report.id
-        original = report.original.map { ProjectFile(snapshot: $0) }
+        original = report.original.map { snapshot in
+            var stored = ProjectFile(snapshot: snapshot)
+            stored.refreshVersion()
+            return stored
+        }
         reasons = report.reasons
         requests = report.requests
         notes = report.notes

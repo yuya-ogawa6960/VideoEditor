@@ -1444,9 +1444,10 @@ struct ContentView: View {
                                       pan: $drawingPan)
                 } else {
                     PreviewGestureOverlay(project: project,
-                                          history: history,
-                                          selection: selection,
-                                          maskTarget: previewMaskTarget,
+                        history: history,
+                        selection: selection,
+                        individualCaptionID: activePanel?.individualCaptionID,
+                        maskTarget: previewMaskTarget,
                                           rectSelection: previewRectSelection,
                                           player: player,
                                           onSelect: { newSelection in handlePreviewSelect(newSelection) },
@@ -1587,10 +1588,9 @@ struct ContentView: View {
 
                         if !isKeyboardVisible {
                             if panelOpen {
-                                // パネルを開いている間はタイムラインの代わりに細いシークバーを出す(プレビューを広く保つ)。
-                                // タイムラインと同じく右の列(時刻などが出る列)の下まで伸ばす
-                                scrubBar
-                                    .ignoresSafeArea(.container, edges: .trailing)
+                                panelTransportAndTimeline(fullHeight: fullHeight,
+                                    panelMax: panelMax,
+                                    timelineMax: timelineMax)
                             } else {
                                 transportAndTimeline(maxTimelineHeight: timelineMax)
                             }
@@ -1697,7 +1697,8 @@ struct ContentView: View {
                      },
                      onOpenMulticam: openMulticamFromTimeline,
                      onOpenLowerThird: { itemID in openLowerThird(itemID) },
-                     maxHeight: maxTimelineHeight)
+                     maxHeight: maxTimelineHeight,
+                     followsPanelSelection: activePanel != nil)
             // クリップを動かしている間は高さを変えない(終わったら新しい高さへ)
             .frame(height: frozenTimelineHeight ?? TimelineView.preferredHeight(for: project, maxHeight: maxTimelineHeight))
             // 右側(iPhone Duo のたて持ちで時刻などが出る列)の下までタイムラインを伸ばす
@@ -1783,7 +1784,43 @@ struct ContentView: View {
             }
     }
 
-    /// パネルを開いている間にタイムラインの代わりに出す細いシークバー。編集している部品の範囲は色の帯で出す
+    /// 通常画面のパネル表示中。
+    /// シークバーの機能は残し、プレビューに十分な高さがある場合だけ選択行を表示する。
+    @ViewBuilder
+    private func panelTransportAndTimeline(fullHeight: CGFloat,
+        panelMax: CGFloat,
+        timelineMax: CGFloat) -> some View {
+        scrubBar
+            .ignoresSafeArea(.container, edges: .trailing)
+
+        if let panel = activePanel,
+        let limit = PanelTimelineLayout.availableHeight(
+            fullHeight: fullHeight,
+            panelHeight: min(panel.height, panelMax),
+            timelineMax: timelineMax
+        ) {
+            panelTimeline(maxHeight: limit)
+        }
+    }
+
+    /// パネル操作中の誤トリムや、キャンセルによる別の編集の巻き戻しを防ぐ。
+    /// 再生位置の移動は直上の既存シークバーで行う。
+    private func panelTimeline(maxHeight: CGFloat) -> some View {
+        let height = TimelineView.preferredHeight(for: project, maxHeight: maxHeight)
+        return TimelineView(project: project,
+            player: player,
+            history: history,
+            timeline: timeline,
+            selection: $selection,
+            maxHeight: maxHeight,
+            followsPanelSelection: true)
+            .frame(height: height)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+            .ignoresSafeArea(.container, edges: .trailing)
+    }
+
+    /// パネル表示中のシークバー。編集している部品の範囲は色の帯で出す。
     private var scrubBar: some View {
         EditorScrubBar(player: player,
                        highlight: scrubHighlight,
@@ -2447,8 +2484,13 @@ struct ContentView: View {
             } else {
                 EditorMissingPanelContent()
             }
-        case .subtitleStyle, .captionTemplate:
-            // キャプションのデザインは 1 つのパネル(テンプレート → 色 → サイズ → 位置 → フォント)
+        case .subtitleStyle(let cueID):
+            if project.subtitles.contains(where: { $0.id == cueID }) {
+                EditorSubtitleStylePanel(project: project, cueID: cueID)
+            } else {
+                EditorMissingPanelContent()
+            }
+        case .captionTemplate:
             EditorSubtitleStylePanel(project: project)
         case .aspect:
             EditorAspectPanel(project: project)
@@ -3975,11 +4017,21 @@ struct ContentView: View {
         items.append(EditorToolItem(String(localized: "字幕一覧"), systemImage: "list.bullet.rectangle", id: "subtitle-list") {
             openCaptionList()
         })
-        // 「スタイル」と「デザイン」は 1 つの入口にまとめた
-        items.append(EditorToolItem(String(localized: "字幕デザイン"), systemImage: "textformat.size") {
-            openPanel(.captionTemplate)
-        })
-        let ownPlacement = project.subtitles.first(where: { $0.id == cueID })?.placement != nil
+        items.append(EditorToolItem(String(localized: "この字幕のデザイン"),
+                systemImage: "textformat.size",
+                id: "subtitle-individual-style") {
+                guard project.subtitles.contains(where: { $0.id == cueID }) else { return }
+                player.pause()
+                openPanel(.subtitleStyle(cueID))
+            })
+        items.append(EditorToolItem(String(localized: "字幕全体のデザイン"),
+                systemImage: "textformat",
+                id: "subtitle-global-style") {
+                openPanel(.captionTemplate)
+            })
+        let currentCue = project.subtitles.first(where: { $0.id == cueID })
+        let ownPlacement = currentCue?.placement != nil
+        let hasIndividualStyle = currentCue?.individualStyle != nil
         // プレビューのドラッグは字幕全部を動かす。1 件だけ別の場所に置きたいときの入口
         // (押すと、この字幕だけの置き場所を今の場所で持たせる。そのあとのドラッグはこの字幕だけを動かす)
         if !ownPlacement {
@@ -3990,20 +4042,35 @@ struct ContentView: View {
                 showToast(String(localized: "この字幕だけ動かせます。プレビューでドラッグしてください"), undo: true)
             })
         }
-        // 動かした字幕に出す: 元の場所へ戻す。この字幕だけの置き場所があるときは、それだけを外す(ほかの字幕と同じ場所に戻る)。
-        // 無いときは、字幕全部のずれを外す(前は両方いっぺんに外していたので、1 件を戻すとほかの字幕まで全部戻っていた)
-        if ownPlacement || project.subtitleStyle.hasOffset {
-            items.append(EditorToolItem(String(localized: "位置を戻す"), systemImage: "arrow.uturn.backward", id: "subtitle-reset-placement") {
-                history.record(project)
-                if ownPlacement, let index = project.subtitles.firstIndex(where: { $0.id == cueID }) {
-                    project.subtitles[index].placement = nil
-                    showToast(String(localized: "この字幕を、ほかの字幕と同じ位置に戻しました"), undo: true)
-                } else {
-                    project.subtitleStyle.offsetX = 0
-                    project.subtitleStyle.offsetY = 0
+        let hasOffset = currentCue?.resolvedStyle(project.subtitleStyle).hasOffset ?? false
+        if ownPlacement || hasOffset {
+            items.append(EditorToolItem(String(localized: "位置を戻す"),
+                    systemImage: "arrow.uturn.backward",
+                    id: "subtitle-reset-placement") {
+                    guard let index = project.subtitles.firstIndex(where: { $0.id == cueID }) else { return }
+                    history.record(project)
+                    if project.subtitles[index].placement != nil {
+                        project.subtitles[index].placement = nil
+                    } else if var local = project.subtitles[index].individualStyle {
+                        local.offsetX = 0
+                        local.offsetY = 0
+                        project.subtitles[index].individualStyle = local
+                    } else {
+                        project.subtitleStyle.offsetX = 0
+                        project.subtitleStyle.offsetY = 0
+                    }
                     showToast(String(localized: "字幕の位置を元に戻しました"), undo: true)
-                }
-            })
+                })
+        }
+        if hasIndividualStyle {
+            items.append(EditorToolItem(String(localized: "全体の見た目に戻す"),
+                    systemImage: "arrow.counterclockwise",
+                    id: "subtitle-reset-style") {
+                    guard project.subtitles.contains(where: { $0.id == cueID }) else { return }
+                    history.record(project)
+                    project.resetIndividualSubtitleStyle(id: cueID)
+                    showToast(String(localized: "字幕全体の見た目に戻しました"), undo: true)
+                })
         }
         // 再生位置で 2 つに切る(文は再生位置に近い言葉の切れ目で分かれる。切る場所を選びたいときは字幕一覧の「分割」)
         items.append(EditorToolItem(String(localized: "分割"), systemImage: "scissors", id: "subtitle-split") {
@@ -4030,7 +4097,7 @@ struct ContentView: View {
     private func captionCenter(of cue: SubtitleCue) -> NormalizedPoint? {
         let canvas = player.renderSize
         guard canvas.width > 0, canvas.height > 0 else { return nil }
-        let style = project.subtitleStyle
+        let style = cue.resolvedStyle(project.subtitleStyle)
         let lines = cue.displayLines(mode: style.displayMode)
         guard !lines.isEmpty else { return nil }
         let bar = DocumentaryRenderer.letterboxBarHeight(canvasSize: canvas, style: project.documentary)
@@ -5370,7 +5437,7 @@ struct ContentView: View {
                                    canStepBack: index > 0,
                                    canStepForward: index < count - 1,
                                    onStep: { delta in stepCaptionEdit(from: cueID, by: delta) },
-                                   displayMode: project.subtitleStyle.displayMode)
+                                   displayMode: cue.wrappedValue.resolvedStyle(project.subtitleStyle).displayMode)
     }
 
     /// 字幕を直している途中で、前(-1)・次(+1)の字幕へ移る。パネルは閉じず、再生位置もその字幕が映る所に合わせる

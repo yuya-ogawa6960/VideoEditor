@@ -33,15 +33,19 @@ struct VideoCompositorSubtitle {
     let originalText: String
     /// SubtitleCue.placement(この字幕だけの置き場所。nil なら字幕デザインの 上・中央・下)
     let placement: NormalizedPoint?
+    /// 個別指定がある字幕の描画設定。nil は従来どおり scene の設定。
+    let individualStyle: SubtitleStyle?
 
     init(start: Double, end: Double, lines: [String], words: [SubtitleWord] = [], originalText: String = "",
-         placement: NormalizedPoint? = nil) {
+        placement: NormalizedPoint? = nil,
+        individualStyle: SubtitleStyle? = nil) {
         self.start = start
         self.end = end
         self.lines = lines
         self.words = words
         self.originalText = originalText
         self.placement = placement
+        self.individualStyle = individualStyle
     }
 }
 
@@ -749,7 +753,7 @@ final class VideoCompositor: NSObject, AVVideoCompositing, @unchecked Sendable {
                                                               time: seconds,
                                                               cueStart: subtitle.start,
                                                               cueEnd: subtitle.end,
-                                                              style: scene.subtitleStyle,
+                                                              style: subtitle.individualStyle ?? scene.subtitleStyle,
                                                               renderSize: size,
                                                               letterboxBar: bar,
                                                               placement: subtitle.placement) {

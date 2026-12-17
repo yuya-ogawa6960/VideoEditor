@@ -1026,7 +1026,7 @@ enum SubtitlePolisher {
         for (i, piece) in pieces.enumerated() {
             let pieceEnd = (i == pieces.count - 1) ? cue.end : min(cue.end, cursor + span * weights[i] / total)
             var newCue = SubtitleCue(id: i == 0 ? cue.id : UUID(), start: cursor, end: pieceEnd, text: piece)
-            newCue.placement = cue.placement
+            newCue.copyAppearance(from: cue)
             if !cue.words.isEmpty {
                 let inRange = cue.words.filter { word in
                     let mid = (word.start + word.end) / 2

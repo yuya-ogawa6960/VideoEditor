@@ -875,11 +875,13 @@ enum CompositionBuilder {
         // --- 字幕(表示行は事前計算)
         let subtitles: [VideoCompositorSubtitle] = snapshot.subtitles.compactMap { (cue: SubtitleCue) -> VideoCompositorSubtitle? in
             guard cue.end > cue.start, cue.end > 0, cue.start < totalSeconds else { return nil }
-            let lines = cue.displayLines(mode: snapshot.subtitleStyle.displayMode)
+            let style = cue.resolvedStyle(snapshot.subtitleStyle)
+            let lines = cue.displayLines(mode: style.displayMode)
             guard !lines.isEmpty else { return nil }
             return VideoCompositorSubtitle(start: cue.start, end: cue.end, lines: lines,
-                                           words: cue.words, originalText: cue.text,
-                                           placement: cue.placement)
+                words: cue.words, originalText: cue.text,
+                placement: cue.placement,
+                individualStyle: cue.individualStyle == nil ? nil : style)
         }
 
         // 「ビート揺れ」「ズームパルス」を BGM の拍に合わせる(拍が分からないうちは 120 BPM のまま。BeatDetector.swift)

@@ -46,6 +46,8 @@ struct TimelineView: View {
     var onOpenLowerThird: ((UUID) -> Void)? = nil
     /// タイムライン全体の高さの上限(画面側が決める。nil なら行数だけで決める)。超える分は縦にスクロールする
     var maxHeight: CGFloat? = nil
+    /// パネルが開いているときは編集対象の段が見える位置に合わせる。
+    var followsPanelSelection: Bool = false
 
     /// 全トラックを並べたときの高さ(互換用の固定値。画面側は preferredHeight(for:) を使う)
     static let totalHeight: CGFloat = TimelineMetrics.totalHeight
@@ -98,8 +100,10 @@ struct TimelineView: View {
          onTransition: ((UUID) -> Void)? = nil,
          onOpenMulticam: ((UUID, Double) -> Void)? = nil,
          onOpenLowerThird: ((UUID) -> Void)? = nil,
-         maxHeight: CGFloat? = nil) {
-        self.maxHeight = maxHeight
+         maxHeight: CGFloat? = nil,
+         followsPanelSelection: Bool = false) {
+         self.maxHeight = maxHeight
+         self.followsPanelSelection = followsPanelSelection
         self.project = project
         self.player = player
         self.history = history
@@ -234,7 +238,22 @@ struct TimelineView: View {
         .onChange(of: pinchGestureActive) { _, active in
             if !active { interaction.pinchStartPPS = nil }
         }
-        .onAppear {
+            .onChange(of: followsPanelSelection) { _, follows in
+            if follows { revealPanelSelection() }
+        }
+            .onChange(of: selection) { _, _ in
+            if followsPanelSelection { revealPanelSelection() }
+        }
+            .onChange(of: maxHeight) { _, _ in
+            if followsPanelSelection { revealPanelSelection() }
+        }
+            .onChange(of: rows) { _, _ in
+            if followsPanelSelection { revealPanelSelection() }
+        }
+            .onAppear {
+            if followsPanelSelection, revealPanelSelection() {
+                return
+            }
             // 行が高さの上限を超えて縦にスクロールするときは、はじめに映像(V1)の行が見える位置にしておく
             // (上に段がたくさん重なっていても、開いたときにクリップが見えるように)
             let appearRows = TimelineMetrics.visibleTracks(for: project.snapshot())
@@ -249,6 +268,36 @@ struct TimelineView: View {
             endScrubbing()
             finishEdit()
         }
+    }
+
+    /// パネル表示開始時と、選択・段・画面寸法が変わったときだけ呼ぶ。
+    /// 再生時刻の変化では呼ばない。
+    @discardableResult
+    private func revealPanelSelection() -> Bool {
+        guard followsPanelSelection, !timeline.isEditing,
+        !scrollGestureActive, !editGestureActive else { return false }
+
+        let snapshot = project.snapshot()
+        let rows = frozenLanes?.rows ?? TimelineMetrics.visibleTracks(for: snapshot)
+        let placements = TimelineView.rowPlacements(rows)
+        guard let bounds = PanelTimelineLayout.selectedBounds(
+            selection: selection,
+            snapshot: snapshot,
+            placements: placements
+        ) else { return false }
+
+        let viewport = TimelineMetrics.rowsViewportHeight(rows, maxHeight: maxHeight)
+        let maximum = max(0, TimelineMetrics.rowsHeight(rows) - viewport)
+        let next = PanelTimelineLayout.offsetToReveal(
+            bounds,
+            current: verticalOffset,
+            viewport: viewport,
+            maximum: maximum
+        )
+        if abs(next - verticalOffset) > 0.01 {
+            verticalOffset = next
+        }
+        return true
     }
 
     // MARK: - クリップの配置(トランジションの重なりを反映)
