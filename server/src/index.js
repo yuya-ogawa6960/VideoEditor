@@ -21,7 +21,7 @@
 import { verifyAppTransaction, isSandbox } from "./appTransaction.js";
 import { isBGMPath, serveBGM } from "./bgm.js";
 import { PLAN_MAX_BODY_CHARS, parsePlanContent, parsePlanRequest, planMessages, sanitizePlan } from "./autoEditPlan.js";
-import { CUT_MAX_BODY_CHARS, CUT_MODEL, VIDEO_TOKEN_PATTERN, cutCostPoints, cutPayload, cutReservePoints, cutSpeechText, parseCutOutput, parseCutRequest, sanitizeCut } from "./aiCut.js";
+import { CUT_MAX_BODY_CHARS, CUT_MODEL, VIDEO_TOKEN_PATTERN, cutCostPoints, cutPayload, cutReservePoints, cutSpeechText, cutOrderText, parseCutOutput, parseCutRequest, sanitizeCut } from "./aiCut.js";
 import { ensureSubscriptionTables, expirePlanPoints, forgetSubscriptions, handleNotification, subscriptionState, syncSubscriptions } from "./subscriptions.js";
 
 const POINTS = {
@@ -250,6 +250,9 @@ async function purgeOldEvents(env) {
 async function purgeOldChargedRequests(env) {
   try {
     await env.DB.prepare("DELETE FROM charged_requests WHERE created_at <= ?").bind(Date.now() - REQUEST_REPEAT_MS).run();
+  } catch (_) {}
+  try {
+    await env.DB.prepare("DELETE FROM cut_results WHERE created_at <= ?").bind(Date.now() - REQUEST_REPEAT_MS).run();
   } catch (_) {}
 }
 
@@ -1004,6 +1007,9 @@ async function deleteAccount(user, env) {
   // 送り直しの印も消す(表がまだ無い DB でも、削除は終わらせる)
   try {
     await env.DB.prepare("DELETE FROM charged_requests WHERE user_id = ?").bind(user.id).run();
+  } catch (_) {}
+  try {
+    await env.DB.prepare("DELETE FROM cut_results WHERE user_id = ?").bind(user.id).run();
   } catch (_) {}
   return json({ deleted: true });
 }
@@ -2336,6 +2342,35 @@ async function chat(request, user, env) {
 // ---------------------------------------------------------------------
 const CUT_PER_USER_PER_HOUR = 10;
 
+// 答えの控え(cut_results): 応答が届かずに同じ要求が送り直されたときのため。残すのは残す所の番号・秒・起承転結だけで、
+// 話の内容がわかる文(理由・題・注文)は残さない。使うのは REQUEST_REPEAT_MS の間だけで、古い行は毎日の片づけで消す
+const CUT_RESULTS_TABLE =
+  "CREATE TABLE IF NOT EXISTS cut_results (user_id TEXT NOT NULL, request_id TEXT NOT NULL, body_hash TEXT NOT NULL, result TEXT NOT NULL, created_at INTEGER NOT NULL, PRIMARY KEY (user_id, request_id, body_hash))";
+
+async function saveCut(env, repeat, cut, spent) {
+  if (!repeat) return;
+  const result = JSON.stringify({
+    keep: cut.keep.map((k) => ({ clip: k.clip, start: k.start, end: k.end, part: k.part, reason: "" })),
+    parts: [], removed: [], requests: [], notes: "", spent,
+  });
+  try {
+    await env.DB.prepare(CUT_RESULTS_TABLE).run();
+    await env.DB.prepare("INSERT OR REPLACE INTO cut_results (user_id, request_id, body_hash, result, created_at) VALUES (?, ?, ?, ?, ?)")
+      .bind(repeat.userID, repeat.id, repeat.hash, result, Date.now()).run();
+  } catch (_) {}
+}
+
+async function savedCut(env, repeat) {
+  try {
+    const row = await env.DB.prepare(
+      "SELECT result FROM cut_results WHERE user_id = ? AND request_id = ? AND body_hash = ? AND created_at > ?"
+    ).bind(repeat.userID, repeat.id, repeat.hash, Date.now() - REQUEST_REPEAT_MS).first();
+    return row ? JSON.parse(row.result) : null;
+  } catch (_) {
+    return null;
+  }
+}
+
 async function autoEditCut(request, user, env) {
   if (!modeAllows(env.AI_CUT, request)) {
     return error(403, "この機能はまだ使えません。", "ai_cut_unavailable");
@@ -2361,10 +2396,18 @@ async function autoEditCut(request, user, env) {
   const rateKey = "aicut:" + (await hmacHex("aicut|" + user.id, env)).slice(0, 32);
   if (!(await countEventPost(env, rateKey, CUT_PER_USER_PER_HOUR))) return tooManyEvents();
 
-  if (await isContentFlagged(cutSpeechText(parsed), env)) return contentBlocked();
+  if (await isContentFlagged([cutOrderText(parsed), cutSpeechText(parsed)].filter(Boolean).join("\n"), env)) return contentBlocked();
 
   const reserved = cutReservePoints(parsed, POINTS.aiCutPerDollar);
   const repeat = await chargedRepeat(request, user.id, raw, env);
+  if (repeat && repeat.free) {
+    // 前の回の答えが届かなかっただけなら、残す所の控えを返す(動画はもう消してあり、AI にもう一度は聞けない)
+    const saved = await savedCut(env, repeat);
+    if (saved) {
+      const points = await balance(env, user.id);
+      return json({ ...saved, points }, 200, { "x-vm-points": String(points), "x-vm-model": CUT_MODEL });
+    }
+  }
   let taken = null;
   if (!repeat || !repeat.free) {
     taken = await reserve(env, user.id, reserved, "autoedit:cut");
@@ -2376,6 +2419,8 @@ async function autoEditCut(request, user, env) {
     await forgetCharged(env, repeat);
     await refund(env, user.id, reserved, "autoedit:cut:refund", taken.fromPlan);
   };
+  // 送り直しの回(確保していない)は、戻していないので「戻しました」と言わない
+  const returned = taken ? "ポイントは戻しました。" : "もう一度お試しください。";
 
   let upstream;
   try {
@@ -2388,19 +2433,19 @@ async function autoEditCut(request, user, env) {
   } catch (_) {
     await giveBack();
     await noteBackend(env, "autoedit:cut:failed", "unreachable");
-    return error(502, "AI のサービスにつながりませんでした。ポイントは戻しました。", "upstream_unreachable");
+    return error(502, "AI のサービスにつながりませんでした。" + returned, "upstream_unreachable");
   }
   if (!upstream.ok) {
     await giveBack();
     await noteBackend(env, "autoedit:cut:failed", "HTTP " + upstream.status);
     if (upstream.status === 401 || upstream.status === 403) return upstreamAuthError();
-    return error(502, "AI のサービスがエラーを返しました(" + upstream.status + ")。ポイントは戻しました。", "upstream_error");
+    return error(502, "AI のサービスがエラーを返しました(" + upstream.status + ")。" + returned, "upstream_error");
   }
   const cut = sanitizeCut(parseCutOutput(upstream.text), parsed, videoClips);
   if (!cut) {
     await giveBack();
     await noteBackend(env, "autoedit:cut:failed", "bad answer");
-    return error(502, "AI の答えを読み取れませんでした。ポイントは戻しました。", "bad_ai_response");
+    return error(502, "AI の答えを読み取れませんでした。" + returned, "bad_ai_response");
   }
   // 使った分だけにする(上限より多くは引かない)
   let spent = 0;
@@ -2414,6 +2459,7 @@ async function autoEditCut(request, user, env) {
     const back = reserved - spent;
     if (back > 0) await refund(env, user.id, back, "autoedit:cut:unused", planShare(taken, reserved, back));
   }
+  await saveCut(env, repeat, cut, spent);
   await noteBackend(env, parsed.mode === "video" ? "autoedit:cut:video" : "autoedit:cut");
   // 預けた動画はすぐ消す(消せなくても 1 時間で消える。VIDEO_EXPIRE_SECONDS)
   for (const fileID of Object.values(fileIDs)) await deleteOpenAIFile(fileID, env);

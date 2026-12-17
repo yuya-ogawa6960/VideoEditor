@@ -131,6 +131,16 @@ CREATE TABLE IF NOT EXISTS ai_backend_log (
   PRIMARY KEY (day, name)
 );
 
+-- AI カットの答えの控え(応答が届かずに送り直されたとき用。残す所の秒だけで、話の内容は入れない。毎日の片づけで消す)
+CREATE TABLE IF NOT EXISTS cut_results (
+  user_id TEXT NOT NULL,
+  request_id TEXT NOT NULL,
+  body_hash TEXT NOT NULL,
+  result TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (user_id, request_id, body_hash)
+);
+
 -- 送り直しの印(index.js の chargedRepeat)。アプリが x-vm-request-id を付けて送った文字起こし・チャットで、ポイントを確保した要求。
 -- 同じ利用者・同じ印・同じ本文(SHA-256)の送り直しでは、1 時間のうち 2 回まで、もう一度は確保しない。
 -- 本文そのものは入れない。確保したポイントをすべて戻したときと、古くなったとき(毎日の cron)に消す

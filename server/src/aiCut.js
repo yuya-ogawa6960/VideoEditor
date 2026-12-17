@@ -42,6 +42,20 @@ export const VIDEO_TOKEN_PATTERN = /^(file-[A-Za-z0-9_-]{6,80})\.([0-9a-f]{32})$
 
 export const CUT_PARTS = ["intro", "development", "climax", "ending"];
 
+/** 利用者の注文の文の長さ、言ってほしい言葉・避ける言葉の数と長さの上限 */
+const MAX_ORDER_CHARS = 500;
+const MAX_WORDS = 20;
+const MAX_WORD_CHARS = 40;
+/** 必ず残す場面の数の上限(1 クリップあたり) */
+const MAX_KEEPS_PER_CLIP = 60;
+/** 削った所の理由・注文への答えの数の上限 */
+const MAX_REMOVED = 40;
+const MAX_REQUESTS = 10;
+
+function wordList(value) {
+  return (Array.isArray(value) ? value : []).map((w) => oneLine(w, MAX_WORD_CHARS)).filter(Boolean).slice(0, MAX_WORDS);
+}
+
 function finite(value) {
   const n = typeof value === "string" && value.trim() !== "" ? Number(value) : value;
   return typeof n === "number" && Number.isFinite(n) ? n : null;
@@ -58,8 +72,10 @@ function round1(n) {
 
 /**
  * 送られた本文(JSON を読んだもの)を確かめる。形が違う・見せるもの(静止画か動画)が無いときは null。
- * 返すのは { mode("stills" | "video"), seconds(0 = AI が決める, 5〜3600), language,
- *           clips: [{ index, start, end, still, lines: [{ start, end, text }], video(預け入れの印 or null) }],
+ * 返すのは { mode("stills" | "video"), seconds(0 = 全部使う, 5〜3600), autoLength(長さは AI が決める), language,
+ *           order(利用者の注文の文), must(言ってほしい言葉), avoid(避ける言葉),
+ *           clips: [{ index, start, end, still, lines: [{ start, end, text }], keep: [[start, end]](必ず残す場面),
+ *                     video(預け入れの印 or null) }],
  *           frames: [{ clip, t, image }] }(秒はどれも元素材上の秒)。
  * 動画の印の署名は確かめない(src/index.js で利用者ごとに確かめる)
  */
@@ -88,13 +104,23 @@ export function parseCutRequest(body) {
       lineCount += 1;
       speechChars += text.length;
     }
+    const keep = [];
+    for (const k of Array.isArray(c.keep) ? c.keep.slice(0, MAX_KEEPS_PER_CLIP) : []) {
+      if (!Array.isArray(k)) continue;
+      const ks = finite(k[0]);
+      const ke = finite(k[1]);
+      if (ks == null || ke == null) continue;
+      const from = round1(Math.max(start, ks));
+      const to = round1(Math.min(end, ke));
+      if (to > from) keep.push([from, to]);
+    }
     let video = null;
     if (mode === "video" && c.still !== true && typeof c.video === "string") {
       if (!VIDEO_TOKEN_PATTERN.test(c.video)) return null;
       video = c.video;
       videoSeconds += end - start;
     }
-    clips.push({ index: i, start: round1(start), end: round1(end), still: c.still === true, lines, video });
+    clips.push({ index: i, start: round1(start), end: round1(end), still: c.still === true, lines, keep, video });
   }
   if (videoSeconds > CUT_MAX_VIDEO_SECONDS + 5) return null;
   const frames = [];
@@ -114,7 +140,16 @@ export function parseCutRequest(body) {
   if (seconds == null || seconds <= 0) seconds = 0;
   else seconds = Math.min(Math.max(seconds, 5), 3600);
   const language = oneLine(body.language, 20) || "ja";
-  return { mode, seconds, language, clips, frames };
+  return {
+    mode, seconds, autoLength: body.length === "auto" && seconds === 0, language,
+    order: oneLine(body.order, MAX_ORDER_CHARS), must: wordList(body.must), avoid: wordList(body.avoid),
+    clips, frames,
+  };
+}
+
+/** 利用者が書いた文(注文と言葉)。不適切な内容の確かめと見積もりに使う */
+export function cutOrderText(parsed) {
+  return [parsed.order, ...parsed.must, ...parsed.avoid].filter(Boolean).join("\n");
 }
 
 /** 話している言葉の合計の文字数(不適切な内容の確かめと見積もりに使う) */
@@ -129,7 +164,9 @@ export function cutVideoSeconds(parsed) {
 
 /** 確保するポイント(多くてもこれだけ)。入力の見積もり + 答えの上限で計算する */
 export function cutReservePoints(parsed, pointsPerDollar) {
-  const textChars = cutSpeechText(parsed).length + parsed.clips.length * 60 + parsed.frames.length * 20;
+  const keeps = parsed.clips.reduce((sum, c) => sum + c.keep.length, 0);
+  const textChars = cutSpeechText(parsed).length + cutOrderText(parsed).length + keeps * 12
+    + parsed.clips.length * 60 + parsed.frames.length * 20;
   const inputTokens = PROMPT_TOKENS_ESTIMATE + parsed.frames.length * IMAGE_TOKENS_ESTIMATE + textChars
     + cutVideoSeconds(parsed) * VIDEO_TOKENS_PER_SECOND_MAX;
   return usdToPoints((inputTokens * CUT_INPUT_USD_PER_M + CUT_MAX_OUTPUT_TOKENS * CUT_OUTPUT_USD_PER_M) / 1e6, pointsPerDollar);
@@ -168,15 +205,28 @@ Your job is the cut edit a skilled human editor would do: keep what the story ne
 - For video clips: first get an overview of the whole clip (low frame rate, with audio), then look closer only where a cut decision is unclear. Do not re-read parts you already understand.
 - Use only times that exist inside each clip's range, in the time base stated for that clip.
 - Keep the footage order unless a different order clearly tells the story better (then put the ranges in playing order).
-- Write reasons and part titles in the user's language.`;
+- The user's request, when given, comes before the general rules above. Judge it against what is really in the footage.
+- Ranges marked MUST KEEP were chosen by the user by hand: include every one of them completely in "keep".
+- "removed": the main parts you cut and why, so the user can check and bring one back. Merge neighbours, skip gaps under 1 second,
+  at most 25 entries, the most important first. Say concretely what is there and why it went (for example: "second explanation of the price, same as 0:40"), under 40 characters.
+- "requests": split the user's request into its separate wishes (at most 8) and say for each one honestly whether this cut fulfils it.
+  You only choose and order ranges. Music, captions, colours, effects, zooms and titles are outside your control: mark those as "not_mine". Empty when there is no request.
+- Write reasons, notes and part titles in the user's language.`;
 
 /** Responses API に渡す本文。fileIDs: 動画で見せるクリップの番号 → OpenAI の file id(署名を確かめたもの) */
 export function cutPayload(parsed, fileIDs = {}) {
   const content = [];
   const target = parsed.seconds > 0
-    ? `Target length of the finished video: about ${Math.round(parsed.seconds)} seconds (stay within ±15%).`
+    ? `Target length of the finished video: about ${Math.round(parsed.seconds)} seconds (stay within ±15%; MUST KEEP ranges may push it over).`
+    : parsed.autoLength ? "No fixed length: choose the length at which this footage is most worth watching to the end. Cut everything that does not earn its place, but keep all the points needed to follow the story."
     : "No fixed length: the user chose to use all of the footage. Keep every scene and topic of every clip. Remove only dead air, false starts, repeated takes and clearly unusable shots (accidental recording, camera pointed at the ground). Do not shorten the story.";
-  content.push({ type: "input_text", text: `${target}\nUser language: ${parsed.language}\nClips:` });
+  const wishes = [];
+  if (parsed.order) wishes.push(`User's request: ${JSON.stringify(parsed.order)}`);
+  if (parsed.must.length) wishes.push(`These words must be spoken or stay in the finished video (keep at least one complete line for each): ${JSON.stringify(parsed.must)}`);
+  if (parsed.avoid.length) wishes.push(`Avoid keeping lines that contain these words: ${JSON.stringify(parsed.avoid)}`);
+  content.push({ type: "input_text", text: [target, ...wishes, `User language: ${parsed.language}`, "Clips:"].join("\n") });
+  const keepLine = (clip, base) => clip.keep.length
+    ? "\n  MUST KEEP: " + clip.keep.map(([a, b]) => `${round1(a - base)}–${round1(b - base)}`).join(", ") : "";
   let usesVideo = false;
   for (const clip of parsed.clips) {
     const fileID = clip.video ? fileIDs[clip.index] : null;
@@ -186,7 +236,7 @@ export function cutPayload(parsed, fileIDs = {}) {
       const lines = clip.lines.length
         ? clip.lines.map((l) => `  [${round1(l.start - clip.start)}–${round1(l.end - clip.start)}] ${l.text}`).join("\n")
         : "  (no captions; listen to the audio)";
-      content.push({ type: "input_text", text: `Clip ${clip.index}: video, ${length}s long. Time base: seconds from the start of this clip's video file (0–${length}).\n${lines}` });
+      content.push({ type: "input_text", text: `Clip ${clip.index}: video, ${length}s long. Time base: seconds from the start of this clip's video file (0–${length}).${keepLine(clip, clip.start)}\n${lines}` });
       content.push({ type: "input_video_reference", execution: "server", file_id: fileID });
       usesVideo = true;
       continue;
@@ -195,7 +245,7 @@ export function cutPayload(parsed, fileIDs = {}) {
     const lines = clip.lines.length
       ? clip.lines.map((l) => `  [${l.start}–${l.end}] ${l.text}`).join("\n")
       : "  (no spoken lines)";
-    content.push({ type: "input_text", text: head + "\n" + lines });
+    content.push({ type: "input_text", text: head + keepLine(clip, 0) + "\n" + lines });
   }
   if (parsed.frames.length) {
     content.push({ type: "input_text", text: "Still frames (clip, time in seconds):" });
@@ -221,7 +271,7 @@ export function cutPayload(parsed, fileIDs = {}) {
         schema: {
           type: "object",
           additionalProperties: false,
-          required: ["parts", "keep", "notes"],
+          required: ["parts", "keep", "removed", "requests", "notes"],
           properties: {
             parts: {
               type: "array",
@@ -244,6 +294,30 @@ export function cutPayload(parsed, fileIDs = {}) {
                   end: { type: "number" },
                   part: { type: "string", enum: CUT_PARTS },
                   reason: { type: "string" },
+                },
+              },
+            },
+            removed: {
+              type: "array",
+              items: {
+                type: "object",
+                additionalProperties: false,
+                required: ["clip", "start", "end", "reason"],
+                properties: {
+                  clip: { type: "integer" }, start: { type: "number" }, end: { type: "number" }, reason: { type: "string" },
+                },
+              },
+            },
+            requests: {
+              type: "array",
+              items: {
+                type: "object",
+                additionalProperties: false,
+                required: ["request", "result", "note"],
+                properties: {
+                  request: { type: "string" },
+                  result: { type: "string", enum: ["done", "partly", "not_done", "not_mine"] },
+                  note: { type: "string" },
                 },
               },
             },
@@ -290,7 +364,8 @@ export function parseCutOutput(responseText) {
  * AI の答えを確かめる: クリップ番号は送られたものだけ、動画で見せたクリップはファイルの秒を元素材の秒に直し、
  * 秒はクリップの範囲の中、0.5 秒より短い所は捨てる、同じクリップで重なる所はつなぐ(順番は AI の順のまま)。
  * 残す所が無ければ null。videoClips: 動画で見せたクリップの番号の集まり。
- * 返すのは { keep: [{ clip, start, end, part, reason }](元素材上の秒), parts: [{ part, title }], notes }
+ * 返すのは { keep: [{ clip, start, end, part, reason }](元素材上の秒), parts: [{ part, title }],
+ *           removed: [{ clip, start, end, reason }](削った所の理由), requests: [{ request, result, note }](注文への答え), notes }
  */
 export function sanitizeCut(answer, parsed, videoClips = new Set()) {
   if (!answer || !Array.isArray(answer.keep)) return null;
@@ -329,5 +404,25 @@ export function sanitizeCut(answer, parsed, videoClips = new Set()) {
     const title = oneLine(p.title, 60);
     if (title) parts.push({ part: p.part, title });
   }
-  return { keep, parts, notes: oneLine(answer.notes, 300) };
+  const removed = [];
+  for (const r of Array.isArray(answer.removed) ? answer.removed.slice(0, MAX_REMOVED) : []) {
+    const clip = finite(r && r.clip);
+    const a = finite(r && r.start);
+    const b = finite(r && r.end);
+    const reason = oneLine(r && r.reason, 80);
+    if (clip == null || !Number.isInteger(clip) || clip < 0 || clip >= parsed.clips.length || a == null || b == null || !reason) continue;
+    const range = parsed.clips[clip];
+    const base = videoClips.has(clip) ? range.start : 0;
+    const start = round1(Math.max(range.start, Math.min(a, b) + base));
+    const end = round1(Math.min(range.end, Math.max(a, b) + base));
+    if (end > start) removed.push({ clip, start, end, reason });
+  }
+  const requests = [];
+  // 注文が無いのに答えを作っても出さない
+  for (const q of parsed.order && Array.isArray(answer.requests) ? answer.requests.slice(0, MAX_REQUESTS) : []) {
+    const request = oneLine(q && q.request, 80);
+    if (!request || !["done", "partly", "not_done", "not_mine"].includes(q.result)) continue;
+    requests.push({ request, result: q.result, note: oneLine(q.note, 120) });
+  }
+  return { keep, parts, removed, requests, notes: oneLine(answer.notes, 300) };
 }

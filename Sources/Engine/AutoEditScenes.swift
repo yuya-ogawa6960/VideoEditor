@@ -1,0 +1,188 @@
+import Foundation
+
+// =====================================================================
+// おまかせ編集の「場面」: 素材のクリップを数秒ずつに分けたもの。
+//   - 「必ず残す場面」を選ぶ画面(AutoEditKeepPickerView)のタイル
+//   - 「カットした場面」の一覧(AutoEditReport.cutScenes)の行
+// できあがりのクリップが元のどのクリップのどこか(ClipOrigin)と、
+// 場面を並びのどこに入れるか(ScenePlacement)もここで決める。
+// =====================================================================
+
+/// 素材の中の 1 場面(元素材上の秒)
+struct AutoEditScene: Identifiable, Equatable {
+    /// スナップショットのクリップの番号
+    var clipIndex: Int
+    var clipID: UUID
+    var start: Double
+    var end: Double
+    /// ここで話している言葉(字幕から。無ければ空)
+    var text: String = ""
+
+    var id: String { "\(clipIndex)-\(Int((start * 100).rounded()))" }
+    var duration: Double { max(0, end - start) }
+}
+
+enum AutoEditScenes {
+    struct Line: Equatable {
+        var start: Double
+        var end: Double
+        var text: String
+    }
+
+    /// クリップごとの言葉(元素材上の秒)
+    static func lines(in snapshot: ProjectSnapshot) -> [[Line]] {
+        let layout = CompositionBuilder.timelineLayout(for: snapshot)
+        let cues = snapshot.subtitles.sorted { $0.start < $1.start }
+        return snapshot.clips.enumerated().map { index, clip in
+            guard index < layout.count else { return [] }
+            let placement = layout[index]
+            var result: [Line] = []
+            for cue in cues where cue.end > placement.start + 0.02 && cue.start < placement.end - 0.02 {
+                let text = cue.text.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !text.isEmpty else { continue }
+                let from = clip.sourceTime(atOutputOffset: max(0, cue.start - placement.start))
+                let to = clip.sourceTime(atOutputOffset: max(0, min(cue.end, placement.end) - placement.start))
+                if to > from { result.append(Line(start: from, end: to, text: text)) }
+            }
+            return result
+        }
+    }
+
+    /// 素材全体を場面に分ける。数が maxCount ほどに収まるように、素材が長いほど 1 場面を長くする
+    static func scenes(in snapshot: ProjectSnapshot, maxCount: Int = 120) -> [AutoEditScene] {
+        let total = snapshot.clips.reduce(0) { $0 + ($1.isStill ? 0 : $1.trimmedDuration) }
+        let step = max(4, total / Double(max(1, maxCount)))
+        let lines = lines(in: snapshot)
+        var result: [AutoEditScene] = []
+        for (index, clip) in snapshot.clips.enumerated() where clip.trimmedDuration > 0.05 {
+            let parts = clip.isStill ? [(start: clip.startTime, end: clip.endTime)]
+                                     : split(from: clip.startTime, to: clip.endTime, lines: lines[index], step: step)
+            for part in parts {
+                result.append(AutoEditScene(clipIndex: index, clipID: clip.id, start: part.start, end: part.end,
+                                            text: words(lines[index], from: part.start, to: part.end)))
+            }
+        }
+        return result
+    }
+
+    /// from〜to を step 秒ほどずつに分ける。分け目は、近くに話の切れ目(文と文の間)があればそこにする
+    static func split(from: Double, to: Double, lines: [Line], step: Double) -> [(start: Double, end: Double)] {
+        guard to > from else { return [] }
+        guard step > 0.1 else { return [(from, to)] }
+        var gaps: [Double] = []
+        for (i, line) in lines.enumerated() {
+            let next = i + 1 < lines.count ? lines[i + 1].start : line.end + 0.2
+            gaps.append(next > line.end ? (line.end + next) / 2 : line.end)
+        }
+        var result: [(start: Double, end: Double)] = []
+        var cursor = from
+        while to - cursor > step * 1.5 {
+            let wanted = cursor + step
+            let near = gaps.filter { $0 > cursor + step * 0.5 && $0 < cursor + step * 1.5 }
+                .min { abs($0 - wanted) < abs($1 - wanted) }
+            let cut = near ?? wanted
+            result.append((cursor, cut))
+            cursor = cut
+        }
+        result.append((cursor, to))
+        return result
+    }
+
+    /// from〜to で話している言葉(半分以上がこの中にある行だけ)
+    static func words(_ lines: [Line], from: Double, to: Double) -> String {
+        lines.filter { line in
+            let inside = min(to, line.end) - max(from, line.start)
+            return inside > 0 && inside >= min(line.end - line.start, to - from) * 0.5
+        }.map(\.text).joined(separator: " ")
+    }
+
+    /// 隣り合う・重なる区間を 1 つにまとめる(クリップごと・始まりの順)
+    static func merged(_ keeps: [AutoEditShotHint]) -> [AutoEditShotHint] {
+        var order: [UUID] = []
+        var byClip: [UUID: [AutoEditShotHint]] = [:]
+        for keep in keeps where keep.end > keep.start {
+            if byClip[keep.clipID] == nil { order.append(keep.clipID) }
+            byClip[keep.clipID, default: []].append(keep)
+        }
+        var result: [AutoEditShotHint] = []
+        for id in order {
+            var list: [AutoEditShotHint] = []
+            for keep in (byClip[id] ?? []).sorted(by: { $0.start < $1.start }) {
+                if let last = list.last, keep.start <= last.end + 0.05 {
+                    list[list.count - 1].end = max(last.end, keep.end)
+                } else {
+                    list.append(keep)
+                }
+            }
+            result.append(contentsOf: list)
+        }
+        return result
+    }
+
+    /// 元の作品の区間 keeps が、組み立てたあとの作品 built のどこ(出力の秒)に出ているか
+    static func outputRanges(of keeps: [AutoEditShotHint], originals: [Clip],
+                             in built: ProjectSnapshot) -> [(start: Double, end: Double)] {
+        let layout = CompositionBuilder.timelineLayout(for: built)
+        var result: [(start: Double, end: Double)] = []
+        for keep in keeps {
+            guard let source = originals.first(where: { $0.id == keep.clipID }) else { continue }
+            let key = ClipOrigin.key(source)
+            for (index, clip) in built.clips.enumerated() where index < layout.count && ClipOrigin.key(clip) == key {
+                if clip.isStill {
+                    result.append((layout[index].start, layout[index].end))
+                    continue
+                }
+                let from = max(keep.start, clip.startTime)
+                let to = min(keep.end, clip.endTime)
+                guard to > from else { continue }
+                result.append((layout[index].start + clip.outputOffset(atSourceTime: from),
+                               layout[index].start + clip.outputOffset(atSourceTime: to)))
+            }
+        }
+        return result
+    }
+}
+
+/// できあがりのクリップが、元の作品のどのクリップから来たか(分けた切れ端は id が変わるので、ファイルと使っている範囲で見る)
+enum ClipOrigin {
+    static func key(_ clip: Clip) -> String {
+        (clip.stillImageURL ?? clip.url).standardizedFileURL.path
+    }
+
+    static func index(of clip: Clip, in originals: [Clip]) -> Int? {
+        if let same = originals.firstIndex(where: { $0.id == clip.id && key($0) == key(clip) }) { return same }
+        let wanted = key(clip)
+        var best: (index: Int, overlap: Double)? = nil
+        for (index, original) in originals.enumerated() where key(original) == wanted {
+            let overlap = min(original.endTime, clip.endTime) - max(original.startTime, clip.startTime)
+            if best == nil || overlap > (best?.overlap ?? 0) { best = (index, overlap) }
+        }
+        return best?.index
+    }
+}
+
+/// 場面を、いまの並びのどこに入れるか
+enum ScenePlacement {
+    struct Item: Equatable {
+        /// 元の作品のクリップの番号と、元素材上の始まり
+        var clip: Int
+        var start: Double
+    }
+
+    /// 撮った順で前にある切れ端のすぐ後ろ(無ければ、後ろにある切れ端のすぐ前)。
+    /// いちばんの見どころを頭に出しているときは、その 1 つを目印にしない
+    static func insertionIndex(_ items: [Item?], clip: Int, start: Double) -> Int {
+        func before(_ a: Item, _ b: Item) -> Bool { a.clip != b.clip ? a.clip < b.clip : a.start < b.start }
+        let target = Item(clip: clip, start: start)
+        var marks = items.enumerated().compactMap { index, item in item.map { (index: index, item: $0) } }
+        if marks.count > 2, marks[0].index == 0, before(marks[1].item, marks[0].item) { marks.removeFirst() }
+        if let previous = marks.filter({ before($0.item, target) }).max(by: { before($0.item, $1.item) }),
+           previous.item.clip == clip || !marks.contains(where: { $0.item.clip == clip }) {
+            return previous.index + 1
+        }
+        if let next = marks.filter({ !before($0.item, target) }).min(by: { before($0.item, $1.item) }) {
+            return next.index
+        }
+        return items.count
+    }
+}

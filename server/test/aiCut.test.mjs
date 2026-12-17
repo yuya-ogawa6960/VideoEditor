@@ -180,6 +180,56 @@ test("AI カット: 上限のポイントが無ければ 402、AI の失敗・�
   assert.equal(points(env), 2000);
 });
 
+test("AI カット: 注文・必ず残す場面・言葉を AI に渡し、削った理由と注文への答えを返す", async () => {
+  const env = setup();
+  const calls = [];
+  mockOpenAI(calls, {
+    ...ANSWER,
+    removed: [
+      { clip: 0, start: 20, end: 60, reason: "同じ話の繰り返し" },
+      { clip: 9, start: 0, end: 5, reason: "無いクリップ" },
+      { clip: 1, start: 3, end: 3, reason: "長さなし" },
+    ],
+    requests: [
+      { request: "海の場面を多めに", result: "done", note: "3 か所" },
+      { request: "BGM を明るく", result: "not_mine", note: "" },
+      { request: "変な答え", result: "maybe", note: "" },
+    ],
+  });
+  const body = {
+    ...REQUEST, seconds: 0, length: "auto", order: "海の場面を多めに。\nBGM を明るく", must: ["新商品", ""], avoid: ["最安値"],
+    clips: [{ ...REQUEST.clips[0], keep: [[10, 14], [39, 90], ["x", 2]] }, REQUEST.clips[1]],
+  };
+  const result = await cut(env, body);
+  assert.equal(result.status, 200);
+  assert.deepEqual(result.body.removed, [{ clip: 0, start: 20, end: 40, reason: "同じ話の繰り返し" }]);
+  assert.deepEqual(result.body.requests.map((r) => r.result), ["done", "not_mine"]);
+  const texts = calls[0].input[1].content.filter((c) => c.type === "input_text").map((c) => c.text).join("\n");
+  assert.match(texts, /海の場面を多めに。 BGM を明るく/);
+  assert.match(texts, /MUST KEEP: 10–14, 39–40/);
+  assert.match(texts, /新商品/);
+  assert.match(texts, /最安値/);
+  assert.match(texts, /most worth watching/);
+  // 注文が無ければ、注文への答えは返さない
+  assert.deepEqual(sanitizeCut({ ...ANSWER, requests: [{ request: "a", result: "done", note: "" }] }, parseCutRequest(REQUEST)).requests, []);
+});
+
+test("AI カット: 応答が届かずに送り直しても、AI に二度聞かず、二度引かず、同じ残す所を返す", async () => {
+  const env = setup();
+  const calls = [];
+  mockOpenAI(calls, ANSWER);
+  const headers = { ...TESTFLIGHT, "x-vm-request-id": "11111111-2222-3333-4444-555555555555" };
+  const first = await cut(env, REQUEST, headers);
+  const again = await cut(env, REQUEST, headers);
+  assert.equal(again.status, 200);
+  assert.equal(calls.length, 1);
+  assert.equal(points(env), 2000 - 213);
+  assert.deepEqual(again.body.keep.map((k) => [k.clip, k.start, k.end]), first.body.keep.map((k) => [k.clip, k.start, k.end]));
+  // 控えに話の内容は残さない
+  const row = env.DB.raw.prepare("SELECT result FROM cut_results").get();
+  assert.ok(!row.result.includes("あいさつ") && !row.result.includes("言い直し"));
+});
+
 test("AI カット: 形の違う本文は 400", async () => {
   const env = setup();
   mockOpenAI([], ANSWER);

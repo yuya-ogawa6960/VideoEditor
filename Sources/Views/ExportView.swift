@@ -142,6 +142,8 @@ struct ExportView: View {
     /// 開いているプロジェクト(ProjectLibrary の ID)。書き出し履歴のプロジェクト分けと、
     /// 前の結果がこのプロジェクトのものかの確認、手で選んだ解像度の記録に使う
     var projectID: UUID? = nil
+    /// 編集画面の「元に戻す」(案件チェックで PR の文字を入れたときに使う)
+    var history: EditorHistory? = nil
 
     @Environment(\.dismiss) private var dismiss
 
@@ -321,6 +323,8 @@ struct ExportView: View {
             Form {
                 resultSection
                 summarySection
+                // 案件の約束を書いてあるときは、書き出す前に見えるように上に出す
+                if project.sponsorBrief != nil { sponsorSection }
                 presetSection
                 frameRateHintSection
                 advancedToggleSection
@@ -330,6 +334,7 @@ struct ExportView: View {
                     advancedSection
                     infoSection
                 }
+                if project.sponsorBrief == nil { sponsorSection }
                 moreSection
                 historySection
             }
@@ -906,6 +911,27 @@ struct ExportView: View {
     }
 
     // MARK: その他の書き出し・履歴
+
+    /// 編集画面のその時刻へ移る(書き出しの画面は閉じる)
+    private var jumpToTime: ((Double) -> Void)? {
+        guard let player else { return nil }
+        return { time in
+            player.seek(to: time)
+            dismiss()
+        }
+    }
+
+    private var sponsorSection: some View {
+        Section {
+            NavigationLink {
+                SponsorCheckView(project: project, history: history, onJump: jumpToTime, isEmbedded: true)
+            } label: {
+                SponsorSummaryRow(project: project, showsChevron: false)
+                    .frame(minHeight: 44, alignment: .leading)
+            }
+        }
+        .listRowBackground(exportRowBackground)
+    }
 
     private var moreSection: some View {
         Section {

@@ -821,6 +821,14 @@ enum ProjectStore {
         return PhotoMediaResolver.references(inProjectFileData: data)
     }
 
+    /// いまの作品で使っている写真ライブラリの動画(おまかせ編集でカットした場面だけで使うものは除く)。
+    /// 開いたときのお知らせ(見つからない動画)に使う
+    static func shownPhotoReferences(projectID: UUID) -> Set<String> {
+        guard let data = projectFileData(projectID: projectID),
+              let file = try? JSONDecoder().decode(ProjectFile.self, from: data) else { return [] }
+        return Set(file.referencedFileNames(includingReport: false).media)
+    }
+
     /// project.json が素材として参照している写真ライブラリの動画("photos:<id>"。クリップ・アングル・オーバーレイ。重複なし)。
     /// 保存ファイルを読んで素材の項目だけを見る(テキストやキャプションの文が "photos:" で始まっても数えない)。読めなければ空
     static func photoReferences(inProjectFileData data: Data) -> [String] {
@@ -834,7 +842,7 @@ enum ProjectStore {
         guard let data = projectFileData(projectID: projectID),
               let file = try? JSONDecoder().decode(ProjectFile.self, from: data) else { return [:] }
         var result: [String: Double] = [:]
-        for clip in file.clips {
+        for clip in (file.autoEditReport?.original ?? []).flatMap({ $0.clips }) + file.clips {
             if clip.refersToPhotoLibrary, clip.duration > 0 {
                 result[clip.file] = clip.duration
             }
@@ -863,7 +871,8 @@ enum ProjectStore {
         guard let data = projectFileData(projectID: projectID),
               let file = try? JSONDecoder().decode(ProjectFile.self, from: data) else { return [] }
         var names: [String] = []
-        for clip in file.clips {
+        // おまかせ編集でカットした場面の撮影も、プロジェクトと一緒に消える
+        for clip in file.clips + (file.autoEditReport?.original ?? []).flatMap({ $0.clips }) {
             names.append(clip.file)
             names.append(contentsOf: clip.angles.map { $0.file })
         }
@@ -2769,6 +2778,9 @@ private struct ProjectFile: Codable {
     var cover: StoredCover?
     /// 映像エフェクト(省略可能。VideoEffectModels.swift)
     var videoEffects: [StoredVideoEffect]?
+    /// 案件の約束と、最後のおまかせ編集の記録(省略可能。前の版で開くと落ちるだけで、動画には影響しないので version は上げない)
+    var sponsorBrief: SponsorBrief?
+    var autoEditReport: StoredAutoEditReport?
     var clips: [StoredClip]
     var subtitles: [StoredCue]
     /// version 2 以降の字幕スタイルと出力設定(nil なら下の旧形式の項目から復元する)
@@ -2841,6 +2853,8 @@ private struct ProjectFile: Codable {
         watermark = StoredWatermark(s.watermark)
         cover = StoredCover(s.cover)
         videoEffects = s.videoEffects.isEmpty ? nil : s.videoEffects.map { StoredVideoEffect($0) }
+        sponsorBrief = s.sponsorBrief
+        autoEditReport = s.autoEditReport.map { StoredAutoEditReport($0) }
     }
 
     /// 旧形式(平らな項目)から字幕スタイルを復元
@@ -3005,14 +3019,17 @@ private struct ProjectFile: Codable {
             markers: (markers ?? []).map { $0.value },
             watermark: watermark?.value ?? WatermarkSettings(),
             cover: cover?.value ?? CoverSettings(),
-            videoEffects: (videoEffects ?? []).compactMap { $0.value })
+            videoEffects: (videoEffects ?? []).compactMap { $0.value },
+            sponsorBrief: sponsorBrief,
+            autoEditReport: autoEditReport?.value)
         return (snapshot, unresolved)
     }
 
     // MARK: 素材ファイル名の列挙・書き換え(パッケージ用)
 
-    /// 参照している素材ファイル名(重複なし、出現順)。media は mediaDirectory 直下、luts は LUTs 内
-    func referencedFileNames() -> (media: [String], luts: [String]) {
+    /// 参照している素材ファイル名(重複なし、出現順)。media は mediaDirectory 直下、luts は LUTs 内。
+    /// includingReport: おまかせ編集の記録(カットした場面)の素材も含める
+    func referencedFileNames(includingReport: Bool = true) -> (media: [String], luts: [String]) {
         var media: [String] = []
         var luts: [String] = []
         func addMedia(_ name: String?) {
@@ -3039,6 +3056,12 @@ private struct ProjectFile: Codable {
         for n in narration ?? [] { addMedia(n.file) }
         addMedia(watermark?.imageFile)
         addMedia(cover?.imageFile)
+        // おまかせ編集でカットした場面の素材も残す(「カットした場面」から戻せるように)
+        for before in includingReport ? (autoEditReport?.original ?? []) : [] {
+            let names = before.referencedFileNames()
+            names.media.forEach { addMedia($0) }
+            names.luts.forEach { addLUT($0) }
+        }
         return (media, luts)
     }
 
@@ -3081,5 +3104,36 @@ private struct ProjectFile: Codable {
             c.imageFile = mo(c.imageFile)
             cover = c
         }
+        if var report = autoEditReport {
+            for i in report.original.indices { report.original[i].rewriteFileNames(media: media, luts: luts) }
+            autoEditReport = report
+        }
+    }
+}
+
+/// おまかせ編集の記録(AutoEditReport)の保存形式。元の作品は ProjectFile のまま入れる
+private struct StoredAutoEditReport: Codable {
+    var id: UUID
+    var original: [ProjectFile]
+    var reasons: [AutoEditReport.Reason]
+    var requests: [AutoEditReport.Request]
+    var notes: [String]
+    var usedAI: Bool
+
+    init(_ report: AutoEditReport) {
+        id = report.id
+        original = report.original.map { ProjectFile(snapshot: $0) }
+        reasons = report.reasons
+        requests = report.requests
+        notes = report.notes
+        usedAI = report.usedAI
+    }
+
+    /// 元の作品のクリップがそろわないとき(画像が作れないなど)は、番号がずれるので使わない
+    var value: AutoEditReport? {
+        guard let file = original.first else { return nil }
+        let before = file.makeSnapshot()
+        guard before.clips.count == file.clips.count else { return nil }
+        return AutoEditReport(id: id, original: before, reasons: reasons, requests: requests, notes: notes, usedAI: usedAI)
     }
 }

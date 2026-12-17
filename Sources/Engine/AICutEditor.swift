@@ -37,6 +37,17 @@ struct AICutPlan: Decodable, Equatable {
         var title: String
     }
 
+    /// 削った所と理由(「カットした場面」に出す)
+    struct Removed: Decodable, Equatable {
+        var clip: Int
+        var start: Double
+        var end: Double
+        var reason: String
+    }
+
+    var removed: [Removed]?
+    /// 注文の 1 つずつと、できたか
+    var requests: [AutoEditReport.Request]?
     var keep: [Keep]
     var parts: [Part]?
     var notes: String?
@@ -143,8 +154,9 @@ enum AICutEditor {
         let speech = snapshot.subtitles.reduce(0) { $0 + $1.text.count }
         let text = Double(speech + snapshot.clips.count * 60 + frames * 20)
         let video = useVideo ? footage : 0
-        let typicalInput = 2500 + Double(frames) * 72 + text + video * 150
-        let maximumInput = 2500 + Double(frames) * 110 + text + video * 330
+        // 注文の文・言葉・必ず残す場面の分(サーバーの見積もりより少なく出さない)
+        let typicalInput = 3000 + Double(frames) * 72 + text + video * 150
+        let maximumInput = 4500 + Double(frames) * 110 + text + video * 330
         let perDollar = pointsPerDollar
         let typical = (typicalInput * 8 + 3000 * 40) / 1_000_000 * perDollar
         let maximum = (maximumInput * 8 + 8000 * 40) / 1_000_000 * perDollar
@@ -390,12 +402,34 @@ enum AICutEditor {
 
     // MARK: - サーバー
 
-    /// 集めた内容を送り、残す所を受け取る。targetSeconds: 頼まれた長さ(0 = AI が決める)。
+    /// 利用者の頼みごと(AI にそのまま渡す)
+    struct Wishes {
+        /// オーダーの文
+        var order = ""
+        /// 長さを AI に任せるか
+        var automaticLength = false
+        /// 必ず残す場面(元素材上の秒)
+        var keeps: [AutoEditShotHint] = []
+        /// 案件で言う約束の言葉・使わない言葉
+        var must: [String] = []
+        var avoid: [String] = []
+    }
+
+    /// 集めた内容を送り、残す所を受け取る。targetSeconds: 頼まれた長さ(0 = 場面は全部残す。wishes.automaticLength なら AI が決める)。
+    /// clipIDs: input.clips と同じ順のクリップの id(必ず残す場面を番号に直すため)
     /// エラー: AICutError.unavailable、ScriptWriterError(.sessionExpired・.insufficientPoints・.requestFailed・.invalidResponse)、CancellationError
-    static func request(_ input: Input, targetSeconds: Double) async throws -> AICutPlan {
+    static func request(_ input: Input, targetSeconds: Double, wishes: Wishes = Wishes(),
+                        clipIDs: [UUID] = []) async throws -> AICutPlan {
         guard CloudAIGateway.usesPoints, let base = AccountService.serverURL else { throw AICutError.unavailable }
-        var payload: [String: Any] = ["clips": input.clips, "frames": input.frames, "seconds": max(0, targetSeconds),
+        let payloadClips = adding(wishes.keeps, to: input.clips, clipIDs: clipIDs)
+        var payload: [String: Any] = ["clips": payloadClips, "frames": input.frames,
+                                      "seconds": wishes.automaticLength ? 0 : max(0, targetSeconds),
                                       "mode": input.mode]
+        if wishes.automaticLength { payload["length"] = "auto" }
+        let order = wishes.order.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !order.isEmpty { payload["order"] = String(order.prefix(500)) }
+        if !wishes.must.isEmpty { payload["must"] = wishes.must }
+        if !wishes.avoid.isEmpty { payload["avoid"] = wishes.avoid }
         if let language = Locale.preferredLanguages.first { payload["language"] = language }
         guard let body = try? JSONSerialization.data(withJSONObject: payload) else {
             throw ScriptWriterError.requestFailed(String(localized: "リクエストを作成できませんでした"))
@@ -462,6 +496,16 @@ enum AICutEditor {
             throw ScriptWriterError.invalidResponse
         }
         return plan
+    }
+
+    /// クリップの一覧に、必ず残す場面を「keep: [[始まり, 終わり]]」として付ける
+    static func adding(_ keeps: [AutoEditShotHint], to clips: [[String: Any]], clipIDs: [UUID]) -> [[String: Any]] {
+        var result = clips
+        for (index, id) in clipIDs.enumerated() where index < result.count {
+            let ranges = AutoEditScenes.merged(keeps.filter { $0.clipID == id }).map { [round1($0.start), round1($0.end)] }
+            if !ranges.isEmpty { result[index]["keep"] = ranges }
+        }
+        return result
     }
 
     // MARK: - 結果を編集の方針にする

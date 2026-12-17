@@ -144,6 +144,8 @@ struct ContentView: View {
     @State private var showReframeAllDialog = false
     /// おまかせ編集をかけるクリップ(nil なら全体)。シートを開くときに決める
     @State private var autoEditClipID: UUID?
+    /// おまかせ編集のシートが閉じたら、結果の画面を出すか
+    @State private var showsAutoEditReportNext = false
     /// 文字起こし編集で出すクリップ(nil なら全体)
     @State private var transcriptEditClipID: UUID?
     /// 「調整を全クリップに適用」の確認(元になるクリップ。LookClipboard.swift)
@@ -272,6 +274,8 @@ struct ContentView: View {
         case compare
         /// おまかせ編集(第4弾)
         case autoEdit
+        /// おまかせ編集の結果(カットした場面の一覧)
+        case autoEditReport
         /// 写真からスライドショー(第4弾。写真は slideshowImages)
         case slideshow
         /// AI 台本(第4弾)
@@ -290,6 +294,7 @@ struct ContentView: View {
             case .coverMaker: return "cover"
             case .compare: return "compare"
             case .autoEdit: return "autoEdit"
+            case .autoEditReport: return "autoEditReport"
             case .slideshow: return "slideshow"
             case .scriptWriter: return "scriptWriter"
             case .googlePhotos: return "googlePhotos"
@@ -459,7 +464,12 @@ struct ContentView: View {
         .onAppear {
             handleAppear()
         }
-        .sheet(item: $activeSheet) { sheet in
+        .sheet(item: $activeSheet, onDismiss: {
+            // おまかせ編集で作ったあとは、続けて結果(カットした場面)を見せる
+            guard showsAutoEditReportNext else { return }
+            showsAutoEditReportNext = false
+            if activeSheet == nil, project.autoEditReport != nil { activeSheet = .autoEditReport }
+        }) { sheet in
             sheetContent(for: sheet)
         }
         .fullScreenCover(isPresented: $showCameraRecorder) {
@@ -3215,6 +3225,13 @@ struct ContentView: View {
             autoEditClipID = nil
             activeSheet = .autoEdit
         })
+        if project.autoEditReport != nil {
+            items.append(EditorToolItem(String(localized: "カットした場面"), systemImage: "film.stack", id: "ai-cut-scenes") {
+                player.pause()
+                activePanel = nil
+                activeSheet = .autoEditReport
+            })
+        }
         items.append(EditorToolItem(String(localized: "無音カット"), systemImage: "waveform.slash", id: "ai-silence",
                                     enabled: hasAudioClips,
                                     disabledReason: String(localized: "音声のあるクリップがありません")) {
@@ -4939,7 +4956,7 @@ struct ContentView: View {
             AudioSettingsView(project: project, playhead: player.currentTime)
         case .export:
             // 編集画面のプレーヤーを渡す(「比較」から「この位置で編集画面に戻る」で同じ位置に戻れるように)
-            ExportView(project: project, player: player, projectID: projectID)
+            ExportView(project: project, player: player, projectID: projectID, history: history)
         case .scopes(let clipID):
             ScopeSheetView(player: player, clip: project.clips.first(where: { $0.id == clipID }))
         case .coverMaker:
@@ -4951,7 +4968,13 @@ struct ContentView: View {
                               player: player,
                               history: history,
                               onlyClipID: autoEditClipID,
-                              onApplied: { note in afterProjectReplaced(note: note) })
+                              onApplied: { note in
+                                  // 作品全体を作ったときは結果の画面に詳しく出すので、お知らせは短くする
+                                  showsAutoEditReportNext = autoEditClipID == nil
+                                  afterProjectReplaced(note: autoEditClipID == nil ? nil : note)
+                              })
+        case .autoEditReport:
+            AutoEditReportView(project: project, player: player, history: history)
         case .slideshow:
             SlideshowSheetView(images: slideshowImages,
                                skippedCount: slideshowSkipped,
@@ -7097,6 +7120,14 @@ struct ContentView: View {
                 })
                 // 「一覧へ戻る」で止めたときは開かない(画面はもう閉じている)
                 if Task.isCancelled { return }
+                // おまかせ編集でカットした場面だけで使う動画が見つからなくても、いまの動画には影響しないので知らせない
+                let shown: Set<String> = await Task.detached(priority: .userInitiated) { () -> Set<String> in
+                    ProjectStore.shownPhotoReferences(projectID: openingID)
+                }.value
+                if Task.isCancelled { return }
+                photoResult?.missing.removeAll { !shown.contains($0) }
+                photoResult?.offline.removeAll { !shown.contains($0) }
+                photoResult?.changed.removeAll { !shown.contains($0) }
             }
             let loaded: ProjectStore.LoadResult = await Task.detached(priority: .userInitiated) { () -> ProjectStore.LoadResult in
                 ProjectStore.open(projectID: openingID)

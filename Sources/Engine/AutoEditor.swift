@@ -278,6 +278,10 @@ enum AutoEditor {
         if settings.targetDuration > 0, enforceMinimum(&pieces, clips: snapshot.clips, guardSpeech: guardSpeech, shape: shape) {
             transitions = cutTransitions(pieces: pieces, settings: settings)
         }
+        // 必ず残す場面は、ここまでの手直しで削れた分も含めて全部入れる(長さより優先)
+        if enforceKeeps(&pieces, keeps: settings.planHints?.keeps ?? [], clips: snapshot.clips, guardSpeech: guardSpeech) {
+            transitions = cutTransitions(pieces: pieces, settings: settings)
+        }
         progress?(0.85)
         layout(&pieces)
         let hasMusic = snapshot.audio.bgmURL != nil
@@ -501,7 +505,47 @@ enum AutoEditor {
                                markers: markers,
                                watermark: snapshot.watermark,
                                cover: snapshot.cover,
-                               videoEffects: videoEffects)
+                               videoEffects: videoEffects,
+                               sponsorBrief: snapshot.sponsorBrief)
+    }
+
+    /// 必ず残す場面のうち、まだ入っていない所を足す。すぐ隣まで使っている切れ端があればそれを延ばし、
+    /// 無ければ撮った順の場所に新しい切れ端を入れる。何か変えたら true
+    private static func enforceKeeps(_ pieces: inout [Piece], keeps: [AutoEditShotHint], clips: [Clip],
+                                     guardSpeech: SpeechGuard) -> Bool {
+        var changed = false
+        for keep in AutoEditScenes.merged(keeps) {
+            guard let index = clips.firstIndex(where: { $0.id == keep.clipID }) else { continue }
+            let clip = clips[index]
+            let from = max(clip.startTime, keep.start)
+            let to = min(clip.endTime, keep.end)
+            guard to - from > 0.05 else { continue }
+            let used = pieces.filter { $0.clipIndex == index }.map { (start: $0.start, end: $0.end) }
+            for gap in EditorProject.subtracting(used, from: [(from, to)], minimumLength: 0.02) {
+                changed = true
+                if let i = pieces.firstIndex(where: { $0.clipIndex == index && abs($0.end - gap.start) < 0.02 }) {
+                    pieces[i].end = gap.end
+                    continue
+                }
+                if let i = pieces.firstIndex(where: { $0.clipIndex == index && abs($0.start - gap.end) < 0.02 }) {
+                    pieces[i].start = gap.start
+                    continue
+                }
+                // 話の途中から始まる・終わるときは、3 秒以内なら文の端まで広げる(ほかの切れ端とは重ねない)
+                let lower = used.filter { $0.end <= gap.start + 0.001 }.map(\.end).max() ?? clip.startTime
+                let upper = used.filter { $0.start >= gap.end - 0.001 }.map(\.start).min() ?? clip.endTime
+                let speechStart = guardSpeech.safeStart(gap.start, clip: index, lower: lower)
+                let speechEnd = guardSpeech.safeEnd(gap.end, clip: index, upper: upper)
+                let start = speechStart < gap.start && gap.start - speechStart <= 3 ? speechStart : gap.start
+                let end = speechEnd > gap.end && speechEnd - gap.end <= 3 ? speechEnd : gap.end
+                let place = ScenePlacement.insertionIndex(pieces.map { ScenePlacement.Item(clip: $0.clipIndex, start: $0.start) },
+                                                          clip: index, start: start)
+                pieces.insert(Piece(clipIndex: index, start: start, end: end, speed: clip.speed, score: 3),
+                              at: min(place, pieces.count))
+            }
+        }
+        if changed { pieces = merged(pieces, joinGap: 0.05) }
+        return changed
     }
 
     // MARK: - スライドショー
@@ -698,10 +742,11 @@ enum AutoEditor {
         var indexByID: [UUID: Int] = [:]
         for (i, clip) in clips.enumerated() { indexByID[clip.id] = i }
 
-        // 素材が頼んだ長さとほぼ同じか短いなら、全部をそのままの順で使う(落とす所がない)
+        // 素材が頼んだ長さとほぼ同じか短いなら、全部をそのままの順で使う(落とす所がない)。
+        // AI カットは、ほとんど全部を残すときも AI の選んだ所と順番を使う(前はここで素材の順に戻っていた)
         var footage = 0.0
         for clip in clips where !excluded.contains(clip.id) { footage += clip.outputDuration }
-        if footage <= target * 1.02 {
+        if footage <= target * 1.02, settings.planHints?.exclusiveShots != true {
             var all: [Piece] = []
             for (i, clip) in clips.enumerated() where clip.trimmedDuration > 0.05 && !excluded.contains(clip.id) {
                 all.append(Piece(clipIndex: i, start: clip.startTime, end: clip.endTime, speed: clip.speed))
@@ -750,7 +795,7 @@ enum AutoEditor {
             // 見どころが無いときの代わり: 各クリップから長さに比例して均等に
             candidates = evenCandidates(clips: clips, target: target, guardSpeech: guardSpeech, shape: shape, excluded: excluded)
         }
-        if candidates.isEmpty && hinted.isEmpty { return [] }
+        if candidates.isEmpty && hinted.isEmpty && (settings.planHints?.keeps ?? []).isEmpty { return [] }
         candidates.sort { $0.score > $1.score }
 
         var chosen: [Piece] = []
@@ -773,6 +818,17 @@ enum AutoEditor {
             total += piece.outputDuration
         }
 
+        // 必ず残す場面は、長さに関係なく先に入れる(残りの長さをほかの場面で埋める)
+        for keep in AutoEditScenes.merged(settings.planHints?.keeps ?? []) {
+            guard let index = indexByID[keep.clipID] else { continue }
+            let clip = clips[index]
+            let start = max(clip.startTime, keep.start)
+            let end = min(clip.endTime, keep.end)
+            guard end - start > 0.05 else { continue }
+            let piece = Piece(clipIndex: index, start: start, end: end, speed: clip.speed, score: 3)
+            chosen.append(piece)
+            total += piece.outputDuration
+        }
         for candidate in hinted { take(candidate) }
 
         // 1) 各クリップから最高の 1 件。クリップ順ではなく、その 1 件の点数が高いクリップから入れる

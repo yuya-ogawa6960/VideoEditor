@@ -329,5 +329,7 @@ extension EditorProject {
         watermark = snapshot.watermark
         cover = snapshot.cover
         videoEffects = snapshot.videoEffects
+        sponsorBrief = snapshot.sponsorBrief
+        autoEditReport = snapshot.autoEditReport
     }
 }

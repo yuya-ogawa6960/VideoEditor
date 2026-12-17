@@ -255,7 +255,14 @@ enum AutoEditOrder {
         guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) else { return nil }
         let ns = text as NSString
         let conditions = ["以上", "以内", "未満", "以下", "前後", "ごと", "おき", "くらいの間", "の間", "or more", "or less"]
-        let matches = regex.matches(in: text, range: NSRange(location: 0, length: ns.length))
+        // 「最初の 5 秒」「10 秒目」のように、動画の一部を言っている秒は長さとして読まない
+        let partHeads = ["最初の", "冒頭の", "冒頭", "はじめの", "初めの", "最後の", "ラスト", "終わりの",
+                         "first", "last", "opening", "primeros", "últimos", "primeiros"]
+        let matches = regex.matches(in: text, range: NSRange(location: 0, length: ns.length)).filter { match in
+            let before = ns.substring(to: match.range.location).trimmingCharacters(in: .whitespaces).lowercased()
+            let after = ns.substring(from: match.range.location + match.range.length).trimmingCharacters(in: .whitespaces)
+            return !partHeads.contains(where: { before.hasSuffix($0) }) && !after.hasPrefix("目")
+        }
         guard let m = matches.first(where: { match in
             let after = ns.substring(from: match.range.location + match.range.length)
                 .trimmingCharacters(in: .whitespaces)
@@ -297,7 +304,7 @@ enum AutoEditOrder {
     You turn a video-editing request into settings for an automatic editor. \
     Reply with one JSON object only, no other text. Keys (use null when the request does not say):
     "style": one of "documentary", "vlog", "short", "family", "howto";
-    "seconds": target length in seconds (0 = use all footage);
+    "seconds": target length of the whole finished video in seconds (0 = use all footage; null for lengths of a part such as "the first 5 seconds");
     "title": opening title text, or "" for no title;
     "faces": prefer scenes with faces (true/false);
     "speech": prefer scenes with talking (true/false);

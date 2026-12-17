@@ -192,10 +192,18 @@ struct AutoEditSettings: Equatable {
     var pace: AutoEditPace = .normal
     /// BGM。nil = 指定なし(曲が無ければ用意された曲から選ぶ)、true = つけてほしい、false = いらない
     var wantsMusic: Bool? = nil
+    /// 長さをおまかせにするか(targetDuration には素材から決めた目安を入れておく。AI カットでは AI が決める)
+    var automaticLength: Bool = false
     /// 並べ方(撮った順 / いちばんの見どころから始める / おまかせ)
     var storyOrder: AutoEditStoryOrder = .auto
     /// 外から渡す編集の方針(あとで AI の「編集プラン」が入れる)。nil なら使わない
     var planHints: AutoEditPlanHints? = nil
+
+    /// 長さを「おまかせ」にしたときの目安(秒)。縦の動画は 15〜60 秒、横の動画は 30 秒〜10 分
+    static func automaticTarget(footage: Double, vertical: Bool) -> Double {
+        let wanted = vertical ? min(max(footage * 0.4, 15), 60) : min(max(footage * 0.35, 30), 600)
+        return (wanted / 5).rounded() * 5
+    }
 }
 
 /// おまかせ編集のテンポ
@@ -235,10 +243,14 @@ struct AutoEditPlanHints: Equatable {
     /// shots だけを使う(AI カット。ほかの見どころで埋めない・頼まれた長さに合わせて詰めたり延ばしたりしない)。
     /// 話の途中で切らない・揺れている所で切らない、の手直しだけはする
     var exclusiveShots: Bool = false
+    /// 必ず残す場面(人が選んだ所・案件で言う約束の言葉がある所)。並び順は決めず、どのカットの決め方でも、
+    /// 長さを超えても、この区間は全部残す(AutoEditor.enforceKeeps)
+    var keeps: [AutoEditShotHint] = []
 
     init(shots: [AutoEditShotHint] = [], clipOrder: [UUID] = [], openingClipID: UUID? = nil,
          endingClipID: UUID? = nil, excludedClipIDs: [UUID] = [], musicMood: String? = nil,
-         shotSeconds: Double? = nil, exclusiveShots: Bool = false) {
+         shotSeconds: Double? = nil, exclusiveShots: Bool = false, keeps: [AutoEditShotHint] = []) {
+        self.keeps = keeps
         self.shots = shots
         self.clipOrder = clipOrder
         self.openingClipID = openingClipID

@@ -845,6 +845,10 @@ struct ProjectSnapshot: Equatable {
     var cover = CoverSettings()
     /// 映像エフェクト(画面全体にかける。VideoEffectModels.swift)
     var videoEffects: [VideoEffectClip] = []
+    /// 案件の約束(SponsorCheck.swift)。nil = 案件ではない
+    var sponsorBrief: SponsorBrief? = nil
+    /// 最後のおまかせ編集の記録(カットした場面の一覧と、戻すための元の作品。AutoEditReport.swift)
+    var autoEditReport: AutoEditReport? = nil
 
     var totalDuration: Double { clips.reduce(0) { $0 + $1.outputDuration } }
     var isEmpty: Bool { clips.isEmpty }
@@ -874,6 +878,10 @@ final class EditorProject {
     var cover = CoverSettings()
     /// 映像エフェクト(画面全体にかける。VideoEffectModels.swift)
     var videoEffects: [VideoEffectClip] = []
+    /// 案件の約束(SponsorCheck.swift)
+    var sponsorBrief: SponsorBrief? = nil
+    /// 最後のおまかせ編集の記録(AutoEditReport.swift)
+    var autoEditReport: AutoEditReport? = nil
     /// restore(_:) で中身を置き換えた回数(元に戻した直後に、開いていたパネルの下書きで上書きしないための印。
     /// 増やすのは restore(_:) だけ。EditorSelection.swift)
     var restoreCount = 0
@@ -886,7 +894,7 @@ final class EditorProject {
                         audio: audio, canvas: canvas, documentary: documentary,
                         titleCards: titleCards, lowerThirds: lowerThirds, overlays: overlays, narration: narration,
                         textClips: textClips, drawings: drawings, markers: markers, watermark: watermark, cover: cover,
-                        videoEffects: videoEffects)
+                        videoEffects: videoEffects, sponsorBrief: sponsorBrief, autoEditReport: autoEditReport)
     }
 
     // MARK: タイムライン計算

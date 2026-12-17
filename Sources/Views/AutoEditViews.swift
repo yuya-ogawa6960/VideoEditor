@@ -78,6 +78,15 @@ struct AutoEditSheetView: View {
     @State private var isConfirmingPlanner = false
     /// カットの決め方("standard" = いつもの自動、"astra" = AI カット(GPT-6.3 Astra)。前回の選択を覚える)
     @AppStorage("vm.autoEdit.cutEngine") private var cutEngine = "standard"
+    /// 必ず残す場面(元素材上の秒)
+    @State private var keeps: [AutoEditShotHint] = []
+    @State private var showsKeepPicker = false
+    @State private var showsSponsor = false
+    @State private var showsReport = false
+    /// 長さを自由に決める欄を開いているか
+    @State private var showsCustomLength = false
+    /// AI カットができなかった理由(いつもの自動で作るかを聞く)
+    @State private var aiCutFailure: String?
     /// AI カットで見せるもの("video" = 動画、"stills" = 静止画。前回の選択を覚える)
     @AppStorage("vm.autoEdit.aiCutSource") private var aiCutSourceRaw = "video"
 
@@ -115,17 +124,33 @@ struct AutoEditSheetView: View {
                     VStack(alignment: .leading, spacing: 22) {
                         hero
                         orderSection
+                        lengthSection
+                        promisesSection
                         if onlyClipID == nil && AICutEditor.isAvailable {
                             cutEngineSection
                         }
-                        styleSection
-                        lengthSection
-                        // このクリップだけのときは BGM を変えないので出さない
-                        if onlyClipID == nil {
-                            bgmSection
+                        // 決めなくても作れるもの(スタイル・曲・細かい動き)は畳んでおく
+                        DisclosureGroup(isExpanded: $showsMore) {
+                            VStack(alignment: .leading, spacing: 22) {
+                                styleSection
+                                // このクリップだけのときは BGM を変えないので出さない
+                                if onlyClipID == nil {
+                                    bgmSection
+                                }
+                                abilitiesSection
+                                highlightsSection
+                            }
+                            .padding(.top, 14)
+                        } label: {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("詳しく設定")
+                                    .font(.headline)
+                                    .foregroundStyle(.white)
+                                Text("スタイル・音楽・AI がやること")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
                         }
-                        abilitiesSection
-                        highlightsSection
                     }
                     .padding(.horizontal, 16)
                     .padding(.top, 8)
@@ -186,9 +211,40 @@ struct AutoEditSheetView: View {
             } message: {
                 Text(errorText ?? "")
             }
+            // AI カットができなかったときは、黙って別の作り方にせずに聞く
+            .alert("AI カットができませんでした", isPresented: aiCutFailureIsPresented) {
+                Button("いつもの自動で作る") { startBuild(plannerOrder: nil) }
+                Button("やめる", role: .cancel) {}
+            } message: {
+                Text(aiCutFailure ?? "")
+            }
+            .sheet(isPresented: $showsKeepPicker) {
+                AutoEditKeepPickerView(snapshot: pickerSnapshot, keeps: $keeps)
+            }
+            .sheet(isPresented: $showsSponsor) {
+                SponsorCheckView(project: project, history: history)
+            }
+            .sheet(isPresented: $showsReport) {
+                AutoEditReportView(project: project, player: player, history: history)
+            }
+            .onChange(of: keeps) { _, value in AutoEditDraft.keeps = value }
+            .onChange(of: orderText) { _, value in
+                AutoEditDraft.order = value
+                AutoEditDraft.clipIDs = Set(project.clips.map(\.id))
+            }
         }
         .preferredColorScheme(.dark)
         .onAppear {
+            // 閉じて開き直した・「元に戻す」で作る前に戻したときは、選んだ場面とオーダーを残しておく
+            let ids = Set(project.clips.map(\.id))
+            if keeps.isEmpty {
+                keeps = AutoEditDraft.keeps.filter { keep in
+                    project.clips.contains {
+                        $0.id == keep.clipID && $0.startTime <= keep.start + 0.05 && $0.endTime >= keep.end - 0.05
+                    }
+                }
+            }
+            if orderText.isEmpty, !AutoEditDraft.clipIDs.isDisjoint(with: ids) { orderText = AutoEditDraft.order }
             // タイトルが空ならスタイルの既定のタイトル(「ある日の記録」など)を使う。
             // クリップ名は写真アプリの元のファイル名(IMG_1234 など)なので、初期値には入れない
             if project.audio.bgmURL == nil {
@@ -212,6 +268,31 @@ struct AutoEditSheetView: View {
                 if !newValue { errorText = nil }
             }
         )
+    }
+
+    private var aiCutFailureIsPresented: Binding<Bool> {
+        Binding<Bool>(
+            get: { aiCutFailure != nil },
+            set: { newValue in
+                if !newValue { aiCutFailure = nil }
+            }
+        )
+    }
+
+    /// 「必ず残す場面」に出す素材(このクリップだけのときは、そのクリップだけ)
+    private var pickerSnapshot: ProjectSnapshot {
+        onlyClipID.flatMap { clipOnlySnapshot($0) } ?? project.snapshot()
+    }
+
+    /// 設定に、必ず残す場面(人が選んだ所と、案件で入れる約束の言葉がある所)を足したもの
+    private func settingsWithKeeps(_ snapshot: ProjectSnapshot) -> AutoEditSettings {
+        var result = settings
+        let all = AutoEditScenes.merged(keeps + SponsorCheck.mustSayKeeps(project.sponsorBrief, snapshot: snapshot))
+        guard !all.isEmpty else { return result }
+        var hints = result.planHints ?? AutoEditPlanHints()
+        hints.keeps = all
+        result.planHints = hints
+        return result
     }
 
     /// 「合う曲を AI が選んでつける」(BGM なしと頼まれていなければオン)
@@ -239,7 +320,7 @@ struct AutoEditSheetView: View {
                 .font(.title2.weight(.bold))
                 .foregroundStyle(.white)
             Text(onlyClipID == nil
-                 ? String(localized: "スタイルと長さを選ぶだけ。見どころ探しからカット・BGM 合わせまで AI が仕上げます")
+                 ? String(localized: "どんな動画にしたいかを書いて、長さを選ぶだけ。あとからカットした場面を見て、戻すこともできます")
                  : String(localized: "選んだクリップの見どころを AI が探して、ほかの所を詰めます。ほかのクリップ・BGM・タイトルはそのままです"))
                 .font(.subheadline)
                 .foregroundStyle(Color.white.opacity(0.8))
@@ -247,6 +328,15 @@ struct AutoEditSheetView: View {
             AutoEditCompressionView(source: sourceTotal, target: settings.targetDuration,
                                     styleName: settings.styleIsExplicit ? settings.style.displayName
                                                                         : String(localized: "おまかせ"))
+            if project.autoEditReport != nil {
+                Button {
+                    showsReport = true
+                } label: {
+                    Label("前の編集でカットした場面を見る", systemImage: "scissors")
+                        .font(.caption.weight(.semibold))
+                }
+                .buttonStyle(.bordered)
+            }
         }
         .padding(16)
         .background(
@@ -460,7 +550,9 @@ struct AutoEditSheetView: View {
 
     private var styleSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            AutoEditStepHeader(number: 1, title: String(localized: "どんな動画にする?"))
+            Label("スタイル", systemImage: "paintpalette.fill")
+                .font(.headline)
+                .foregroundStyle(.white)
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 12) {
                     // おまかせ: 縦の動画はショート、話が中心なら解説、それ以外は Vlog に(作るときに素材を見て決める)
@@ -488,31 +580,147 @@ struct AutoEditSheetView: View {
 
     private var lengthSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            AutoEditStepHeader(number: 2, title: String(localized: "長さは?"))
+            Label("長さ", systemImage: "timer")
+                .font(.headline)
+                .foregroundStyle(.white)
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
+                    EditorChip(title: String(localized: "おまかせ"), isSelected: settings.automaticLength) {
+                        setLength(AutoEditSettings.automaticTarget(footage: sourceTotal, vertical: isVerticalProject), automatic: true)
+                        showsCustomLength = false
+                    }
                     ForEach(durationOptions, id: \.self) { option in
                         EditorChip(title: autoEditSeconds(option),
-                                   isSelected: abs(settings.targetDuration - option) < 0.5) {
-                            withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) {
-                                settings.targetDuration = option
-                            }
-                            lengthIsExplicit = true
-                            UISelectionFeedbackGenerator().selectionChanged()
+                                   isSelected: !settings.automaticLength && !showsCustomLength
+                                       && abs(settings.targetDuration - option) < 0.5) {
+                            setLength(option)
+                            showsCustomLength = false
                         }
+                    }
+                    EditorChip(title: String(localized: "自由に決める"), isSelected: isCustomLength) {
+                        if settings.targetDuration <= 0 || settings.automaticLength {
+                            setLength(max(5, (settings.targetDuration > 0 ? settings.targetDuration : 45)))
+                        }
+                        withAnimation { showsCustomLength = true }
                     }
                 }
                 .padding(.vertical, 2)
             }
+            if isCustomLength { customLengthPicker }
             Text(lengthCaption)
                 .font(.footnote)
                 .foregroundStyle(.secondary)
         }
     }
 
+    private func setLength(_ seconds: Double, automatic: Bool = false) {
+        withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) {
+            settings.targetDuration = seconds
+            settings.automaticLength = automatic
+        }
+        lengthIsExplicit = !automatic
+        UISelectionFeedbackGenerator().selectionChanged()
+    }
+
+    /// 選択肢に無い長さ(オーダーで読み取った長さも含む)か、自由に決める欄を開いているとき
+    private var isCustomLength: Bool {
+        if settings.automaticLength { return false }
+        return showsCustomLength || !durationOptions.contains { abs($0 - settings.targetDuration) < 0.5 }
+    }
+
+    /// 分と秒を回して決める
+    private var customLengthPicker: some View {
+        let total = Int(settings.targetDuration.rounded())
+        let minutes = Binding<Int>(get: { min(60, total / 60) },
+                                   set: { value in setCustomLength(value * 60 + total % 60) })
+        let seconds = Binding<Int>(get: { total % 60 },
+                                   set: { value in setCustomLength(total / 60 * 60 + value) })
+        return HStack(spacing: 0) {
+            Picker("分", selection: minutes) {
+                ForEach(0...60, id: \.self) { Text("\($0) 分").tag($0) }
+            }
+            Picker("秒", selection: seconds) {
+                ForEach(0..<60, id: \.self) { Text("\($0) 秒").tag($0) }
+            }
+        }
+        .pickerStyle(.wheel)
+        .frame(height: 110)
+        .clipped()
+    }
+
+    private func setCustomLength(_ seconds: Int) {
+        settings.targetDuration = Double(min(max(seconds, 5), 3600))
+        settings.automaticLength = false
+        lengthIsExplicit = true
+        showsCustomLength = true
+    }
+
+    /// 守ってほしいこと: 必ず残す場面と、案件の約束
+    private var promisesSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Label("守ってほしいこと", systemImage: "hand.raised.fill")
+                .font(.headline)
+                .foregroundStyle(.white)
+            VStack(spacing: 0) {
+                Button {
+                    player.pause()
+                    showsKeepPicker = true
+                } label: {
+                    HStack(spacing: 12) {
+                        Image(systemName: keeps.isEmpty ? "pin" : "pin.fill")
+                            .foregroundStyle(Color.accentColor)
+                            .frame(width: 26)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("必ず残す場面")
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(.white)
+                            Text(keepCaption)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .multilineTextAlignment(.leading)
+                        }
+                        Spacer(minLength: 4)
+                        Image(systemName: "chevron.right")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    .padding(12)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(project.isEmpty)
+                if onlyClipID == nil {
+                    Divider()
+                    Button {
+                        showsSponsor = true
+                    } label: {
+                        SponsorSummaryRow(project: project)
+                            .padding(12)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .background(BrandStyle.surface, in: RoundedRectangle(cornerRadius: BrandStyle.Radius.card, style: .continuous))
+        }
+    }
+
+    private var keepCaption: String {
+        let seconds = keeps.reduce(0) { $0 + ($1.end - $1.start) }
+        if keeps.isEmpty { return String(localized: "選んだ場面は、AI でもいつもの自動でも切りません") }
+        if settings.targetDuration > 0, !settings.automaticLength, seconds > settings.targetDuration {
+            return String(localized: "合計 \(SponsorCheck.seconds(seconds))。選んだ長さより長いので、できあがりも長くなります")
+        }
+        return String(localized: "\(keeps.count) か所・合計 \(SponsorCheck.seconds(seconds))")
+    }
+
     /// 長さの下の一言(何を選ぶのか)
     private var lengthCaption: String {
         let target = settings.targetDuration
+        if settings.automaticLength {
+            return usesAICut ? String(localized: "素材の中身を見て、ちょうどよい長さを AI が決めます")
+                             : String(localized: "素材の長さから決めます(約 \(autoEditSeconds(target)))")
+        }
         if target <= 0, usesAICut { return String(localized: "場面はすべて残し、間・言い直し・失敗した所だけを削ります") }
         if target <= 0 { return String(localized: "素材をすべて使い、間だけ詰めます") }
         if target >= sourceTotal { return String(localized: "素材より長いので、ほぼすべて使います") }
@@ -521,7 +729,9 @@ struct AutoEditSheetView: View {
 
     private var bgmSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            AutoEditStepHeader(number: 3, title: String(localized: "音楽"))
+            Label("音楽", systemImage: "music.note")
+                .font(.headline)
+                .foregroundStyle(.white)
             if let storedName = project.audio.bgmName, project.audio.bgmURL != nil {
                 let name = BGMTrack.displayName(forStoredName: storedName)
                 HStack(spacing: 12) {
@@ -778,7 +988,11 @@ struct AutoEditSheetView: View {
                 lengthIsExplicit = true
             }
             withAnimation(.spring(response: 0.4, dampingFraction: 0.8)) {
+                if result.settings.targetDuration != settings.targetDuration || AutoEditOrder.parseDuration(order) != nil {
+                    showsCustomLength = false
+                }
                 settings = result.settings
+                if lengthIsExplicit { settings.automaticLength = false }
                 if !hasBGM { settings.useBGMBeats = false }
                 // 曲が来ないときはビートの項目を出さない(使えないので)
                 orderSummary = musicComing ? result.summary : result.summary.filter { $0 != beatsLabel }
@@ -907,7 +1121,7 @@ struct AutoEditSheetView: View {
     /// それ以外を出力タイムラインから詰める(字幕・テキストなどもクリップを詰めたときと同じように動く)
     private func buildClip(_ id: UUID) {
         guard let reduced = clipOnlySnapshot(id) else { return }
-        let current = settings
+        let current = settingsWithKeeps(reduced)
         let chosen = highlights
         player.pause()
         analysis.run(title: String(localized: "自動編集を作成中")) { report in
@@ -950,7 +1164,10 @@ struct AutoEditSheetView: View {
                 return
             }
             history.record(project)
+            var edit = AutoEditReport(original: project.snapshot())
             let seconds = project.removeOutputRanges(removed)
+            edit.fillReasons(current: project.clips)
+            project.autoEditReport = edit
             player.seek(to: placement.start)
             dismiss()
             onApplied(String(localized: "このクリップの \(String(format: "%.1f", seconds)) 秒を詰めて、見どころだけにしました"))
@@ -972,8 +1189,17 @@ struct AutoEditSheetView: View {
                 errorText = AICutError.tooManyClips.errorDescription
                 return
             }
-            isConfirmingPlanner = true
             let snapshot = project.snapshot()
+            // 先に上限のポイントを確保するので、足りなければ送る前に知らせる(前は送ってから断られていた)
+            let maximum = AICutEditor.estimate(snapshot: snapshot, source: aiCutSource).maximum
+            if let have = AccountService.shared.points, have < maximum {
+                Task { @MainActor in
+                    await Self.waitForPresentationsToSettle()
+                    aiCutFailure = String(localized: "AI カットには、いったん \(maximum)pt が必要です(いま \(have)pt)。使わなかった分はすぐに戻ります。静止画で見せると少なくなります。")
+                }
+                return
+            }
+            isConfirmingPlanner = true
             Task { @MainActor in
                 await Self.waitForPresentationsToSettle()
                 guard isConfirmingPlanner else { return }
@@ -1027,7 +1253,12 @@ struct AutoEditSheetView: View {
     private func startBuild(plannerOrder: String?, aiCut: Bool = false) {
         let original = project.snapshot()
         let cutSource = aiCutSource
-        let requested = settings
+        let requested = settingsWithKeeps(original)
+        let keptScenes = requested.planHints?.keeps ?? []
+        let wishes = AICutEditor.Wishes(order: orderText, automaticLength: requested.automaticLength, keeps: keptScenes,
+                                        must: original.sponsorBrief?.mustSay ?? [], avoid: original.sponsorBrief?.avoid ?? [])
+        // いつもの自動では、オーダーから読み取って設定に入れたものを結果に並べる
+        let readItems = orderText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? [] : orderSummary
         let chosen = highlights
         let keepsLength = lengthIsExplicit
         player.pause()
@@ -1089,6 +1320,8 @@ struct AutoEditSheetView: View {
             // 1.6) AI カット: 静止画と字幕の言葉を送り、起承転結で残す所を受け取って planHints(shots だけを使う)に入れる。
             //      失敗したらいつもの自動で作り、一言だけ伝える
             var talkOptions = cleanup
+            var requests = readItems.map { AutoEditReport.Request(request: $0, result: .read, note: "") }
+            var reasons: [AutoEditReport.Reason] = []
             if aiCut {
                 do {
                     var input: AICutEditor.Input
@@ -1107,7 +1340,8 @@ struct AutoEditSheetView: View {
                     }
                     try Task.checkCancellation()
                     report(0.22)
-                    let cutPlan = try await AICutEditor.request(input, targetSeconds: current.targetDuration)
+                    let cutPlan = try await AICutEditor.request(input, targetSeconds: current.targetDuration,
+                                                                wishes: wishes, clipIDs: snapshot.clips.map(\.id))
                     try Task.checkCancellation()
                     report(0.4)
                     if let applied = AICutEditor.hints(from: cutPlan, clips: snapshot.clips, base: current.planHints) {
@@ -1116,16 +1350,22 @@ struct AutoEditSheetView: View {
                         candidates = []
                         // 言い直しは AI が選び分けたので、整理では切らない(間を詰めるのはそのまま)
                         talkOptions.cutRetakes = false
+                        requests = cutPlan.requests ?? []
+                        reasons = (cutPlan.removed ?? []).map {
+                            AutoEditReport.Reason(clip: $0.clip, start: $0.start, end: $0.end, text: $0.reason)
+                        }
                         let summary = AICutEditor.summary(cutPlan)
                         if !summary.isEmpty { plannerNotes.append(summary) }
                     } else {
-                        plannerNotes.append(String(localized: "AI カットの答えが使えなかったため、いつもの自動で作りました"))
+                        aiCutFailure = String(localized: "AI の答えに使える場面がありませんでした。")
+                        return
                     }
                 } catch is CancellationError {
                     throw CancellationError()
                 } catch {
                     if Task.isCancelled { throw CancellationError() }
-                    plannerNotes.append(Self.aiCutFailureNote(error))
+                    aiCutFailure = Self.aiCutFailureNote(error)
+                    return
                 }
             }
             // 2) 曲が無く「BGM なし」と頼まれていなければ、用意された曲から合う曲を選んでつける
@@ -1178,6 +1418,8 @@ struct AutoEditSheetView: View {
                     plan = TalkCleanupPlan()
                 }
                 if Task.isCancelled { return }
+                // 必ず残す場面の中は詰めない
+                plan.protect(AutoEditScenes.outputRanges(of: keptScenes, originals: original.clips, in: result))
                 // 整理で頼んだ長さから大きく縮むときは、「話していない所」を詰めるのをやめる
                 // (言い直し・言いよどみだけ残す)。それでも 4 分の 1 を超えて縮むなら整理しない
                 let built = CompositionBuilder.timelineLayout(for: result).last?.end ?? 0
@@ -1197,16 +1439,26 @@ struct AutoEditSheetView: View {
                 TalkCleanup.apply(plan, to: project)
             }
             player.seek(to: 0)
-            dismiss()
             // 素材が頼んだ長さに足りないときは、そう伝える(黙って短い動画になると、長さを無視したように見える)
             // AI のオーダー読み取りの結果(読み取った内容、または読み取れなかったこと)を先頭に
             var notes: [String] = plannerNotes
             let finalLength = project.totalDuration
+            if !aiCut, !keptScenes.isEmpty, requested.targetDuration > 0, !requested.automaticLength,
+               finalLength > requested.targetDuration * 1.15 {
+                notes.append(String(localized: "必ず残す場面を優先したため、選んだ長さより長くなりました"))
+            }
             if current.targetDuration > 0, finalLength < current.targetDuration * 0.8 {
                 notes.append(String(localized: "素材が足りないため、\(AutoEditOrder.durationText(current.targetDuration))ではなく\(AutoEditOrder.durationText(finalLength))になりました。クリップを足すと長くできます"))
             }
             if let summary = plan.summaryText { notes.append(summary) }
             if let musicNote { notes.append(musicNote) }
+            // 何をカットしたかの記録(結果の画面と、あとから「戻す」ため)
+            var edit = AutoEditReport(original: original,
+                                      reasons: reasons + AutoEditReport.reasons(for: plan, built: result, originals: original.clips),
+                                      requests: requests, notes: notes, usedAI: aiCut)
+            edit.fillReasons(current: project.clips)
+            project.autoEditReport = edit
+            dismiss()
             onApplied(notes.isEmpty ? nil : notes.joined(separator: "\n"))
         } onError: { error in
             errorText = String(localized: "もう一度「動画を作る」を押してください。続くときは、長さを変えるかクリップを減らしてお試しください。\n\n詳細: ") + error.localizedDescription
@@ -1318,14 +1570,14 @@ struct AutoEditSheetView: View {
         if let script = error as? ScriptWriterError {
             switch script {
             case .insufficientPoints:
-                return String(localized: "ポイントが足りないため、AI カットは使わずにいつもの自動で作りました")
+                return String(localized: "ポイントが足りません。")
             case .sessionExpired:
-                return String(localized: "ログインの期限が切れたため、AI カットは使わずにいつもの自動で作りました")
+                return String(localized: "ログインの期限が切れました。もう一度サインインしてください。")
             default:
                 break
             }
         }
-        return String(localized: "AI カットが使えなかったため、いつもの自動で作りました(ポイントは引いていません)。詳細: ") + error.localizedDescription
+        return error.localizedDescription
     }
 
     /// AI のオーダー読み取りに失敗したときの一言(使えない版・設定のときは何も言わない)
@@ -1393,23 +1645,12 @@ private struct AutoEditBGMPickerSheet: View {
     }
 }
 
-/// 手順の見出し(番号の丸 + 一言)
-private struct AutoEditStepHeader: View {
-    let number: Int
-    let title: String
-
-    var body: some View {
-        HStack(spacing: 8) {
-            Text(verbatim: "\(number)")
-                .font(.caption.weight(.bold))
-                .foregroundStyle(.white)
-                .frame(width: 22, height: 22)
-                .background(BrandStyle.gradient, in: Circle())
-            Text(title)
-                .font(.headline)
-                .foregroundStyle(.white)
-        }
-    }
+/// おまかせ編集の書きかけ(アプリを閉じるまで覚えておく。別の作品では使わない)
+@MainActor
+private enum AutoEditDraft {
+    static var keeps: [AutoEditShotHint] = []
+    static var order = ""
+    static var clipIDs: Set<UUID> = []
 }
 
 /// 素材 → 完成 の長さを 2 本の帯で見せる(長さ・スタイルを選ぶたびに下の帯が伸び縮みする)

@@ -1,0 +1,421 @@
+import Foundation
+
+// =====================================================================
+// おまかせ編集の結果の記録: 何をカットしたか・なぜか・頼んだことができたか。
+//   - 作る前の作品(original)を丸ごと持ち、「カットした場面」は original といまのクリップの差から毎回求める
+//     (戻した・自分で切った・元に戻した、のあとも一覧がいつも正しい)
+//   - 作品と一緒に保存する(ProjectStore の ProjectFile.autoEditReport)ので、閉じて開き直しても戻せる
+//   - 戻す(EditorProject.restoreCutScene)ときは、その場面の字幕・テキスト・重ねた素材と、モザイクも一緒に戻す
+// =====================================================================
+
+struct AutoEditReport: Equatable {
+    /// 削った所の理由(元の作品のクリップの番号と、元素材上の秒)
+    struct Reason: Codable, Equatable {
+        var clip: Int
+        var start: Double
+        var end: Double
+        var text: String
+    }
+
+    /// 注文の 1 つと、できたかどうか
+    struct Request: Codable, Equatable {
+        enum Result: String, Codable {
+            case done, partly
+            case notDone = "not_done"
+            /// カットでは扱えない指示(BGM・色味など)
+            case notMine = "not_mine"
+            /// いつもの自動: 設定として読み取った(できたかまでは確かめていない)
+            case read
+        }
+        var request: String
+        var result: Result
+        var note: String
+    }
+
+    var id = UUID()
+    /// 作る前の作品(1 つだけ。構造体の中に自分を含められないので配列で持つ)
+    var original: [ProjectSnapshot]
+    var reasons: [Reason] = []
+    var requests: [Request] = []
+    /// できあがりのお知らせ(BGM・整理した数・使ったポイントなど)
+    var notes: [String] = []
+    /// AI カットで作ったか
+    var usedAI = false
+
+    /// 作ったあとは中身を変えないので、印だけで比べる(画面の更新のたびに元の作品まで比べない)
+    static func == (lhs: AutoEditReport, rhs: AutoEditReport) -> Bool { lhs.id == rhs.id }
+
+    init(id: UUID = UUID(), original: ProjectSnapshot, reasons: [Reason] = [], requests: [Request] = [],
+         notes: [String] = [], usedAI: Bool = false) {
+        self.id = id
+        var before = original
+        // 前の回の記録は持たない(回を重ねるたびに大きくならないように)
+        before.autoEditReport = nil
+        self.original = [before]
+        self.reasons = reasons
+        self.requests = requests
+        self.notes = notes
+        self.usedAI = usedAI
+    }
+
+    /// 作る前の長さ(秒)
+    var originalSeconds: Double { original.first.map { CompositionBuilder.totalDuration(for: $0) } ?? 0 }
+}
+
+/// カットした場面 1 つ
+struct AutoEditCutScene: Identifiable, Equatable {
+    var scene: AutoEditScene
+    var reason: String
+    var id: String { scene.id }
+}
+
+extension AutoEditReport {
+    /// これより短い切れ端は一覧に出さない(秒)
+    static let minimumScene = 0.5
+
+    /// いまのクリップに入っていない、元の作品の区間
+    private func missingRanges(current: [Clip]) -> [(clip: Int, start: Double, end: Double)] {
+        guard let before = original.first else { return [] }
+        var used: [String: [(start: Double, end: Double)]] = [:]
+        for clip in current {
+            used[ClipOrigin.key(clip), default: []].append((clip.startTime, clip.endTime))
+        }
+        var result: [(clip: Int, start: Double, end: Double)] = []
+        for (index, clip) in before.clips.enumerated() {
+            let ranges = used[ClipOrigin.key(clip)] ?? []
+            if clip.isStill {
+                if ranges.isEmpty { result.append((index, clip.startTime, clip.endTime)) }
+                continue
+            }
+            for part in EditorProject.subtracting(ranges, from: [(clip.startTime, clip.endTime)],
+                                                  minimumLength: Self.minimumScene) {
+                result.append((index, part.start, part.end))
+            }
+        }
+        return result
+    }
+
+    /// カットした場面の一覧(元の並びの順)。長い所は数秒ずつに分ける
+    func cutScenes(current: [Clip]) -> [AutoEditCutScene] {
+        guard let before = original.first else { return [] }
+        let missing = missingRanges(current: current)
+        let total = missing.reduce(0) { $0 + ($1.end - $1.start) }
+        let step = max(8, total / 100)
+        let lines = AutoEditScenes.lines(in: before)
+        var result: [AutoEditCutScene] = []
+        for range in missing {
+            let clip = before.clips[range.clip]
+            let parts = clip.isStill ? [(start: range.start, end: range.end)]
+                : AutoEditScenes.split(from: range.start, to: range.end, lines: lines[range.clip], step: step)
+            for part in parts {
+                let scene = AutoEditScene(clipIndex: range.clip, clipID: clip.id, start: part.start, end: part.end,
+                                          text: AutoEditScenes.words(lines[range.clip], from: part.start, to: part.end))
+                result.append(AutoEditCutScene(scene: scene, reason: reason(for: scene)))
+            }
+        }
+        return result
+    }
+
+    /// いちばん重なる理由。どれにも当たらなければ、作ったあとに自分で切った所
+    private func reason(for scene: AutoEditScene) -> String {
+        var best: (overlap: Double, text: String)? = nil
+        for item in reasons where item.clip == scene.clipIndex {
+            let overlap = min(item.end, scene.end) - max(item.start, scene.start)
+            if overlap > scene.duration * 0.3, overlap > (best?.overlap ?? 0) { best = (overlap, item.text) }
+        }
+        return best?.text ?? String(localized: "あとから自分で切った場面")
+    }
+
+    /// 作った直後に呼ぶ: 理由の付いていないカットに、ふつうの理由を書いておく
+    /// (あとで自分で切った所と区別するため)
+    mutating func fillReasons(current: [Clip]) {
+        guard let before = original.first else { return }
+        let lines = AutoEditScenes.lines(in: before)
+        let hasCaptions = !before.subtitles.isEmpty
+        let given = reasons
+        for range in missingRanges(current: current) {
+            let known = given.filter { $0.clip == range.clip }.map { (start: $0.start, end: $0.end) }
+            for part in EditorProject.subtracting(known, from: [(range.start, range.end)], minimumLength: 0.1) {
+                let talks = lines[range.clip].contains { $0.end > part.start + 0.1 && $0.start < part.end - 0.1 }
+                let text: String
+                if usedAI {
+                    text = String(localized: "AI が選ばなかった場面")
+                } else if hasCaptions && !talks {
+                    text = String(localized: "話していない場面(長さに合わせてカット)")
+                } else {
+                    text = String(localized: "長さに合わせてカット")
+                }
+                reasons.append(Reason(clip: range.clip, start: part.start, end: part.end, text: text))
+            }
+        }
+    }
+
+    /// 話の整理で詰める所(組み立てたあとの作品 built の出力の秒)を、元の作品の区間と理由にする
+    static func reasons(for plan: TalkCleanupPlan, built: ProjectSnapshot, originals: [Clip]) -> [Reason] {
+        let layout = CompositionBuilder.timelineLayout(for: built)
+        var result: [Reason] = []
+        for cut in plan.cuts {
+            let text: String
+            switch cut.reason {
+            case .nonSpeech: text = String(localized: "話していない間")
+            case .retake: text = String(localized: "言い直しの前の回")
+            case .thinking: text = String(localized: "言いよどみ")
+            case .lookup: text = String(localized: "調べ物をしている所")
+            }
+            for (index, clip) in built.clips.enumerated() where index < layout.count {
+                let place = layout[index]
+                let from = max(cut.start, place.start)
+                let to = min(cut.end, place.end)
+                guard to - from > 0.05, let origin = ClipOrigin.index(of: clip, in: originals) else { continue }
+                result.append(Reason(clip: origin, start: clip.sourceTime(atOutputOffset: from - place.start),
+                                     end: clip.sourceTime(atOutputOffset: to - place.start), text: text))
+            }
+        }
+        return result
+    }
+}
+
+extension TalkCleanupPlan {
+    /// ranges(出力の秒。必ず残す場面)に入る所は詰めない
+    mutating func protect(_ ranges: [(start: Double, end: Double)]) {
+        guard !ranges.isEmpty else { return }
+        cuts = cuts.flatMap { cut -> [Cut] in
+            EditorProject.subtracting(ranges, from: [(cut.start, cut.end)], minimumLength: TalkCleanup.minimumGap).map { part in
+                var kept = cut
+                kept.start = part.start
+                kept.end = part.end
+                return kept
+            }
+        }
+    }
+}
+
+// MARK: - カットした場面を戻す
+
+extension EditorProject {
+    /// カットした場面 1 つを、元の並びの場所に入れ直す。その場面にあった字幕・テキスト・重ねた素材・音と、モザイクも戻す。
+    /// 戻した場所(出力の秒)を返す。呼ぶ前に history.record すること
+    @discardableResult
+    func restoreCutScene(_ scene: AutoEditScene, from report: AutoEditReport) -> Double? {
+        guard let before = report.original.first, before.clips.indices.contains(scene.clipIndex) else { return nil }
+        let source = before.clips[scene.clipIndex]
+        let start = max(source.startTime, scene.start)
+        let end = min(source.endTime, scene.end)
+        guard end - start > 0.05 else { return nil }
+
+        // 1) 戻すクリップ
+        var clip = source.duplicated()
+        let cutHead = start > source.startTime + 0.01
+        let cutTail = end < source.endTime - 0.01
+        if cutHead || cutTail {
+            clip.restrictToSource(start, end, of: source)
+            clip.clearCutEdges(head: cutHead, tail: cutTail)
+        }
+        clip.startTime = start
+        clip.endTime = end
+        clip.transition = ClipTransition()
+        // 色味は、いま残っている同じ素材に合わせる(おまかせ編集で付けた色が、戻した所だけ無いと目立つ)
+        let key = ClipOrigin.key(source)
+        if let sibling = clips.first(where: { ClipOrigin.key($0) == key }) {
+            clip.filter = sibling.filter
+        } else if let common = clips.first?.filter, clips.allSatisfy({ $0.filter == common }) {
+            clip.filter = common
+        }
+
+        // 2) 入れる場所
+        let items: [ScenePlacement.Item?] = clips.map { item in
+            ClipOrigin.index(of: item, in: before.clips).map { ScenePlacement.Item(clip: $0, start: item.startTime) }
+        }
+        let index = min(ScenePlacement.insertionIndex(items, clip: scene.clipIndex, start: start), clips.count)
+        let oldLayout = CompositionBuilder.timelineLayout(for: snapshot())
+        let oldEnd = oldLayout.last?.end ?? 0
+        let edge = index > 0 && index - 1 < oldLayout.count ? oldLayout[index - 1].end : 0
+        let nextStart: Double? = index < oldLayout.count ? oldLayout[index].start : nil
+
+        // 切れ目をまたぐモザイクは、先に 2 つに分けておく(後ろの映像がずれた分だけ、隠せない所ができないように)
+        splitMosaics(at: edge, nextStart: nextStart)
+
+        if index > 0 {
+            // 前の切れ端から続いているなら、つなぎの効果は戻した場面の後ろへ移す
+            let previous = clips[index - 1]
+            if ClipOrigin.key(previous) == key, abs(previous.endTime - start) < 0.05 {
+                clip.transition = previous.transition
+                clips[index - 1].transition = ClipTransition()
+            }
+        }
+        clips.insert(clip, at: index)
+        let newLayout = CompositionBuilder.timelineLayout(for: snapshot())
+        guard index < newLayout.count else { return nil }
+        let placed = newLayout[index]
+        let length = (newLayout.last?.end ?? oldEnd) - oldEnd
+
+        // 3) 後ろの部品をずらす。最初のタイトルは頭に残し、終わりまで出していた文字(PR 表示など)は終わりまで延ばす
+        let opening = Set(titleCards.filter { index == 0 && $0.start < 0.05 }.map(\.id))
+        let fullLength = Set(textClips.filter { !$0.isMosaic && $0.start < edge - 0.05 && $0.end >= oldEnd - 0.1 }.map(\.id))
+        let openingText = Set(textClips.filter { index == 0 && !$0.isMosaic && $0.start < 0.05 && $0.end >= oldEnd - 0.1 }.map(\.id))
+        insertTimelineGap(at: edge, length: length, overlapStart: nextStart)
+        for i in titleCards.indices where opening.contains(titleCards[i].id) { titleCards[i].start = 0 }
+        let newEnd = newLayout.last?.end ?? oldEnd
+        for i in textClips.indices {
+            if openingText.contains(textClips[i].id) { textClips[i].start = 0 }
+            if fullLength.contains(textClips[i].id) || openingText.contains(textClips[i].id) {
+                textClips[i].duration = max(textClips[i].duration, newEnd - textClips[i].start)
+            }
+        }
+
+        // 4) その場面にあった部品を戻す
+        let oldPlaces = CompositionBuilder.timelineLayout(for: before)
+        guard scene.clipIndex < oldPlaces.count else { return placed.start }
+        let origin = oldPlaces[scene.clipIndex].start
+        restoreItems(of: before,
+                     from: origin + source.outputOffset(atSourceTime: start),
+                     to: origin + source.outputOffset(atSourceTime: end),
+                     newStart: placed.start, newEnd: placed.end)
+        return placed.start
+    }
+
+    /// 時刻 edge をまたぐモザイクを 2 つに分ける。後ろ側は nextStart(次のクリップの頭)から始める
+    private func splitMosaics(at edge: Double, nextStart: Double?) {
+        let current = snapshot()
+        var added: [TextClip] = []
+        for i in textClips.indices {
+            let item = textClips[i]
+            guard item.isMosaic, item.start < edge - 0.001, item.end > edge + 0.001 else { continue }
+            let from = max(item.start, min(nextStart ?? edge, edge))
+            // 次のクリップの頭と同時に始まるものは、後ろのクリップのものとしてそのままずれる
+            if item.start >= from - 0.0005 { continue }
+            var tail = item.mosaicSlice(from: from, to: item.end, newStart: from, newEnd: item.end) { $0 }
+            tail.id = UUID()
+            added.append(tail)
+            // 重ねた素材の上のモザイクは、素材と一緒に元の場所にも残す(素材はまたいだままずれないため)
+            let onOverlay = (item.mosaic?.coversOverlays ?? false) && current.overlays.contains { overlay in
+                overlay.start < edge && overlay.end > edge && MosaicRemap.lies(item, on: overlay, at: edge, snapshot: current)
+            }
+            if !onOverlay {
+                textClips[i] = item.mosaicSlice(from: item.start, to: edge, newStart: item.start, newEnd: edge) { $0 }
+            }
+        }
+        textClips.append(contentsOf: added)
+    }
+
+    /// 元の作品の old〜oldEnd にあった部品を、newStart から置き直す。まだ残っている部品(同じ id)は二重に入れない
+    private func restoreItems(of before: ProjectSnapshot, from old: Double, to oldEnd: Double,
+                              newStart: Double, newEnd: Double) {
+        let shift = newStart - old
+        func overlap(_ start: Double, _ end: Double) -> (from: Double, to: Double)? {
+            let from = max(start, old)
+            let to = min(end, oldEnd)
+            return to > from ? (from, to) : nil
+        }
+        func startsHere(_ start: Double) -> Bool { start >= old - 0.01 && start < oldEnd - 0.01 }
+        func place(_ time: Double) -> Double { min(max(time + shift, newStart), newEnd) }
+
+        // 字幕
+        for cue in before.subtitles {
+            guard let part = overlap(cue.start, cue.end), part.to - part.from >= 0.15 else { continue }
+            var moved = cue
+            moved.start = place(part.from)
+            moved.end = place(part.to)
+            guard moved.end - moved.start > 0.05 else { continue }
+            moved.words = cue.words.compactMap { word in
+                var w = word
+                w.start += shift
+                w.end += shift
+                return w.start >= moved.start - 0.05 && w.end <= moved.end + 0.05 ? w : nil
+            }
+            if let i = subtitles.firstIndex(where: { $0.id == cue.id }) {
+                // 途中で切られていた字幕は、つながるならのばす
+                if abs(subtitles[i].end - moved.start) < 0.15 {
+                    subtitles[i].end = moved.end
+                    subtitles[i].words = (subtitles[i].words + moved.words).sorted { $0.start < $1.start }
+                    continue
+                }
+                if abs(subtitles[i].start - moved.end) < 0.15 {
+                    subtitles[i].start = moved.start
+                    subtitles[i].words = (subtitles[i].words + moved.words).sorted { $0.start < $1.start }
+                    continue
+                }
+                guard part.to - part.from >= cue.duration * 0.5 else { continue }
+                moved.id = UUID()
+            }
+            subtitles.append(moved)
+        }
+
+        // モザイク: 一部でも重なれば必ず戻す(隠していた顔が、戻した場面で映らないように)
+        for item in MosaicRemap.remapped(before.textClips, from: before, to: snapshot()) where item.isMosaic {
+            guard let part = overlap(item.start, item.end) else { continue }
+            let from = part.from <= old + 0.02 ? newStart : place(part.from)
+            let to = part.to >= oldEnd - 0.02 ? newEnd : place(part.to)
+            guard to > from else { continue }
+            var slice = item.mosaicSlice(from: part.from, to: part.to, newStart: from, newEnd: to) { place($0) }
+            slice.id = UUID()
+            textClips.append(slice)
+        }
+        // テキスト・ステッカー
+        let texts = Set(textClips.map(\.id))
+        for item in before.textClips where !item.isMosaic && !texts.contains(item.id) {
+            guard let part = overlap(item.start, item.end), part.to - part.from >= 0.2 else { continue }
+            var moved = item
+            moved.start = place(part.from)
+            moved.duration = place(part.to) - moved.start
+            moved.keyframes = KeyframeInterpolator.shifted(item.keyframes, removingHead: part.from - item.start)
+            textClips.append(moved)
+        }
+        // 重ねた素材
+        let overlayIDs = Set(overlays.map(\.id))
+        for item in before.overlays where !overlayIDs.contains(item.id) {
+            guard let part = overlap(item.start, item.end), part.to - part.from >= 0.3 else { continue }
+            let head = part.from - item.start
+            var moved = item
+            moved.start = place(part.from)
+            moved.duration = place(part.to) - moved.start
+            if !item.isImage { moved.sourceStart = item.sourceStart + head * item.speed }
+            moved.keyframes = KeyframeInterpolator.shifted(item.keyframes, removingHead: head)
+            overlays.append(moved)
+        }
+        // 始まりがこの場面にあった部品
+        let narrationIDs = Set(narration.map(\.id))
+        narration.append(contentsOf: before.narration.filter { startsHere($0.start) && !narrationIDs.contains($0.id) }.map { item in
+            var moved = item
+            moved.start = place(item.start)
+            return moved
+        })
+        let cardIDs = Set(titleCards.map(\.id))
+        titleCards.append(contentsOf: before.titleCards.filter { startsHere($0.start) && !cardIDs.contains($0.id) }.map { item in
+            var moved = item
+            moved.start = place(item.start)
+            return moved
+        })
+        let telopIDs = Set(lowerThirds.map(\.id))
+        lowerThirds.append(contentsOf: before.lowerThirds.filter { startsHere($0.start) && !telopIDs.contains($0.id) }.map { item in
+            var moved = item
+            moved.start = place(item.start)
+            return moved
+        })
+        let drawingIDs = Set(drawings.map(\.id))
+        drawings.append(contentsOf: before.drawings.filter { startsHere($0.start) && !drawingIDs.contains($0.id) }.map { item in
+            var moved = item
+            moved.start = place(item.start)
+            return moved
+        })
+        let effectIDs = Set(videoEffects.map(\.id))
+        videoEffects.append(contentsOf: before.videoEffects.filter { startsHere($0.start) && !effectIDs.contains($0.id) }.map { item in
+            var moved = item
+            moved.start = place(item.start)
+            return moved
+        })
+        let markerIDs = Set(markers.map(\.id))
+        markers.append(contentsOf: before.markers.filter { startsHere($0.time) && !$0.fromBGM && !markerIDs.contains($0.id) }.map { item in
+            var moved = item
+            moved.time = place(item.time)
+            return moved
+        })
+        sortSubtitles()
+        sortTextClips()
+        sortOverlays()
+        sortNarration()
+        sortMarkers()
+        titleCards.sort { $0.start < $1.start }
+        lowerThirds.sort { $0.start < $1.start }
+    }
+}
