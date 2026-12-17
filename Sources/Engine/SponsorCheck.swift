@@ -190,14 +190,24 @@ enum SponsorCheck {
 
     /// 音が出ているのに、字幕が 1 つも付いていないクリップ・録音があるか
     private static func hasUncaptionedSound(_ snapshot: ProjectSnapshot) -> Bool {
+        // 字幕が 1 つも無いか、字幕の無い所が 20 秒以上続いたら、話していても字幕になっていないかもしれない
+        let cues = snapshot.subtitles.sorted { $0.start < $1.start }
         func captioned(_ start: Double, _ end: Double) -> Bool {
-            snapshot.subtitles.contains { $0.end > start + 0.02 && $0.start < end - 0.02 }
+            var cursor = start
+            var found = false
+            for cue in cues where cue.end > start + 0.02 && cue.start < end - 0.02 {
+                if cue.start - cursor >= 20 { return false }
+                cursor = max(cursor, cue.end)
+                found = true
+            }
+            return found && end - cursor < 20
         }
         let layout = CompositionBuilder.timelineLayout(for: snapshot)
         for (index, clip) in snapshot.clips.enumerated() where index < layout.count {
             guard clip.hasAudio, !clip.isStill, !clip.isMuted, clip.audio.volume > 0.001 else { continue }
             if !captioned(layout[index].start, layout[index].end) { return true }
         }
+        if snapshot.overlays.contains(where: { !$0.isImage && $0.volume > 0.001 && !captioned($0.start, $0.end) }) { return true }
         return snapshot.narration.contains { item in
             !item.isMusic && item.soundRecipeID == nil && item.volume > 0.001 && !captioned(item.start, item.end)
         }

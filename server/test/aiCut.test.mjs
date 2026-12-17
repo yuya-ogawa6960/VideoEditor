@@ -288,6 +288,69 @@ test("AI カット: 前の回が遅れて答えたら、送り直しはその控
   assert.equal(points(env), 2000 - 213);
 });
 
+/** Responses API への送信を 1 回ずつ止めて、決めた答えで進める */
+function gatedAI() {
+  const answering = globalThis.fetch;
+  const asks = [];
+  const waiters = [];
+  globalThis.fetch = (target, init) => {
+    if (!String(target).includes("/v1/responses")) return answering(target, init);
+    return new Promise((resolve) => {
+      asks.push({ answer: () => resolve(answering(target, init)), fail: () => resolve(new Response("{}", { status: 500 })) });
+      waiters.splice(0).forEach((w) => w());
+    });
+  };
+  return { asks, until: async (n) => { while (asks.length < n) await new Promise((resolve) => waiters.push(resolve)); } };
+}
+
+test("AI カット: 送り直しが引きついだあとに前の回が答えても、1 回分だけに精算する", async () => {
+  const env = setup(2000, { CUT_WAIT_MS: 1 });
+  mockOpenAI([], ANSWER);
+  const ai = gatedAI();
+  const headers = { ...TESTFLIGHT, "x-vm-request-id": "11111111-2222-3333-4444-888888888888" };
+  const first = cut(env, REQUEST, headers);
+  await ai.until(1);
+  const second = cut(env, REQUEST, headers);
+  await ai.until(2);
+  ai.asks[0].answer();
+  assert.equal((await first).status, 200);
+  ai.asks[1].answer();
+  assert.equal((await second).status, 200);
+  assert.equal(points(env), 2000 - 213);
+});
+
+test("AI カット: 同じ送信が同時に 2 つ来ても、引くのは 1 回分だけ", async () => {
+  const env = setup(5000, { CUT_WAIT_MS: 20 });
+  mockOpenAI([], ANSWER);
+  const ai = gatedAI();
+  const headers = { ...TESTFLIGHT, "x-vm-request-id": "11111111-2222-3333-4444-999999999999" };
+  const both = [cut(env, REQUEST, headers), cut(env, REQUEST, headers)];
+  await ai.until(1);
+  await new Promise((resolve) => setTimeout(resolve, 40));
+  assert.equal(ai.asks.length, 1);
+  ai.asks[0].answer();
+  for (const result of await Promise.all(both)) assert.equal(result.status, 200);
+  assert.equal(points(env), 5000 - 213);
+});
+
+test("AI カット: 前の回が失敗して全部戻したら、待っていた送り直しはポイントを確保してから聞く", async () => {
+  const env = setup(2000, { CUT_WAIT_MS: 20 });
+  mockOpenAI([], ANSWER);
+  const ai = gatedAI();
+  const headers = { ...TESTFLIGHT, "x-vm-request-id": "11111111-2222-3333-4444-aaaaaaaaaaaa" };
+  const first = cut(env, REQUEST, headers);
+  await ai.until(1);
+  const second = cut(env, REQUEST, headers);
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  ai.asks[0].fail();
+  assert.equal((await first).status, 502);
+  await ai.until(2);
+  assert.ok(points(env) < 2000 - 213, "確保してから聞いている");
+  ai.asks[1].answer();
+  assert.equal((await second).status, 200);
+  assert.equal(points(env), 2000 - 213);
+});
+
 test("AI カット: 止まったまま送り直されなかった分は、毎日の片づけで全部戻す", async () => {
   const env = setup(1500);
   const old = Date.now() - 2 * 3600 * 1000;

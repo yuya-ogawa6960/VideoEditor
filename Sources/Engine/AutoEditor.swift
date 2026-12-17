@@ -825,6 +825,8 @@ enum AutoEditor {
             let start = max(clip.startTime, keep.start)
             let end = min(clip.endTime, keep.end)
             guard end - start > 0.05 else { continue }
+            // 前の「必ず残す場面」を広げた区間に、もう入っている
+            if chosen.contains(where: { $0.clipIndex == index && $0.start <= start + 0.01 && $0.end >= end - 0.01 }) { continue }
             var piece = Piece(clipIndex: index, start: start, end: end, speed: clip.speed, score: 3)
             // 順番を頼まれた区間と重なるなら 1 つにまとめ、その順番に置く(重なった区間はこのあと使われないため)
             let related = hinted.map { $0.piece }
@@ -1891,7 +1893,7 @@ enum AutoEditor {
                 let end = start + clip.outputDuration
                 if time < end || i == originals.count - 1 {
                     let local = max(0, min(time - start, clip.outputDuration))
-                    return (i, clip.sourceTime(atOutputOffset: local))
+                    return (i, clip.shownSourceTime(atOutputOffset: local))
                 }
             }
             return nil
@@ -1907,7 +1909,8 @@ enum AutoEditor {
         func map(_ time: Double) -> Double? {
             guard let located = locate(time) else { return nil }
             guard let found = pieceContaining(source: located.source, clipIndex: located.index) else { return nil }
-            return found.timelineStart + (located.source - found.start) / max(found.speed, 0.01)
+            let local = originals[located.index].showsReversed ? found.end - located.source : located.source - found.start
+            return found.timelineStart + local / max(found.speed, 0.01)
         }
 
         /// 区間 [from, to] のうち、できあがりに残っている所を全部(残った切れ端ごとに 1 つ)。
@@ -1918,16 +1921,19 @@ enum AutoEditor {
             for piece in pieces where piece.clipIndex < originals.count {
                 let clip = originals[piece.clipIndex]
                 let origin = originalStarts[piece.clipIndex]
-                let lower = origin + clip.outputOffset(atSourceTime: piece.start)
-                let upper = origin + clip.outputOffset(atSourceTime: piece.end)
+                // 逆再生のクリップは、画面に出ている順(元素材の後ろから)で見る(モザイクが別の場面に付かないように)
+                let shown = clip.shownOutputRange(from: piece.start, to: piece.end)
+                let lower = origin + shown.start
+                let upper = origin + shown.end
                 let oldStart = max(from, lower)
                 let oldEnd = min(to, upper)
                 guard oldEnd - oldStart > 0.005 else { continue }
                 let placedStart = piece.timelineStart
                 let placedEnd = piece.timelineStart + piece.outputDuration
                 let map: (Double) -> Double = { time in
-                    let source = clip.sourceTime(atOutputOffset: time - origin)
-                    return min(max(placedStart + (source - piece.start) / max(piece.speed, 0.01), placedStart), placedEnd)
+                    let source = clip.shownSourceTime(atOutputOffset: time - origin)
+                    let local = clip.showsReversed ? piece.end - source : source - piece.start
+                    return min(max(placedStart + local / max(piece.speed, 0.01), placedStart), placedEnd)
                 }
                 let newStart = oldStart <= lower + 0.0005 ? placedStart : map(oldStart)
                 let newEnd = oldEnd >= upper - 0.0005 ? placedEnd : map(oldEnd)

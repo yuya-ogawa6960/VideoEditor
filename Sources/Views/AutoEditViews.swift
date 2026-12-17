@@ -1170,13 +1170,10 @@ struct AutoEditSheetView: View {
                 return
             }
             history.record(project)
-            // 前に作品全体を作ったときの記録があれば、そこに足す(前にカットした場面も戻せるままにする)
+            // 記録は、いまの作品から新しく作る(前の記録に足すと、そのあとに付けたモザイクや直した字幕が戻らない)
             var edit = AutoEditReport(original: project.snapshot())
-            if let last = project.autoEditReport, let before = last.original.first,
-               project.clips.allSatisfy({ ClipOrigin.index(of: $0, in: before.clips) != nil }) {
-                edit = last
-                edit.id = UUID()
-                edit.usedAI = false
+            if project.autoEditReport != nil {
+                edit.notes = [String(localized: "カットした場面の一覧は、このクリップの編集のものに変わりました。前の一覧は「元に戻す」で戻ります")]
             }
             let seconds = project.removeOutputRanges(removed)
             edit.fillReasons(current: project.clips)

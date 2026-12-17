@@ -258,11 +258,11 @@ async function purgeOldChargedRequests(env) {
     for (const row of old.results || []) {
       const hold = { repeat: { userID: row.user_id, id: row.request_id, hash: row.body_hash }, text: row.result };
       const state = cutRow(row);
-      if (state && state.pending && (await releaseCutHold(env, hold))) {
-        await refund(env, row.user_id, state.reserved, "autoedit:cut:refund", state.fromPlan);
-      }
+      const amount = state && state.pending ? state.reserved : 0;
+      try {
+        await settleCut(env, hold, { amount, planPart: state ? state.fromPlan : 0, reason: "autoedit:cut:refund" });
+      } catch (_) {} // この行は次の日にもう一度
     }
-    await env.DB.prepare("DELETE FROM cut_results WHERE created_at <= ?").bind(Date.now() - REQUEST_REPEAT_MS).run();
   } catch (_) {}
 }
 
@@ -2371,48 +2371,61 @@ function cutRow(row) {
   }
 }
 
-/** 確保した分の「待ち」を書く。previous があれば、その行から引きつぐ(ほかの処理が先に変えていたら null) */
+const CUT_ROW = "user_id = ? AND request_id = ? AND body_hash = ?";
+
+/** 「待ち」の行を書く。previous があれば、その行から引きつぐ。
+ *  返り値: { repeat, text } = 自分のもの / "exists" = ほかの処理の行がもうある(引きつげなかった) / null = 印が無い・書けなかった */
 async function holdCut(env, repeat, reserved, fromPlan, previous = null) {
   if (!repeat) return null;
+  const key = [repeat.userID, repeat.id, repeat.hash];
   const text = JSON.stringify({ pending: true, owner: crypto.randomUUID(), reserved, fromPlan });
   try {
-    if (previous) {
-      const changed = await env.DB.prepare("UPDATE cut_results SET result = ? WHERE user_id = ? AND request_id = ? AND body_hash = ? AND result = ?")
-        .bind(text, repeat.userID, repeat.id, repeat.hash, previous).run();
-      return changed.meta && changed.meta.changes > 0 ? { repeat, text } : null;
-    }
     await env.DB.prepare(CUT_RESULTS_TABLE).run();
-    await env.DB.prepare("INSERT OR REPLACE INTO cut_results (user_id, request_id, body_hash, result, created_at) VALUES (?, ?, ?, ?, ?)")
-      .bind(repeat.userID, repeat.id, repeat.hash, text, Date.now()).run();
-    return { repeat, text };
+    const changed = previous
+      ? await env.DB.prepare(`UPDATE cut_results SET result = ? WHERE ${CUT_ROW} AND result = ?`).bind(text, ...key, previous).run()
+      : await env.DB.prepare("INSERT INTO cut_results (user_id, request_id, body_hash, result, created_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING")
+        .bind(...key, text, Date.now()).run();
+    return changed.meta && changed.meta.changes > 0 ? { repeat, text } : "exists";
   } catch (_) {
     return null;
   }
 }
 
-/** 「待ち」を消す。消せた(まだ自分のものだった)ら true */
-async function releaseCutHold(env, hold) {
-  const changed = await env.DB.prepare("DELETE FROM cut_results WHERE user_id = ? AND request_id = ? AND body_hash = ? AND result = ?")
-    .bind(hold.repeat.userID, hold.repeat.id, hold.repeat.hash, hold.text).run();
-  return Boolean(changed.meta && changed.meta.changes > 0);
+/** 「待ち」を精算する: まだ自分のものなら、amount を戻すのと、行を answer に置きかえる(null なら消す)のを 1 回でする。
+ *  ほかの処理が引きついでいたら何もせず false */
+async function settleCut(env, hold, { amount, planPart, reason }, answer = null) {
+  const key = [hold.repeat.userID, hold.repeat.id, hold.repeat.hash, hold.text];
+  const mine = `EXISTS (SELECT 1 FROM cut_results WHERE ${CUT_ROW} AND result = ?)`;
+  const statements = [];
+  if (amount > 0) {
+    const toPlan = Math.max(0, Math.min(amount, Number(planPart) || 0));
+    statements.push(
+      env.DB.prepare(`UPDATE users SET points = points + ?, sub_points = sub_points + ? WHERE id = ? AND ${mine}`)
+        .bind(amount, toPlan, hold.repeat.userID, ...key),
+      env.DB.prepare(`INSERT INTO ledger (user_id, delta, reason, created_at) SELECT id, ?, ?, ? FROM users WHERE id = ? AND ${mine}`)
+        .bind(amount, reason, nowISO(), hold.repeat.userID, ...key)
+    );
+  }
+  statements.push(answer == null
+    ? env.DB.prepare(`DELETE FROM cut_results WHERE ${CUT_ROW} AND result = ?`).bind(...key)
+    : env.DB.prepare(`UPDATE cut_results SET result = ? WHERE ${CUT_ROW} AND result = ?`).bind(answer, ...key));
+  const results = await env.DB.batch(statements);
+  const last = results[results.length - 1];
+  return Boolean(last && last.meta && last.meta.changes > 0);
 }
 
-/** 「待ち」を答えの控えに置きかえる。置きかえられたら true */
-async function saveCut(env, hold, cut, spent) {
-  const result = JSON.stringify({
+/** 控えに残す答え(残す所の番号・秒・起承転結だけ) */
+function cutAnswerText(cut, spent) {
+  return JSON.stringify({
     keep: cut.keep.map((k) => ({ clip: k.clip, start: k.start, end: k.end, part: k.part, reason: "" })),
     parts: [], removed: [], requests: [], notes: "", spent,
   });
-  const changed = await env.DB.prepare("UPDATE cut_results SET result = ? WHERE user_id = ? AND request_id = ? AND body_hash = ? AND result = ?")
-    .bind(result, hold.repeat.userID, hold.repeat.id, hold.repeat.hash, hold.text).run();
-  return Boolean(changed.meta && changed.meta.changes > 0);
 }
 
 async function savedCutText(env, repeat) {
   try {
-    const row = await env.DB.prepare(
-      "SELECT result FROM cut_results WHERE user_id = ? AND request_id = ? AND body_hash = ? AND created_at > ?"
-    ).bind(repeat.userID, repeat.id, repeat.hash, Date.now() - REQUEST_REPEAT_MS).first();
+    const row = await env.DB.prepare(`SELECT result FROM cut_results WHERE ${CUT_ROW} AND created_at > ?`)
+      .bind(repeat.userID, repeat.id, repeat.hash, Date.now() - REQUEST_REPEAT_MS).first();
     return row ? row.result : null;
   } catch (_) {
     return null;
@@ -2441,18 +2454,47 @@ async function autoEditCut(request, user, env, ctx) {
     fileIDs[clip.index] = fileID;
     videoClips.add(clip.index);
   }
-  let reserved = cutReservePoints(parsed, POINTS.aiCutPerDollar);
   const repeat = await chargedRepeat(request, user.id, raw, env);
-  let taken = null;
-  let hold = null;
-  if (repeat && repeat.free) {
+  if (!repeat || !repeat.free) {
+    const rateKey = "aicut:" + (await hmacHex("aicut|" + user.id, env)).slice(0, 32);
+    if (!(await countEventPost(env, rateKey, CUT_PER_USER_PER_HOUR))) return tooManyEvents();
+    if (await isContentFlagged([cutOrderText(parsed), cutSpeechText(parsed)].filter(Boolean).join("\n"), env)) return contentBlocked();
+  }
+  // 相手の通信が切れても、ポイントを確保してから精算するまでの処理はできるだけ終わらせる
+  const work = payAndCut({ user, env, parsed, fileIDs, videoClips, repeat });
+  if (ctx && typeof ctx.waitUntil === "function") ctx.waitUntil(work.catch(() => {}));
+  return await work;
+}
+
+/** ポイントを確保して(送り直しなら前の回の控え・確保を使って)AI に聞く */
+async function payAndCut(job) {
+  const { user, env, parsed, repeat } = job;
+  const reserved = cutReservePoints(parsed, POINTS.aiCutPerDollar);
+  const busy = () => error(503, "同じ送信を処理しています。少し待ってからお試しください。", "busy");
+
+  /** 確保して「待ち」を書く。ほかの処理の行がもうあれば、自分の確保は戻して "exists" */
+  const pay = async () => {
+    const taken = await reserve(env, user.id, reserved, "autoedit:cut");
+    if (!taken) return null;
+    const hold = await holdCut(env, repeat, reserved, taken.fromPlan);
+    if (hold === "exists") {
+      await refund(env, user.id, reserved, "autoedit:cut:refund", taken.fromPlan);
+      return "exists";
+    }
+    // 「待ち」を書けたときだけ、送り直しで確保しない印を付ける(印があれば、必ず精算できる行がある)
+    if (hold) await noteCharged(env, repeat);
+    return { taken, hold, reserved };
+  };
+
+  let paid = repeat && repeat.free ? "exists" : await pay();
+  if (paid === "exists") {
     // 前の回の答えが届かなかっただけなら、残す所の控えを返す(動画はもう消してあり、AI にもう一度は聞けない)。
-    // 前の回がまだ答えを待っていることもあるので、少し待つ。それでも無ければ止まったとみて、確保した分を引きついでやり直す
+    // 前の回がまだ答えを待っていることもあるので、少し待つ。それでも答えが無ければ止まったとみて、確保した分を引きつぐ
     const wait = Number.isFinite(env.CUT_WAIT_MS) ? env.CUT_WAIT_MS : CUT_WAIT_MS;
     let text = await savedCutText(env, repeat);
     for (let i = 0; i < CUT_WAIT_TRIES; i++) {
-      const state = cutRow({ result: text });
-      if (!state || !state.pending) break;
+      const waiting = cutRow({ result: text });
+      if (!waiting || !waiting.pending) break;
       await new Promise((resolve) => setTimeout(resolve, wait));
       text = await savedCutText(env, repeat);
     }
@@ -2462,37 +2504,31 @@ async function autoEditCut(request, user, env, ctx) {
       return json({ ...state, points }, 200, { "x-vm-points": String(points), "x-vm-model": CUT_MODEL });
     }
     if (state) {
-      hold = await holdCut(env, repeat, state.reserved, state.fromPlan, text);
-      if (!hold) return error(503, "同じ送信を処理しています。少し待ってからお試しください。", "busy");
-      reserved = state.reserved;
-      taken = { fromPlan: state.fromPlan };
+      const hold = await holdCut(env, repeat, state.reserved, state.fromPlan, text);
+      if (!hold || hold === "exists") return busy();
+      paid = { taken: { fromPlan: state.fromPlan }, hold, reserved: state.reserved };
+    } else {
+      // 行が無い = 前の回は失敗して全部戻した。新しい送信と同じに確保する(ただで AI を使わせない)
+      await forgetCharged(env, repeat);
+      paid = await pay();
+      if (paid === "exists") return busy();
     }
-  } else {
-    const rateKey = "aicut:" + (await hmacHex("aicut|" + user.id, env)).slice(0, 32);
-    if (!(await countEventPost(env, rateKey, CUT_PER_USER_PER_HOUR))) return tooManyEvents();
-    if (await isContentFlagged([cutOrderText(parsed), cutSpeechText(parsed)].filter(Boolean).join("\n"), env)) return contentBlocked();
-    taken = await reserve(env, user.id, reserved, "autoedit:cut");
-    if (!taken) return insufficient(reserved, await balance(env, user.id));
-    await noteCharged(env, repeat);
-    hold = await holdCut(env, repeat, reserved, taken.fromPlan);
   }
-  // 相手の通信が切れても、答えが届いていれば精算と控えまで終わらせる
-  const work = finishCut({ user, env, parsed, fileIDs, videoClips, repeat, reserved, taken, hold });
-  if (ctx && typeof ctx.waitUntil === "function") ctx.waitUntil(work.catch(() => {}));
-  return await work;
+  if (!paid) return insufficient(reserved, await balance(env, user.id));
+  return await finishCut(job, paid);
 }
 
 /** AI に聞いて、使った分だけに精算して返す */
-async function finishCut({ user, env, parsed, fileIDs, videoClips, repeat, reserved, taken, hold }) {
+async function finishCut({ user, env, parsed, fileIDs, videoClips, repeat }, { taken, hold, reserved }) {
+  /** 全部戻す。戻せたら「戻しました」、送り直した回が引きついでいたら(精算はそちら)「もう一度」と伝える文を返す */
   const giveBack = async () => {
-    if (!taken) return;
-    // 送り直した回が引きついでいたら、精算はそちらに任せる
-    if (hold && !(await releaseCutHold(env, hold))) return;
+    const done = hold
+      ? await settleCut(env, hold, { amount: reserved, planPart: taken.fromPlan, reason: "autoedit:cut:refund" })
+      : (await refund(env, user.id, reserved, "autoedit:cut:refund", taken.fromPlan), true);
+    if (!done) return "もう一度お試しください。";
     await forgetCharged(env, repeat);
-    await refund(env, user.id, reserved, "autoedit:cut:refund", taken.fromPlan);
+    return "ポイントは戻しました。";
   };
-  // 送り直しの回(確保していない)は、戻していないので「戻しました」と言わない
-  const returned = taken ? "ポイントは戻しました。" : "もう一度お試しください。";
 
   let upstream;
   try {
@@ -2503,38 +2539,40 @@ async function finishCut({ user, env, parsed, fileIDs, videoClips, repeat, reser
     });
     upstream = { ok: response.ok, status: response.status, text: await response.text() };
   } catch (_) {
-    await giveBack();
+    const returned = await giveBack();
     await noteBackend(env, "autoedit:cut:failed", "unreachable");
     return error(502, "AI のサービスにつながりませんでした。" + returned, "upstream_unreachable");
   }
   if (!upstream.ok) {
-    await giveBack();
+    const returned = await giveBack();
     await noteBackend(env, "autoedit:cut:failed", "HTTP " + upstream.status);
     if (upstream.status === 401 || upstream.status === 403) return upstreamAuthError();
     return error(502, "AI のサービスがエラーを返しました(" + upstream.status + ")。" + returned, "upstream_error");
   }
   const cut = sanitizeCut(parseCutOutput(upstream.text), parsed, videoClips);
   if (!cut) {
-    await giveBack();
+    const returned = await giveBack();
     await noteBackend(env, "autoedit:cut:failed", "bad answer");
     return error(502, "AI の答えを読み取れませんでした。" + returned, "bad_ai_response");
   }
   // 使った分だけにする(上限より多くは引かない)
-  let spent = 0;
-  if (taken) {
-    let usage = null;
-    try {
-      usage = JSON.parse(upstream.text).usage;
-    } catch (_) {}
-    const actual = cutCostPoints(usage, POINTS.aiCutPerDollar);
-    spent = actual == null ? reserved : Math.min(reserved, actual);
-    const back = reserved - spent;
-    const mine = hold ? await saveCut(env, hold, cut, spent) : true;
-    if (mine && back > 0) await refund(env, user.id, back, "autoedit:cut:unused", planShare(taken, reserved, back));
+  let usage = null;
+  try {
+    usage = JSON.parse(upstream.text).usage;
+  } catch (_) {}
+  const actual = cutCostPoints(usage, POINTS.aiCutPerDollar);
+  const spent = actual == null ? reserved : Math.min(reserved, actual);
+  const back = reserved - spent;
+  const unused = { amount: back, planPart: planShare(taken, reserved, back), reason: "autoedit:cut:unused" };
+  let mine = true;
+  if (hold) {
+    mine = await settleCut(env, hold, unused, cutAnswerText(cut, spent));
+  } else if (back > 0) {
+    await refund(env, user.id, back, unused.reason, unused.planPart);
   }
   await noteBackend(env, parsed.mode === "video" ? "autoedit:cut:video" : "autoedit:cut");
-  // 預けた動画はすぐ消す(消せなくても 1 時間で消える。VIDEO_EXPIRE_SECONDS)
-  for (const fileID of Object.values(fileIDs)) await deleteOpenAIFile(fileID, env);
+  // 預けた動画はすぐ消す(消せなくても 1 時間で消える。VIDEO_EXPIRE_SECONDS)。送り直した回が使っている間は消さない
+  if (mine) for (const fileID of Object.values(fileIDs)) await deleteOpenAIFile(fileID, env);
   const points = await balance(env, user.id);
   return json({ ...cut, points, spent }, 200, { "x-vm-points": String(points), "x-vm-model": CUT_MODEL });
 }

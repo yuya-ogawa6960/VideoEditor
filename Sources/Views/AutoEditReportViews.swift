@@ -79,7 +79,7 @@ struct SceneThumbnail: View {
                 }
             }
             .clipped()
-            .task(id: "\(clip?.id.uuidString ?? "")-\(time)") {
+            .task(id: "\(clip?.id.uuidString ?? "")-\(clip?.url.path ?? "")-\(time)") {
                 guard let clip else { return }
                 image = await SceneThumbnailLoader.shared.image(for: clip, at: time)
             }
@@ -272,7 +272,7 @@ struct AutoEditReportView: View {
         }
         .preferredColorScheme(.dark)
         .onAppear { refresh() }
-        .task { await loadCutVideos() }
+        .task(id: !cutVideosToLoad.isEmpty) { await loadCutVideos() }
         // 「元に戻す」のボタンは、最後にしたことが「戻す」のときだけ出す(案件チェックの変更を戻してしまわないように)
         .onChange(of: showsSponsor) { _, _ in restoredNote = nil }
         .onChange(of: project.clips) { refresh() }
@@ -283,16 +283,24 @@ struct AutoEditReportView: View {
     }
 
     /// カットした場面だけで使う写真ライブラリの動画は、作品を開くときには読み込まない(開くのが遅くなるため)。ここで読み込む
-    private func loadCutVideos() async {
-        guard let report, let before = report.original.first else { return }
+    private var cutVideosToLoad: [String: Double] {
+        guard let before = report?.original.first else { return [:] }
         var expected: [String: Double] = [:]
         for clip in before.clips {
             if let name = ProjectStore.unavailablePhotoReference(for: clip.url) { expected[name] = clip.duration }
+            for angle in clip.multicam.angles {
+                if let name = ProjectStore.unavailablePhotoReference(for: angle.url) { expected[name] = angle.duration }
+            }
         }
         for overlay in before.overlays where !overlay.isImage {
             if let name = ProjectStore.unavailablePhotoReference(for: overlay.url) { expected[name] = overlay.sourceDuration }
         }
-        guard !expected.isEmpty else { return }
+        return expected
+    }
+
+    private func loadCutVideos() async {
+        let expected = cutVideosToLoad
+        guard let report, !expected.isEmpty else { return }
         _ = await PhotoMediaResolver.prepareDetailed(references: Array(expected.keys), expectedDurations: expected)
         guard !Task.isCancelled, let fresh = await ProjectStore.reloaded(report), project.autoEditReport == report else { return }
         project.autoEditReport = fresh
@@ -460,7 +468,9 @@ struct AutoEditReportView: View {
         EditorHaptics.success()
         player.seek(to: time)
         var note = String(localized: "\(SponsorCheck.clock(time)) の所に戻しました")
-        if project.textClips.contains(where: { $0.isMosaic }) {
+        if item.isManual {
+            note += "\n" + String(localized: "おまかせ編集のあとに付けたモザイク・文字・直した字幕は戻りません。顔などが映っていないか確かめてください")
+        } else if project.textClips.contains(where: { $0.isMosaic }) {
             note += "\n" + String(localized: "モザイクを使っている動画です。戻した場面も隠れているか確かめてください")
         }
         withAnimation { restoredNote = note }

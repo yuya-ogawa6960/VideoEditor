@@ -226,8 +226,62 @@ final class AutoEditReportTests: XCTestCase {
         let report = AutoEditReport(original: before)
         let scene = AutoEditScene(clipIndex: 0, clipID: a.id, start: 0, end: 10)
         let time = try XCTUnwrap(project.restoreCutScene(scene, from: report))
+        XCTAssertEqual(time, 20, accuracy: 0.05, "逆再生では元素材の頭が最後に映る")
         XCTAssertTrue(isCovered(project, from: time, to: time + 10), "逆再生の場面のモザイクが無い")
         XCTAssertTrue(project.subtitles.contains { $0.text == "さいごの話" })
+    }
+
+    func testAutoEditKeepsMosaicOnReversedFootage() async throws {
+        let urls = try await FootageLibrary.shared.shortSet()
+        let input = try await AutoEditHarness.loadInput(urls: urls, bgmURL: nil)
+        var before = input.snapshot
+        before.clips = [before.clips[0]]
+        before.subtitles = []
+        // 中身は見ないので、逆再生のファイルの代わりに元のファイルを入れておく
+        before.clips[0].isReversed = true
+        before.clips[0].reversedURL = before.clips[0].url
+        let clip = before.clips[0]
+        // 元素材の終わりの 2 秒(逆再生では出力の頭)だけを隠す
+        before.textClips = [mosaic(0, 2)]
+        var settings = AutoEditSettings()
+        settings.useBGMBeats = false
+        settings.targetDuration = 3
+        settings.planHints = AutoEditPlanHints(shots: [AutoEditShotHint(clipID: clip.id, start: clip.endTime - 3, end: clip.endTime)],
+                                               exclusiveShots: true)
+        let built = try await AutoEditor.build(snapshot: before, settings: settings, highlights: [], progress: nil)
+        let project = EditorProject()
+        project.restore(built)
+        XCTAssertTrue(isCovered(project, from: 0, to: 1.9), "逆再生の映像のモザイクが別の所に付いた")
+    }
+
+    func testTextAcrossWholeCutGrowsWithRestoredScene() throws {
+        let a = clip("a", seconds: 30)
+        var before = snapshot([a])
+        before.textClips = [TextClip(text: "見出し", start: 5, duration: 20)]
+        var head = a; head.endTime = 10
+        var tail = a.duplicated(); tail.startTime = 20
+        var after = snapshot([head, tail])
+        after.textClips = [before.textClips[0]]
+        after.textClips[0].duration = 10
+        let project = EditorProject()
+        project.restore(after)
+        let scene = AutoEditScene(clipIndex: 0, clipID: a.id, start: 10, end: 20)
+        XCTAssertNotNil(project.restoreCutScene(scene, from: AutoEditReport(original: before)))
+        XCTAssertEqual(project.textClips.count, 1)
+        XCTAssertEqual(project.textClips[0].start, 5, accuracy: 0.05)
+        XCTAssertEqual(project.textClips[0].end, 25, accuracy: 0.05)
+    }
+
+    func testRejoinedClipIsNotListedAsCut() {
+        var first = clip("a", seconds: 20)
+        first.endTime = 10
+        var second = first.duplicated()
+        second.startTime = 10
+        second.endTime = 20
+        let report = AutoEditReport(original: snapshot([first, second]))
+        var joined = first
+        joined.endTime = 20
+        XCTAssertTrue(report.cutScenes(current: [joined]).isEmpty)
     }
 
     func testSameFileTwiceListsTheMissingCopy() throws {
@@ -358,6 +412,9 @@ final class AutoEditReportTests: XCTestCase {
         XCTAssertEqual(item(s, "avoid-世界一"), .unknown)
         s.clips[1].isMuted = true
         XCTAssertEqual(item(s, "avoid-世界一"), .pass)
+        // 長いクリップに短い字幕が 1 つだけ
+        let long = snapshot([clip("a", seconds: 120)], subtitles: [cue(1, 3, "こんにちは")])
+        XCTAssertEqual(item(long, "avoid-世界一"), .unknown)
         // 記号だけの言葉・画面に出している訳文・透かし
         s.subtitles[0].text = "最高★です"
         XCTAssertEqual(item(s, "avoid-★"), .fail)

@@ -113014,6 +113014,52 @@
           }
         }
       }
+    },
+    "カットした場面の一覧は、このクリップの編集のものに変わりました。前の一覧は「元に戻す」で戻ります": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The list of cut scenes now shows this clip's edit. Use “Undo” to get the earlier list back"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La lista de escenas cortadas ahora es la de este clip. Usa “Deshacer” para recuperar la lista anterior"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A lista de cenas cortadas agora é a deste clipe. Use “Desfazer” para voltar à lista anterior"
+          }
+        }
+      }
+    },
+    "おまかせ編集のあとに付けたモザイク・文字・直した字幕は戻りません。顔などが映っていないか確かめてください": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mosaics, text and caption fixes added after the auto edit don't come back. Check that no faces or private details are showing"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se recuperan los mosaicos, textos ni subtítulos corregidos después de la edición automática. Comprueba que no se vean caras ni datos privados"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mosaicos, textos e legendas corrigidas depois da edição automática não voltam. Verifique se não aparecem rostos nem dados privados"
+          }
+        }
+      }
     }
   },
   "version": "1.0"
