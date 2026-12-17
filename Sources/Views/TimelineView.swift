@@ -159,26 +159,56 @@ struct TimelineView: View {
     @GestureState private var editGestureActive = false
     @GestureState private var pinchGestureActive = false
 
+    /// 行の構成や高さが変わったときだけ準備する。
+    /// 時刻やスクロール位置は保持しない。
+    private struct PlaybackRows {
+        let placements: [TimelineRowPlacement]
+        let labels: [String: [String]]
+        let height: CGFloat
+        let viewportHeight: CGFloat
+        let maxOffset: CGFloat
+    }
+
+    private func playbackRows(_ rows: [TimelineTrackKind]) -> PlaybackRows {
+        let viewport = TimelineMetrics.rowsViewportHeight(rows, maxHeight: maxHeight)
+        let contentHeight = TimelineMetrics.rowsHeight(rows)
+        return PlaybackRows(
+            placements: TimelineView.rowPlacements(rows),
+            labels: TimelineMetrics.trackLabels(for: rows),
+            height: TimelineMetrics.height(for: rows, maxHeight: maxHeight),
+            viewportHeight: viewport,
+            maxOffset: max(0, contentHeight - viewport)
+        )
+    }
+
     var body: some View {
-        // 監視対象はここ(body)で読んでおく(GeometryReader 内でも確実に更新されるように)
-        let time = scrubTime ?? player.currentTime
+        // この階層では player.currentTime を読まない。
+        // 作品、ズーム、段の固定状態、高さが変われば通常どおり再計算する。
         let pps = CGFloat(max(timeline.pointsPerSecond, 0.0001))
         let snapshot = project.snapshot()
         let ranges = TimelineView.clipRanges(for: snapshot)
         // V1 より後ろへはみ出したオーバーレイ・声(ナレーション)の終わりまで(目盛り・BGM・スクロールの範囲。再生・書き出しと同じ長さ)
         let mainEnd = TimelineView.totalEnd(of: ranges, fallback: snapshot.totalDuration)
         let total = max(mainEnd, CompositionBuilder.contentTailEnd(for: snapshot, mainEnd: mainEnd))
-        let frameData = TimelineFrameData(time: time, pps: pps, total: total, ranges: ranges, snapshot: snapshot)
         let rows = frozenLanes?.rows ?? TimelineMetrics.visibleTracks(for: snapshot)
-        let height = TimelineMetrics.height(for: rows, maxHeight: maxHeight)
+        let layout = playbackRows(rows)
         let showsHint = !hintShown && !snapshot.clips.isEmpty
-        let isScrubbing = scrubTime != nil
 
         GeometryReader { geo in
-            content(width: geo.size.width, frame: frameData, rows: rows,
+            EditorPlaybackContent(player: player, scrubTime: $scrubTime) { time, isScrubbing in
+                let frameData = TimelineFrameData(
+                    time: time,
+                    pps: pps,
+                    total: total,
+                    mainEnd: mainEnd,
+                    ranges: ranges,
+                    snapshot: snapshot
+                )
+                content(width: geo.size.width, frame: frameData, layout: layout,
                     showsHint: showsHint, isScrubbing: isScrubbing)
+            }
         }
-        .frame(height: height)
+            .frame(height: layout.height)
         // 画面側の高さが先に変わっても(段が増えた直後など)、トラックは上に揃えたまま動かさない
         .frame(maxHeight: .infinity, alignment: .top)
         .background(TimelineMetrics.background)
@@ -272,15 +302,14 @@ struct TimelineView: View {
     // MARK: - 全体
 
     @ViewBuilder
-    private func content(width: CGFloat, frame f: TimelineFrameData, rows: [TimelineTrackKind],
-                         showsHint: Bool, isScrubbing: Bool) -> some View {
+    private func content(width: CGFloat, frame f: TimelineFrameData, layout: PlaybackRows,
+        showsHint: Bool, isScrubbing: Bool) -> some View {
         // タイムライン 0 秒の画面 x 座標
         let originX = width / 2 - CGFloat(f.time) * f.pps
         let pps = f.pps
-        let totalH = TimelineMetrics.height(for: rows, maxHeight: maxHeight)
-        let viewportH = TimelineMetrics.rowsViewportHeight(rows, maxHeight: maxHeight)
-        let contentH = TimelineMetrics.rowsHeight(rows)
-        let maxOffset = max(0, contentH - viewportH)
+        let totalH = layout.height
+        let viewportH = layout.viewportHeight
+        let maxOffset = layout.maxOffset
         let vOffset = min(max(0, verticalOffset), maxOffset)
         let rowsTop: CGFloat = TimelineMetrics.topPadding + TimelineMetrics.rulerHeight + TimelineMetrics.trackSpacing
         let guideX: CGFloat? = snapGuideTime.map { originX + CGFloat($0) * pps }
@@ -297,8 +326,8 @@ struct TimelineView: View {
             rulerTrack(width: width, originX: originX, pps: pps, total: f.total, markers: f.snapshot.markers)
                 .offset(y: TimelineMetrics.topPadding)
 
-            tracksArea(width: width, originX: originX, frame: f, rows: rows,
-                       offset: vOffset, viewportHeight: viewportH)
+            tracksArea(width: width, originX: originX, frame: f, layout: layout,
+                offset: vOffset, viewportHeight: viewportH)
                 .frame(width: width, height: viewportH, alignment: .topLeading)
                 .clipped()
                 // clipped() は描画を切るだけ。縦にスクロールして半分隠れた行が、目盛り(マーカーの旗)のタップを横取りしないようにする。
@@ -369,11 +398,11 @@ struct TimelineView: View {
     /// トラック行(縦スクロール分ずらし、見えない行は描かない)
     @ViewBuilder
     private func tracksArea(width: CGFloat, originX: CGFloat, frame f: TimelineFrameData,
-                            rows: [TimelineTrackKind], offset: CGFloat, viewportHeight: CGFloat) -> some View {
-        let placements = TimelineView.rowPlacements(rows).filter { p in
-            p.y + p.kind.height > offset - 1 && p.y < offset + viewportHeight + 1
-        }
-        let labels: [String: [String]] = TimelineMetrics.trackLabels(for: rows)
+                            layout: PlaybackRows, offset: CGFloat, viewportHeight: CGFloat) -> some View {
+                            let placements = layout.placements.filter { p in
+                                p.y + p.kind.height > offset - 1 && p.y < offset + viewportHeight + 1
+                            }
+                            let labels = layout.labels
         ZStack(alignment: .topLeading) {
             // 空いている所のタップ: 後ろの背景と同じく選択を外し、慣性スクロールを止める
             // (この領域はタップの判定を枠に収めているので、後ろの背景まで届かない。上下の端の段の判定の広がり分も覆う)
@@ -472,7 +501,7 @@ struct TimelineView: View {
         case .video:
             // 「+」タイルは V1 の終わりに置く(f.total は V1 より後ろへはみ出したオーバーレイまで含む)
             videoTrack(width: width, originX: originX, pps: pps, ranges: f.ranges,
-                       total: TimelineView.totalEnd(of: f.ranges, fallback: f.snapshot.totalDuration))
+                       total: f.mainEnd)
         case .text:
             textTrack(width: width, originX: originX, pps: pps,
                       textClips: TimelineMetrics.textOnlyClips(f.snapshot.textClips), mosaic: false)
@@ -1004,12 +1033,19 @@ struct TimelineView: View {
         let tileStep: CGFloat = TimelineMetrics.tileWidth + gap
         let groupSet: Set<UUID> = Set(reorderGroupIDs)
         let groupFirstIndex: Int? = groupSet.isEmpty ? nil : clips.firstIndex(where: { groupSet.contains($0.id) })
-        // ranges が足りないときの保険(重なりなしで並べた位置)
+        // 通常は全クリップの範囲が準備済み。
+        // 変更途中などで不足しているときだけ元の補完計算を行う。
+        let needsFallback = ranges.count < clips.count
         var t = 0.0
         for (i, clip) in clips.enumerated() {
-            let d = max(0, clip.outputDuration)
-            let range: TimelineClipRange = i < ranges.count ? ranges[i] : TimelineClipRange(start: t, end: t + d)
-            t += d
+            let range: TimelineClipRange
+            if needsFallback {
+                let d = max(0, clip.outputDuration)
+                range = i < ranges.count ? ranges[i] : TimelineClipRange(start: t, end: t + d)
+                t += d
+            } else {
+                range = ranges[i]
+            }
             let fullWidth = reordering ? tileStep : CGFloat(range.duration) * pps
             var contentX = reordering ? reorderSlotX(i) : CGFloat(range.start) * pps
             if let shiftIndex, i >= shiftIndex {

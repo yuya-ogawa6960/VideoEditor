@@ -280,7 +280,14 @@ struct Keyframe: Identifiable, Equatable {
 enum KeyframeInterpolator {
     struct Value { var center: NormalizedPoint; var scale: Double; var rotation: Double; var opacity: Double }
     static func value(at t: Double, keyframes: [Keyframe], fallback: Value) -> Value {
-        let ks = keyframes.sorted { $0.time < $1.time }
+        valueFromSorted(at: t,
+            keyframes: keyframes.sorted { $0.time < $1.time },
+            fallback: fallback)
+    }
+
+    /// 呼び出し元で時刻順に並べたキーを補間する。
+    /// 同じキーの並べ替えを毎コマ行わない。
+    static func valueFromSorted(at t: Double, keyframes ks: [Keyframe], fallback: Value) -> Value {
         guard let first = ks.first else { return fallback }
         if t <= first.time { return Value(center: first.center, scale: first.scale, rotation: first.rotation, opacity: first.opacity) }
         for i in 1..<ks.count {

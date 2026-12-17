@@ -1280,12 +1280,19 @@ extension Clip {
 
     /// クリップ先頭からの出力秒 → 元素材上の時刻(速度・速度カーブを考慮。outputOffset(atSourceTime:) の逆)
     func sourceTime(atOutputOffset offset: Double) -> Double {
+        preparedSourceTime(atOutputOffset: offset, pieces: nil)
+    }
+
+    private func preparedSourceTime(
+        atOutputOffset offset: Double,
+        pieces: [(source: Double, output: Double)]?
+    ) -> Double {
         let trimmed = trimmedDuration
         guard trimmed > 0 else { return startTime }
         if speedCurve.enabled {
             var source = 0.0
             var total = 0.0
-            for piece in speedCurvePieces() {
+            for piece in pieces ?? speedCurvePieces() {
                 if total + piece.output >= offset {
                     let fraction = piece.output > 0 ? (offset - total) / piece.output : 0
                     return startTime + source + min(max(fraction, 0), 1) * piece.source
@@ -1301,13 +1308,81 @@ extension Clip {
     /// 元素材上の時刻 → クリップ先頭からの出力秒(sourceTime(atOutputOffset:) の逆。速度・速度カーブを考慮。
     /// ClipFXTimeline.outputOffset もこれを使う)
     func outputOffset(atSourceTime source: Double) -> Double {
+        preparedOutputOffset(atSourceTime: source, pieces: nil)
+    }
+
+    /// ひとつの表示に必要な変換情報。
+    /// View の外に保存せず、クリップが変更されたら作り直す。
+    struct PreparedPlayback {
+        private let clip: Clip
+        private let pieces: [(source: Double, output: Double)]?
+        private let sortedKeys: [Keyframe]
+        let duration: Double
+        let startTime: Double
+        let endTime: Double
+
+        init(_ clip: Clip) {
+            self.clip = clip
+            self.pieces = clip.speedCurve.enabled ? clip.speedCurvePieces() : nil
+            self.sortedKeys = clip.keyframes.sorted { $0.time < $1.time }
+            self.duration = max(0, clip.outputDuration)
+            self.startTime = clip.startTime
+            self.endTime = clip.endTime
+        }
+
+        var hasKeys: Bool { !sortedKeys.isEmpty }
+
+        func sourceTime(atOutputOffset offset: Double) -> Double {
+            clip.preparedSourceTime(atOutputOffset: offset, pieces: pieces)
+        }
+
+        func outputOffset(atSourceTime source: Double) -> Double {
+            clip.preparedOutputOffset(atSourceTime: source, pieces: pieces)
+        }
+
+        func clampedOffset(timelineTime: Double, start: Double) -> Double {
+            min(max(timelineTime - start, 0), duration)
+        }
+
+        func clampedSource(timelineTime: Double, start: Double) -> Double {
+            let offset = clampedOffset(timelineTime: timelineTime, start: start)
+            return min(max(sourceTime(atOutputOffset: offset), startTime), endTime)
+        }
+
+        /// EditorProject.sourceTime(timelineTime:inClip:) と同じ境界判定。
+        /// トランジション中も対象のクリップ自身の開始時刻を使う。
+        func sourceIfVisible(timelineTime: Double,
+            range: ClosedRange<Double>?) -> Double? {
+            guard let range,
+            timelineTime >= range.lowerBound - 0.001,
+            timelineTime <= range.upperBound + 0.001 else {
+                return nil
+            }
+            let offset = clampedOffset(timelineTime: timelineTime,
+                start: range.lowerBound)
+            return sourceTime(atOutputOffset: offset)
+        }
+
+        func keyframeValue(atSourceTime source: Double) -> KeyframeInterpolator.Value {
+            KeyframeInterpolator.valueFromSorted(
+                at: source,
+                keyframes: sortedKeys,
+                fallback: ClipKeyframeTrack.identity
+            )
+        }
+    }
+
+    private func preparedOutputOffset(
+        atSourceTime source: Double,
+        pieces: [(source: Double, output: Double)]?
+    ) -> Double {
         let trimmed = trimmedDuration
         guard trimmed > 0 else { return 0 }
         let local = min(max(source - startTime, 0), trimmed)
         if speedCurve.enabled {
             var start = 0.0
             var total = 0.0
-            for piece in speedCurvePieces() {
+            for piece in pieces ?? speedCurvePieces() {
                 if local <= start + piece.source {
                     let fraction = piece.source > 0 ? (local - start) / piece.source : 0
                     return total + min(max(fraction, 0), 1) * piece.output

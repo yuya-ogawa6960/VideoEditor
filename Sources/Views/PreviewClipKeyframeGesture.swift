@@ -330,8 +330,24 @@ private struct ClipKeyframeOutline: View {
 
     var body: some View {
         if canvas.width > 0, canvas.height > 0, let clip = project.clips.first(where: { $0.id == clipID }) {
-            let value = liveValue ?? playheadValue(clip)
-            let transform = ClipFramingMath.keyframeTransform(value, canvas: canvas)
+            if let liveValue {
+                outline(liveValue)
+            } else if clip.keyframes.isEmpty {
+                outline(ClipKeyframeTrack.identity)
+            } else {
+                let prepared = Clip.PreparedPlayback(clip)
+                let start = ClipFXTimeline.range(of: clip.id, in: project)?.lowerBound ?? 0
+                EditorPlaybackContent(player: player) { time, _ in
+                    let source = prepared.clampedSource(timelineTime: time, start: start)
+                    outline(prepared.keyframeValue(atSourceTime: source))
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func outline(_ value: KeyframeInterpolator.Value) -> some View {
+        let transform = ClipFramingMath.keyframeTransform(value, canvas: canvas)
             let corners = [
                 CGPoint(x: canvas.minX, y: canvas.minY),
                 CGPoint(x: canvas.maxX, y: canvas.minY),
@@ -354,16 +370,6 @@ private struct ClipKeyframeOutline: View {
                 }
                 .stroke(Color.white.opacity(0.9), lineWidth: 1.5)
             }
-            .shadow(color: .black.opacity(0.5), radius: 1)
+                .shadow(color: .black.opacity(0.5), radius: 1)
         }
     }
-
-    /// 再生位置のキーの補間値(パネルの値と同じ丸め方。キーが無ければ動かさない値)
-    private func playheadValue(_ clip: Clip) -> KeyframeInterpolator.Value {
-        guard !clip.keyframes.isEmpty else { return ClipKeyframeTrack.identity }
-        let r = ClipFXTimeline.range(of: clip.id, in: project) ?? 0...max(0, clip.outputDuration)
-        let offset = min(max(player.currentTime - r.lowerBound, 0), max(0, clip.outputDuration))
-        let source = min(max(clip.sourceTime(atOutputOffset: offset), clip.startTime), clip.endTime)
-        return clip.keyframeValue(atSourceTime: source)
-    }
-}

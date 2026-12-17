@@ -249,76 +249,86 @@ struct ClipFramingModifier: ViewModifier {
                                                   canvas: ClipFramingMath.canvasRect(in: size, canvasAspect: canvasAspect))
             let rect = ClipFramingMath.sourceRect(window: window, source: source, canvas: canvas, scaling: scaling)
             let turns = ((clip.geometry.rotationQuarterTurns % 4) + 4) % 4
-            // クリップのキーフレームで拡大・移動・回転していれば、元の絵も同じだけ動かす(合成と同じ。前はずれた位置に出ていた)
-            let keyValue = clip.keyframes.isEmpty
-                ? ClipKeyframeTrack.identity
-                : clip.keyframeValue(atSourceTime: project.sourceTime(timelineTime: player.currentTime, inClip: clip.id) ?? clip.startTime)
-            let keyTransform = ClipFramingMath.keyframeTransform(keyValue,
-                                                                 canvas: ClipFramingMath.canvasRect(in: size, canvasAspect: canvasAspect))
+            let prepared = Clip.PreparedPlayback(clip)
+            let range = ClipFXTimeline.range(of: clip.id, in: project)
+            let fullCanvas = ClipFramingMath.canvasRect(in: size, canvasAspect: canvasAspect)
             // 映っている部分(ここには元の絵を重ねない。黒帯は作品の外でも中でも薄く出す)
             let shown = CGRect(x: rect.minX + CGFloat(window.x) * rect.width,
                                y: rect.minY + CGFloat(window.y) * rect.height,
                                width: CGFloat(window.width) * rect.width,
                                height: CGFloat(window.height) * rect.height).intersection(canvas)
-            ZStack(alignment: .topLeading) {
-                if let sourceImage {
-                    // 向き反映済みのコマを、回転 → 反転の順に合わせる(合成と同じ)
-                    Image(uiImage: sourceImage)
-                        .resizable()
-                        .frame(width: turns % 2 == 1 ? rect.height : rect.width,
-                               height: turns % 2 == 1 ? rect.width : rect.height)
-                        .rotationEffect(.degrees(Double(turns) * 90))
-                        .scaleEffect(x: clip.geometry.flipHorizontal ? -1 : 1, y: clip.geometry.flipVertical ? -1 : 1)
-                        .position(x: rect.midX, y: rect.midY)
-                        .opacity(0.4)
-                        .frame(width: size.width, height: size.height, alignment: .topLeading)
-                        .mask {
-                            Path { path in
-                                path.addRect(CGRect(origin: .zero, size: size))
-                                if !shown.isNull { path.addRect(shown) }
-                            }
-                            .fill(style: FillStyle(eoFill: true))
-                        }
-                        .transformEffect(keyTransform)
+            let imageLayer = maskedSourceImage(clip: clip, size: size, rect: rect,
+                shown: shown, turns: turns)
+            EditorPlaybackContent(player: player) { time, _ in
+                let sourceTime = prepared.sourceIfVisible(
+                    timelineTime: time, range: range
+                ) ?? clip.startTime
+                let keyValue = prepared.keyframeValue(atSourceTime: sourceTime)
+                let transform = ClipFramingMath.keyframeTransform(keyValue, canvas: fullCanvas)
+                let imageTime = ghostSourceTime(clip, sourceTime: sourceTime)
+                let imageKey = sourceKey(clip, time: imageTime)
+                ZStack(alignment: .topLeading) {
+                    imageLayer.transformEffect(transform)
+                    Rectangle()
+                        .stroke(Color.white.opacity(0.8), lineWidth: 1)
+                        .frame(width: canvas.width, height: canvas.height)
+                        .position(x: canvas.midX, y: canvas.midY)
                 }
-                // 書き出される範囲の縁
-                Rectangle()
-                    .stroke(Color.white.opacity(0.8), lineWidth: 1)
-                    .frame(width: canvas.width, height: canvas.height)
-                    .position(x: canvas.midX, y: canvas.midY)
+                .frame(width: size.width, height: size.height, alignment: .topLeading)
+                .task(id: imageKey) {
+                    await loadSourceImage(clip, time: imageTime)
+                }
             }
-            .frame(width: size.width, height: size.height, alignment: .topLeading)
             .allowsHitTesting(false)
             .transition(.opacity)
-            .task(id: sourceKey(clip)) {
-                await loadSourceImage(clip)
-            }
         }
     }
 
-    /// 元の絵を読み直す目安(クリップと、再生位置の元素材の時刻を 0.5 秒単位で)
-    private func sourceKey(_ clip: Clip) -> String {
-        let time = ghostSourceTime(clip)
-        return "\(clip.id.uuidString)-\(Int((time * 2).rounded()))"
+    @ViewBuilder
+    private func maskedSourceImage(clip: Clip, size: CGSize, rect: CGRect,
+        shown: CGRect, turns: Int) -> some View {
+        if let sourceImage {
+            // 向き反映済みのコマを、回転 → 反転の順に合わせる(合成と同じ)
+            Image(uiImage: sourceImage)
+                .resizable()
+                .frame(width: turns % 2 == 1 ? rect.height : rect.width,
+                       height: turns % 2 == 1 ? rect.width : rect.height)
+                .rotationEffect(.degrees(Double(turns) * 90))
+                .scaleEffect(x: clip.geometry.flipHorizontal ? -1 : 1, y: clip.geometry.flipVertical ? -1 : 1)
+                .position(x: rect.midX, y: rect.midY)
+                .opacity(0.4)
+                .frame(width: size.width, height: size.height, alignment: .topLeading)
+                .mask {
+                    Path { path in
+                        path.addRect(CGRect(origin: .zero, size: size))
+                        if !shown.isNull { path.addRect(shown) }
+                    }
+                    .fill(style: FillStyle(eoFill: true))
+                }
+        }
     }
 
-    /// 再生位置で映っているコマの、元の動画(順再生のファイル)の時刻。逆再生のクリップは前後を入れ替える
-    private func ghostSourceTime(_ clip: Clip) -> Double {
-        var time = project.sourceTime(timelineTime: player.currentTime, inClip: clip.id) ?? clip.startTime
+    /// 元の絵を読み直す目安は今までと同じ 0.5 秒単位。
+    private func sourceKey(_ clip: Clip, time: Double) -> String {
+        "\(clip.id.uuidString)-\(Int((time * 2).rounded()))"
+    }
+
+    /// 逆再生のときだけ順方向の元ファイルの時刻へ戻す。
+    private func ghostSourceTime(_ clip: Clip, sourceTime: Double) -> Double {
         if clip.isReversed, clip.reversedURL != nil {
-            time = clip.startTime + clip.endTime - time
+            return clip.startTime + clip.endTime - sourceTime
         }
-        return time
+        return sourceTime
     }
 
-    private func loadSourceImage(_ clip: Clip) async {
+    private func loadSourceImage(_ clip: Clip, time: Double) async {
         let image: UIImage?
         if let still = clip.stillImageURL {
             image = await Task.detached(priority: .userInitiated) {
                 PreviewProxyThumbnails.loadPhoto(still)
             }.value
         } else {
-            image = await PreviewProxyThumbnails.loadVideoFrame(clip.url, at: ghostSourceTime(clip))
+            image = await PreviewProxyThumbnails.loadVideoFrame(clip.url, at: time)
         }
         if Task.isCancelled { return }
         if let image { sourceImage = image }

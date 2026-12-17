@@ -602,6 +602,8 @@ struct TimelineFrameData {
     let pps: CGFloat
     /// トランジションの重なりを反映した全体の長さ
     let total: Double
+    /// オーバーレイやナレーションを含めない V1 の終端
+    let mainEnd: Double
     /// project.clips と同じ順のクリップ範囲
     let ranges: [TimelineClipRange]
     let snapshot: ProjectSnapshot

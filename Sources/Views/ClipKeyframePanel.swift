@@ -43,16 +43,45 @@ struct EditorClipKeyframePanel: View {
         return clip.visibleKeyframes.first { abs(offset(of: $0) - here) < KeyframeEditing.sameTimeTolerance }
     }
 
+    /// チップの表示時刻。速度カーブから毎コマ計算し直さない。
+    private struct DisplayKey: Identifiable {
+        let key: Keyframe
+        let offset: Double
+        var id: UUID { key.id }
+    }
+
     var body: some View {
+        let currentClip = clip
         let r = range
-        let here = playheadOffset(in: r)
-        let atPlayhead = keyAtPlayhead(in: r)
-        let visible = clip.visibleKeyframes
-        let previous = visible.last { offset(of: $0) < here - KeyframeEditing.sameTimeTolerance }
-        let next = visible.first { offset(of: $0) > here + KeyframeEditing.sameTimeTolerance }
-        let value = clip.keyframeValue(atSourceTime: atPlayhead?.time ?? playheadSource(in: r))
-        // チップ・前へ / 次へ・値の変更で選んだキー(再生位置を動かしても選んだまま。「再生位置へ移す」の対象)
-        let selectedKey: Keyframe? = visible.first { $0.id == selectedID }
+        let prepared = Clip.PreparedPlayback(currentClip)
+        let visible = currentClip.visibleKeyframes.map { key in
+            DisplayKey(key: key, offset: prepared.outputOffset(atSourceTime: key.time))
+        }
+        let selectedKey = visible.first { $0.id == selectedID }
+
+        EditorPlaybackContent(player: player) { time, _ in
+            controls(time: time, range: r, prepared: prepared,
+                visible: visible, selectedKey: selectedKey)
+        }
+    }
+
+    @ViewBuilder
+    private func controls(time: Double,
+        range r: ClosedRange<Double>,
+        prepared: Clip.PreparedPlayback,
+        visible: [DisplayKey],
+        selectedKey: DisplayKey?) -> some View {
+        let here = prepared.clampedOffset(timelineTime: time, start: r.lowerBound)
+        let tolerance = KeyframeEditing.sameTimeTolerance
+        let atPlayhead = visible.first { abs($0.offset - here) < tolerance }?.key
+        let previous = visible.last { $0.offset < here - tolerance }?.key
+        let next = visible.first { $0.offset > here + tolerance }?.key
+        let source = atPlayhead?.time ?? prepared.clampedSource(
+            timelineTime: time, start: r.lowerBound
+        )
+        let value = prepared.keyframeValue(atSourceTime: source)
+        let raw = time - r.lowerBound
+        let inside = raw >= -tolerance && raw <= prepared.duration + tolerance
 
         VStack(alignment: .leading, spacing: 14) {
             // 前へ / 追加・削除 / 次へ(テキスト・オーバーレイのキーフレームと同じ並び)
@@ -83,7 +112,7 @@ struct EditorClipKeyframePanel: View {
                     .monospacedDigit()
                     .foregroundStyle(.secondary)
                 Spacer()
-                if !clip.keyframes.isEmpty {
+                if prepared.hasKeys {
                     Button(role: .destructive) {
                         EditorHaptics.tap()
                         clip.keyframes.removeAll()
@@ -104,20 +133,20 @@ struct EditorClipKeyframePanel: View {
             if !visible.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
-                        ForEach(visible) { keyframe in
-                            chip(keyframe, range: r, isCurrent: keyframe.id == atPlayhead?.id)
+                        ForEach(visible) { item in
+                            chip(item, range: r, isCurrent: item.id == atPlayhead?.id)
                         }
                     }
                 }
             }
 
             if let selectedKey {
-                moveRow(selectedKey, range: r, here: here)
+                moveRow(from: selectedKey.offset, range: r, here: here, inside: inside)
             }
 
             // 値(キーがある位置ならそのキー、無い位置なら変えたときにキーを入れる)
             EditorSliderRow(title: String(localized: "不透明度"),
-                            value: valueBinding(range: r,
+                value: valueBinding(value, range: r,
                                                 get: { $0.opacity },
                                                 set: { $0.opacity = min(max($1, 0), 1) }),
                             range: 0...1,
@@ -125,25 +154,25 @@ struct EditorClipKeyframePanel: View {
 
             EditorNumbersDisclosure {
                 EditorSliderRow(title: String(localized: "横位置"),
-                                value: valueBinding(range: r,
+                    value: valueBinding(value, range: r,
                                                     get: { $0.center.x - 0.5 },
                                                     set: { $0.center.x = min(max($1, -1), 1) + 0.5 }),
                                 range: -1...1,
                                 display: String(format: "%+.2f", value.center.x - 0.5))
                 EditorSliderRow(title: String(localized: "縦位置"),
-                                value: valueBinding(range: r,
+                    value: valueBinding(value, range: r,
                                                     get: { $0.center.y - 0.5 },
                                                     set: { $0.center.y = min(max($1, -1), 1) + 0.5 }),
                                 range: -1...1,
                                 display: String(format: "%+.2f", value.center.y - 0.5))
                 EditorSliderRow(title: String(localized: "大きさ"),
-                                value: valueBinding(range: r,
+                    value: valueBinding(value, range: r,
                                                     get: { $0.scale },
                                                     set: { $0.scale = min(max($1, 0.2), 4) }),
                                 range: 0.2...4,
                                 display: String(format: "%.2fx", value.scale))
                 EditorSliderRow(title: String(localized: "回転"),
-                                value: valueBinding(range: r,
+                    value: valueBinding(value, range: r,
                                                     get: { $0.rotation },
                                                     set: { $0.rotation = min(max($1, -180), 180) }),
                                 range: -180...180,
@@ -170,8 +199,8 @@ struct EditorClipKeyframePanel: View {
                 EditorChip(title: String(localized: "この位置を元に戻す"), isSelected: false) {
                     edit(range: r) { $0 = ClipKeyframeTrack.identity }
                 }
-                .disabled(clip.keyframes.isEmpty)
-                .opacity(clip.keyframes.isEmpty ? 0.4 : 1)
+                    .disabled(!prepared.hasKeys)
+                    .opacity(prepared.hasKeys ? 1 : 0.4)
             }
         }
         .padding(.top, 6)
@@ -198,17 +227,18 @@ struct EditorClipKeyframePanel: View {
     }
 
     /// キーの時刻のチップ(押すとその時刻へ移動する)
-    private func chip(_ keyframe: Keyframe, range: ClosedRange<Double>, isCurrent: Bool) -> some View {
+    private func chip(_ item: DisplayKey, range: ClosedRange<Double>, isCurrent: Bool) -> some View {
+        let keyframe = item.key
         let isSelected = isCurrent || keyframe.id == selectedID
         return Button {
             EditorHaptics.tap()
             selectedID = keyframe.id
-            player.seek(to: range.lowerBound + offset(of: keyframe))
+            player.seek(to: range.lowerBound + item.offset)
         } label: {
             HStack(spacing: 6) {
                 Image(systemName: "diamond.fill")
                     .font(.system(size: 9))
-                Text(verbatim: String(format: "%.2fs", offset(of: keyframe)))
+                Text(verbatim: String(format: "%.2fs", item.offset))
                     .font(.caption)
                     .monospacedDigit()
             }
@@ -233,9 +263,8 @@ struct EditorClipKeyframePanel: View {
     /// 選んだキーの時刻を変える行。チップで選ぶ → 再生位置を動かす → 「再生位置へ移す」。
     /// 動きを速く・遅くしたいときに、キーを消して作り直さなくてよいようにする。
     /// 押せないとき(再生位置がそのキーの上・クリップの外)は、理由を下に出す
-    private func moveRow(_ selected: Keyframe, range: ClosedRange<Double>, here: Double) -> some View {
-        let from = offset(of: selected)
-        let inside = playheadIsInside(range)
+    private func moveRow(from: Double, range: ClosedRange<Double>,
+        here: Double, inside: Bool) -> some View {
         let onKey = abs(from - here) < KeyframeEditing.sameTimeTolerance
         let canMove = inside && !onKey
         return VStack(alignment: .leading, spacing: 6) {
@@ -293,14 +322,12 @@ struct EditorClipKeyframePanel: View {
     }
 
     /// スライダー用: 再生位置の値を読み、変えたら再生位置のキーに書く
-    private func valueBinding(range: ClosedRange<Double>,
-                              get: @escaping (KeyframeInterpolator.Value) -> Double,
-                              set: @escaping (inout KeyframeInterpolator.Value, Double) -> Void) -> Binding<Double> {
+    private func valueBinding(_ displayed: KeyframeInterpolator.Value,
+        range: ClosedRange<Double>,
+        get: @escaping (KeyframeInterpolator.Value) -> Double,
+        set: @escaping (inout KeyframeInterpolator.Value, Double) -> Void) -> Binding<Double> {
         Binding<Double>(
-            get: {
-                let time = keyAtPlayhead(in: range)?.time ?? playheadSource(in: range)
-                return get(clip.keyframeValue(atSourceTime: time))
-            },
+            get: { get(displayed) },
             set: { newValue in
                 edit(range: range) { set(&$0, newValue) }
             }
