@@ -1976,10 +1976,10 @@ enum AutoEditor {
             var last: Double? = nil
             for piece in pieces where piece.clipIndex < originals.count {
                 let clip = originals[piece.clipIndex]
-                let speed = max(clip.speed, 0.01)
                 let origin = originalStarts[piece.clipIndex]
-                let pieceStart = origin + (piece.start - clip.startTime) / speed
-                let pieceEnd = origin + (piece.end - clip.startTime) / speed
+                let shown = clip.shownOutputRange(from: piece.start, to: piece.end)
+                let pieceStart = origin + shown.start
+                let pieceEnd = origin + shown.end
                 if pieceStart < end && pieceEnd > start {
                     let placedEnd = piece.timelineStart + piece.outputDuration
                     last = max(last ?? placedEnd, placedEnd)

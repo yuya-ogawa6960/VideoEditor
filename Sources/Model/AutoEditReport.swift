@@ -301,12 +301,15 @@ extension EditorProject {
         let fullLength = Set(textClips.filter { !$0.isMosaic && $0.start < edge - 0.05 && $0.end >= oldEnd - 0.1 }.map(\.id))
         let openingText = Set(textClips.filter { index == 0 && !$0.isMosaic && $0.start < 0.05 && $0.end >= oldEnd - 0.1 }.map(\.id))
         // 切れ目をまたいでいる文字・重ねた素材は、元の作品でもこの場面の前後に続いていたなら、戻した分だけのばす
+        // (編集で短くなった分まで。長さが変わっていないもの・次のクリップの頭から始まって一緒にずれるものは触らない)
+        let spanLimit = min(edge, nextStart ?? edge) - 0.05
         for i in textClips.indices {
             let item = textClips[i]
-            guard !item.isMosaic, !fullLength.contains(item.id), item.start < edge - 0.05, item.end > edge + 0.05,
-                  before.textClips.contains(where: { $0.id == item.id && $0.start < shownFrom + 0.05 && $0.end > shownTo + 0.05 }) else { continue }
+            guard !item.isMosaic, !fullLength.contains(item.id), item.start < spanLimit, item.end > edge + 0.05,
+                  let old = before.textClips.first(where: { $0.id == item.id && $0.start < shownFrom + 0.05 && $0.end > shownTo + 0.05 }),
+                  old.duration - item.duration > 0.05 else { continue }
             if item.keyframes.isEmpty {
-                textClips[i].duration += length
+                textClips[i].duration += min(length, old.duration - item.duration)
             } else {
                 // 動きが付いているものは切れ目で 2 つに分ける(後ろの動きが、後ろの映像に付いたままになるように)
                 var tail = item
@@ -320,12 +323,15 @@ extension EditorProject {
         }
         for i in overlays.indices {
             let item = overlays[i]
-            guard item.start < edge - 0.05, item.end > edge + 0.05,
-                  before.overlays.contains(where: { $0.id == item.id && $0.start < shownFrom + 0.05 && $0.end > shownTo + 0.05 }) else { continue }
+            guard item.start < spanLimit, item.end > edge + 0.05,
+                  let old = before.overlays.first(where: { $0.id == item.id && $0.start < shownFrom + 0.05 && $0.end > shownTo + 0.05 }),
+                  old.duration - item.duration > 0.05 else { continue }
             if item.keyframes.isEmpty {
+                // 動画は、元の作品で使っていた終わりより先の映像を出さない
                 let room = item.isImage ? Double.greatestFiniteMagnitude
-                                        : (item.sourceDuration - item.sourceStart) / max(item.speed, 0.01)
-                overlays[i].duration = max(item.duration, min(item.duration + length, room))
+                                        : old.sourceStart / max(item.speed, 0.01) + old.duration - item.sourceStart / max(item.speed, 0.01)
+                let grown = item.duration + min(length, old.duration - item.duration)
+                overlays[i].duration = max(item.duration, min(grown, room))
             } else {
                 var tail = item
                 tail.id = UUID()

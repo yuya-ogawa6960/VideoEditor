@@ -272,6 +272,29 @@ final class AutoEditReportTests: XCTestCase {
         XCTAssertEqual(project.textClips[0].end, 25, accuracy: 0.05)
     }
 
+    func testOverlayGrowsOnlyByWhatTheEditRemoved() throws {
+        let a = clip("a", seconds: 30)
+        var photo = OverlayClip(url: URL(fileURLWithPath: "/tmp/photo.png"), isImage: true, name: "写真",
+                                naturalSize: CGSize(width: 100, height: 100), sourceDuration: 3600, start: 5, duration: 20)
+        photo.fadeIn = 0
+        var before = snapshot([a])
+        before.overlays = [photo]
+        let scene = AutoEditScene(clipIndex: 0, clipID: a.id, start: 10, end: 20)
+        for (shortened, expected) in [(10.0, 25.0), (20.0, 25.0)] {
+            var head = a; head.endTime = 10
+            var tail = a.duplicated(); tail.startTime = 20
+            var after = snapshot([head, tail])
+            after.overlays = [photo]
+            after.overlays[0].duration = shortened
+            let project = EditorProject()
+            project.restore(after)
+            XCTAssertNotNil(project.restoreCutScene(scene, from: AutoEditReport(original: before)))
+            XCTAssertEqual(project.overlays.count, 1)
+            XCTAssertEqual(project.overlays[0].start, 5, accuracy: 0.05)
+            XCTAssertEqual(project.overlays[0].end, expected, accuracy: 0.05, "編集後の長さ \(shortened)")
+        }
+    }
+
     func testRejoinedClipIsNotListedAsCut() {
         var first = clip("a", seconds: 20)
         first.endTime = 10
