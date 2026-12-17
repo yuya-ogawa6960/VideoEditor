@@ -439,8 +439,11 @@ enum AutoEditQuickEditor {
             return nil
         }
 
-        let existing = recipe.automaticCuts
-            ?? automaticHints(from: report)
+        let existing = remainingAutomaticCuts(
+            recipe.automaticCuts ?? automaticHints(from: report),
+            current: snapshot.clips,
+            original: original
+        )
 
         recipe.automaticCuts = AutoEditScenes.merged(existing + sourceCuts)
 
@@ -477,7 +480,13 @@ enum AutoEditQuickEditor {
         let seek = max(0, (cuts.first?.start ?? 0) - 0.5)
 
         report.notes = [message]
-        report.requests = []
+        report.requests = AutoEditFreeVerification.quickResult(
+            original: original,
+            before: snapshot,
+            after: after,
+            recipe: recipe,
+            change: change
+        )
 
         var result = after
         result.autoEditReport = report
@@ -640,7 +649,13 @@ enum AutoEditQuickEditor {
 
         recipe.settings.targetDuration = newDuration
         recipe.settings.automaticLength = false
-        recipe.automaticCuts = allowed
+        // すでに自動で戻した区間を、次回の自動復元候補から取り除く。
+        // 利用者がそのあと自分で削った場合に再び自動で戻さない。
+        recipe.automaticCuts = remainingAutomaticCuts(
+            allowed,
+            current: draft.clips,
+            original: original
+        )
         report.recipe = recipe
 
         let seconds = max(1, Int((newDuration - oldDuration).rounded()))
@@ -657,7 +672,13 @@ enum AutoEditQuickEditor {
         }
 
         report.notes = [message]
-        report.requests = []
+        report.requests = AutoEditFreeVerification.quickResult(
+            original: original,
+            before: snapshot,
+            after: draft.snapshot(),
+            recipe: recipe,
+            change: change
+        )
 
         var result = draft.snapshot()
         result.autoEditReport = report
@@ -722,6 +743,63 @@ enum AutoEditQuickEditor {
         return current.contains { clip in
             ClipOrigin.key(clip) == key && distance(clip, to: scene) < 0.08
         }
+    }
+
+    static func remainingAutomaticCuts(
+        _ allowed: [AutoEditShotHint],
+        current: [Clip],
+        original: ProjectSnapshot
+    ) -> [AutoEditShotHint] {
+        let assignment = ClipOrigin.assign(
+            current,
+            to: original.clips
+        )
+
+        var remaining: [AutoEditShotHint] = []
+
+        for hint in allowed {
+            guard let index = original.clips.firstIndex(where: {
+                    $0.id == hint.clipID
+                }) else {
+                continue
+            }
+
+            var existing: [(start: Double, end: Double)] = []
+
+            for (i, clip) in current.enumerated() {
+                guard assignment.indices.contains(i),
+                assignment[i] == index else {
+                    continue
+                }
+
+                if clip.isStill {
+                    existing.append((start: hint.start, end: hint.end))
+                } else {
+                    existing.append((
+                            start: clip.startTime,
+                            end: clip.endTime
+                        ))
+                }
+            }
+
+            let missing = EditorProject.subtracting(
+                existing,
+                from: [(start: hint.start, end: hint.end)],
+                minimumLength: 0.05
+            )
+
+            for interval in missing {
+                remaining.append(
+                    AutoEditShotHint(
+                        clipID: hint.clipID,
+                        start: interval.start,
+                        end: interval.end
+                    )
+                )
+            }
+        }
+
+        return AutoEditScenes.merged(remaining)
     }
 
     private static func automaticHints(

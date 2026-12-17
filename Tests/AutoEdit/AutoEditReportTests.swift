@@ -783,6 +783,141 @@ final class AutoEditReportTests: XCTestCase {
         XCTAssertTrue(isCovered(project, from: time, to: time + min(10, cuts[0].scene.duration)))
     }
 
+    func testFreeReportConfirmsActualLength() {
+        let source = clip("duration", seconds: 30)
+        let original = snapshot([source])
+
+        var kept = source
+        kept.endTime = 15
+
+        let output = snapshot([kept])
+
+        var settings = AutoEditSettings()
+        settings.automaticLength = false
+        settings.targetDuration = 15
+
+        let report = AutoEditFreeVerification.evaluate(
+            original: original,
+            output: output,
+            settings: settings,
+            keeps: [],
+            wish: "15秒にして",
+            wasUnread: false,
+            ignoredAIAnswers: false
+        )
+
+        XCTAssertEqual(report.first?.result, .done)
+
+        settings.targetDuration = 5
+
+        let failed = AutoEditFreeVerification.evaluate(
+            original: original,
+            output: output,
+            settings: settings,
+            keeps: [],
+            wish: "5秒にして",
+            wasUnread: false,
+            ignoredAIAnswers: false
+        )
+
+        XCTAssertEqual(failed.first?.result, .notDone)
+    }
+
+    func testFreeReportChecksUpperLimit() {
+        let source = clip("upper-limit", seconds: 30)
+        let original = snapshot([source])
+
+        var kept = source
+        kept.endTime = 16
+
+        let output = snapshot([kept])
+
+        var settings = AutoEditSettings()
+        settings.targetDuration = 15
+        settings.automaticLength = false
+
+        let report = AutoEditFreeVerification.evaluate(
+            original: original,
+            output: output,
+            settings: settings,
+            keeps: [],
+            wish: "15秒以内にして",
+            wasUnread: false,
+            ignoredAIAnswers: false
+        )
+
+        XCTAssertEqual(report.first?.result, .notDone)
+    }
+
+    func testFreeReportChecksKeptFootage() {
+        let source = clip("kept", seconds: 20)
+        let original = snapshot([source])
+
+        let hint = AutoEditShotHint(
+            clipID: source.id,
+            start: 5,
+            end: 10
+        )
+
+        var full = source
+        full.startTime = 4
+        full.endTime = 12
+
+        var partial = source
+        partial.startTime = 4
+        partial.endTime = 7
+
+        var absent = source
+        absent.startTime = 12
+        absent.endTime = 15
+
+        XCTAssertEqual(
+            AutoEditFreeVerification.keepResult(
+                hint: hint,
+                original: original,
+                output: snapshot([full])
+            ).result,
+                .done
+        )
+
+        XCTAssertEqual(
+            AutoEditFreeVerification.keepResult(
+                hint: hint,
+                original: original,
+                output: snapshot([partial])
+            ).result,
+                .partly
+        )
+
+        XCTAssertEqual(
+            AutoEditFreeVerification.keepResult(
+                hint: hint,
+                original: original,
+                output: snapshot([absent])
+            ).result,
+                .notDone
+        )
+    }
+
+    func testQuickEditDoesNotRestoreManuallyDeletedFootageAgain() {
+        let source = clip("restore-again", seconds: 30)
+        let original = snapshot([source])
+
+        let allowed = AutoEditShotHint(
+            clipID: source.id,
+            start: 10,
+            end: 15
+        )
+
+        let remaining = AutoEditQuickEditor.remainingAutomaticCuts(
+            [allowed],
+            current: [source],
+            original: original
+        )
+
+        XCTAssertTrue(remaining.isEmpty)
+    }
+
     func testUnknownRequestResultDoesNotBreakDecoding() throws {
         let data = Data(#"{"request":"a","result":"someday","note":""}"#.utf8)
         XCTAssertEqual(try JSONDecoder().decode(AutoEditReport.Request.self, from: data).result, .read)

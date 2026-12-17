@@ -1022,6 +1022,9 @@ async function deleteAccount(user, env) {
     await env.DB.prepare("DELETE FROM charged_requests WHERE user_id = ?").bind(user.id).run();
   } catch (_) {}
   try {
+    await env.DB.prepare("DELETE FROM ask_receipts WHERE uid = ?").bind(user.id).run();
+} catch (_) {}
+try {
     await env.DB.prepare("DELETE FROM cut_results WHERE user_id = ?").bind(user.id).run();
   } catch (_) {}
   return json({ deleted: true });
@@ -2712,6 +2715,25 @@ async function autoEditPlan(request, user, env) {
 
 /** おまかせ編集の会話の質問(src/autoEditAsk.js)。使える人・入力・値段・回数の数え方はオーダー読み取りと同じ。
  *  聞くことが無かったとき(質問が 0 個)はポイントを戻す */
+async function askReceipt(env, uid, key, plan = null) {
+    await env.DB.prepare("CREATE TABLE IF NOT EXISTS ask_receipts (uid TEXT NOT NULL, k TEXT NOT NULL, token TEXT NOT NULL, answer TEXT NOT NULL, PRIMARY KEY(uid,k))").run();
+    const read = env.DB.prepare("SELECT answer FROM ask_receipts WHERE uid=? AND k=?").bind(uid,key);
+    if (!plan) return await read.first();
+    const token = crypto.randomUUID();
+    const cost = POINTS.autoEditAsk;
+    const owns = "EXISTS (SELECT 1 FROM ask_receipts WHERE uid=? AND k=? AND token=?)";
+    const result = await env.DB.batch([
+            env.DB.prepare("INSERT OR IGNORE INTO ask_receipts(uid,k,token,answer) SELECT id,?,?,? FROM users WHERE id=? AND points>=?")
+                .bind(key,token,JSON.stringify(plan),uid,cost),
+            env.DB.prepare("INSERT INTO ledger(user_id,delta,reason,created_at) SELECT ?,?,?,? WHERE "+owns)
+                .bind(uid,-cost,"autoedit:ask",nowISO(),uid,key,token),
+            env.DB.prepare("UPDATE users SET points=points-?, sub_points=MAX(sub_points-?,0) WHERE id=? AND "+owns)
+                .bind(cost,cost,uid,uid,key,token)
+        ]);
+    const row = await read.first();
+    return row ? {answer:row.answer,spent:result[2].meta.changes ? cost : 0} : null;
+}
+
 async function autoEditAsk(request, user, env) {
   return await runPlanner(request, user, env, {
     cost: POINTS.autoEditAsk, reason: "autoedit:ask", messages: askMessages,
@@ -2740,10 +2762,27 @@ async function runPlanner(request, user, env, { cost, reason, messages, finish, 
   const spoken = parsed.shots.map((s) => s.speech).filter(Boolean).join("\n");
   if (await isContentFlagged(parsed.order + "\n" + spoken, env)) return contentBlocked();
 
-  const repeat = await chargedRepeat(request, user.id, raw, env);
+  const assets = body?.askAssets;
+  const durable = reason === "autoedit:ask" && assets !== undefined;
+  let key = null;
+  if (durable) {
+      if (!Array.isArray(assets) || !assets.length || assets.length > 60 ||
+          !assets.every(x => typeof x === "string" && /^[a-f0-9-]{36}$/i.test(x))) {
+          return error(400,"素材の情報を確認できません。","bad_request");
+      }
+      const scenes = parsed.shots.map(s => [s.id,s.clip,s.start,s.end,s.speech]);
+      key = await hmacHex(JSON.stringify([user.id,assets,body.order,scenes]),env);
+      await ensureSubscriptionTables(env);
+      await expirePlanPoints(env,user.id);
+      const old = await askReceipt(env,user.id,key);
+      const points = await balance(env,user.id);
+      if (old) return json({...JSON.parse(old.answer),points,spent:0},200,{"x-vm-points":String(points)});
+      if (points < cost) return insufficient(cost,points);
+  }
+  const repeat = durable ? null : await chargedRepeat(request, user.id, raw, env);
   let taken = null;
-  if (!repeat || !repeat.free) {
-    taken = await reserve(env, user.id, cost, reason);
+  if (!durable && (!repeat || !repeat.free)) {
+      taken = await reserve(env, user.id, cost, reason);
     if (!taken) return insufficient(cost, await balance(env, user.id));
     await noteCharged(env, repeat);
   }
@@ -2778,6 +2817,12 @@ async function runPlanner(request, user, env, { cost, reason, messages, finish, 
   }
   await noteBackend(env, reason);
   const free = isFree(plan);
+  if (durable && !free) {
+      const saved = await askReceipt(env,user.id,key,plan);
+      const points = await balance(env,user.id);
+      if (!saved) return insufficient(cost,points);
+      return json({...JSON.parse(saved.answer),points,spent:saved.spent},200,{"x-vm-points":String(points)});
+  }
   if (free) await giveBack();
   const points = await balance(env, user.id);
   return json({ ...plan, points, spent: taken && !free ? cost : 0 }, 200, { "x-vm-points": String(points), "x-vm-model": upstream.model });

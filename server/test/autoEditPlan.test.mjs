@@ -308,6 +308,21 @@ test("会話の質問: 20pt で AI が質問を作り、場面の id・答えの
   assert.equal((await plan(env, ORDER, {}, "ask")).status, 403);
 });
 
+test("同じ質問の同時送信と再送", async () => {
+        const env = setup();
+        const a = {...ORDER,askAssets:["12345678-1234-1234-1234-123456789abc"]};
+        const ask = body => plan(env,body,TESTFLIGHT,"ask");
+        mockOpenAI([], {questions:[{question:"残す？",choices:[{label:"はい"},{label:"いいえ"}]}]});
+        const both = await Promise.all([ask(a),ask(a)]);
+        assert.equal(both[0].body.spent + both[1].body.spent,20);
+        assert.equal((await ask({...a,order:"別の希望"})).body.spent,20);
+        assert.equal((await ask(a)).body.spent,0);
+        assert.equal((await ask({...a,askAssets:[]})).status,400);
+        mockOpenAI([], {questions:[]});
+        assert.equal((await ask({...a,order:"質問なし"})).body.spent,0);
+        assert.equal(points(env),60);
+    });
+
 test("会話の質問: 聞くことが無い・AI の答えが読めないときは、ポイントを戻す", async () => {
   const env = setup();
   mockOpenAI([], { questions: [] });

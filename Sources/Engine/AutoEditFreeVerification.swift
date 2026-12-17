@@ -1,0 +1,493 @@
+import Foundation
+
+/// 無料編集と端末内の手直しについて、完成した作品から確認できることだけを報告する。
+enum AutoEditFreeVerification {
+    typealias Request = AutoEditReport.Request
+    typealias Result = AutoEditReport.Request.Result
+
+    static func hasContentRequest(_ raw: String) -> Bool {
+        let text = raw.precomposedStringWithCompatibilityMapping
+            .lowercased()
+
+        let words = [
+            "ところを残", "所を残", "場面を残",
+            "シーンを残", "絶対に残", "必ず残",
+            "だけ残", "オチ", "伏線", "結論を残",
+            "登場する", "映っている人", "写っている人",
+            "友達が", "家族が", "子供が", "子どもが",
+            "転んだ", "笑った", "泣いた",
+            "ところを削", "所を削", "場面を削",
+            "シーンを削", "ところを切", "所を切",
+            "場面を切", "シーンを切",
+            "keep the moment", "keep the scene",
+            "remove the scene", "punchline"
+        ]
+
+        return words.contains { text.contains($0) }
+    }
+
+    static func evaluate(
+        original: ProjectSnapshot,
+        output: ProjectSnapshot,
+        settings: AutoEditSettings,
+        keeps: [AutoEditShotHint],
+        wish: String,
+        wasUnread: Bool,
+        ignoredAIAnswers: Bool
+    ) -> [Request] {
+        var result: [Request] = []
+
+        let actual = CompositionBuilder.totalDuration(for: output)
+        let originalSeconds = CompositionBuilder.totalDuration(for: original)
+
+        if actual.isFinite, actual > 0 {
+            result.append(
+                lengthResult(
+                    original: original,
+                    output: output,
+                    settings: settings,
+                    actual: actual,
+                    originalSeconds: originalSeconds,
+                    wish: wish
+                )
+            )
+        } else {
+            result.append(Request(
+                    request: String(localized: "長さ"),
+                    result: .notDone,
+                    note: String(localized: "完成した動画の長さを確認できませんでした。")
+                ))
+        }
+
+        if settings.pace != .normal {
+            result.append(
+                paceResult(
+                    output: output,
+                    pace: settings.pace
+                )
+            )
+        }
+
+        let merged = AutoEditScenes.merged(keeps)
+
+        for hint in merged {
+            result.append(keepResult(
+                    hint: hint,
+                    original: original,
+                    output: output
+                ))
+        }
+
+        if settings.wantsMusic == false {
+            let absent = output.audio.bgmURL == nil
+
+            result.append(Request(
+                    request: String(localized: "BGMなし"),
+                    result: absent ? .done : .notDone,
+                    note: absent
+                        ? String(localized: "BGMは入っていません。")
+                        : String(localized: "BGMが残っています。")
+                ))
+        } else if settings.wantsMusic == true {
+            let present = output.audio.bgmURL != nil
+
+            result.append(Request(
+                    request: String(localized: "BGMをつける"),
+                    result: present ? .done : .notDone,
+                    note: present
+                        ? String(localized: "BGMが設定されています。")
+                        : String(localized: "BGMを設定できませんでした。")
+                ))
+        }
+
+        if settings.addTitleCard {
+            let title = settings.titleText
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+
+            let found: Bool
+
+            if title.isEmpty {
+                found = !output.titleCards.isEmpty
+            } else {
+                found = output.titleCards.contains {
+                    $0.title == title || $0.heading == title
+                }
+            }
+
+            result.append(Request(
+                    request: String(localized: "タイトル"),
+                    result: found ? .done : .notDone,
+                    note: found
+                        ? String(localized: "完成した動画にタイトルがあります。")
+                        : String(localized: "指定したタイトルを確認できませんでした。")
+                ))
+        }
+
+        let input = wish.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        if !input.isEmpty {
+            if hasContentRequest(input) || wasUnread {
+                result.append(Request(
+                        request: input,
+                        result: .notMine,
+                        note: String(localized: "映像や話の意味を見分ける希望には、無料編集では対応していません。")
+                    ))
+            } else {
+                result.append(Request(
+                        request: input,
+                        result: .read,
+                        note: String(localized: "上に表示した項目以外は、希望どおりになったか確認できていません。")
+                    ))
+            }
+        }
+
+        if ignoredAIAnswers {
+            result.append(Request(
+                    request: String(localized: "AIの質問への回答"),
+                    result: .notMine,
+                    note: String(localized: "残す場面以外の回答は、無料編集では反映していません。")
+                ))
+        }
+
+        return result
+    }
+
+    static func lengthResult(
+        original: ProjectSnapshot,
+        output: ProjectSnapshot,
+        settings: AutoEditSettings,
+        actual: Double,
+        originalSeconds: Double,
+        wish: String
+    ) -> Request {
+        let measured = AutoEditOrder.durationText(actual.rounded())
+        let requested = settings.targetDuration
+
+        if settings.automaticLength {
+            let before = AutoEditOrder.durationText(originalSeconds.rounded())
+
+            return Request(
+                request: String(localized: "長さはおまかせ"),
+                result: .read,
+                note: String(localized: "\(before) から \(measured) にまとめました。")
+            )
+        }
+
+        if requested <= 0 {
+            let assigned = ClipOrigin.assign(
+                output.clips,
+                to: original.clips
+            )
+
+            let present = Set(assigned.compactMap { $0 })
+            let count = original.clips.count
+            let covered = present.count
+
+            guard count > 0 else {
+                return Request(
+                    request: String(localized: "全部使う"),
+                    result: .notDone,
+                    note: String(localized: "元の動画を確認できませんでした。")
+                )
+            }
+
+            var complete = true
+
+            for (index, clip) in original.clips.enumerated() {
+                if clip.isStill {
+                    if !present.contains(index) {
+                        complete = false
+                    }
+                    continue
+                }
+
+                var ranges: [(start: Double, end: Double)] = []
+
+                for (i, part) in output.clips.enumerated() {
+                    guard assigned.indices.contains(i),
+                    assigned[i] == index else {
+                        continue
+                    }
+
+                    ranges.append((
+                            start: part.startTime,
+                            end: part.endTime
+                        ))
+                }
+
+                let missing = EditorProject.subtracting(
+                    ranges,
+                    from: [(
+                            start: clip.startTime,
+                            end: clip.endTime
+                        )],
+                    minimumLength: 0.05
+                )
+
+                if !missing.isEmpty {
+                    complete = false
+                }
+            }
+
+            let status: Result
+
+            if complete && covered == count {
+                status = .done
+            } else if covered > 0 {
+                status = .partly
+            } else {
+                status = .notDone
+            }
+
+            return Request(
+                request: String(localized: "全部使う"),
+                result: status,
+                note: String(localized: "\(count) 本のうち \(covered) 本を使用しました。完成した長さは \(measured) です。")
+            )
+        }
+
+        let target = AutoEditOrder.durationText(requested.rounded())
+
+        let normalized = wish.precomposedStringWithCompatibilityMapping
+            .lowercased()
+
+        let upperLimit = normalized.range(
+            of: #"(秒|分|分半)\s*(以内|以下|まで)"#,
+            options: .regularExpression
+        ) != nil && !AutoEditOrder.hasSceneTime(normalized)
+
+        if upperLimit {
+            let achieved = actual <= requested + 0.04
+
+            return Request(
+                request: String(localized: "\(target) 以内"),
+                result: achieved ? .done : .notDone,
+                note: String(localized: "完成した長さは \(measured) です。")
+            )
+        }
+
+        let difference = abs(actual - requested)
+        let tolerance = max(0.5, requested * 0.05)
+
+        let status: Result
+
+        if difference <= tolerance {
+            status = .done
+        } else if difference <= max(2, requested * 0.15) {
+            status = .partly
+        } else {
+            status = .notDone
+        }
+
+        return Request(
+            request: String(localized: "目標 \(target)"),
+            result: status,
+            note: String(localized: "完成した長さは \(measured) です。")
+        )
+    }
+
+    /// テンポは、完成したカットの平均の長さで確認する。
+    /// 1カットだけの動画や、判断材料が足りない場合は達成扱いにしない。
+    static func paceResult(
+        output: ProjectSnapshot,
+        pace: AutoEditPace
+    ) -> Request {
+        let layout = CompositionBuilder.timelineLayout(for: output)
+
+        let durations = layout.map {
+            max(0, $0.end - $0.start)
+        }.filter {
+            $0.isFinite && $0 > 0.05
+        }
+
+        let title = pace == .fast
+            ? String(localized: "テンポよく")
+            : String(localized: "ゆったり")
+
+        guard durations.count >= 2, pace != .normal else {
+            return Request(
+                request: title,
+                result: .read,
+                note: String(localized: "カットの数が少ないため、テンポを判定できません。")
+            )
+        }
+
+        let mean = durations.reduce(0, +) / Double(durations.count)
+        let displayed = String(format: "%.1f", mean)
+
+        let status: Result
+
+        switch pace {
+            case .fast:
+            status = mean <= 3.5 ? .done : .partly
+
+            case .slow:
+            status = mean >= 4.5 ? .done : .partly
+
+            case .normal:
+            status = .read
+        }
+
+        return Request(
+            request: title,
+            result: status,
+            note: String(localized: "完成した動画の1カットは平均 \(displayed) 秒です。")
+        )
+    }
+
+    static func keepResult(
+        hint: AutoEditShotHint,
+        original: ProjectSnapshot,
+        output: ProjectSnapshot
+    ) -> Request {
+        guard let index = original.clips.firstIndex(where: {
+                $0.id == hint.clipID
+            }) else {
+            return Request(
+                request: String(localized: "必ず残す場面"),
+                result: .notDone,
+                note: String(localized: "元の場面を確認できませんでした。")
+            )
+        }
+
+        let source = original.clips[index]
+
+        let start = max(source.startTime, hint.start)
+        let end = min(source.endTime, hint.end)
+
+        let name = String(
+            localized: "素材 \(index + 1) の \(SponsorCheck.clock(start)) から \(SponsorCheck.clock(end))"
+        )
+
+        guard end > start else {
+            return Request(
+                request: name,
+                result: .notDone,
+                note: String(localized: "指定された範囲を確認できませんでした。")
+            )
+        }
+
+        let assignments = ClipOrigin.assign(
+            output.clips,
+            to: original.clips
+        )
+
+        var used: [(start: Double, end: Double)] = []
+
+        for (i, clip) in output.clips.enumerated() {
+            guard assignments.indices.contains(i),
+            assignments[i] == index else {
+                continue
+            }
+
+            if source.isStill {
+                return Request(
+                    request: name,
+                    result: .done,
+                    note: String(localized: "指定した写真を使用しました。")
+                )
+            }
+
+            let from = max(start, clip.startTime)
+            let to = min(end, clip.endTime)
+
+            if to > from {
+                used.append((start: from, end: to))
+            }
+        }
+
+        let missing = EditorProject.subtracting(
+            used,
+            from: [(start: start, end: end)],
+            minimumLength: 0.03
+        )
+
+        let missingSeconds = missing.reduce(0.0) {
+            $0 + max(0, $1.end - $1.start)
+        }
+
+        let total = end - start
+        let covered = max(0, total - missingSeconds)
+
+        let status: Result
+        let note: String
+
+        if used.isEmpty {
+            status = .notDone
+            note = String(localized: "指定した場面が残っていません。")
+        } else if missingSeconds <= 0.03 {
+            status = .done
+            note = String(localized: "指定した場面がすべて残っています。")
+        } else {
+            status = .partly
+            let percent = Int((covered / total * 100).rounded())
+            note = String(localized: "指定した場面の約 \(percent)％が残っています。")
+        }
+
+        return Request(
+            request: name,
+            result: status,
+            note: note
+        )
+    }
+
+    static func quickResult(
+        original: ProjectSnapshot,
+        before: ProjectSnapshot,
+        after: ProjectSnapshot,
+        recipe: AutoEditReport.Recipe,
+        change: AutoEditTalk.QuickChange
+    ) -> [Request] {
+        let oldLength = CompositionBuilder.totalDuration(for: before)
+        let newLength = CompositionBuilder.totalDuration(for: after)
+
+        let oldText = AutoEditOrder.durationText(oldLength.rounded())
+        let newText = AutoEditOrder.durationText(newLength.rounded())
+
+        let correctDirection: Bool
+
+        switch change {
+            case .shorter, .faster:
+            correctDirection = newLength < oldLength - 0.05
+
+            case .longer, .slower:
+            correctDirection = newLength > oldLength + 0.05
+        }
+
+        var result: [Request] = [
+            Request(
+                request: change.label,
+                result: correctDirection ? .done : .notDone,
+                note: String(localized: "\(oldText) から \(newText) に調整しました。")
+            )
+        ]
+
+        if change == .faster || change == .slower {
+            result.append(
+                paceResult(
+                    output: after,
+                    pace: change == .faster ? .fast : .slow
+                )
+            )
+
+            // 時間の増減だけではテンポの達成を保証しない。
+            result[0].request = String(localized: "長さの変化")
+        }
+
+        let keeps = AutoEditScenes.merged(
+            recipe.keeps + (recipe.restoredKeeps ?? [])
+        )
+
+        for hint in keeps {
+            result.append(
+                keepResult(
+                    hint: hint,
+                    original: original,
+                    output: after
+                )
+            )
+        }
+
+        return result
+    }
+}

@@ -14,8 +14,8 @@ struct AutoEditTalk: Equatable {
         /// 長さ(秒。0 = 全部使う)
         case length(Double)
         case automaticLength
-        case pace(AutoEditPace)
-        case storyOrder(AutoEditStoryOrder)
+        case purpose(Purpose)
+        case chooseScenes
         /// 必ず残す場面
         case keep([AutoEditShotHint])
         /// 使わない場面(AI カットに文で伝える)
@@ -44,8 +44,214 @@ struct AutoEditTalk: Equatable {
     }
 
     static let lengthID = "length"
-    static let paceID = "pace"
-    static let orderID = "order"
+    static let purposeID = "purpose"
+    static let keepID = "keep"
+
+    enum Purpose: String, CaseIterable, Identifiable, Equatable {
+        case speech
+        case memories
+        case highlights
+        case automatic
+
+        var id: String { rawValue }
+
+        var label: String {
+            switch self {
+                case .speech:
+                return String(localized: "話している内容をわかりやすく")
+                case .memories:
+                return String(localized: "出来事や思い出をひとつの動画に")
+                case .highlights:
+                return String(localized: "印象的な場面だけを短く")
+                case .automatic:
+                return String(localized: "おまかせ")
+            }
+        }
+
+        var instruction: String {
+            switch self {
+                case .speech:
+                return String(localized: "説明・理由・結論がつながるように、話の意味を残してください。")
+                case .memories:
+                return String(localized: "出来事の順番と場面のつながりを大切にして、思い出をまとめてください。")
+                case .highlights:
+                return String(localized: "印象的な場面を優先し、重複する場面を減らしてください。")
+                case .automatic:
+                return ""
+            }
+        }
+
+        func applying(to settings: AutoEditSettings) -> AutoEditSettings {
+            var result = settings
+
+            switch self {
+                case .speech:
+                if !result.styleIsExplicit {
+                    result.style = .howto
+                    result.styleIsExplicit = true
+                }
+
+                result.preferSpeech = true
+
+                if result.storyOrder == .auto {
+                    result.storyOrder = .chronological
+                }
+
+                case .memories:
+                if !result.styleIsExplicit {
+                    result.style = .vlog
+                    result.styleIsExplicit = true
+                }
+
+                if result.storyOrder == .auto {
+                    result.storyOrder = .chronological
+                }
+
+                result.preferSpeech = false
+                result.cutLookups = false
+
+                case .highlights:
+                if !result.styleIsExplicit {
+                    result.style = .short
+                    result.styleIsExplicit = true
+                }
+
+                if result.storyOrder == .auto {
+                    result.storyOrder = .hookFirst
+                }
+
+                if result.pace == .normal {
+                    result.pace = .fast
+                }
+
+                result.preferSpeech = false
+
+                case .automatic:
+                break
+            }
+
+            return result
+        }
+
+        static func inferred(from raw: String) -> Purpose? {
+            let text = raw.precomposedStringWithCompatibilityMapping
+                .lowercased()
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+
+            guard !text.isEmpty else { return nil }
+
+            let speechWords = [
+                "しゃべり動画", "話している内容",
+                "トーク動画", "説明をわかりやすく",
+                "話をわかりやすく", "インタビュー",
+                "解説動画", "プレゼン", "講義",
+                "talking head", "interview", "explainer"
+            ]
+
+            let memoryWords = [
+                "旅行", "思い出", "家族の記録",
+                "日常の記録", "旅の記録", "旅行記",
+                "運動会", "結婚式", "travel vlog",
+                "family memories", "trip video"
+            ]
+
+            let highlightWords = [
+                "見どころだけ", "印象的な場面だけ",
+                "ハイライトだけ", "ダイジェスト",
+                "highlights only", "best moments"
+            ]
+
+            let negative = [
+                "だけにしない", "だけではなく",
+                "ではない", "じゃない", "にしないで",
+                "not a", "don't make"
+            ]
+
+            if negative.contains(where: { text.contains($0) }) {
+                return nil
+            }
+
+            if highlightWords.contains(where: { text.contains($0) }) {
+                return .highlights
+            }
+
+            let speech = speechWords.contains { text.contains($0) }
+            let memories = memoryWords.contains { text.contains($0) }
+
+            if speech && !memories { return .speech }
+            if memories && !speech { return .memories }
+
+            return nil
+        }
+    }
+
+    var isChoosingMethod = false
+    var understood: [String] = []
+    var inferredPurpose: Purpose? = nil
+    var initialRequest = ""
+
+    var selectedPurpose: Purpose? {
+        for answer in answers.reversed() {
+            if case .purpose(let purpose) = answer.effect {
+                return purpose
+            }
+        }
+        return inferredPurpose
+    }
+
+    var understandingText: String {
+        let wish = request.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        if wish.isEmpty {
+            return String(localized: "希望はまだ指定されていません。いくつか質問して決めます。")
+        }
+
+        let items = Array(understood.prefix(4))
+
+        guard !items.isEmpty else {
+            return String(localized: "具体的な設定はまだ読み取れませんでした。依頼の文章は残してあります。")
+        }
+
+        let description = items.joined(separator: "・")
+
+        return String(localized: "読み取れたのは「\(description)」です。ほかの希望はまだ確認できていません。")
+    }
+
+    mutating func appendAIQuestions(_ incoming: [Question]) {
+        var known = Set(questions.map(\.id))
+
+        for question in incoming {
+            if questions.count >= 3 { break }
+
+            guard !known.contains(question.id),
+            !question.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+            question.choices.count >= 2 else {
+                continue
+            }
+
+            known.insert(question.id)
+            questions.append(question)
+        }
+    }
+
+    /// 無料編集に切り替えたとき、AI専用の回答を次の作り直しへ持ち越さない。
+    func forFreeEditing() -> AutoEditTalk {
+        var copy = self
+
+        copy.answers = answers.filter { answer in
+            guard answer.question.id.hasPrefix("ai") else {
+                return true
+            }
+
+            if case .keep = answer.effect {
+                return true
+            }
+
+            return false
+        }
+
+        return copy
+    }
 
     /// 依頼の文(できあがったあとの直しのときは、直しの文)
     var request = ""
@@ -63,7 +269,7 @@ struct AutoEditTalk: Equatable {
     var answers: [Answer] = []
 
     enum Phase: Equatable {
-        case request, reading, asking, thinking, summary
+        case request, reading, choosingMethod, asking, thinking, summary
     }
 
     var current: Question? { answers.count < questions.count ? questions[answers.count] : nil }
@@ -71,6 +277,7 @@ struct AutoEditTalk: Equatable {
     var phase: Phase {
         if !isStarted { return .request }
         if isReading { return .reading }
+        if isChoosingMethod { return .choosingMethod }
         if isSkipped { return .summary }
         if current != nil { return .asking }
         return isThinking ? .thinking : .summary
@@ -87,27 +294,59 @@ struct AutoEditTalk: Equatable {
     // MARK: - 決まった質問
 
     /// 無料でも聞ける質問。依頼の文で決まっているもの(knows…)は聞かない
-    static func fixedQuestions(footage: Double, vertical: Bool, clipCount: Int, usesAI: Bool, automaticTarget: Double,
-                               knowsLength: Bool, knowsPace: Bool, knowsOrder: Bool) -> [Question] {
+    static func fixedQuestions(
+        footage: Double,
+        vertical: Bool,
+        usesAI: Bool,
+        automaticTarget: Double,
+        knowsPurpose: Bool,
+        knowsLength: Bool,
+        knowsKeeps: Bool
+    ) -> [Question] {
         var result: [Question] = []
-        if !knowsLength { result.append(lengthQuestion(footage: footage, vertical: vertical, usesAI: usesAI, automaticTarget: automaticTarget)) }
-        // AI が中身を見るときは、テンポや並べ方より中身のことを聞く
-        guard !usesAI else { return result }
-        if !knowsPace {
-            result.append(Question(id: paceID, text: String(localized: "どんな雰囲気にしますか?"), choices: [
-                Choice(label: String(localized: "テンポよく"), detail: String(localized: "短いカットでどんどん進む"), effect: .pace(.fast)),
-                Choice(label: String(localized: "ゆったり"), detail: String(localized: "1 つの場面を長めに見せる"), effect: .pace(.slow)),
-                Choice(label: String(localized: "おまかせ"), effect: .pace(.normal)),
-            ]))
+
+        if !knowsPurpose {
+            let choices = Purpose.allCases.map { purpose in
+                Choice(
+                    label: purpose.label,
+                    effect: .purpose(purpose)
+                )
+            }
+
+            result.append(Question(
+                    id: purposeID,
+                    text: String(localized: "どんな動画に仕上げたいですか？"),
+                    choices: choices
+                ))
         }
-        if !knowsOrder, clipCount > 1 {
-            result.append(Question(id: orderID, text: String(localized: "どの場面から始めますか?"), choices: [
-                Choice(label: String(localized: "いちばんの見どころから"), effect: .storyOrder(.hookFirst)),
-                Choice(label: String(localized: "撮った順のまま"), effect: .storyOrder(.chronological)),
-                Choice(label: String(localized: "おまかせ"), effect: .storyOrder(.auto)),
-            ]))
+
+        if !knowsLength {
+            result.append(lengthQuestion(
+                    footage: footage,
+                    vertical: vertical,
+                    usesAI: usesAI,
+                    automaticTarget: automaticTarget
+                ))
         }
-        return result
+
+        if !usesAI && !knowsKeeps {
+            result.append(Question(
+                    id: keepID,
+                    text: String(localized: "必ず残したい場面はありますか？"),
+                    choices: [
+                        Choice(
+                            label: String(localized: "場面を見て選ぶ"),
+                            effect: .chooseScenes
+                        ),
+                        Choice(
+                            label: String(localized: "おまかせ"),
+                            effect: .none
+                        )
+                    ]
+                ))
+        }
+
+        return Array(result.prefix(3))
     }
 
     static func lengthQuestion(footage: Double, vertical: Bool, usesAI: Bool, automaticTarget: Double) -> Question {
@@ -129,6 +368,50 @@ struct AutoEditTalk: Equatable {
 
     /// 依頼と、質問への答えを 1 つの文にする(長さは別に渡すので入れない)。clipIDs はスナップショットのクリップの順
     func orderText(clipIDs: [UUID]) -> String {
+        let complete = completeOrderText(clipIDs: clipIDs)
+
+        guard complete.count > Self.maxOrderCharacters else {
+            return complete
+        }
+
+        if !isFollowUp {
+            return String(complete.prefix(Self.maxOrderCharacters))
+        }
+
+        let initial = initialRequest.trimmingCharacters(in: .whitespacesAndNewlines)
+        let newest = request.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        if initial.isEmpty {
+            return String(complete.suffix(Self.maxOrderCharacters))
+        }
+
+        let first = String(initial.prefix(Self.maxOrderCharacters / 2))
+        let latest = String(localized: "作り直しの希望: \(newest)")
+        let room = max(0, Self.maxOrderCharacters - first.count - 1)
+
+        if latest.count >= room {
+            return first + "\n" + String(latest.prefix(room))
+        }
+
+        let middleRoom = max(0, room - latest.count - 1)
+        let previous = previousOrder.hasPrefix(initial)
+            ? String(previousOrder.dropFirst(initial.count))
+            : previousOrder
+
+        let middle = String(previous.suffix(middleRoom))
+
+        if middle.isEmpty {
+            return first + "\n" + latest
+        }
+
+        return String(
+            (first + "\n" + middle + "\n" + latest)
+                .prefix(Self.maxOrderCharacters)
+        )
+    }
+
+    /// 保存用の依頼。送信時の文字数制限で保存内容を切らない。
+    func completeOrderText(clipIDs: [UUID]) -> String {
         var lines: [String] = []
         let wish = request.trimmingCharacters(in: .whitespacesAndNewlines)
         if isFollowUp {
@@ -139,7 +422,16 @@ struct AutoEditTalk: Equatable {
         for answer in answers where answer.question.id != Self.lengthID {
             // 「おまかせ」は何も決めていないので渡さない
             if answer.effect == .none && answer.text == String(localized: "おまかせ") { continue }
-            if answer.effect == .pace(.normal) || answer.effect == .storyOrder(.auto) { continue }
+            if case .purpose(let purpose) = answer.effect {
+                if !purpose.instruction.isEmpty {
+                    lines.append(purpose.instruction)
+                }
+                continue
+            }
+
+            if case .chooseScenes = answer.effect {
+                continue
+            }
             var line = "\(answer.question.text) → \(answer.text)"
             if case .drop(let shots) = answer.effect {
                 let ranges = shots.compactMap { shot -> String? in
@@ -150,11 +442,21 @@ struct AutoEditTalk: Equatable {
             }
             lines.append(line)
         }
-        let latest = String(lines.joined(separator: "\n").prefix(Self.maxOrderCharacters))
-        // 直しを重ねて長くなったら、新しい希望を残して前の文を削る
-        let room = Self.maxOrderCharacters - latest.count - 1
-        guard isFollowUp, !previousOrder.isEmpty, room > 0 else { return latest }
-        return latest.isEmpty ? String(previousOrder.prefix(room)) : String(previousOrder.prefix(room)) + "\n" + latest
+        if let inferredPurpose,
+        !inferredPurpose.instruction.isEmpty,
+        !answers.contains(where: { $0.question.id == Self.purposeID }) {
+            lines.append(inferredPurpose.instruction)
+        }
+
+        let latest = lines.joined(separator: "\n")
+
+        guard isFollowUp, !previousOrder.isEmpty else {
+            return latest
+        }
+
+        if latest.isEmpty { return previousOrder }
+
+        return previousOrder + "\n" + latest
     }
 
     /// 結果の画面に出す前に、AI 向けの場面の番号([remove clip …])を消す
@@ -239,7 +541,12 @@ struct AutoEditTalk: Equatable {
         }
         let shots = try await AutoEditPlanner.describeShots(sources)
         try Task.checkCancellation()
-        let data = try await AutoEditPlanner.send(path: "v1/autoedit/ask", order: order, shots: shots)
+        let data = try await AutoEditPlanner.send(
+            path: "v1/autoedit/ask",
+            order: order,
+            shots: shots,
+            askAssets: snapshot.clips.map(\.id)
+        )
         return try questions(from: data, scenes: scenes)
     }
 

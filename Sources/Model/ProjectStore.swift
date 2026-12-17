@@ -3146,7 +3146,47 @@ private struct StoredAutoEditReport: Codable {
         guard let file = original.first else { return nil }
         let before = file.makeSnapshot()
         guard before.clips.count == file.clips.count else { return nil }
-        return AutoEditReport(id: id, original: before, reasons: reasons, requests: requests, notes: notes, usedAI: usedAI,
-                              recipe: recipe.flatMap { try? JSONDecoder().decode(AutoEditReport.Recipe.self, from: $0) })
+        var decoded = recipe.flatMap {
+            try? JSONDecoder().decode(AutoEditReport.Recipe.self, from: $0)
+        }
+
+        if decoded == nil && (usedAI || !requests.isEmpty) {
+            // 旧版の全体編集と判断できる記録だけ、基本設定を補う。
+            // 元の依頼を推測して作らない。
+            var settings = AutoEditSettings()
+            settings.styleIsExplicit = false
+            settings.automaticLength = true
+
+            let knownCuts: [AutoEditShotHint] = reasons.compactMap { reason in
+                guard before.clips.indices.contains(reason.clip),
+                reason.end > reason.start else {
+                    return nil
+                }
+
+                return AutoEditShotHint(
+                    clipID: before.clips[reason.clip].id,
+                    start: reason.start,
+                    end: reason.end
+                )
+            }
+
+            decoded = AutoEditReport.Recipe(
+                settings: settings,
+                order: "",
+                keeps: [],
+                automaticCuts: AutoEditScenes.merged(knownCuts),
+                initialOrder: ""
+            )
+        }
+
+        return AutoEditReport(
+            id: id,
+            original: before,
+            reasons: reasons,
+            requests: requests,
+            notes: notes,
+            usedAI: usedAI,
+            recipe: decoded
+        )
     }
 }

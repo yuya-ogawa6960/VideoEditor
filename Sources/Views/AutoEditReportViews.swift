@@ -552,11 +552,17 @@ struct AutoEditReportView: View {
 
     /// 文で新しい希望を頼んだ場合だけ、作り直しへ進む。
     private func followUpSection(_ send: @escaping (AutoEditFollowUp) -> Void) -> some View {
-        let isBlocked = !cutVideosToLoad.isEmpty || quickChange != nil
+        let missing = report?.original.first?.clips.contains(where: {
+                ProjectStore.isMissingMedia($0)
+            }) ?? true
+
+        let isBlocked = !cutVideosToLoad.isEmpty || quickChange != nil || missing
         let status: String
 
         if quickChange != nil {
             status = String(localized: "調整が終わるまでお待ちください。")
+        } else if missing && cutVideosToLoad.isEmpty {
+            status = String(localized: "元の動画の一部が見つからないため、作り直せません。")
         } else if !cutVideosToLoad.isEmpty {
             status = finishedLoading
                 ? String(localized: "元の動画の一部が見つからないため、作り直せません。")
@@ -675,8 +681,10 @@ struct AutoEditReportView: View {
         case .done: return String(localized: "できました")
         case .partly: return String(localized: "一部できました")
         case .notDone: return String(localized: "できませんでした")
-        case .notMine: return String(localized: "AI カットの対象外(カット以外の指示)")
-        case .read: return String(localized: "設定に入れて作りました")
+        case .notMine:
+        return String(localized: "対応していません")
+        case .read:
+        return String(localized: "確認結果")
         }
     }
 
@@ -712,7 +720,10 @@ struct AutoEditReportView: View {
     private func row(_ item: AutoEditCutScene, report: AutoEditReport) -> some View {
         let clips = report.original.first?.clips ?? []
         let clip = clips.indices.contains(item.scene.clipIndex) ? clips[item.scene.clipIndex] : nil
-        let isUnavailable = clip.map { ProjectStore.unavailablePhotoReference(for: $0.url) != nil } ?? true
+        let isUnavailable = clip.map {
+            ProjectStore.unavailablePhotoReference(for: $0.url) != nil
+                || ProjectStore.isMissingMedia($0)
+        } ?? true
         return HStack(alignment: .center, spacing: 12) {
             SceneThumbnail(clip: clip, time: (item.scene.start + item.scene.end) / 2)
                 .frame(width: 72, height: 72)
@@ -774,6 +785,19 @@ struct AutoEditReportView: View {
         }
 
         current.rememberRestoredScene(item.scene)
+
+        if var recipe = current.recipe,
+        let original = current.original.first,
+        let automaticCuts = recipe.automaticCuts {
+            recipe.automaticCuts = AutoEditQuickEditor.remainingAutomaticCuts(
+                automaticCuts,
+                current: draft.clips,
+                original: original
+            )
+
+            current.recipe = recipe
+        }
+
         draft.autoEditReport = current
 
         guard project.snapshot() == before else { return }

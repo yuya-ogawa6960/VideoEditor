@@ -114,8 +114,14 @@ struct AutoEditSheetView: View {
         var lengthPickedByHand: Bool
     }
 
-    /// カットの決め方("standard" = いつもの自動、"astra" = AI カット(GPT-6.3 Astra)。前回の選択を覚える)
-    @AppStorage("vm.autoEdit.cutEngine") private var cutEngine = "standard"
+    /// 前回の有料選択を、新しい依頼に自動で適用しない。
+    @State private var cutEngine = "standard"
+
+    @State private var methodGeneration = UUID()
+    @State private var detailsBefore: AutoEditSettings?
+    @State private var approvedCutMaximum = 0
+    @State private var selectedAnswerKeeps: [AutoEditShotHint] = []
+    @State private var choosingAnswerScenes = false
     /// 必ず残す場面(元素材上の秒)
     @State private var keeps: [AutoEditShotHint] = []
     @State private var showsKeepPicker = false
@@ -236,13 +242,27 @@ struct AutoEditSheetView: View {
             }
             // AI カットができなかったときは、黙って別の作り方にせずに聞く
             .alert("AI カットができませんでした", isPresented: aiCutFailureIsPresented) {
-                Button("かんたん自動(無料)で作る") { startBuild() }
+                Button("かんたん自動(無料)で作る") {
+                    guard !analysis.isRunning, !isConfirming else { return }
+                    cutEngine = "standard"
+                    startBuild()
+                }
                 Button("やめる", role: .cancel) {}
             } message: {
                 Text(aiCutFailure ?? "")
             }
-            .sheet(isPresented: $showsKeepPicker) {
-                AutoEditKeepPickerView(snapshot: pickerSnapshot, keeps: $keeps)
+                .sheet(isPresented: $showsKeepPicker, onDismiss: finishSceneSelection) {
+                if choosingAnswerScenes {
+                    AutoEditKeepPickerView(
+                        snapshot: pickerSnapshot,
+                        keeps: $selectedAnswerKeeps
+                    )
+                } else {
+                    AutoEditKeepPickerView(
+                        snapshot: pickerSnapshot,
+                        keeps: $keeps
+                    )
+                }
             }
             .sheet(isPresented: $showsSponsor) {
                 SponsorCheckView(project: project, history: history)
@@ -253,7 +273,15 @@ struct AutoEditSheetView: View {
                     beginFollowUp(wish)
                 }, onEdit: { dismiss() })
             }
-            .onChange(of: keeps) { _, value in AutoEditDraft.keeps = value }
+                .onChange(of: keeps) { _, value in AutoEditDraft.keeps = value }
+                .onChange(of: showsDetails) { _, showing in
+                if showing {
+                    detailsBefore = settings
+                } else if let previous = detailsBefore {
+                    preserveManualChanges(from: previous, to: settings)
+                    detailsBefore = nil
+                }
+            }
             .onChange(of: orderText) { _, value in
                 AutoEditDraft.order = value
                 AutoEditDraft.clipIDs = Set(project.clips.map(\.id))
@@ -359,9 +387,11 @@ struct AutoEditSheetView: View {
         return AutoEditTalkView(
             talk: talk,
             request: $orderText,
-            usesAI: Binding(get: { usesAICut }, set: { cutEngine = $0 ? "astra" : "standard" }),
+            usesAI: usesAICut,
             aiAvailable: AICutEditor.isAvailable,
-            askCost: AutoEditPlanner.cost,
+            askCost: questionCost(snapshot),
+            combinedPrice: combinedPrice(snapshot),
+            methodWarning: methodWarning(snapshot),
             example: currentExample,
             clips: snapshot.clips,
             rows: summaryRows(snapshot),
@@ -373,6 +403,16 @@ struct AutoEditSheetView: View {
             hasReport: project.autoEditReport != nil,
             onStart: startTalk,
             onChoose: { choose($0) },
+            onMethod: selectMethod,
+            onKeeps: {
+                player.pause()
+                choosingAnswerScenes = false
+                showsKeepPicker = true
+            },
+            onSponsor: {
+                player.pause()
+                showsSponsor = true
+            },
             onAnswer: { answerFreely($0) },
             onBack: goBack,
             // 考えている途中の質問は止めない(ポイントを使っているので、「答え直す」で出す)
@@ -382,13 +422,27 @@ struct AutoEditSheetView: View {
             onReport: { showsReport = true },
             onBuild: build
         )
+            .disabled(isConfirming || analysis.isRunning)
     }
 
     /// かんたん自動で作るときに、反映できないことがあれば伝える
     private var summaryNotice: String? {
         guard talk.phase == .summary, !usesAICut else { return nil }
-        if isUnread { return Self.unreadNote }
-        return hasAnswersOnlyForAI ? Self.aiOnlyAnswersNote : nil
+        var messages: [String] = []
+
+        if isUnread {
+            messages.append(Self.unreadNote)
+        }
+
+        if hasAnswersOnlyForAI {
+            messages.append(Self.aiOnlyAnswersNote)
+        }
+
+        if AutoEditFreeVerification.hasContentRequest(talk.request) {
+            messages.append(String(localized: "特定の人物や出来事を見分ける希望には対応していません。必要な場面を自分で選んでください。"))
+        }
+
+        return messages.isEmpty ? nil : messages.joined(separator: "\n")
     }
 
     /// かんたん自動では使えない答え(AI の質問への、「残す」と「おまかせ」以外)があるか
@@ -420,45 +474,57 @@ struct AutoEditSheetView: View {
         } else {
             length = autoEditSeconds(settings.targetDuration)
         }
-        // かんたん自動は言葉の手がかりだけで読むので、本当に反映することを出す
-        if !usesAICut, !orderSummary.isEmpty {
-            rows.append(AutoEditTalkRow(title: String(localized: "反映すること"), value: orderSummary.joined(separator: "・")))
+        let sponsor = SponsorCheck.mustSayKeeps(
+            project.sponsorBrief,
+            snapshot: snapshot
+        )
+
+        let kept = AutoEditScenes.merged(keeps + talk.keeps + sponsor)
+
+        var description: [String] = []
+
+        if !wish.isEmpty {
+            description.append(wish)
         }
-        rows.append(AutoEditTalkRow(title: String(localized: "長さ"), value: length))
-        let answers = talk.answers.filter { answer in
-            guard answer.question.id.hasPrefix("ai") else { return false }
-            if case .keep = answer.effect { return true }
-            return usesAICut
-        }.map(\.text)
-        if !answers.isEmpty { rows.append(AutoEditTalkRow(title: String(localized: "答え"), value: answers.joined(separator: " / "))) }
-        if !usesAICut {
-            // かんたん自動で本当に使う設定だけを出す
-            var moves: [String] = []
-            if settings.styleIsExplicit { moves.append(settings.style.displayName) }
-            switch settings.pace {
-            case .fast: moves.append(String(localized: "テンポよく"))
-            case .slow: moves.append(String(localized: "ゆったり"))
-            case .normal: break
+
+        if let purpose = talk.selectedPurpose, purpose != .automatic {
+            description.append(purpose.label)
+        }
+
+        if usesAICut {
+            for answer in talk.answers where answer.question.id.hasPrefix("ai") {
+                if answer.text != String(localized: "おまかせ") {
+                    description.append(answer.text)
+                }
             }
-            switch settings.storyOrder {
-            case .hookFirst: moves.append(String(localized: "いちばんの見どころから"))
-            case .chronological: moves.append(String(localized: "撮った順のまま"))
-            case .auto: break
-            }
-            rows.append(AutoEditTalkRow(title: String(localized: "雰囲気"),
-                                        value: moves.isEmpty ? String(localized: "おまかせ") : moves.joined(separator: "・")))
         }
-        let music = snapshot.audio.bgmName.map { BGMTrack.displayName(forStoredName: $0) }
-        if snapshot.audio.bgmURL != nil, let music {
-            rows.append(AutoEditTalkRow(title: String(localized: "音楽"), value: music))
-        } else {
-            rows.append(AutoEditTalkRow(title: String(localized: "音楽"),
-                                        value: settings.wantsMusic == false ? String(localized: "なし") : String(localized: "合う曲を選ぶ")))
-        }
-        let kept = AutoEditScenes.merged(keeps + talk.keeps)
-        if !kept.isEmpty {
-            rows.append(AutoEditTalkRow(title: String(localized: "必ず残す場面"), value: String(localized: "\(kept.count) か所")))
-        }
+
+        rows[0] = AutoEditTalkRow(
+            title: String(localized: "内容"),
+            value: description.isEmpty
+                ? String(localized: "おまかせ")
+                : description.joined(separator: "\n")
+        )
+
+        rows.append(AutoEditTalkRow(
+                title: String(localized: "残す場面"),
+                value: kept.isEmpty
+                    ? String(localized: "おまかせ")
+                    : String(localized: "\(kept.count) か所")
+            ))
+
+        rows.append(AutoEditTalkRow(
+                title: String(localized: "長さ"),
+                value: length
+            ))
+
+        rows.append(AutoEditTalkRow(
+                title: String(localized: "作り方"),
+                value: usesAICut
+                    ? String(localized: "AI が中身を見る")
+                    : String(localized: "かんたん自動")
+            ))
+
         return rows
     }
 
@@ -467,7 +533,6 @@ struct AutoEditSheetView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
                 lengthSection
-                promisesSection
                 if usesAICut { aiCutSourcePicker }
                 styleSection
                 // 作り直しのときの曲は、前に作ったときのものをそのまま使う(選び直すといまの作品の曲が変わるため)
@@ -1175,15 +1240,197 @@ struct AutoEditSheetView: View {
     }
 
     private func cancelTalk() {
+        methodGeneration = UUID()
         talkTask?.cancel()
+        talkTask = nil
         asked?.task.cancel()
         asked = nil
+        approvedCutMaximum = 0
+        choosingAnswerScenes = false
+        selectedAnswerKeeps = []
+    }
+
+    private func questionCost(_ snapshot: ProjectSnapshot) -> Int {
+        if talk.isFollowUp { return 0 }
+
+        let order = talk.request.isEmpty
+            ? String(localized: "見どころを残して、見やすくまとめて")
+            : talk.request
+
+        let same = asked?.order == order
+            && asked?.clipIDs == snapshot.clips.map(\.id)
+
+        return same ? 0 : AutoEditPlanner.cost
+    }
+
+    private func cutEstimate(
+        _ snapshot: ProjectSnapshot
+    ) -> (typical: Int, maximum: Int) {
+        let wishes = cutWishes(
+            settingsWithKeeps(snapshot),
+            snapshot: snapshot
+        )
+
+        let known = AICutEditor.estimate(
+            snapshot: snapshot,
+            source: aiCutSource,
+            wishes: wishes
+        )
+
+        let conservative = AICutEditor.estimate(
+            snapshot: snapshot,
+            source: aiCutSource,
+            wishes: nil
+        )
+
+        return (
+            typical: known.typical,
+            maximum: max(known.maximum, conservative.maximum)
+        )
+    }
+
+    private func combinedPrice(_ snapshot: ProjectSnapshot) -> String {
+        let estimate = cutEstimate(snapshot)
+        let question = questionCost(snapshot)
+        let typical = estimate.typical + question
+        let maximum = estimate.maximum + question
+
+        return String(localized: "合計の目安 \(typical)pt・上限 \(maximum)pt")
+    }
+
+    private func methodWarning(_ snapshot: ProjectSnapshot) -> String? {
+        guard talk.phase == .choosingMethod else { return nil }
+
+        if snapshot.clips.isEmpty {
+            return String(localized: "動画を追加してください。")
+        }
+
+        if snapshot.clips.count > AICutEditor.maxClips {
+            return AICutError.tooManyClips.errorDescription
+                ?? String(localized: "動画の数が多すぎます。")
+        }
+
+        if snapshot.clips.contains(where: { ProjectStore.isMissingMedia($0) }) {
+            return String(localized: "見つからない動画があるため、AI編集を開始できません。")
+        }
+
+        if !talk.isFollowUp && talk.request.count > 500 {
+            return String(localized: "質問を作る依頼は500文字以内にしてください。")
+        }
+
+        return nil
+    }
+
+    private func preserveManualChanges(
+        from previous: AutoEditSettings,
+        to current: AutoEditSettings
+    ) {
+        guard previous != current else { return }
+
+        for index in checkpoints.indices {
+            var item = checkpoints[index]
+
+            func copy<T: Equatable>(
+                _ path: WritableKeyPath<AutoEditSettings, T>
+            ) {
+                if previous[keyPath: path] != current[keyPath: path] {
+                    item.settings[keyPath: path] = current[keyPath: path]
+                }
+            }
+
+            copy(\.style)
+            copy(\.styleIsExplicit)
+            copy(\.useBGMBeats)
+            copy(\.addTitleCard)
+            copy(\.titleText)
+            copy(\.addTransitions)
+            copy(\.applyLook)
+            copy(\.preferFaces)
+            copy(\.preferSpeech)
+            copy(\.cutNonSpeech)
+            copy(\.cutRetakes)
+            copy(\.cutLookups)
+            copy(\.pace)
+            copy(\.wantsMusic)
+            copy(\.storyOrder)
+
+            if previous.targetDuration != current.targetDuration
+                || previous.automaticLength != current.automaticLength {
+                item.settings.targetDuration = current.targetDuration
+                item.settings.automaticLength = current.automaticLength
+                item.lengthIsExplicit = !current.automaticLength
+                item.lengthPickedByHand = !current.automaticLength
+            }
+
+            checkpoints[index] = item
+        }
+
+        highlights = nil
+    }
+
+    private func finishSceneSelection() {
+        guard choosingAnswerScenes else { return }
+
+        choosingAnswerScenes = false
+
+        guard talk.phase == .asking,
+        let question = talk.current,
+        question.id == AutoEditTalk.keepID else {
+            selectedAnswerKeeps = []
+            return
+        }
+
+        let picked = AutoEditScenes.merged(selectedAnswerKeeps)
+        selectedAnswerKeeps = []
+
+        guard !picked.isEmpty else { return }
+
+        addCheckpoint()
+
+        talk.answers.append(
+            AutoEditTalk.Answer(
+                question: question,
+                text: String(localized: "\(picked.count) か所"),
+                effect: .keep(picked)
+            )
+        )
+    }
+
+    private func returnToMethods() {
+        methodGeneration = UUID()
+
+        talkTask?.cancel()
+        talkTask = nil
+
+        if checkpoints.indices.contains(1) {
+            restoreCheckpoint(1)
+        }
+
+        talk.answers = []
+        talk.questions = []
+        talk.isSkipped = false
+        talk.isThinking = false
+        talk.isReading = false
+        talk.isChoosingMethod = true
+
+        talkNotice = nil
+        approvedCutMaximum = 0
+        cutEngine = "standard"
+        highlights = nil
     }
 
     /// 依頼を受け取って質問を始める
     private func startTalk() {
+        guard talk.phase == .request else { return }
+
         let wish = orderText.trimmingCharacters(in: .whitespacesAndNewlines)
-        let snapshot = source
+
+        methodGeneration = UUID()
+        let generation = methodGeneration
+
+        cutEngine = "standard"
+        approvedCutMaximum = 0
+        highlights = nil
         talkTask?.cancel()
         talkNotice = nil
         orderSummary = []
@@ -1192,33 +1439,119 @@ struct AutoEditSheetView: View {
         addCheckpoint()
         var next = AutoEditTalk(request: wish)
         next.isStarted = true
-        next.isReading = !wish.isEmpty
-        next.isThinking = true
+        next.isReading = true
+        next.isThinking = false
+        next.initialRequest = wish
         talk = next
+
         talkTask = Task { @MainActor in
-            if !wish.isEmpty { await interpret(wish) }
-            guard !Task.isCancelled else { return }
-            isUnread = !wish.isEmpty && orderSummary.isEmpty
-            var asksAI = usesAICut
-            talk.questions = AutoEditTalk.fixedQuestions(
-                footage: sourceTotal, vertical: isVerticalProject, clipCount: snapshot.clips.count, usesAI: asksAI,
-                automaticTarget: automaticTarget, knowsLength: lengthIsExplicit,
-                knowsPace: settings.pace != .normal || settings.styleIsExplicit, knowsOrder: settings.storyOrder != .auto)
-            talk.isReading = false
-            if asksAI {
-                asksAI = await CloudAIGateway.ensureConsent()
-                guard !Task.isCancelled else { return }
-                if !asksAI { talkNotice = String(localized: "AI に送らないので、決まった質問だけ聞きます") }
+            if !wish.isEmpty {
+                await interpret(wish)
             }
+
+            guard !Task.isCancelled,
+            generation == methodGeneration else {
+                return
+            }
+
+            let purpose = AutoEditTalk.Purpose.inferred(from: wish)
+
+            if let purpose {
+                settings = purpose.applying(to: settings)
+
+                if !orderSummary.contains(purpose.label) {
+                    orderSummary.append(purpose.label)
+                }
+            }
+
+            isUnread = !wish.isEmpty && orderSummary.isEmpty
+
+            talk.inferredPurpose = purpose
+            talk.understood = orderSummary
+            talk.isReading = false
+            talk.isChoosingMethod = true
+        }
+    }
+
+    private func selectMethod(_ ai: Bool) {
+        guard talk.phase == .choosingMethod,
+        !analysis.isRunning,
+        !isConfirming else {
+            return
+        }
+
+        let snapshot = source
+        let wish = talk.request
+
+        if ai {
+            guard AICutEditor.isAvailable else { return }
+
+            if let warning = methodWarning(snapshot) {
+                talkNotice = warning
+                return
+            }
+        }
+
+        methodGeneration = UUID()
+        let generation = methodGeneration
+
+        talkTask?.cancel()
+        talkNotice = nil
+
+        approvedCutMaximum = ai ? cutEstimate(snapshot).maximum : 0
+        cutEngine = ai ? "astra" : "standard"
+
+        talk.isChoosingMethod = false
+        talk.isSkipped = false
+        talk.isThinking = false
+        talk.answers = []
+
+        if talk.isFollowUp {
+            talk.questions = []
+            return
+        }
+
+        talk.questions = AutoEditTalk.fixedQuestions(
+            footage: sourceTotal,
+            vertical: isVerticalProject,
+            usesAI: ai,
+            automaticTarget: automaticTarget,
+            knowsPurpose: talk.inferredPurpose != nil,
+            knowsLength: lengthIsExplicit,
+            knowsKeeps: !keeps.isEmpty
+        )
+
+        guard ai else { return }
+
+        talk.isReading = true
+        talk.isThinking = true
+
+        talkTask = Task { @MainActor in
+            let consent = await CloudAIGateway.ensureConsent()
+
+            guard !Task.isCancelled,
+            generation == methodGeneration else {
+                return
+            }
+
+            guard consent else {
+                returnToMethods()
+                talkNotice = String(localized: "AIへの送信を見送りました。ポイントは使っていません。")
+                return
+            }
+
+            guard usesAICut else {
+                returnToMethods()
+                return
+            }
+
+            talk.isReading = false
             let order = wish.isEmpty ? String(localized: "見どころを残して、見やすくまとめて") : wish
             let clipIDs = snapshot.clips.map(\.id)
             let isAsked = asked?.order == order && asked?.clipIDs == clipIDs
-            if asksAI, !isAsked, let have = AccountService.shared.points, have < AutoEditPlanner.cost {
-                asksAI = false
-                talkNotice = String(localized: "ポイントが足りないため、決まった質問だけ聞きます")
-            }
-            guard asksAI else {
-                talk.isThinking = false
+            guard !Task.isCancelled,
+            generation == methodGeneration,
+            usesAICut else {
                 return
             }
             if !isAsked {
@@ -1230,7 +1563,12 @@ struct AutoEditSheetView: View {
             do {
                 let questions = try await asked?.task.value ?? []
                 guard !Task.isCancelled else { return }
-                talk.questions += questions
+                guard generation == methodGeneration,
+                usesAICut else {
+                    return
+                }
+
+                talk.appendAIQuestions(questions)
             } catch {
                 if Task.isCancelled { return }
                 asked = nil
@@ -1248,14 +1586,31 @@ struct AutoEditSheetView: View {
     }
 
     private func choose(_ choice: AutoEditTalk.Choice) {
-        guard let question = talk.current else { return }
+        guard talk.phase == .asking,
+        let question = talk.current,
+        question.choices.contains(choice) else {
+            return
+        }
+
         talkNotice = nil
+
+        if case .chooseScenes = choice.effect {
+            selectedAnswerKeeps = []
+            choosingAnswerScenes = true
+            player.pause()
+            showsKeepPicker = true
+            return
+        }
+
         addCheckpoint()
         switch choice.effect {
         case .length(let seconds): setLength(seconds)
         case .automaticLength: setLength(automaticTarget, automatic: true)
-        case .pace(let pace): settings.pace = pace
-        case .storyOrder(let order): settings.storyOrder = order
+        case .purpose(let purpose):
+        settings = purpose.applying(to: settings)
+        highlights = nil
+        case .chooseScenes:
+        break
         case .none, .keep, .drop: break
         }
         talk.answers.append(AutoEditTalk.Answer(question: question, text: choice.label, effect: choice.effect))
@@ -1263,8 +1618,27 @@ struct AutoEditSheetView: View {
 
     /// 選ばずに文で答えた
     private func answerFreely(_ text: String) {
-        guard let question = talk.current else { return }
+        guard talk.phase == .asking,
+        let question = talk.current,
+        question.id != AutoEditTalk.purposeID,
+        question.id != AutoEditTalk.keepID else {
+            return
+        }
+
         if question.id == AutoEditTalk.lengthID {
+            if AutoEditOrder.requestsAllFootage(text) {
+                talkNotice = nil
+                addCheckpoint()
+                setLength(0)
+                talk.answers.append(
+                    AutoEditTalk.Answer(
+                        question: question,
+                        text: text,
+                        effect: .length(0)
+                    )
+                )
+                return
+            }
             guard let seconds = AutoEditOrder.parseDuration(text.precomposedStringWithCompatibilityMapping) else {
                 talkNotice = String(localized: "長さは「1分30秒」のように書いてください")
                 return
@@ -1275,31 +1649,40 @@ struct AutoEditSheetView: View {
             talk.answers.append(AutoEditTalk.Answer(question: question, text: text))
             return
         }
-        talkNotice = nil
-        addCheckpoint()
-        let answer = AutoEditTalk.Answer(question: question, text: text)
-        // かんたん自動では、言葉の手がかりで設定に入れる(AI カットには文のまま渡る)
-        guard !usesAICut else {
-            talk.answers.append(answer)
+        guard usesAICut,
+        question.id.hasPrefix("ai") else {
             return
         }
-        talk.isReading = true
-        Task { @MainActor in
-            let already = orderSummary
-            let wasUnread = isUnread
-            lengthPickedByHand = true
-            await interpret(text)
-            isUnread = wasUnread || orderSummary.isEmpty
-            orderSummary = already + orderSummary.filter { !already.contains($0) }
-            talk.answers.append(answer)
-            talk.isReading = false
-        }
+
+        talkNotice = nil
+        addCheckpoint()
+
+        talk.answers.append(
+            AutoEditTalk.Answer(
+                question: question,
+                text: text
+            )
+        )
     }
 
     private func goBack() {
         talkNotice = nil
-        if talk.answers.isEmpty {
-            redoTalk()
+        if talk.phase == .choosingMethod {
+            if talk.isFollowUp {
+                dismissFollowUp()
+                return
+            }
+
+            methodGeneration = UUID()
+            talkTask?.cancel()
+            restoreCheckpoint(0)
+            cutEngine = "standard"
+            talk = AutoEditTalk()
+            return
+        }
+
+        if talk.phase == .summary || talk.answers.isEmpty {
+            returnToMethods()
         } else {
             talk.answers.removeLast()
             restoreCheckpoint(talk.answers.count + 1)
@@ -1311,10 +1694,8 @@ struct AutoEditSheetView: View {
         talkNotice = nil
         if talk.isFollowUp {
             dismissFollowUp()
-        } else if talk.questions.isEmpty || (talk.answers.isEmpty && !talk.isSkipped) {
-            talkTask?.cancel()
-            restoreCheckpoint(0)
-            talk = AutoEditTalk()
+    } else if talk.questions.isEmpty {
+        returnToMethods()
         } else {
             talk.isSkipped = false
             talk.answers = []
@@ -1383,12 +1764,27 @@ struct AutoEditSheetView: View {
         next.isFollowUp = true
         next.isStarted = true
         next.previousOrder = recipe.order
+        next.initialRequest = recipe.initialOrder ?? recipe.order
+        next.isChoosingMethod = true
+        approvedCutMaximum = 0
         next.isReading = true
         talk = next
         talkTask = Task { @MainActor in
             await interpret(wish.text, notesLength: newLength == nil)
             guard !Task.isCancelled else { return }
             isUnread = newLength == nil && orderSummary.isEmpty
+
+            talk.understood = orderSummary
+
+            if let newLength {
+                let item = newLength == 0
+                    ? String(localized: "全部使う")
+                    : AutoEditOrder.durationText(newLength)
+
+                if !talk.understood.contains(item) {
+                    talk.understood.insert(item, at: 0)
+                }
+            }
             if AutoEditOrder.explicitlyRemovesMusic(wish.text) {
                 settings.wantsMusic = false
                 settings.useBGMBeats = false
@@ -1574,6 +1970,13 @@ struct AutoEditSheetView: View {
 
     /// 「これで作る」。ポイントはボタンに出してあるので、確かめるのは初めてのときの送り先の同意だけ
     private func build() {
+        guard talk.phase == .summary,
+        !talk.isReading,
+        !analysis.isRunning,
+        !isConfirming else {
+            return
+        }
+
         guard usesAICut else {
             startBuild()
             return
@@ -1586,7 +1989,18 @@ struct AutoEditSheetView: View {
         }
         // 先に上限のポイントを確保するので、足りなければ送る前に知らせる(前は送ってから断られていた)
         let wishes = cutWishes(settingsWithKeeps(snapshot), snapshot: snapshot)
-        let maximum = AICutEditor.estimate(snapshot: snapshot, source: aiCutSource, wishes: wishes).maximum
+        let maximum = AICutEditor.estimate(
+            snapshot: snapshot,
+            source: aiCutSource,
+            wishes: wishes
+        ).maximum
+
+        if approvedCutMaximum > 0 && maximum > approvedCutMaximum {
+            approvedCutMaximum = maximum
+            errorText = String(localized: "設定の変更で料金の上限が変わりました。表示された料金を確認して、もう一度作成を押してください。")
+            return
+        }
+
         if let have = AccountService.shared.points, have < maximum {
             aiCutFailure = String(localized: "AI カットには、いったん \(maximum)pt が必要です(いま \(have)pt)。使わなかった分はすぐに戻ります。静止画で見せると少なくなります。")
             return
@@ -1613,8 +2027,24 @@ struct AutoEditSheetView: View {
         let requested = settingsWithKeeps(original)
         let keptScenes = requested.planHints?.keeps ?? []
         let wishes = cutWishes(requested, snapshot: original)
-        // いつもの自動では、オーダーから読み取って設定に入れたものを結果に並べる
-        let readItems = talk.request.isEmpty ? [] : orderSummary
+        let submittedTalk = aiCut ? talk : talk.forFreeEditing()
+        let archivedOrder = submittedTalk.completeOrderText(
+            clipIDs: original.clips.map(\.id)
+        )
+
+        let firstOrder: String
+
+        if submittedTalk.isFollowUp {
+            firstOrder = beforeBuilding.autoEditReport?.recipe?.initialOrder
+                ?? submittedTalk.initialRequest
+        } else {
+            firstOrder = submittedTalk.request
+        }
+
+        let freeWish = submittedTalk.request
+        let previousRestored = submittedTalk.isFollowUp
+            ? beforeBuilding.autoEditReport?.recipe?.restoredKeeps
+            : nil
         let chosen = highlights
         player.pause()
         var cleanup = TalkCleanupOptions(settings: requested)
@@ -1631,7 +2061,7 @@ struct AutoEditSheetView: View {
             // 1.5) AI カット: 静止画と字幕の言葉を送り、起承転結で残す所を受け取って planHints(shots だけを使う)に入れる。
             //      失敗したらいつもの自動で作り、一言だけ伝える
             var talkOptions = cleanup
-            var requests = readItems.map { AutoEditReport.Request(request: $0, result: .read, note: "") }
+            var requests: [AutoEditReport.Request] = []
             var reasons: [AutoEditReport.Reason] = []
             if aiCut {
                 do {
@@ -1792,6 +2222,18 @@ struct AutoEditSheetView: View {
             }
             if let summary = plan.summaryText { notes.append(summary) }
             if let musicNote { notes.append(musicNote) }
+
+            if !aiCut {
+                requests = AutoEditFreeVerification.evaluate(
+                    original: original,
+                    output: completedSnapshot,
+                    settings: requested,
+                    keeps: keptScenes,
+                    wish: freeWish,
+                    wasUnread: isUnread,
+                    ignoredAIAnswers: ignoresAnswers
+                )
+            }
             // 何をカットしたかの記録(結果の画面と、あとから「戻す」ため)
             var made = chosenSettings
             made.useBGMBeats = current.useBGMBeats
@@ -1800,11 +2242,10 @@ struct AutoEditSheetView: View {
                                       requests: requests, notes: notes, usedAI: aiCut,
                                       recipe: AutoEditReport.Recipe(
                                           settings: made,
-                                          order: wishes.order,
+                                          order: archivedOrder,
                                           keeps: AutoEditScenes.merged(recipeKeeps),
-                                          initialOrder: beforeBuilding.autoEditReport?.recipe?.initialOrder
-                                              .flatMap { talk.isFollowUp ? $0 : nil }
-                                              ?? talk.request
+                                          initialOrder: firstOrder,
+                                          restoredKeeps: previousRestored
                                       ))
                                   edit.fillReasons(current: completedSnapshot.clips)
 

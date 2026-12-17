@@ -207,7 +207,12 @@ enum AutoEditPlanner {
     /// 送る前の同意(CloudAIGateway.ensureConsent)は呼ぶ側で済ませておく。
     /// エラー: AutoEditPlannerError.unavailable(使えない)、ScriptWriterError(.sessionExpired・.insufficientPoints・
     /// .requestFailed・.invalidResponse)、CancellationError
-    static func send(path: String, order: String, shots: [Shot]) async throws -> Data {
+    static func send(
+        path: String,
+        order: String,
+        shots: [Shot],
+        askAssets: [UUID]? = nil
+    ) async throws -> Data {
         guard CloudAIGateway.usesPoints, let base = AccountService.serverURL else { throw AutoEditPlannerError.unavailable }
         let text = order.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, !shots.isEmpty else { throw ScriptWriterError.invalidResponse }
@@ -230,6 +235,15 @@ enum AutoEditPlanner {
             list.append(item)
         }
         var payload: [String: Any] = ["order": String(text.prefix(500)), "shots": list]
+
+        if path == "v1/autoedit/ask", let askAssets {
+            guard !askAssets.isEmpty,
+            askAssets.count <= AICutEditor.maxClips else {
+                throw ScriptWriterError.invalidResponse
+            }
+
+            payload["askAssets"] = askAssets.map(\.uuidString)
+        }
         if let language = Locale.preferredLanguages.first { payload["language"] = language }
         guard let body = try? JSONSerialization.data(withJSONObject: payload) else {
             throw ScriptWriterError.requestFailed(String(localized: "リクエストを作成できませんでした"))

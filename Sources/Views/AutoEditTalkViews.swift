@@ -15,9 +15,11 @@ struct AutoEditTalkRow: Identifiable, Equatable {
 struct AutoEditTalkView: View {
     let talk: AutoEditTalk
     @Binding var request: String
-    @Binding var usesAI: Bool
+    let usesAI: Bool
     let aiAvailable: Bool
     let askCost: Int
+    let combinedPrice: String
+    let methodWarning: String?
     let example: String
     let clips: [Clip]
     /// まとめに並べる行と、その下の一言(読み取れなかったことなど)
@@ -32,6 +34,9 @@ struct AutoEditTalkView: View {
 
     let onStart: () -> Void
     let onChoose: (AutoEditTalk.Choice) -> Void
+    let onMethod: (Bool) -> Void
+    let onKeeps: () -> Void
+    let onSponsor: () -> Void
     let onAnswer: (String) -> Void
     let onBack: () -> Void
     let onSkip: () -> Void
@@ -72,7 +77,7 @@ struct AutoEditTalkView: View {
     private var greeting: some View {
         if !talk.isFollowUp {
             appBubble(String(localized: "どんな動画にしますか? ひとことで大丈夫です。足りないことは、こちらから聞きます。"))
-            if talk.phase == .request, hasReport {
+            if talk.phase == .choosingMethod, hasReport {
                 Button(action: onReport) {
                     Label("前の仕上がりを見る・直す", systemImage: "arrow.uturn.backward.circle")
                         .font(.subheadline.weight(.semibold))
@@ -105,43 +110,137 @@ struct AutoEditTalkView: View {
                 .buttonStyle(.borderless)
             }
             if aiAvailable {
-                Text("作り方")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.white)
-                engineCard(ai: false, title: String(localized: "かんたん自動(無料)"),
-                           detail: String(localized: "見どころを自動で選びます。質問は長さや雰囲気だけ"))
-                engineCard(ai: true, title: String(localized: "AI が中身を見る(ポイント)"),
-                           detail: String(localized: "話の中身に合わせて質問し、流れを考えてカットします"))
-                if usesAI {
-                    caption(String(localized: "質問を作るのに \(askCost)pt 使います(聞くことが無ければ戻ります)。依頼の文と、場面に写っているもの・話している言葉の一部を AI に送ります。"))
-                }
+                caption(String(localized: "無料で作れます。依頼を読んだあと、ポイントを使う編集も選べます。"))
             }
         }
     }
 
-    private func engineCard(ai: Bool, title: String, detail: String) -> some View {
-        let selected = usesAI == ai
-        return Button {
-            usesAI = ai
-            UISelectionFeedbackGenerator().selectionChanged()
-        } label: {
-            HStack(alignment: .top, spacing: 10) {
-                Image(systemName: selected ? "checkmark.circle.fill" : "circle")
-                    .foregroundStyle(selected ? Color.accentColor : Color.secondary)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title)
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.white)
-                    caption(detail)
-                }
-                Spacer(minLength: 0)
+    private var methodSelection: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            appBubble(talk.understandingText)
+
+            Text("作り方を選んでください")
+                .font(.headline)
+                .foregroundStyle(.white)
+
+            freeMethod
+
+            if aiAvailable {
+                paidMethod
             }
-            .padding(12)
-            .background(BrandStyle.surface, in: RoundedRectangle(cornerRadius: BrandStyle.Radius.card, style: .continuous))
-            .contentShape(Rectangle())
+
+            Button("依頼を書き直す", action: onBack)
+                .buttonStyle(.bordered)
         }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    private var freeMethod: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("かんたん自動・無料")
+                .font(.headline)
+                .foregroundStyle(.white)
+
+            caption(String(localized: "長さやテンポを調整し、映像の見どころを選びます。"))
+
+            if !talk.understood.isEmpty {
+                Text(talk.understood.joined(separator: "・"))
+                    .font(.subheadline)
+                    .foregroundStyle(.white)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            caption(String(localized: "話の意味や特定の出来事を自動で見分けることはできません。残したい場面は自分で選べます。"))
+
+            Button {
+                onMethod(false)
+            } label: {
+                Text("無料で進む")
+                    .font(.headline)
+                    .frame(maxWidth: .infinity, minHeight: 46)
+            }
+                .buttonStyle(BrandProminentButtonStyle())
+                .disabled(!canBuild)
+        }
+            .padding(14)
+            .background(
+            BrandStyle.surface,
+            in: RoundedRectangle(cornerRadius: 14, style: .continuous)
+        )
+    }
+
+    private var paidMethod: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("AI が中身を見る・ポイント")
+                .font(.headline)
+                .foregroundStyle(.white)
+
+            caption(String(localized: "長さやテンポに加え、映像や字幕から話の流れや出来事を読み取って編集します。"))
+
+            Text(combinedPrice)
+                .font(.headline.monospacedDigit())
+                .foregroundStyle(.white)
+
+            if askCost > 0 {
+                caption(String(localized: "質問の作成に最大 \(askCost) ポイントを含みます。質問がなければ質問分はかかりません。"))
+
+                caption(String(localized: "依頼と場面の情報、話している言葉の一部をAIに送ります。質問を飛ばしても、作成済みの質問には料金がかかります。"))
+            } else if !talk.isFollowUp {
+                caption(String(localized: "同じ依頼の質問を再利用します。追加の質問料金はかかりません。"))
+            }
+
+            if let methodWarning {
+                Text(methodWarning)
+                    .font(.caption)
+                    .foregroundStyle(.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            Button {
+                onMethod(true)
+            } label: {
+                Text("料金を確認してAIで進む")
+                    .font(.headline)
+                    .frame(maxWidth: .infinity, minHeight: 46)
+            }
+                .buttonStyle(.borderedProminent)
+                .disabled(!canBuild || methodWarning != nil)
+        }
+            .padding(14)
+            .background(
+            BrandStyle.surface,
+            in: RoundedRectangle(cornerRadius: 14, style: .continuous)
+        )
+    }
+
+    private var summaryActions: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Button(action: onKeeps) {
+                Label("必ず残す場面を選ぶ", systemImage: "pin")
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .frame(minHeight: 44)
+            }
+                .buttonStyle(.bordered)
+
+            Button(action: onSponsor) {
+                Label("企業案件の条件を確認", systemImage: "checklist")
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .frame(minHeight: 44)
+            }
+                .buttonStyle(.bordered)
+
+            if aiAvailable {
+                Button("作り方を選び直す", action: onBack)
+                    .font(.subheadline)
+                    .buttonStyle(.bordered)
+            }
+
+            if talk.isFollowUp {
+                Text("元の動画から作り直します。手動の編集は消えます。作り直したあとも1回の「元に戻す」で前の版に戻せます。")
+                    .font(.caption)
+                    .foregroundStyle(.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
     }
 
     @ViewBuilder
@@ -155,9 +254,11 @@ struct AutoEditTalkView: View {
             caption(notice)
         }
         switch talk.phase {
-        case .request:
+            case .request:
             EmptyView()
-        case .asking:
+            case .choosingMethod:
+            methodSelection
+            case .asking:
             if let question = talk.current {
                 questionBubble(question)
                 choices(question)
@@ -267,11 +368,7 @@ struct AutoEditTalkView: View {
             }
             .font(.subheadline.weight(.semibold))
             .buttonStyle(.bordered)
-            if aiAvailable {
-                Toggle("AI が中身を見る(ポイント)", isOn: $usesAI)
-                    .font(.subheadline)
-                    .foregroundStyle(.white)
-            }
+            summaryActions
             if let disclosure { caption(disclosure) }
         }
     }
@@ -281,21 +378,22 @@ struct AutoEditTalkView: View {
     private var bottomBar: some View {
         VStack(spacing: 8) {
             switch talk.phase {
-            case .reading:
-                EmptyView()
+            case .reading, .choosingMethod:
+            EmptyView()
             case .request:
                 Button {
                     isTyping = false
                     onStart()
                 } label: {
-                    Text(request.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                         ? String(localized: "書かずに進む") : String(localized: "これでお願いする"))
+                    Text("これでお願いする")
                         .font(.headline)
                         .frame(maxWidth: .infinity, minHeight: 50)
                 }
                 .buttonStyle(BrandProminentButtonStyle())
                 .disabled(!canBuild)
             case .asking:
+            if talk.current?.id != AutoEditTalk.purposeID
+                && talk.current?.id != AutoEditTalk.keepID {
                 HStack(spacing: 8) {
                     TextField("ほかの答えを書く", text: $answer)
                         .focused($isTyping)
@@ -309,9 +407,10 @@ struct AutoEditTalkView: View {
                             .font(.title)
                     }
                     .disabled(answer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                    .accessibilityLabel(Text("答えを送る"))
+                        .accessibilityLabel(Text("答えを送る"))
                 }
-                skipRow
+            }
+            skipRow
             case .thinking:
                 skipRow
             case .summary:
