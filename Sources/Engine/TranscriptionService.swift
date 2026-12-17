@@ -680,8 +680,8 @@ final class TranscriptionService {
 
         // クリップごとのジョブ(範囲を選んだときは、そのクリップだけ)。
         // ナレーションの段の声(録音したナレーション・リンク解除した音声・マルチカメラを書き出したあとのメインの音声)も入れる
-        let jobs = Self.makeJobs(for: snapshot).filter { clipIDs == nil || clipIDs!.contains($0.clip.id) }
-            + Self.makeNarrationJobs(for: snapshot, clipIDs: clipIDs)
+        let jobs = Self.makeJobs(for: snapshot, clipIDs: clipIDs,
+            includingNarration: true)
         guard !jobs.isEmpty else { throw TranscriptionError.noAudioClips }
         // クリップごとの言語(選んでいなければ全体の選び方)
         func caption(of job: ClipJob) -> CaptionLanguage { job.clip.captionLanguage ?? defaultCaption }
@@ -836,6 +836,9 @@ final class TranscriptionService {
         }
 
         var unfinished: [(start: Double, end: Double)] = []
+        // 同じ部品が複数の範囲に分かれることがある。
+        // 先頭の範囲だけで未完了の記録を使い切らない。
+        var missingByClip: [UUID: [(start: Double, end: Double)]] = [:]
         for (jobIndex, job) in jobs.enumerated() {
             try checkCancelled()
             let jobCaption = caption(of: job)
@@ -892,9 +895,19 @@ final class TranscriptionService {
                 }
                 // クラウドで途中までしか文字起こしできなかったクリップ(ポイント不足)は残さない(作り直したときに残りも送るように)
                 if let missing = CloudTranscriber.takeIncomplete(job.clip.id) {
+                    missingByClip[job.clip.id, default: []].append(contentsOf: missing)
+                }
+                let missing = (missingByClip[job.clip.id] ?? []).compactMap {
+                    range -> SourceRange? in
+                    let lower = max(range.start, job.clip.startTime)
+                    let upper = min(range.end, job.clip.endTime)
+                    guard upper > lower else { return nil }
+                    return SourceRange(start: lower, end: upper)
+                }
+                if !missing.isEmpty {
                     unfinished += missing.map { range in
                         (start: job.clipTimelineStart + job.clip.outputOffset(atSourceTime: range.start),
-                         end: job.clipTimelineStart + job.clip.outputOffset(atSourceTime: range.end))
+                            end: job.clipTimelineStart + job.clip.outputOffset(atSourceTime: range.end))
                     }
                 } else {
                     TranscriptCache.shared.store(sourceTokens ?? [], for: cacheKey(job, engine: engine))
@@ -1209,8 +1222,55 @@ final class TranscriptionService {
         }
     }
 
-    private static func makeJobs(for snapshot: ProjectSnapshot) -> [ClipJob] {
+    private static func appendCaptionJobs(
+        clip: Clip, timelineStart: Double,
+        coverage: inout CaptionSourceCoverage,
+        jobs: inout [ClipJob]
+    ) {
+        guard clip.endTime > clip.startTime else { return }
+
+        let ranges: [Range<Double>]
+        if clip.speed == 1, !clip.speedCurve.enabled, !clip.isReversed {
+            ranges = coverage.take(
+                url: clip.url,
+                source: clip.startTime..<clip.endTime,
+                timelineStart: timelineStart
+            )
+        } else {
+            // 速度変更・逆再生の音声は等速の音声と同一視しない。
+            ranges = [clip.startTime..<clip.endTime]
+        }
+
+        for range in ranges {
+            var part = clip
+            let start = timelineStart +
+            clip.outputOffset(atSourceTime: range.lowerBound)
+            part.startTime = range.lowerBound
+            part.endTime = range.upperBound
+
+            var chunks: [SourceRange] = []
+            var s = part.startTime
+            while s < part.endTime - 0.05 {
+                let e = min(s + chunkLength, part.endTime)
+                if e - s >= 0.3 {
+                    chunks.append(SourceRange(start: s, end: e))
+                }
+                s = e
+            }
+            guard !chunks.isEmpty else { continue }
+            jobs.append(ClipJob(clip: part,
+                    clipTimelineStart: start,
+                    chunks: chunks))
+        }
+    }
+
+    private static func makeJobs(
+        for snapshot: ProjectSnapshot,
+        clipIDs: Set<UUID>? = nil,
+        includingNarration: Bool = false
+    ) -> [ClipJob] {
         var jobs: [ClipJob] = []
+        var coverage = CaptionSourceCoverage()
         // 各クリップの開始位置は、再生・書き出しと同じ配置(トランジションの重なりを引いたもの)を使う。
         // 以前は長さを足すだけだったので、トランジションのたびに字幕が重なりの分だけ遅れ、
         // カットしてクリップが多いほど後半の字幕がどんどん遅れていた(1.12.47 まで)
@@ -1220,17 +1280,16 @@ final class TranscriptionService {
             let clipStart = index < layout.count ? layout[index].start : timelineStart
             timelineStart += clip.outputDuration
             guard clip.hasAudio, !clip.isMuted, clip.trimmedDuration >= 0.3 else { continue }
-            var chunks: [SourceRange] = []
-            var s = clip.startTime
-            while s < clip.endTime - 0.05 {
-                let e = min(s + chunkLength, clip.endTime)
-                if e - s >= 0.3 {
-                    chunks.append(SourceRange(start: s, end: e))
-                }
-                s = e
-            }
-            guard !chunks.isEmpty else { continue }
-            jobs.append(ClipJob(clip: clip, clipTimelineStart: clipStart, chunks: chunks))
+            if let clipIDs, !clipIDs.contains(clip.id) { continue }
+            appendCaptionJobs(clip: clip, timelineStart: clipStart,
+                coverage: &coverage, jobs: &jobs)
+        }
+
+        if includingNarration {
+            let narrationJobs = makeNarrationJobs(
+                for: snapshot, clipIDs: clipIDs, coverage: &coverage
+            )
+            jobs.append(contentsOf: narrationJobs)
         }
         return jobs
     }
@@ -1240,17 +1299,17 @@ final class TranscriptionService {
     /// 効果音(soundRecipeID がある・効果音のファイル)と吹き替えは除く。リンクを解除したあとクリップのミュートを戻していて、
     /// 同じ素材の音がクリップでも鳴っているところは二重にしない。
     /// clipIDs を渡したとき(選んだクリップだけ)は、そのクリップの範囲に重なる部分だけ
-    private static func makeNarrationJobs(for snapshot: ProjectSnapshot, clipIDs: Set<UUID>?) -> [ClipJob] {
+    private static func makeNarrationJobs(
+        for snapshot: ProjectSnapshot,
+        clipIDs: Set<UUID>?,
+        coverage: inout CaptionSourceCoverage
+    ) -> [ClipJob] {
         guard !snapshot.narration.isEmpty else { return [] }
         let layout = CompositionBuilder.timelineLayout(for: snapshot)
-        var audibleClips: [(url: URL, start: Double, end: Double)] = []
         var selectedRanges: [(start: Double, end: Double)] = []
         var clipLanguages: [(start: Double, end: Double, language: CaptionLanguage?)] = []
         for (index, clip) in snapshot.clips.enumerated() where index < layout.count {
             let placement = layout[index]
-            if clip.hasAudio, !clip.isMuted {
-                audibleClips.append((url: clip.url, start: placement.start, end: placement.end))
-            }
             if let clipIDs, clipIDs.contains(clip.id) {
                 selectedRanges.append((start: placement.start, end: placement.end))
             }
@@ -1264,7 +1323,6 @@ final class TranscriptionService {
             guard item.soundRecipeID == nil, !SoundEffectLibrary.isGenerated(item.url),
                   !isDubbing, !item.isMusic, item.duration >= 0.3 else { continue }
             let middle = (item.start + item.end) / 2
-            if audibleClips.contains(where: { $0.url == item.url && middle >= $0.start && middle < $0.end }) { continue }
             var ranges: [(start: Double, end: Double)] = []
             if clipIDs == nil {
                 ranges = [(start: item.start, end: item.end)]
@@ -1283,17 +1341,8 @@ final class TranscriptionService {
                 if item.track == 1, let owner = clipLanguages.first(where: { middle >= $0.start && middle < $0.end }) {
                     clip.captionLanguage = owner.language
                 }
-                var chunks: [SourceRange] = []
-                var s = sourceStart
-                while s < sourceEnd - 0.05 {
-                    let e = min(s + chunkLength, sourceEnd)
-                    if e - s >= 0.3 {
-                        chunks.append(SourceRange(start: s, end: e))
-                    }
-                    s = e
-                }
-                guard !chunks.isEmpty else { continue }
-                jobs.append(ClipJob(clip: clip, clipTimelineStart: range.start, chunks: chunks))
+                appendCaptionJobs(clip: clip, timelineStart: range.start,
+                    coverage: &coverage, jobs: &jobs)
             }
         }
         return jobs

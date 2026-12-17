@@ -1089,6 +1089,11 @@ struct SubtitleEditorView: View {
         suggestsBetterModel = false
         // 「選んだクリップだけ」のときは、そのクリップに言語を覚えておく(全体で作り直すときもその言語になる)
         let onlyClipID: UUID? = (captionScope == .clip) ? focusClip?.id : nil
+        if captionScope == .clip, onlyClipID == nil {
+            showAlert(title: String(localized: "クリップが見つかりません"),
+                message: String(localized: "文字起こしするクリップを選び直してください。"))
+            return
+        }
         if let onlyClipID, let index = project.index(of: onlyClipID) {
             project.clips[index].captionLanguage = captionChoice
         }
@@ -1130,30 +1135,47 @@ struct SubtitleEditorView: View {
                 // 「選んだクリップだけ」は、そのクリップの範囲(前後のクリップとトランジションで重なる所は除く)の字幕だけを入れ替える。
                 // 新しい字幕もその範囲のものだけを入れる(範囲の外にある隣のクリップの字幕には触らない)
                 let clipRange = onlyClipID.flatMap { ownCaptionRange(ofClip: $0) }
-                let placed: [SubtitleCue]
-                if let clipRange {
-                    placed = cues.filter { SubtitleEditorView.isInside($0, clipRange) }
-                } else {
-                    placed = cues
+                if onlyClipID != nil, clipRange == nil {
+                    transcriptionTask = nil
+                    Analytics.shared.track("transcribe_cancelled", ["engine": engine])
+                    showAlert(title: String(localized: "クリップが見つかりません"),
+                        message: String(localized: "今ある字幕はそのまま残しました。"))
+                    return
                 }
-                // 声が見つからなかったときは、今あるキャプション(手で入れたものも)を消さずに残す
-                if !placed.isEmpty {
-                    // 入れ替える直前のキャプションを取っておく(「元に戻す」で、作り直す前に戻せる)
-                    recordCueUndo()
-                    // 途中で止まって文字起こしできなかった所は、今までの字幕を残す(前は新しい字幕が無いのに消えていた)
-                    let unfinished = transcriber.lastUnfinishedRanges
-                    let isUnfinished: (SubtitleCue) -> Bool = { cue in
-                        let middle = (cue.start + cue.end) / 2
-                        return unfinished.contains { middle >= $0.start && middle <= $0.end }
+
+                let candidates: [SubtitleCue]
+                if let clipRange {
+                    candidates = cues.filter {
+                        SubtitleEditorView.isInside($0, clipRange)
                     }
+                } else {
+                    candidates = cues
+                }
+
+                let unfinished = transcriber.lastUnfinishedRanges
+                let retained = project.subtitles.filter { cue in
+                    guard !candidates.isEmpty else { return true }
                     if let clipRange {
-                        project.subtitles.removeAll { SubtitleEditorView.isInside($0, clipRange) && !isUnfinished($0) }
-                        project.subtitles.append(contentsOf: placed)
-                    } else if replace && onlyClipID == nil {
-                        project.subtitles = project.subtitles.filter { isUnfinished($0) } + placed
-                    } else {
-                        project.subtitles.append(contentsOf: placed)
+                        if !SubtitleEditorView.isInside(cue, clipRange) {
+                            return true
+                        }
+                    } else if !replace {
+                        return true
                     }
+                    let middle = (cue.start + cue.end) / 2
+                    return unfinished.contains {
+                        middle >= $0.start && middle <= $0.end
+                    }
+                }
+
+                let insertion = CaptionInsertion.merge(
+                    keeping: retained, incoming: candidates
+                )
+                let placed = insertion.applied
+
+                if !placed.isEmpty {
+                    recordCueUndo()
+                    project.subtitles = insertion.subtitles
                     project.sortSubtitles()
                     // 「＋訳」で訳が付いたら、原文と訳文の 2 行で出す(2 行にするかは「表示」の選択で決まる)
                     if placed.contains(where: { !($0.translatedText ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) {
@@ -1165,7 +1187,10 @@ struct SubtitleEditorView: View {
                                                            "took": Analytics.durationBucket(Date().timeIntervalSince(startedAt)),
                                                            "cues": placed.isEmpty ? "0" : Analytics.countBucket(placed.count)])
                 if !placed.isEmpty { Analytics.shared.captionsDone() }
-                if placed.isEmpty {
+                if placed.isEmpty && !candidates.isEmpty {
+                    showAlert(title: String(localized: "追加する字幕はありません"),
+                        message: String(localized: "同じ時刻に同じ字幕があるため、今ある字幕を残しました。"))
+                } else if placed.isEmpty {
                     let kept = project.subtitles.isEmpty ? "" : String(localized: "今ある字幕はそのまま残しました。") + "\n"
                     showAlert(title: String(localized: "声が見つかりませんでした"),
                               message: kept + String(localized: "話している言語が合っているか確かめて、もう一度お試しください。BGMだけの動画では字幕は作られません。"))
@@ -1348,27 +1373,36 @@ struct SubtitleEditorView: View {
         transcriptionTask = Task { @MainActor in
             do {
                 let rebuilt = try await transcriber.cues(fromPendingJob: job, snapshot: snapshot, language: language)
-                let cues = SubtitleWordTiming.fillingMissing(rebuilt)
+                let incoming = SubtitleWordTiming.fillingMissing(rebuilt)
                 if Task.isCancelled {
                     transcriptionTask = nil
                     refreshPendingCloudJobs()
                     return
                 }
-                // 声が無かったときは、今あるキャプションを消さずに残す(「置き換える」でも)
+                let retained = replace && !incoming.isEmpty
+                    ? [] : project.subtitles
+                let insertion = CaptionInsertion.merge(
+                    keeping: retained, incoming: incoming
+                )
+                let cues = insertion.applied
+
                 if !cues.isEmpty {
-                    // 入れ替える直前のキャプションを取っておく
                     recordCueUndo()
-                    if replace {
-                        project.subtitles = cues
-                    } else {
-                        project.subtitles.append(contentsOf: cues)
-                    }
+                    project.subtitles = insertion.subtitles
                     project.sortSubtitles()
                 }
-                CloudBackgroundUploader.shared.discard(jobID: job.id)
+
+                let alreadyPresent = !incoming.isEmpty && cues.isEmpty
+                if !alreadyPresent {
+                    CloudBackgroundUploader.shared.discard(jobID: job.id)
+                }
                 transcriptionTask = nil
                 refreshPendingCloudJobs()
-                if cues.isEmpty {
+
+                if alreadyPresent {
+                    showAlert(title: String(localized: "追加する字幕はありません"),
+                        message: String(localized: "同じ時刻に同じ字幕があるため、今ある字幕を残しました。前回の結果は破棄していません。"))
+                } else if cues.isEmpty {
                     showAlert(title: String(localized: "声が見つかりませんでした"),
                               message: String(localized: "前回の結果に声がありませんでした。「自動で作る」でもう一度お試しください。"))
                 } else if transcriber.lastPolishFailure != nil {
