@@ -48,6 +48,89 @@ function d1() {
     } };
 }
 
+test("質問の記録は24時間未満だけ再利用し、期限後は作り直す", async () => {
+  const env = setup();
+  const start = Date.now();
+  let now = start;
+  Date.now = () => now;
+  const body = {
+    ...ORDER,
+    askAssets: ["12345678-1234-1234-1234-123456789abc"],
+  };
+  const ask = () => plan(env, body, TESTFLIGHT, "ask");
+  mockOpenAI([], {
+    questions: [{
+      question: "残す?",
+      choices: [{ label: "はい" }, { label: "いいえ" }],
+    }],
+  });
+
+  assert.equal((await ask()).body.spent, 20);
+
+  const first = env.DB.raw.prepare(
+    "SELECT created_at FROM ask_receipts"
+  ).get();
+  assert.equal(first.created_at, start);
+
+  now = start + 86400000 - 1;
+  assert.equal((await ask()).body.spent, 0);
+  assert.equal(points(env), 80);
+
+  now = start + 86400000;
+  assert.equal((await ask()).body.spent, 20);
+  assert.equal(points(env), 60);
+
+  const rows = env.DB.raw.prepare(
+    "SELECT created_at FROM ask_receipts"
+  ).all();
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].created_at, now);
+  assert.equal((await ask()).body.spent, 0);
+});
+
+test("定期処理は24時間以上経過した質問の記録だけを消す", async () => {
+  const env = setup();
+  const now = Date.now();
+  Date.now = () => now;
+
+  mockOpenAI([], {
+    questions: [{
+      question: "残す?",
+      choices: [{ label: "はい" }, { label: "いいえ" }],
+    }],
+  });
+  const body = {
+    ...ORDER,
+    askAssets: ["12345678-1234-1234-1234-123456789abc"],
+  };
+  assert.equal(
+    (await plan(env, body, TESTFLIGHT, "ask")).body.spent,
+    20
+  );
+
+  const insert = env.DB.raw.prepare(
+    "INSERT INTO ask_receipts(uid,k,token,answer,created_at) VALUES(?,?,?,?,?)"
+  );
+  insert.run("apple:a", "expired", "t1", "{}", now - 86400001);
+  insert.run("apple:a", "boundary", "t2", "{}", now - 86400000);
+  insert.run("apple:a", "valid", "t3", "{}", now - 86399999);
+
+  const jobs = [];
+  await worker.scheduled({}, env, {
+    waitUntil(job) { jobs.push(job); },
+  });
+  await Promise.all(jobs);
+
+  const keys = env.DB.raw.prepare(
+    "SELECT k FROM ask_receipts"
+  ).all().map(row => row.k);
+  assert.equal(keys.length, 2);
+  assert.ok(keys.includes("valid"));
+  assert.ok(!keys.includes("expired"));
+  assert.ok(!keys.includes("boundary"));
+  assert.equal(points(env), 80);
+});
+
 function setup(extra = {}) {
   const DB = d1();
   DB.raw.prepare("INSERT INTO users (id, points, created_at) VALUES (?, ?, ?)").run("apple:a", 100, "2026-06-01");

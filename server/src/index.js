@@ -252,6 +252,16 @@ async function purgeOldEvents(env) {
 /** 送り直しの印(charged_requests)のうち、もう使わない古い行を消す(表がまだ無い DB では何もしない) */
 async function purgeOldChargedRequests(env) {
   try {
+    await env.DB.prepare(
+      "DELETE FROM ask_receipts WHERE created_at<=?"
+    ).bind(Date.now() - ASK_RECEIPT_TTL_MS).run();
+  } catch (error) {
+    // 初回の質問前はテーブルがまだ存在しない。
+    if (!String(error).includes("no such table: ask_receipts")) {
+      console.error("ask_receipts purge failed");
+    }
+  }
+  try {
     await env.DB.prepare("DELETE FROM charged_requests WHERE created_at <= ?").bind(Date.now() - REQUEST_REPEAT_MS).run();
   } catch (_) {}
   try {
@@ -2715,15 +2725,23 @@ async function autoEditPlan(request, user, env) {
 
 /** おまかせ編集の会話の質問(src/autoEditAsk.js)。使える人・入力・値段・回数の数え方はオーダー読み取りと同じ。
  *  聞くことが無かったとき(質問が 0 個)はポイントを戻す */
+const ASK_RECEIPT_TTL_MS = 24 * 60 * 60 * 1000;
+
 async function askReceipt(env, uid, key, plan = null) {
-    await env.DB.prepare("CREATE TABLE IF NOT EXISTS ask_receipts (uid TEXT NOT NULL, k TEXT NOT NULL, token TEXT NOT NULL, answer TEXT NOT NULL, PRIMARY KEY(uid,k))").run();
-    const read = env.DB.prepare("SELECT answer FROM ask_receipts WHERE uid=? AND k=?").bind(uid,key);
+    await env.DB.prepare("CREATE TABLE IF NOT EXISTS ask_receipts (uid TEXT NOT NULL, k TEXT NOT NULL, token TEXT NOT NULL, answer TEXT NOT NULL, created_at INTEGER NOT NULL, PRIMARY KEY(uid,k))").run();
+    const cutoff = Date.now() - ASK_RECEIPT_TTL_MS;
+    await env.DB.prepare(
+      "DELETE FROM ask_receipts WHERE uid=? AND k=? AND created_at<=?"
+    ).bind(uid, key, cutoff).run();
+    const read = env.DB.prepare(
+      "SELECT answer FROM ask_receipts WHERE uid=? AND k=? AND created_at>?"
+    ).bind(uid, key, cutoff);
     if (!plan) return await read.first();
     const token = crypto.randomUUID();
     const cost = POINTS.autoEditAsk;
     const owns = "EXISTS (SELECT 1 FROM ask_receipts WHERE uid=? AND k=? AND token=?)";
     const result = await env.DB.batch([
-            env.DB.prepare("INSERT OR IGNORE INTO ask_receipts(uid,k,token,answer) SELECT id,?,?,? FROM users WHERE id=? AND points>=?")
+            env.DB.prepare(`INSERT OR IGNORE INTO ask_receipts(uid,k,token,answer,created_at) SELECT id,?,?,?,${Date.now()} FROM users WHERE id=? AND points>=?`)
                 .bind(key,token,JSON.stringify(plan),uid,cost),
             env.DB.prepare("INSERT INTO ledger(user_id,delta,reason,created_at) SELECT ?,?,?,? WHERE "+owns)
                 .bind(uid,-cost,"autoedit:ask",nowISO(),uid,key,token),

@@ -899,6 +899,40 @@ final class AutoEditReportTests: XCTestCase {
         )
     }
 
+    func testFreeReportDoesNotClaimUnderstanding() {
+        let source = clip("trip", seconds: 20)
+        let original = snapshot([source])
+        var settings = AutoEditSettings()
+        settings.pace = .fast
+
+        let report = AutoEditFreeVerification.evaluate(
+            original: original,
+            output: original,
+            settings: settings,
+            keeps: [],
+            wish: "友達が笑っている場面を残して",
+            wasUnread: false,
+            ignoredAIAnswers: false
+        )
+
+        XCTAssertTrue(report.contains {
+                $0.result == .notMine
+            })
+        XCTAssertFalse(report.contains {
+                $0.request.contains("友達") && $0.result == .done
+            })
+    }
+
+    func testFreeReportDoesNotOverclaimPace() {
+        let source = clip("single", seconds: 20)
+        let report = AutoEditFreeVerification.paceResult(
+            output: snapshot([source]),
+            pace: .fast
+        )
+
+        XCTAssertEqual(report.result, .read)
+    }
+
     func testQuickEditDoesNotRestoreManuallyDeletedFootageAgain() {
         let source = clip("restore-again", seconds: 30)
         let original = snapshot([source])
