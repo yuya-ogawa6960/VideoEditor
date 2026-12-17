@@ -53,6 +53,8 @@ struct AutoEditTalk: Equatable {
     var previousOrder = ""
     var isFollowUp = false
     var isStarted = false
+    /// 書いた文を読み取っている間(終わるまで答え・作るを受け付けない)
+    var isReading = false
     /// AI が質問を考えている間
     var isThinking = false
     /// 「あとはおまかせ」を押した
@@ -61,13 +63,14 @@ struct AutoEditTalk: Equatable {
     var answers: [Answer] = []
 
     enum Phase: Equatable {
-        case request, asking, thinking, summary
+        case request, reading, asking, thinking, summary
     }
 
     var current: Question? { answers.count < questions.count ? questions[answers.count] : nil }
 
     var phase: Phase {
         if !isStarted { return .request }
+        if isReading { return .reading }
         if isSkipped { return .summary }
         if current != nil { return .asking }
         return isThinking ? .thinking : .summary
@@ -161,7 +164,38 @@ struct AutoEditTalk: Equatable {
 
     // MARK: - できあがったあとの直し
 
-    /// 直しの文から、新しい長さ(秒)を決める。長さのことを言っていなければ nil
+    /// 押すだけで頼める直し(言葉を読み直さないので、どの言語でも同じに効く)
+    enum QuickChange: String, CaseIterable, Identifiable {
+        case shorter, longer, faster, slower
+        var id: String { rawValue }
+        var label: String {
+            switch self {
+            case .shorter: return String(localized: "もう少し短く")
+            case .longer: return String(localized: "もう少し長く")
+            case .faster: return String(localized: "テンポよく")
+            case .slower: return String(localized: "ゆったり")
+            }
+        }
+        var pace: AutoEditPace? {
+            switch self {
+            case .faster: return .fast
+            case .slower: return .slow
+            case .shorter, .longer: return nil
+            }
+        }
+        func length(current: Double, footage: Double) -> Double? {
+            switch self {
+            case .shorter: return AutoEditTalk.shorter(current)
+            case .longer: return AutoEditTalk.longer(current, footage: footage)
+            case .faster, .slower: return nil
+            }
+        }
+    }
+
+    private static func shorter(_ current: Double) -> Double { max(5, (current * 0.7).rounded()) }
+    private static func longer(_ current: Double, footage: Double) -> Double { min(max(5, footage), (current * 1.4).rounded()) }
+
+    /// 直しの文から、新しい長さ(秒。0 = 全部使う)を決める。長さのことを言っていなければ nil
     static func followUpLength(_ text: String, current: Double, footage: Double) -> Double? {
         let order = text.precomposedStringWithCompatibilityMapping.lowercased()
         func has(_ words: [String]) -> Bool { words.contains { order.contains($0) } }
@@ -171,6 +205,7 @@ struct AutoEditTalk: Equatable {
         let shorter = !aboutCuts && has(["短く", "短め", "短か", "shorter", "más corto", "más corta", "mais curto", "mais curta"])
         let longer = !aboutCuts && has(["長く", "長め", "longer", "más largo", "más larga", "mais longo", "mais longa"])
         let limit = max(5, footage)
+        if has(["全部使", "全部つか", "フル尺", "ノーカット", "full length", "use everything", "usar todo", "usar tudo"]) { return 0 }
         if let seconds = AutoEditOrder.parseDuration(order) {
             // 「10 秒短く」は今の長さから引く。「1 分に」「1 分くらいに短く」はその長さ
             let relative = order.range(of: #"(秒|分|半|seconds?|sec|minutes?|min|s)\s*(だけ|ほど|くらい|ぐらい)?\s*(短く|長く|shorter|longer)"#,
@@ -178,12 +213,12 @@ struct AutoEditTalk: Equatable {
             if relative && shorter { return min(limit, max(5, current - seconds)) }
             if relative && longer { return min(limit, max(5, current + seconds)) }
             // 「1 分 10 秒の所を切って」のような場所の秒は、長さとして読まない
-            let absolute = order.range(of: #"(秒|分|半)\s*(くらい|ぐらい|ほど|以内)?\s*(に|で|$)"#, options: .regularExpression) != nil
+            let absolute = order.range(of: #"(秒|分|半)\s*(くらい|ぐらい|ほど|以内)?\s*(に|で|まで|$)"#, options: .regularExpression) != nil
                 || order.range(of: #"\b(to|under|a|para|em)\s+\d"#, options: .regularExpression) != nil
             if absolute { return min(limit, max(5, seconds)) }
         }
-        if shorter { return max(5, (current * 0.7).rounded()) }
-        if longer { return min(limit, (current * 1.4).rounded()) }
+        if shorter { return Self.shorter(current) }
+        if longer { return Self.longer(current, footage: footage) }
         return nil
     }
 

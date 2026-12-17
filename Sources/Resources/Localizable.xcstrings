@@ -114273,6 +114273,75 @@
           }
         }
       }
+    },
+    "書いた内容を読み取っています…": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reading what you wrote…"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Leyendo lo que escribiste…"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lendo o que você escreveu…"
+          }
+        }
+      }
+    },
+    "元の動画の一部が見つからないため、作り直せません。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Some of the original videos can't be found, so it can't be remade."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se encuentran algunos videos originales, así que no se puede rehacer."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alguns vídeos originais não foram encontrados, então não é possível refazer."
+          }
+        }
+      }
+    },
+    "AI の質問への答えのうち、「残す」以外は、かんたん自動では反映できません。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Simple auto can only apply your AI answers about scenes to keep, not the others."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automático sencillo solo puede aplicar tus respuestas a la IA sobre escenas que conservar, no las demás."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Automático simples só consegue aplicar suas respostas à IA sobre cenas a manter, não as outras."
+          }
+        }
+      }
     }
   },
   "version": "1.0"

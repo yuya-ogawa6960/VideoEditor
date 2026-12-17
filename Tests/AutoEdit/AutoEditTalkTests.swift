@@ -76,6 +76,8 @@ final class AutoEditTalkTests: XCTestCase {
         XCTAssertEqual(length("1分にして"), 60)
         XCTAssertEqual(length("1分くらいに短く"), 60)
         XCTAssertEqual(length("10分にして"), 300)
+        XCTAssertEqual(length("全部使って"), 0)
+        XCTAssertEqual(length("2分まで長くして"), 120)
         XCTAssertNil(length("1分10秒の所を切って"))
         XCTAssertNil(length("短めのカットでテンポよく"))
         XCTAssertNil(length("明るい感じに"))
@@ -99,5 +101,25 @@ final class AutoEditTalkTests: XCTestCase {
             .drop([AutoEditShotHint(clipID: clip, start: 0, end: 4)]), .none,
         ])
         XCTAssertThrowsError(try AutoEditTalk.questions(from: Data("{}".utf8), scenes: scenes))
+    }
+
+    func testShorterIsNotTheShortStyle() async {
+        var settings = AutoEditSettings()
+        settings.style = .vlog
+        let result = await AutoEditOrder.interpret("A bit shorter, please", current: settings, keepsLength: true, notesLength: false)
+        XCTAssertEqual(result.settings.style, .vlog)
+    }
+
+    /// 設定は作品に保存されるので、書いて読み戻しても同じになること(planHints は残さない)
+    func testRecipeSurvivesSaving() throws {
+        var settings = AutoEditSettings()
+        settings.pace = .fast
+        settings.storyOrder = .hookFirst
+        settings.wantsMusic = false
+        settings.targetDuration = 45
+        let recipe = AutoEditReport.Recipe(settings: settings, order: "オチは残して",
+                                           keeps: [AutoEditShotHint(clipID: UUID(), start: 1, end: 3)])
+        let data = try JSONEncoder().encode(recipe)
+        XCTAssertEqual(try JSONDecoder().decode(AutoEditReport.Recipe.self, from: data), recipe)
     }
 }

@@ -230,15 +230,15 @@ struct AutoEditReportView: View {
     @Bindable var project: EditorProject
     let player: PlayerController
     let history: EditorHistory
-    /// 「もう少し短く」などの直しを頼む(直しの文と、この画面で戻した場面を渡す)。nil なら頼む欄を出さない
-    var onFollowUp: ((String, [AutoEditShotHint]) -> Void)? = nil
+    /// 「もう少し短く」などの直しを頼む(nil なら頼む欄を出さない
+    var onFollowUp: ((AutoEditFollowUp) -> Void)? = nil
     /// 「これで編集へ」を押したとき(nil ならこの画面を閉じるだけ)
     var onEdit: (() -> Void)? = nil
 
     @Environment(\.dismiss) private var dismiss
     @State private var scenes: [AutoEditCutScene] = []
-    /// この画面で「戻す」を押した場面(作り直しでも残す)
-    @State private var restored: [AutoEditShotHint] = []
+    /// 元の動画の読み込みが終わったか(見つからない動画が残っているかは cutVideosToLoad)
+    @State private var finishedLoading = false
     @State private var followUp = ""
     /// 最後に戻した場面の一言
     @State private var restoredNote: String?
@@ -253,7 +253,7 @@ struct AutoEditReportView: View {
                     if let report {
                         preview
                         summaryCard(report)
-                        if let onFollowUp { followUpSection(onFollowUp) }
+                        if let onFollowUp, report.recipe != nil { followUpSection(onFollowUp) }
                         if !report.requests.isEmpty { requestsSection(report) }
                         if project.sponsorBrief != nil { sponsorRow }
                         cutsSection(report)
@@ -324,6 +324,7 @@ struct AutoEditReportView: View {
 
     private func loadCutVideos() async {
         let expected = cutVideosToLoad
+        defer { if !Task.isCancelled { finishedLoading = true } }
         guard let report, !expected.isEmpty else { return }
         _ = await PhotoMediaResolver.prepareDetailed(references: Array(expected.keys), expectedDurations: expected)
         guard !Task.isCancelled, let fresh = await ProjectStore.reloaded(report), project.autoEditReport == report else { return }
@@ -354,28 +355,31 @@ struct AutoEditReportView: View {
     }
 
     /// できあがったあとの直し: 選ぶか、ひとこと書く
-    private func followUpSection(_ send: @escaping (String, [AutoEditShotHint]) -> Void) -> some View {
-        let isLoading = !cutVideosToLoad.isEmpty
+    private func followUpSection(_ send: @escaping (AutoEditFollowUp) -> Void) -> some View {
+        let isBlocked = !cutVideosToLoad.isEmpty
+        let status = !isBlocked
+            ? String(localized: "作る前に、内容をもう一度確かめます。元の動画から作り直すので、できあがったあとに手で直した所は消えます(「戻す」で戻した場面は残します)。")
+            : (finishedLoading ? String(localized: "元の動画の一部が見つからないため、作り直せません。")
+                               : String(localized: "元の動画を読み込んでいます…"))
         let text = followUp.trimmingCharacters(in: .whitespacesAndNewlines)
         return VStack(alignment: .leading, spacing: 10) {
             Text("直したい所はありますか?")
                 .font(.headline)
                 .foregroundStyle(.white)
             EditorChipFlow {
-                ForEach([String(localized: "もう少し短く"), String(localized: "もう少し長く"),
-                         String(localized: "テンポよく"), String(localized: "ゆったり")], id: \.self) { wish in
-                    EditorChip(title: wish, isSelected: false) { send(wish, restored) }
+                ForEach(AutoEditTalk.QuickChange.allCases) { change in
+                    EditorChip(title: change.label, isSelected: false) { send(AutoEditFollowUp(text: change.label, change: change)) }
                 }
             }
             HStack(spacing: 8) {
                 TextField("ほかの直しを書く", text: $followUp)
                     .submitLabel(.send)
-                    .onSubmit { if !text.isEmpty, !isLoading { send(text, restored) } }
+                    .onSubmit { if !text.isEmpty, !isBlocked { send(AutoEditFollowUp(text: text)) } }
                     .padding(.horizontal, 12)
                     .frame(minHeight: 44)
                     .background(Color.white.opacity(0.08), in: Capsule())
                 Button {
-                    send(text, restored)
+                    send(AutoEditFollowUp(text: text))
                 } label: {
                     Image(systemName: "arrow.up.circle.fill")
                         .font(.title)
@@ -383,8 +387,7 @@ struct AutoEditReportView: View {
                 .disabled(text.isEmpty)
                 .accessibilityLabel(Text("直しを送る"))
             }
-            Text(isLoading ? String(localized: "元の動画を読み込んでいます…")
-                           : String(localized: "作る前に、内容をもう一度確かめます。元の動画から作り直すので、できあがったあとに手で直した所は消えます(「戻す」で戻した場面は残します)。"))
+            Text(status)
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -392,7 +395,7 @@ struct AutoEditReportView: View {
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(BrandStyle.surface, in: RoundedRectangle(cornerRadius: BrandStyle.Radius.card, style: .continuous))
-        .disabled(isLoading)
+        .disabled(isBlocked)
     }
 
     private func summaryCard(_ report: AutoEditReport) -> some View {
@@ -554,7 +557,9 @@ struct AutoEditReportView: View {
             return
         }
         EditorHaptics.success()
-        restored.append(AutoEditShotHint(clipID: item.scene.clipID, start: item.scene.start, end: item.scene.end))
+        // 作り直しでも残す(「元に戻す」なら、この印も一緒に戻る)
+        project.autoEditReport?.recipe?.keeps.append(
+            AutoEditShotHint(clipID: item.scene.clipID, start: item.scene.start, end: item.scene.end))
         player.seek(to: time)
         var note = String(localized: "\(SponsorCheck.clock(time)) の所に戻しました")
         if item.isManual {
@@ -574,7 +579,6 @@ struct AutoEditReportView: View {
             Spacer()
             Button("元に戻す") {
                 history.undo(project)
-                if !restored.isEmpty { restored.removeLast() }
                 withAnimation { restoredNote = nil }
             }
             .font(.subheadline.weight(.semibold))

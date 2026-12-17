@@ -3128,6 +3128,8 @@ private struct StoredAutoEditReport: Codable {
     var requests: [AutoEditReport.Request]
     var notes: [String]
     var usedAI: Bool
+    /// Recipe の JSON(読めない版のものは使わないだけで、記録と作品はそのまま開ける)
+    var recipe: Data?
 
     init(_ report: AutoEditReport) {
         id = report.id
@@ -3136,6 +3138,7 @@ private struct StoredAutoEditReport: Codable {
         requests = report.requests
         notes = report.notes
         usedAI = report.usedAI
+        recipe = report.recipe.flatMap { try? JSONEncoder().encode($0) }
     }
 
     /// 元の作品のクリップがそろわないとき(画像が作れないなど)は、番号がずれるので使わない
@@ -3143,6 +3146,7 @@ private struct StoredAutoEditReport: Codable {
         guard let file = original.first else { return nil }
         let before = file.makeSnapshot()
         guard before.clips.count == file.clips.count else { return nil }
-        return AutoEditReport(id: id, original: before, reasons: reasons, requests: requests, notes: notes, usedAI: usedAI)
+        return AutoEditReport(id: id, original: before, reasons: reasons, requests: requests, notes: notes, usedAI: usedAI,
+                              recipe: recipe.flatMap { try? JSONDecoder().decode(AutoEditReport.Recipe.self, from: $0) })
     }
 }

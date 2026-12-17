@@ -4988,8 +4988,8 @@ struct ContentView: View {
                                   afterProjectReplaced(note: autoEditClipID == nil ? nil : note)
                               })
         case .autoEditReport:
-            AutoEditReportView(project: project, player: player, history: history, onFollowUp: { text, restored in
-                autoEditFollowUp = AutoEditFollowUp(text: text, restored: restored)
+            AutoEditReportView(project: project, player: player, history: history, onFollowUp: { wish in
+                autoEditFollowUp = wish
                 opensAutoEditFollowUpNext = true
                 activeSheet = nil
             })

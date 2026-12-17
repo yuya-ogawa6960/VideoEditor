@@ -151,7 +151,7 @@ enum ParallaxDirection: String, CaseIterable, Identifiable {
 
 // MARK: - ワンタップ編集・テンプレート
 
-enum AutoEditStyle: String, CaseIterable, Identifiable {
+enum AutoEditStyle: String, CaseIterable, Identifiable, Codable {
     case documentary, vlog, short, family, howto
     var id: String { rawValue }
     var displayName: String {
@@ -165,8 +165,16 @@ enum AutoEditStyle: String, CaseIterable, Identifiable {
     }
 }
 
-/// 保存はしない(画面・オーダー・テンプレートからその場で作る)。項目を足しても古いプロジェクトには影響しない
-struct AutoEditSettings: Equatable {
+/// 画面・オーダー・テンプレートからその場で作る。おまかせ編集の記録(AutoEditReport.Recipe)にだけ、直しのために残す
+/// (項目を足したら、前の版の記録は読めなくなり、直しを頼む欄が出なくなるだけ)
+struct AutoEditSettings: Equatable, Codable {
+    /// planHints は作るたびに決めるので残さない
+    private enum CodingKeys: String, CodingKey {
+        case style, targetDuration, useBGMBeats, addTitleCard, titleText, addTransitions, applyLook, preferFaces, preferSpeech
+        case cutNonSpeech, cutRetakes, cutLookups, styleIsExplicit, pace, wantsMusic, automaticLength, storyOrder
+    }
+
+
     var style: AutoEditStyle = .documentary
     /// 目標の長さ(秒)。0 = 全部使う
     var targetDuration: Double = 60
@@ -208,13 +216,13 @@ struct AutoEditSettings: Equatable {
 }
 
 /// おまかせ編集のテンポ
-enum AutoEditPace: String, CaseIterable, Identifiable, Equatable {
+enum AutoEditPace: String, CaseIterable, Identifiable, Equatable, Codable {
     case slow, normal, fast
     var id: String { rawValue }
 }
 
 /// おまかせ編集の並べ方
-enum AutoEditStoryOrder: String, CaseIterable, Identifiable, Equatable {
+enum AutoEditStoryOrder: String, CaseIterable, Identifiable, Equatable, Codable {
     /// ショートはいちばんの見どころから、それ以外は撮った順。最後は落ち着いた場面で終える
     case auto
     /// 撮った順(クリップの順・素材の時刻の順)のまま
@@ -264,7 +272,7 @@ struct AutoEditPlanHints: Equatable {
 }
 
 /// 使いたい区間 1 つ(元素材上の秒)
-struct AutoEditShotHint: Equatable {
+struct AutoEditShotHint: Equatable, Codable {
     var clipID: UUID
     var start: Double
     var end: Double

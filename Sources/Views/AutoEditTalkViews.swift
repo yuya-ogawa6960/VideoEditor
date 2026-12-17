@@ -162,10 +162,11 @@ struct AutoEditTalkView: View {
                 questionBubble(question)
                 choices(question)
             }
-        case .thinking:
+        case .reading, .thinking:
             HStack(spacing: 10) {
                 ProgressView().controlSize(.small)
-                Text("動画に合わせた質問を考えています…")
+                Text(talk.isReading ? String(localized: "書いた内容を読み取っています…")
+                                    : String(localized: "動画に合わせた質問を考えています…"))
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
             }
@@ -280,6 +281,8 @@ struct AutoEditTalkView: View {
     private var bottomBar: some View {
         VStack(spacing: 8) {
             switch talk.phase {
+            case .reading:
+                EmptyView()
             case .request:
                 Button {
                     isTyping = false

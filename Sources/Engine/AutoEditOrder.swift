@@ -33,7 +33,9 @@ enum AutoEditOrder {
     }
 
     /// keepsLength: 長さを画面で選んであるとき true。文章に別の長さが書いてあっても、選んだ長さを変えない
-    static func interpret(_ text: String, current: AutoEditSettings, keepsLength: Bool = false) async -> Result {
+    /// notesLength: 選んだ長さを優先したことを summary に入れるか(長さの直しを別に読んだときは入れない)
+    static func interpret(_ text: String, current: AutoEditSettings, keepsLength: Bool = false,
+                          notesLength: Bool = true) async -> Result {
         let order = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !order.isEmpty else { return Result(settings: current, summary: []) }
         var settings = current
@@ -48,7 +50,7 @@ enum AutoEditOrder {
         let readLength = touched.duration
         var note: String? = nil
         if keepsLength, readLength {
-            if abs(settings.targetDuration - current.targetDuration) >= 0.5 {
+            if notesLength, abs(settings.targetDuration - current.targetDuration) >= 0.5 {
                 note = current.targetDuration > 0
                     ? String(localized: "長さは、選んだ \(durationText(current.targetDuration)) のまま")
                     : String(localized: "長さは、選んだ「全部使う」のまま")
@@ -149,7 +151,9 @@ enum AutoEditOrder {
             (.family, ["家族", "子ども", "子供", "赤ちゃん", "運動会", "family", "kids", "familia", "familiar", "família"]),
             (.howto, ["紹介", "レビュー", "手順", "review", "reseña", "análise"]),
         ]
-        if let found = formStyles.first(where: { contains(text, $0.1) }) ?? subjectStyles.first(where: { contains(text, $0.1) }) {
+        // 「shorter」(もっと短く)は、ショート動画のことではない
+        let formText = text.replacingOccurrences(of: "shorter", with: "", options: .caseInsensitive)
+        if let found = formStyles.first(where: { contains(formText, $0.1) }) ?? subjectStyles.first(where: { contains(text, $0.1) }) {
             s.style = found.0
             s.styleIsExplicit = true
             t.style = true

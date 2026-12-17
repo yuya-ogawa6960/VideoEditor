@@ -37,6 +37,15 @@ struct AutoEditReport: Equatable {
         var note: String
     }
 
+    /// 作ったときの決めごと(「もう少し短く」などの直しで、同じ所から作り直すため)
+    struct Recipe: Codable, Equatable {
+        var settings: AutoEditSettings
+        /// AI に渡した文
+        var order: String
+        /// 必ず残す場面(選んだ所・答えで決まった所・できあがったあとに「戻す」で戻した所)
+        var keeps: [AutoEditShotHint]
+    }
+
     var id = UUID()
     /// 作る前の作品(1 つだけ。構造体の中に自分を含められないので配列で持つ)
     var original: [ProjectSnapshot]
@@ -46,12 +55,14 @@ struct AutoEditReport: Equatable {
     var notes: [String] = []
     /// AI カットで作ったか
     var usedAI = false
+    /// 作品全体を作ったときだけ入る(クリップ 1 つの編集では nil。直しを頼む欄を出さない)
+    var recipe: Recipe? = nil
 
     /// 作ったあとは中身を変えないので、印だけで比べる(画面の更新のたびに元の作品まで比べない)
     static func == (lhs: AutoEditReport, rhs: AutoEditReport) -> Bool { lhs.id == rhs.id }
 
     init(id: UUID = UUID(), original: ProjectSnapshot, reasons: [Reason] = [], requests: [Request] = [],
-         notes: [String] = [], usedAI: Bool = false) {
+         notes: [String] = [], usedAI: Bool = false, recipe: Recipe? = nil) {
         self.id = id
         var before = original
         // 前の回の記録は持たない(回を重ねるたびに大きくならないように)
@@ -61,6 +72,7 @@ struct AutoEditReport: Equatable {
         self.requests = requests
         self.notes = notes
         self.usedAI = usedAI
+        self.recipe = recipe
     }
 
     /// 作る前の長さ(秒)
