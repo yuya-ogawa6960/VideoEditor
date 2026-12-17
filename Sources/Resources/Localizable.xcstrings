@@ -111727,29 +111727,6 @@
         }
       }
     },
-    "%@ から %@ 出ています": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Shown from %1$@ for %2$@"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Aparece desde %1$@ durante %2$@"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Aparece a partir de %1$@ por %2$@"
-          }
-        }
-      }
-    },
     "画面の文字に「PR」「広告」などがありません": {
       "extractionState": "manual",
       "localizations": {
@@ -112896,6 +112873,144 @@
           "stringUnit": {
             "state": "translated",
             "value": "Adicionar “PR”"
+          }
+        }
+      }
+    },
+    "見つかりませんが、字幕の無い所は確かめられません": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not found, but parts without captions can't be checked"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No aparece, pero las partes sin subtítulos no se pueden comprobar"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não encontrado, mas as partes sem legendas não podem ser verificadas"
+          }
+        }
+      }
+    },
+    "「%@」が PR の表示になっているか、見て確かめてください": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Check that “%@” works as an ad disclosure"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Comprueba que “%@” indique que es publicidad"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verifique se “%@” indica que é publicidade"
+          }
+        }
+      }
+    },
+    "「%@」が %@ から %@ 出ています": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%1$@” is shown from %2$@ for %3$@"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%1$@” aparece desde %2$@ durante %3$@"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%1$@” aparece a partir de %2$@ por %3$@"
+          }
+        }
+      }
+    },
+    "オーダーの文と、案件の「必ず入れる言葉」「使わない言葉」も送ります。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your request text and the sponsor's must-include and avoid words are sent too."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "También se envían tu pedido y las palabras del patrocinio que deben aparecer o evitarse."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seu pedido e as palavras do patrocínio que devem aparecer ou ser evitadas também são enviados."
+          }
+        }
+      }
+    },
+    "オーダーがどうなったかの答えは届きませんでした。できあがりを見て確かめてください": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "We didn't get an answer about your requests. Please check the finished video"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No llegó la respuesta sobre tus pedidos. Comprueba el video terminado"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A resposta sobre seus pedidos não chegou. Verifique o vídeo pronto"
+          }
+        }
+      }
+    },
+    "元の動画を読み込んでいます。見つからないときは戻せません": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Loading the original video. If it can't be found, this scene can't be brought back"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cargando el video original. Si no se encuentra, no se puede recuperar esta escena"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Carregando o vídeo original. Se não for encontrado, esta cena não pode voltar"
           }
         }
       }

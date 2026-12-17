@@ -138,7 +138,8 @@ enum AICutEditor {
 
     /// 使うポイントの目安と上限(作る前の確認に出す)。サーバーと同じ値段(1M トークンで入力 8 ドル・答え 40 ドル)で見積もる。
     /// 動画は 1 秒あたり、目安 150・上限 330 トークン(サーバーの VIDEO_TOKENS_PER_SECOND_MAX)
-    static func estimate(snapshot: ProjectSnapshot, source: AICutSource = .stills) -> (typical: Int, maximum: Int) {
+    static func estimate(snapshot: ProjectSnapshot, source: AICutSource = .stills,
+                         wishes: Wishes? = nil) -> (typical: Int, maximum: Int) {
         let useVideo = source == .video && canUseVideo(snapshot)
         let footage = videoSeconds(snapshot)
         let interval = frameInterval(footageSeconds: footage)
@@ -156,7 +157,13 @@ enum AICutEditor {
         let video = useVideo ? footage : 0
         // 注文の文・言葉・必ず残す場面の分(サーバーの見積もりより少なく出さない)
         let typicalInput = 3000 + Double(frames) * 72 + text + video * 150
-        let maximumInput = 4500 + Double(frames) * 110 + text + video * 330
+        // 送る注文が決まっているときは、その長さで数える(多く見積もって、足りるのに断らないように)
+        var fixed = 4500.0
+        if let wishes {
+            let words = (wishes.must + wishes.avoid).reduce(0) { $0 + $1.count + 4 }
+            fixed = Double(2700 + min(wishes.order.count, 500) + words + wishes.keeps.count * 12)
+        }
+        let maximumInput = fixed + Double(frames) * 110 + text + video * 330
         let perDollar = pointsPerDollar
         let typical = (typicalInput * 8 + 3000 * 40) / 1_000_000 * perDollar
         let maximum = (maximumInput * 8 + 8000 * 40) / 1_000_000 * perDollar
@@ -165,14 +172,17 @@ enum AICutEditor {
 
     /// 送る前の確認: 初回だけの送り先の同意と、ポイントの確認。「使う」で true
     @MainActor
-    static func confirmSpend(snapshot: ProjectSnapshot, source: AICutSource) async -> Bool {
+    static func confirmSpend(snapshot: ProjectSnapshot, source: AICutSource, wishes: Wishes) async -> Bool {
         guard await CloudAIGateway.ensureConsent() else { return false }
-        let cost = estimate(snapshot: snapshot, source: source)
+        let cost = estimate(snapshot: snapshot, source: source, wishes: wishes)
         var detail: String
         if source == .video && canUseVideo(snapshot) {
             detail = String(localized: "小さくした動画(約 \(videoUploadMB(snapshot))MB)と字幕の言葉を AI(OpenAI の GPT-6.3 Astra)に送ります。動画は使い終わるとすぐ消します。Wi-Fi をおすすめします。")
         } else {
             detail = String(localized: "1 秒おきの小さな静止画と、字幕の言葉を AI(OpenAI の GPT-6.3 Astra)に送ります。動画そのものは送りません。")
+        }
+        if !wishes.order.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !wishes.must.isEmpty || !wishes.avoid.isEmpty {
+            detail += "\n" + String(localized: "オーダーの文と、案件の「必ず入れる言葉」「使わない言葉」も送ります。")
         }
         detail += "\n" + String(localized: "モザイクをかけた所は塗りつぶし、音を消したクリップは音を抜いて送ります。")
         detail += "\n" + String(localized: "ポイントは実際に AI が使った分だけ引きます(多くても \(cost.maximum)pt)。")

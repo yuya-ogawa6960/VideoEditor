@@ -73,8 +73,12 @@ enum SponsorCheck {
         }
 
         let speech = SearchText(captions(snapshot))
-        let screen = screenTexts(snapshot)
+        let signs = screenTexts(snapshot)
+        let screen = (signs + translations(snapshot)).sorted { $0.start < $1.start }
         let hasCaptions = !speech.isEmpty
+        // 音があるのに字幕が 1 つも無い所があると、「無い」とは言い切れない
+        let coversAll = hasCaptions && !hasUncaptionedSound(snapshot)
+        let partly = String(localized: "見つかりませんが、字幕の無い所は確かめられません")
         for word in brief.mustSay {
             let spoken = speech.firstMatch(of: word)?.time
             let shown = screen.first { SearchText([($0.start, $0.text)]).firstMatch(of: word) != nil }?.start
@@ -87,9 +91,10 @@ enum SponsorCheck {
                                               detail: String(localized: "\(clock(shown)) の画面の文字にあります(話しているかは確かめていません)"),
                                               time: shown))
             } else {
-                items.append(SponsorCheckItem(id: "must-" + word, kind: .mustSay, status: hasCaptions ? .fail : .unknown, title: title,
-                                              detail: hasCaptions ? String(localized: "字幕にも画面の文字にも見つかりません")
-                                                                  : String(localized: "字幕が無いため確かめられません。字幕を作ると確かめられます")))
+                items.append(SponsorCheckItem(id: "must-" + word, kind: .mustSay, status: coversAll ? .fail : .unknown, title: title,
+                                              detail: coversAll ? String(localized: "字幕にも画面の文字にも見つかりません")
+                                                  : hasCaptions ? partly
+                                                  : String(localized: "字幕が無いため確かめられません。字幕を作ると確かめられます")))
             }
         }
         for word in brief.avoid {
@@ -100,21 +105,29 @@ enum SponsorCheck {
                 items.append(SponsorCheckItem(id: "avoid-" + word, kind: .avoid, status: .fail, title: title,
                                               detail: String(localized: "\(clock(found)) に見つかりました"), time: found))
             } else {
-                items.append(SponsorCheckItem(id: "avoid-" + word, kind: .avoid, status: hasCaptions ? .pass : .unknown, title: title,
-                                              detail: hasCaptions ? String(localized: "字幕と画面の文字にはありません")
-                                                                  : String(localized: "字幕が無いため、話している言葉は確かめられません")))
+                items.append(SponsorCheckItem(id: "avoid-" + word, kind: .avoid, status: coversAll ? .pass : .unknown, title: title,
+                                              detail: coversAll ? String(localized: "字幕と画面の文字にはありません")
+                                                  : hasCaptions ? partly
+                                                  : String(localized: "字幕が無いため、話している言葉は確かめられません")))
             }
         }
         if brief.needsPRLabel {
-            let labels = screen.filter { item in
+            let labels = signs.filter { item in
                 labelWords.contains { SearchText([(item.start, item.text)]).firstMatch(of: $0) != nil }
             }
             let longest = labels.max { $0.end - $0.start < $1.end - $1.start }
             let title = String(localized: "PR の表示を入れる")
             if let longest, longest.end - longest.start >= min(labelSeconds, length * 0.9) {
-                items.append(SponsorCheckItem(id: "label", kind: .label, status: .pass, title: title,
-                                              detail: String(localized: "\(clock(longest.start)) から \(seconds(longest.end - longest.start)) 出ています"),
-                                              time: longest.start))
+                // 「広告なし」「広告の作り方」のような文は PR の表示とは限らないので、人に見てもらう
+                let clear = labels.first { $0.end - $0.start >= min(labelSeconds, length * 0.9) && isClearLabel($0.text) }
+                let shown = clear ?? longest
+                let quoted = String(shown.text.trimmingCharacters(in: .whitespacesAndNewlines)
+                    .replacingOccurrences(of: "\n", with: " ").prefix(20))
+                items.append(SponsorCheckItem(id: "label", kind: .label, status: clear == nil ? .unknown : .pass, title: title,
+                                              detail: clear == nil
+                                                  ? String(localized: "「\(quoted)」が PR の表示になっているか、見て確かめてください")
+                                                  : String(localized: "「\(quoted)」が \(clock(shown.start)) から \(seconds(shown.end - shown.start)) 出ています"),
+                                              time: shown.start))
             } else {
                 items.append(SponsorCheckItem(id: "label", kind: .label, status: .fail, title: title,
                                               detail: longest == nil ? String(localized: "画面の文字に「PR」「広告」などがありません")
@@ -140,9 +153,9 @@ enum SponsorCheck {
                 let a = max(from, layout[index].start)
                 let b = min(to, layout[index].end)
                 guard b - a > 0.3 else { continue }
-                result.append(AutoEditShotHint(clipID: clip.id,
-                                               start: clip.sourceTime(atOutputOffset: a - layout[index].start),
-                                               end: clip.sourceTime(atOutputOffset: b - layout[index].start)))
+                let from = clip.shownSourceTime(atOutputOffset: a - layout[index].start)
+                let to = clip.shownSourceTime(atOutputOffset: b - layout[index].start)
+                result.append(AutoEditShotHint(clipID: clip.id, start: min(from, to), end: max(from, to)))
             }
         }
         return AutoEditScenes.merged(result)
@@ -168,7 +181,38 @@ enum SponsorCheck {
         snapshot.subtitles.sorted { $0.start < $1.start }.map { ($0.start, $0.text) }
     }
 
-    /// 画面に出る文字(テキスト・テロップ・タイトル)と、出ている時間
+    /// 画面に出している訳文(「訳文」「両方」のとき)
+    private static func translations(_ snapshot: ProjectSnapshot) -> [(start: Double, end: Double, text: String)] {
+        let mode = snapshot.subtitleStyle.displayMode
+        guard mode != .original else { return [] }
+        return snapshot.subtitles.map { ($0.start, $0.end, $0.displayLines(mode: mode).joined(separator: " ")) }
+    }
+
+    /// 音が出ているのに、字幕が 1 つも付いていないクリップ・録音があるか
+    private static func hasUncaptionedSound(_ snapshot: ProjectSnapshot) -> Bool {
+        func captioned(_ start: Double, _ end: Double) -> Bool {
+            snapshot.subtitles.contains { $0.end > start + 0.02 && $0.start < end - 0.02 }
+        }
+        let layout = CompositionBuilder.timelineLayout(for: snapshot)
+        for (index, clip) in snapshot.clips.enumerated() where index < layout.count {
+            guard clip.hasAudio, !clip.isStill, !clip.isMuted, clip.audio.volume > 0.001 else { continue }
+            if !captioned(layout[index].start, layout[index].end) { return true }
+        }
+        return snapshot.narration.contains { item in
+            !item.isMusic && item.soundRecipeID == nil && item.volume > 0.001 && !captioned(item.start, item.end)
+        }
+    }
+
+    /// PR の表示だとはっきりわかる短い文字か(「#PR」「PR動画」「広告」など)
+    private static func isClearLabel(_ text: String) -> Bool {
+        let letters = SearchText.normalized(text).filter { $0.isLetter || $0.isNumber }
+        guard letters.count <= 24 else { return false }
+        // 普通の文字にならしたあとなので、ひらがなはカタカナになっている
+        return !["ナシ", "ナイ", "デハアリマセン", "無シ", "広告ノ", "PRノ", "prノ", "宣伝ノ", "noad", "notsponsored", "sinpublicidad", "sempublicidade"]
+            .contains { letters.contains($0) }
+    }
+
+    /// 画面に出る文字(テキスト・テロップ・タイトル・透かし)と、出ている時間
     private static func screenTexts(_ snapshot: ProjectSnapshot) -> [(start: Double, end: Double, text: String)] {
         let end = CompositionBuilder.playbackDuration(for: snapshot)
         var result: [(start: Double, end: Double, text: String)] = []
@@ -180,6 +224,9 @@ enum SponsorCheck {
         }
         for item in snapshot.titleCards {
             result.append((item.start, min(item.end, end), item.heading + " " + item.title))
+        }
+        if snapshot.watermark.isActive, snapshot.watermark.imageURL == nil {
+            result.append((0, end, snapshot.watermark.text))
         }
         return result.filter { $0.end > $0.start }.sorted { $0.start < $1.start }
     }
@@ -240,7 +287,12 @@ enum SponsorCheck {
         func firstMatch(of word: String) -> Match? {
             let folded = Self.normalized(word)
             let letters = folded.filter { Self.isWord($0) }
-            guard !letters.isEmpty else { return nil }
+            guard !letters.isEmpty else {
+                // 「★」のように記号だけの言葉は、そのままの形で探す
+                let sign = folded.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !sign.isEmpty, let index = parts.firstIndex(where: { Self.normalized($0.text).contains(sign) }) else { return nil }
+                return Match(time: parts[index].time, firstPart: index, lastPart: index)
+            }
             if letters.allSatisfy({ Self.isASCIIWord($0) }) {
                 let needle = folded.split(whereSeparator: { !Self.isWord($0) }).joined(separator: " ")
                 return search(Array(needle), in: spaced, parts: spacedPart, wholeWords: true)

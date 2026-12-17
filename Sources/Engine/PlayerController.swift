@@ -106,6 +106,9 @@ final class PlayerController {
         var projected = snapshot
         projected.markers = []
         projected.cover = CoverSettings()
+        // 案件の約束・おまかせ編集の記録(映像には出ない)
+        projected.sponsorBrief = nil
+        projected.autoEditReport = nil
         if projected.clips.contains(where: { !$0.name.isEmpty }) {
             for i in projected.clips.indices {
                 projected.clips[i].name = ""

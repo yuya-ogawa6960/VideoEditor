@@ -26,6 +26,11 @@ struct AutoEditReport: Equatable {
             case notMine = "not_mine"
             /// いつもの自動: 設定として読み取った(できたかまでは確かめていない)
             case read
+
+            /// 新しい版が書いた知らない値でも、作品ごと読めなくならないようにする
+            init(from decoder: Decoder) throws {
+                self = Result(rawValue: try decoder.singleValueContainer().decode(String.self)) ?? .read
+            }
         }
         var request: String
         var result: Result
@@ -76,13 +81,13 @@ extension AutoEditReport {
     /// いまのクリップに入っていない、元の作品の区間
     private func missingRanges(current: [Clip]) -> [(clip: Int, start: Double, end: Double)] {
         guard let before = original.first else { return [] }
-        var used: [String: [(start: Double, end: Double)]] = [:]
-        for clip in current {
-            used[ClipOrigin.key(clip), default: []].append((clip.startTime, clip.endTime))
+        var used = [[(start: Double, end: Double)]](repeating: [], count: before.clips.count)
+        for (clip, origin) in zip(current, ClipOrigin.assign(current, to: before.clips)) {
+            if let origin { used[origin].append((clip.startTime, clip.endTime)) }
         }
         var result: [(clip: Int, start: Double, end: Double)] = []
         for (index, clip) in before.clips.enumerated() {
-            let ranges = used[ClipOrigin.key(clip)] ?? []
+            let ranges = used[index]
             if clip.isStill {
                 if ranges.isEmpty { result.append((index, clip.startTime, clip.endTime)) }
                 continue
@@ -153,6 +158,7 @@ extension AutoEditReport {
     /// 話の整理で詰める所(組み立てたあとの作品 built の出力の秒)を、元の作品の区間と理由にする
     static func reasons(for plan: TalkCleanupPlan, built: ProjectSnapshot, originals: [Clip]) -> [Reason] {
         let layout = CompositionBuilder.timelineLayout(for: built)
+        let origins = ClipOrigin.assign(built.clips, to: originals)
         var result: [Reason] = []
         for cut in plan.cuts {
             let text: String
@@ -166,9 +172,10 @@ extension AutoEditReport {
                 let place = layout[index]
                 let from = max(cut.start, place.start)
                 let to = min(cut.end, place.end)
-                guard to - from > 0.05, let origin = ClipOrigin.index(of: clip, in: originals) else { continue }
-                result.append(Reason(clip: origin, start: clip.sourceTime(atOutputOffset: from - place.start),
-                                     end: clip.sourceTime(atOutputOffset: to - place.start), text: text))
+                guard to - from > 0.05, let origin = origins[index] else { continue }
+                let a = clip.shownSourceTime(atOutputOffset: from - place.start)
+                let b = clip.shownSourceTime(atOutputOffset: to - place.start)
+                result.append(Reason(clip: origin, start: min(a, b), end: max(a, b), text: text))
             }
         }
         return result
@@ -180,7 +187,9 @@ extension TalkCleanupPlan {
     mutating func protect(_ ranges: [(start: Double, end: Double)]) {
         guard !ranges.isEmpty else { return }
         cuts = cuts.flatMap { cut -> [Cut] in
-            EditorProject.subtracting(ranges, from: [(cut.start, cut.end)], minimumLength: TalkCleanup.minimumGap).map { part in
+            // 重ならない所は、短い詰め(言いよどみなど)もそのままにする
+            guard ranges.contains(where: { $0.start < cut.end && $0.end > cut.start }) else { return [cut] }
+            return EditorProject.subtracting(ranges, from: [(cut.start, cut.end)], minimumLength: TalkCleanup.minimumGap).map { part in
                 var kept = cut
                 kept.start = part.start
                 kept.end = part.end
@@ -209,7 +218,8 @@ extension EditorProject {
         let cutTail = end < source.endTime - 0.01
         if cutHead || cutTail {
             clip.restrictToSource(start, end, of: source)
-            clip.clearCutEdges(head: cutHead, tail: cutTail)
+            // 逆再生では、元素材の終わりのほうが先に映る
+            clip.clearCutEdges(head: source.showsReversed ? cutTail : cutHead, tail: source.showsReversed ? cutHead : cutTail)
         }
         clip.startTime = start
         clip.endTime = end
@@ -218,13 +228,16 @@ extension EditorProject {
         let key = ClipOrigin.key(source)
         if let sibling = clips.first(where: { ClipOrigin.key($0) == key }) {
             clip.filter = sibling.filter
+            // BGM に合わせて下げた音量も合わせる(戻した所だけ音が大きくならないように)
+            let loudest = clips.filter { ClipOrigin.key($0) == key }.map(\.audio.volume).max() ?? clip.audio.volume
+            if loudest < clip.audio.volume { clip.audio.volume = loudest }
         } else if let common = clips.first?.filter, clips.allSatisfy({ $0.filter == common }) {
             clip.filter = common
         }
 
         // 2) 入れる場所
-        let items: [ScenePlacement.Item?] = clips.map { item in
-            ClipOrigin.index(of: item, in: before.clips).map { ScenePlacement.Item(clip: $0, start: item.startTime) }
+        let items: [ScenePlacement.Item?] = zip(clips, ClipOrigin.assign(clips, to: before.clips)).map { item, origin in
+            origin.map { ScenePlacement.Item(clip: $0, start: item.startTime) }
         }
         let index = min(ScenePlacement.insertionIndex(items, clip: scene.clipIndex, start: start), clips.count)
         let oldLayout = CompositionBuilder.timelineLayout(for: snapshot())
@@ -234,6 +247,16 @@ extension EditorProject {
 
         // 切れ目をまたぐモザイクは、先に 2 つに分けておく(後ろの映像がずれた分だけ、隠せない所ができないように)
         splitMosaics(at: edge, nextStart: nextStart)
+        // 次のクリップと重なっている間だけのモザイクは、その場にも残し、ずれる次のクリップにも付ける(あとで length だけずらす)
+        var overlapped: [TextClip] = []
+        if let nextStart, nextStart < edge - 0.001 {
+            for item in textClips where item.isMosaic && item.end > nextStart + 0.001 && item.end <= edge + 0.001 {
+                let from = max(item.start, nextStart)
+                var copy = item.mosaicSlice(from: from, to: item.end, newStart: from, newEnd: item.end) { $0 }
+                copy.id = UUID()
+                overlapped.append(copy)
+            }
+        }
 
         if index > 0 {
             // 前の切れ端から続いているなら、つなぎの効果は戻した場面の後ろへ移す
@@ -254,6 +277,11 @@ extension EditorProject {
         let fullLength = Set(textClips.filter { !$0.isMosaic && $0.start < edge - 0.05 && $0.end >= oldEnd - 0.1 }.map(\.id))
         let openingText = Set(textClips.filter { index == 0 && !$0.isMosaic && $0.start < 0.05 && $0.end >= oldEnd - 0.1 }.map(\.id))
         insertTimelineGap(at: edge, length: length, overlapStart: nextStart)
+        textClips.append(contentsOf: overlapped.map { item in
+            var moved = item
+            moved.start += length
+            return moved
+        })
         for i in titleCards.indices where opening.contains(titleCards[i].id) { titleCards[i].start = 0 }
         let newEnd = newLayout.last?.end ?? oldEnd
         for i in textClips.indices {
@@ -267,9 +295,8 @@ extension EditorProject {
         let oldPlaces = CompositionBuilder.timelineLayout(for: before)
         guard scene.clipIndex < oldPlaces.count else { return placed.start }
         let origin = oldPlaces[scene.clipIndex].start
-        restoreItems(of: before,
-                     from: origin + source.outputOffset(atSourceTime: start),
-                     to: origin + source.outputOffset(atSourceTime: end),
+        let shown = source.shownOutputRange(from: start, to: end)
+        restoreItems(of: before, from: origin + shown.start, to: origin + shown.end,
                      newStart: placed.start, newEnd: placed.end)
         return placed.start
     }
@@ -307,6 +334,8 @@ extension EditorProject {
             let to = min(end, oldEnd)
             return to > from ? (from, to) : nil
         }
+        /// いまある部品が、time までつながっているか(またいでいるときも)
+        func touches(_ start: Double, _ end: Double, _ time: Double) -> Bool { start <= time + 0.05 && end >= time - 0.15 }
         func startsHere(_ start: Double) -> Bool { start >= old - 0.01 && start < oldEnd - 0.01 }
         func place(_ time: Double) -> Double { min(max(time + shift, newStart), newEnd) }
 
@@ -352,30 +381,64 @@ extension EditorProject {
             textClips.append(slice)
         }
         // テキスト・ステッカー
-        let texts = Set(textClips.map(\.id))
-        for item in before.textClips where !item.isMosaic && !texts.contains(item.id) {
+        for item in before.textClips where !item.isMosaic {
             guard let part = overlap(item.start, item.end), part.to - part.from >= 0.2 else { continue }
             var moved = item
             moved.start = place(part.from)
             moved.duration = place(part.to) - moved.start
+            if let i = textClips.firstIndex(where: { $0.id == item.id }) {
+                // 切れ目で短くなっていた文字は、つながるならのばす。離れているなら、この場面の分だけ別に入れる
+                if touches(textClips[i].start, textClips[i].end, moved.start), item.keyframes.isEmpty || textClips[i].end >= moved.end - 0.05 {
+                    textClips[i].duration = max(textClips[i].duration, moved.end - textClips[i].start)
+                    continue
+                }
+                moved.id = UUID()
+            }
             moved.keyframes = KeyframeInterpolator.shifted(item.keyframes, removingHead: part.from - item.start)
             textClips.append(moved)
         }
         // 重ねた素材
-        let overlayIDs = Set(overlays.map(\.id))
-        for item in before.overlays where !overlayIDs.contains(item.id) {
+        for item in before.overlays {
             guard let part = overlap(item.start, item.end), part.to - part.from >= 0.3 else { continue }
             let head = part.from - item.start
             var moved = item
             moved.start = place(part.from)
             moved.duration = place(part.to) - moved.start
             if !item.isImage { moved.sourceStart = item.sourceStart + head * item.speed }
+            if let i = overlays.firstIndex(where: { $0.id == item.id }) {
+                let existing = overlays[i]
+                let continues = item.isImage
+                    || abs(existing.sourceStart + (moved.start - existing.start) * existing.speed - moved.sourceStart) < 0.15
+                if touches(existing.start, existing.end, moved.start), continues,
+                   item.keyframes.isEmpty || existing.end >= moved.end - 0.05 {
+                    overlays[i].duration = max(existing.duration, moved.end - existing.start)
+                    continue
+                }
+                moved.id = UUID()
+            }
             moved.keyframes = KeyframeInterpolator.shifted(item.keyframes, removingHead: head)
             overlays.append(moved)
         }
+        // 映像から切り離した音声は、この場面の分を必ず入れる(クリップの音は消してあるので、無いと無音になる)
+        for item in before.narration where item.track != nil {
+            guard let part = overlap(item.start, item.end), part.to - part.from >= 0.05 else { continue }
+            var moved = item
+            moved.start = place(part.from)
+            moved.duration = place(part.to) - moved.start
+            moved.sourceStart = item.sourceStart + part.from - item.start
+            if part.from > item.start + 0.01 { moved.fadeIn = 0 }
+            if part.to < item.end - 0.01 { moved.fadeOut = 0 }
+            let covered = narration.contains { other in
+                other.url == item.url && other.start <= moved.start + 0.05 && other.end >= moved.end - 0.05
+                    && abs(other.sourceStart + moved.start - other.start - moved.sourceStart) < 0.1
+            }
+            if covered || moved.duration <= 0.05 { continue }
+            if narration.contains(where: { $0.id == item.id }) { moved.id = UUID() }
+            narration.append(moved)
+        }
         // 始まりがこの場面にあった部品
         let narrationIDs = Set(narration.map(\.id))
-        narration.append(contentsOf: before.narration.filter { startsHere($0.start) && !narrationIDs.contains($0.id) }.map { item in
+        narration.append(contentsOf: before.narration.filter { $0.track == nil && startsHere($0.start) && !narrationIDs.contains($0.id) }.map { item in
             var moved = item
             moved.start = place(item.start)
             return moved

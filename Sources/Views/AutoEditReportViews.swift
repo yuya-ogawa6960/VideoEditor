@@ -81,9 +81,7 @@ struct SceneThumbnail: View {
             .clipped()
             .task(id: "\(clip?.id.uuidString ?? "")-\(time)") {
                 guard let clip else { return }
-                // 逆再生のクリップは、画面に出ている絵(鏡像の時刻)にする
-                let shown = clip.isReversed ? clip.startTime + clip.endTime - time : time
-                image = await SceneThumbnailLoader.shared.image(for: clip, at: shown)
+                image = await SceneThumbnailLoader.shared.image(for: clip, at: time)
             }
             .accessibilityHidden(true)
     }
@@ -274,11 +272,31 @@ struct AutoEditReportView: View {
         }
         .preferredColorScheme(.dark)
         .onAppear { refresh() }
+        .task { await loadCutVideos() }
+        // 「元に戻す」のボタンは、最後にしたことが「戻す」のときだけ出す(案件チェックの変更を戻してしまわないように)
+        .onChange(of: showsSponsor) { _, _ in restoredNote = nil }
         .onChange(of: project.clips) { refresh() }
     }
 
     private func refresh() {
         scenes = report?.cutScenes(current: project.clips) ?? []
+    }
+
+    /// カットした場面だけで使う写真ライブラリの動画は、作品を開くときには読み込まない(開くのが遅くなるため)。ここで読み込む
+    private func loadCutVideos() async {
+        guard let report, let before = report.original.first else { return }
+        var expected: [String: Double] = [:]
+        for clip in before.clips {
+            if let name = ProjectStore.unavailablePhotoReference(for: clip.url) { expected[name] = clip.duration }
+        }
+        for overlay in before.overlays where !overlay.isImage {
+            if let name = ProjectStore.unavailablePhotoReference(for: overlay.url) { expected[name] = overlay.sourceDuration }
+        }
+        guard !expected.isEmpty else { return }
+        _ = await PhotoMediaResolver.prepareDetailed(references: Array(expected.keys), expectedDurations: expected)
+        guard !Task.isCancelled, let fresh = await ProjectStore.reloaded(report), project.autoEditReport == report else { return }
+        project.autoEditReport = fresh
+        refresh()
     }
 
     private func summaryCard(_ report: AutoEditReport) -> some View {
@@ -395,6 +413,7 @@ struct AutoEditReportView: View {
     private func row(_ item: AutoEditCutScene, report: AutoEditReport) -> some View {
         let clips = report.original.first?.clips ?? []
         let clip = clips.indices.contains(item.scene.clipIndex) ? clips[item.scene.clipIndex] : nil
+        let isUnavailable = clip.map { ProjectStore.unavailablePhotoReference(for: $0.url) != nil } ?? true
         return HStack(alignment: .center, spacing: 12) {
             SceneThumbnail(clip: clip, time: (item.scene.start + item.scene.end) / 2)
                 .frame(width: 72, height: 72)
@@ -413,6 +432,11 @@ struct AutoEditReportView: View {
                 Text(verbatim: "\(item.scene.clipIndex + 1). \(SponsorCheck.clock(item.scene.start)) – \(SponsorCheck.clock(item.scene.end))")
                     .font(.caption2.monospacedDigit())
                     .foregroundStyle(.secondary)
+                if isUnavailable {
+                    Text("元の動画を読み込んでいます。見つからないときは戻せません")
+                        .font(.caption2)
+                        .foregroundStyle(.orange)
+                }
             }
             Spacer(minLength: 4)
             Button("戻す") {
@@ -420,6 +444,7 @@ struct AutoEditReportView: View {
             }
             .font(.subheadline.weight(.semibold))
             .buttonStyle(.bordered)
+            .disabled(isUnavailable)
         }
         .padding(10)
         .background(BrandStyle.surface, in: RoundedRectangle(cornerRadius: BrandStyle.Radius.card, style: .continuous))

@@ -204,7 +204,178 @@ final class AutoEditReportTests: XCTestCase {
         XCTAssertEqual(ScenePlacement.insertionIndex([item(1, 40), item(0, 0), item(1, 10), item(2, 0)], clip: 1, start: 45), 3)
     }
 
+    func testReversedClipKeepsShownPictureAndMosaic() throws {
+        var a = clip("a", seconds: 30)
+        a.isReversed = true
+        a.reversedURL = URL(fileURLWithPath: "/tmp/a-reversed.mov")
+        // 逆再生なので、出力の 20〜30 秒に映るのは元素材の 0〜10 秒
+        var before = snapshot([a], subtitles: [cue(21, 24, "さいごの話")])
+        before.textClips = [mosaic(20, 10)]
+        let lines = AutoEditScenes.lines(in: before)[0]
+        XCTAssertEqual(lines[0].start, 6, accuracy: 0.01)
+        XCTAssertEqual(lines[0].end, 9, accuracy: 0.01)
+        let keep = AutoEditShotHint(clipID: a.id, start: 0, end: 10)
+        let shown = AutoEditScenes.outputRanges(of: [keep], originals: [a], in: before)
+        XCTAssertEqual(shown[0].start, 20, accuracy: 0.01)
+        XCTAssertEqual(shown[0].end, 30, accuracy: 0.01)
+
+        let project = EditorProject()
+        var rest = a
+        rest.startTime = 10
+        project.restore(snapshot([rest]))
+        let report = AutoEditReport(original: before)
+        let scene = AutoEditScene(clipIndex: 0, clipID: a.id, start: 0, end: 10)
+        let time = try XCTUnwrap(project.restoreCutScene(scene, from: report))
+        XCTAssertTrue(isCovered(project, from: time, to: time + 10), "逆再生の場面のモザイクが無い")
+        XCTAssertTrue(project.subtitles.contains { $0.text == "さいごの話" })
+    }
+
+    func testSameFileTwiceListsTheMissingCopy() throws {
+        let first = clip("a", seconds: 10)
+        let second = first.duplicated()
+        let report = AutoEditReport(original: snapshot([first, second]))
+        let cuts = report.cutScenes(current: [first])
+        XCTAssertEqual(cuts.reduce(0) { $0 + $1.scene.duration }, 10, accuracy: 0.01)
+        XCTAssertTrue(cuts.allSatisfy { $0.scene.clipIndex == 1 })
+        XCTAssertTrue(report.cutScenes(current: [first, first.duplicated()]).isEmpty)
+    }
+
+    func testTextAndDetachedAudioSpanningTwoRowsComeBackWhole() throws {
+        var a = clip("a", seconds: 30)
+        a.isMuted = true
+        var before = snapshot([a])
+        before.textClips = [TextClip(text: "見出し", start: 8, duration: 10)]
+        var sound = NarrationClip(url: a.url, name: "音", start: 0, duration: 30)
+        sound.track = 1
+        before.narration = [sound]
+
+        let project = EditorProject()
+        var head = a; head.endTime = 10
+        var tail = a.duplicated(); tail.startTime = 20
+        var after = snapshot([head, tail])
+        // 見出しは切れ目で短くなり、音は 2 つに分かれて残っている
+        after.textClips = [before.textClips[0]]
+        after.textClips[0].duration = 2
+        var sound1 = sound; sound1.duration = 10
+        var sound2 = sound; sound2.id = UUID(); sound2.start = 10; sound2.sourceStart = 20; sound2.duration = 10
+        after.narration = [sound1, sound2]
+        project.restore(after)
+        let report = AutoEditReport(original: before)
+        for (start, end) in [(10.0, 15.0), (15.0, 20.0)] {
+            XCTAssertNotNil(project.restoreCutScene(AutoEditScene(clipIndex: 0, clipID: a.id, start: start, end: end), from: report))
+        }
+        var t = 8.1
+        while t < 17.9 {
+            XCTAssertTrue(project.textClips.contains { $0.text == "見出し" && $0.start <= t && $0.end >= t }, "見出しが \(t) 秒で切れた")
+            t += 0.2
+        }
+        t = 0.1
+        while t < 29.9 {
+            let heard = project.narration.compactMap { $0.sourceTime(at: t) }
+            XCTAssertEqual(heard.count, 1, "\(t) 秒の音の数")
+            XCTAssertEqual(heard.first ?? -1, t, accuracy: 0.1)
+            t += 0.5
+        }
+    }
+
+    func testMosaicInsideTransitionFollowsNextClip() throws {
+        var a = clip("a", seconds: 30)
+        a.endTime = 10
+        a.transition.type = .dissolve
+        a.transition.duration = 1
+        a.transition.keepsContent = false
+        let b = clip("b", seconds: 10)
+        let project = EditorProject()
+        var after = snapshot([a, b])
+        let next = CompositionBuilder.timelineLayout(for: after)[1].start
+        XCTAssertLessThan(next, 9.9, "前後が重なるつなぎ")
+        after.textClips = [mosaic(next, 0.5)]
+        project.restore(after)
+        var whole = a
+        whole.endTime = 30
+        let report = AutoEditReport(original: snapshot([whole, b]))
+        XCTAssertNotNil(project.restoreCutScene(AutoEditScene(clipIndex: 0, clipID: a.id, start: 10, end: 15), from: report))
+        let moved = CompositionBuilder.timelineLayout(for: project.snapshot())[2].start
+        XCTAssertTrue(isCovered(project, from: moved, to: moved + 0.5), "次のクリップの頭のモザイクが置いていかれた")
+    }
+
+    func testProtectLeavesShortCutsElsewhere() {
+        var plan = TalkCleanupPlan()
+        plan.cuts = [TalkCleanupPlan.Cut(start: 1, end: 1.2, reason: .thinking), TalkCleanupPlan.Cut(start: 5, end: 8, reason: .nonSpeech)]
+        plan.protect([(start: 6, end: 10)])
+        XCTAssertEqual(plan.cuts.map { $0.end }, [1.2, 6])
+    }
+
+    func testReportSurvivesSaveAndReopen() throws {
+        let url = MediaStore.mediaDirectory.appendingPathComponent("report-test-\(UUID().uuidString).mov")
+        try FileManager.default.createDirectory(at: MediaStore.mediaDirectory, withIntermediateDirectories: true)
+        try Data("x".utf8).write(to: url)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let a = Clip(url: url, duration: 30, naturalSize: CGSize(width: 1080, height: 1920), preferredTransform: .identity,
+                     hasAudio: true, thumbnail: nil, name: "a")
+        var before = snapshot([a], subtitles: [cue(12, 15, "切った話")])
+        before.textClips = [mosaic(10, 10)]
+        var kept = a
+        kept.endTime = 10
+        var saved = snapshot([kept])
+        var brief = SponsorBrief()
+        brief.mustSay = ["新商品"]
+        brief.maxSeconds = 60
+        saved.sponsorBrief = brief
+        saved.autoEditReport = AutoEditReport(original: before, reasons: [.init(clip: 0, start: 10, end: 30, text: "理由")],
+                                              requests: [.init(request: "短く", result: .notDone, note: "")], notes: ["お知らせ"], usedAI: true)
+        let id = UUID()
+        XCTAssertTrue(ProjectStore.saveNow(saved, projectID: id))
+        guard case .loaded(let opened, _) = ProjectStore.open(projectID: id) else { return XCTFail("開けない") }
+        XCTAssertEqual(opened.sponsorBrief, brief)
+        let report = try XCTUnwrap(opened.autoEditReport)
+        XCTAssertEqual(report.requests, saved.autoEditReport?.requests)
+        XCTAssertEqual(report.notes, ["お知らせ"])
+        let cuts = report.cutScenes(current: opened.clips)
+        XCTAssertEqual(cuts.reduce(0) { $0 + $1.scene.duration }, 20, accuracy: 0.05)
+        XCTAssertTrue(cuts.allSatisfy { $0.reason == "理由" })
+        let project = EditorProject()
+        project.restore(opened)
+        let time = try XCTUnwrap(project.restoreCutScene(cuts[0].scene, from: report))
+        XCTAssertTrue(isCovered(project, from: time, to: time + min(10, cuts[0].scene.duration)))
+    }
+
+    func testUnknownRequestResultDoesNotBreakDecoding() throws {
+        let data = Data(#"{"request":"a","result":"someday","note":""}"#.utf8)
+        XCTAssertEqual(try JSONDecoder().decode(AutoEditReport.Request.self, from: data).result, .read)
+    }
+
     // MARK: 案件チェック
+
+    func testSponsorCheckDoesNotOverclaim() {
+        var brief = SponsorBrief()
+        brief.avoid = ["世界一", "★"]
+        func item(_ s: ProjectSnapshot, _ id: String) -> SponsorCheckItem.Status? {
+            SponsorCheck.run(brief, snapshot: s).first { $0.id == id }?.status
+        }
+        // 2 本目には字幕が無い
+        var s = snapshot([clip("a", seconds: 10), clip("b", seconds: 10)], subtitles: [cue(1, 3, "こんにちは")])
+        XCTAssertEqual(item(s, "avoid-世界一"), .unknown)
+        s.clips[1].isMuted = true
+        XCTAssertEqual(item(s, "avoid-世界一"), .pass)
+        // 記号だけの言葉・画面に出している訳文・透かし
+        s.subtitles[0].text = "最高★です"
+        XCTAssertEqual(item(s, "avoid-★"), .fail)
+        s.subtitles[0].translatedText = "世界一"
+        XCTAssertEqual(item(s, "avoid-世界一"), .pass)
+        s.subtitleStyle.displayMode = .both
+        XCTAssertEqual(item(s, "avoid-世界一"), .fail)
+        s.subtitleStyle.displayMode = .original
+        s.watermark.enabled = true
+        s.watermark.text = "世界一の店"
+        XCTAssertEqual(item(s, "avoid-世界一"), .fail)
+        // PR の表示とは限らない文
+        s.textClips = [TextClip(text: "広告なしで見る", start: 0, duration: 10)]
+        XCTAssertEqual(item(s, "label"), .unknown)
+        s.textClips.append(TextClip(text: "#PR", start: 0, duration: 10))
+        XCTAssertEqual(item(s, "label"), .pass)
+    }
+
 
     func testSponsorWords() {
         let speech = SponsorCheck.SearchText([(0, "今日は、しんはつばいの"), (2, "ＡＢＣクリームです"), (5, "I read the ad")])

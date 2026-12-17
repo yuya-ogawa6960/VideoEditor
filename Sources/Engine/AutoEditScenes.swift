@@ -8,6 +8,23 @@ import Foundation
 // 場面を並びのどこに入れるか(ScenePlacement)もここで決める。
 // =====================================================================
 
+extension Clip {
+    /// 逆再生で見せているか(逆再生済みのファイルがあるときだけ)
+    var showsReversed: Bool { isReversed && reversedURL != nil }
+
+    /// クリップの頭からの出力秒 → そのとき画面に出ている元素材の秒(逆再生は後ろから進む)
+    func shownSourceTime(atOutputOffset offset: Double) -> Double {
+        let source = sourceTime(atOutputOffset: offset)
+        return showsReversed ? startTime + endTime - source : source
+    }
+
+    /// 元素材の区間が画面に出ている所(クリップの頭からの出力秒)
+    func shownOutputRange(from: Double, to: Double) -> (start: Double, end: Double) {
+        guard showsReversed else { return (outputOffset(atSourceTime: from), outputOffset(atSourceTime: to)) }
+        return (outputOffset(atSourceTime: startTime + endTime - to), outputOffset(atSourceTime: startTime + endTime - from))
+    }
+}
+
 /// 素材の中の 1 場面(元素材上の秒)
 struct AutoEditScene: Identifiable, Equatable {
     /// スナップショットのクリップの番号
@@ -40,11 +57,11 @@ enum AutoEditScenes {
             for cue in cues where cue.end > placement.start + 0.02 && cue.start < placement.end - 0.02 {
                 let text = cue.text.trimmingCharacters(in: .whitespacesAndNewlines)
                 guard !text.isEmpty else { continue }
-                let from = clip.sourceTime(atOutputOffset: max(0, cue.start - placement.start))
-                let to = clip.sourceTime(atOutputOffset: max(0, min(cue.end, placement.end) - placement.start))
-                if to > from { result.append(Line(start: from, end: to, text: text)) }
+                let a = clip.shownSourceTime(atOutputOffset: max(0, cue.start - placement.start))
+                let b = clip.shownSourceTime(atOutputOffset: max(0, min(cue.end, placement.end) - placement.start))
+                if a != b { result.append(Line(start: min(a, b), end: max(a, b), text: text)) }
             }
-            return result
+            return clip.showsReversed ? result.sorted { $0.start < $1.start } : result
         }
     }
 
@@ -135,8 +152,8 @@ enum AutoEditScenes {
                 let from = max(keep.start, clip.startTime)
                 let to = min(keep.end, clip.endTime)
                 guard to > from else { continue }
-                result.append((layout[index].start + clip.outputOffset(atSourceTime: from),
-                               layout[index].start + clip.outputOffset(atSourceTime: to)))
+                let shown = clip.shownOutputRange(from: from, to: to)
+                result.append((layout[index].start + shown.start, layout[index].start + shown.end))
             }
         }
         return result
@@ -158,6 +175,41 @@ enum ClipOrigin {
             if best == nil || overlap > (best?.overlap ?? 0) { best = (index, overlap) }
         }
         return best?.index
+    }
+
+    /// いまのクリップを 1 つずつ、元のどのクリップから来たかに割り当てる。
+    /// 同じ素材を 2 回使っているときは、まだ埋まっていないほうに当てる(片方がカットされたのがわかるように)
+    static func assign(_ current: [Clip], to originals: [Clip]) -> [Int?] {
+        var result = [Int?](repeating: nil, count: current.count)
+        var used = [[(start: Double, end: Double)]](repeating: [], count: originals.count)
+        for (i, clip) in current.enumerated() {
+            guard let same = originals.firstIndex(where: { $0.id == clip.id && key($0) == key(clip) }) else { continue }
+            result[i] = same
+            used[same].append((clip.startTime, clip.endTime))
+        }
+        for (i, clip) in current.enumerated() where result[i] == nil {
+            let wanted = key(clip)
+            var best: (index: Int, free: Double)? = nil
+            for (index, original) in originals.enumerated() where key(original) == wanted {
+                var free = 0.0
+                if original.isStill {
+                    free = used[index].isEmpty ? 1 : 0
+                } else {
+                    let from = max(original.startTime, clip.startTime)
+                    let to = min(original.endTime, clip.endTime)
+                    if to > from {
+                        free = EditorProject.subtracting(used[index], from: [(from, to)], minimumLength: 0)
+                            .reduce(0) { $0 + ($1.end - $1.start) }
+                    }
+                }
+                if best == nil || free > (best?.free ?? 0) + 0.01 { best = (index, free) }
+            }
+            guard let best else { continue }
+            let index = best.free > 0.01 ? best.index : (Self.index(of: clip, in: originals) ?? best.index)
+            result[i] = index
+            used[index].append((clip.startTime, clip.endTime))
+        }
+        return result
     }
 }
 

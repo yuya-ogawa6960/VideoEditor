@@ -230,6 +230,77 @@ test("AI カット: 応答が届かずに送り直しても、AI に二度聞か
   assert.ok(!row.result.includes("あいさつ") && !row.result.includes("言い直し"));
 });
 
+test("AI カット: 答えを待つ間に通信が切れて止まっても、送り直しで 1 回分だけに精算する", async () => {
+  const env = setup(2000, { CUT_WAIT_MS: 1 });
+  const calls = [];
+  mockOpenAI(calls, ANSWER);
+  const headers = { ...TESTFLIGHT, "x-vm-request-id": "11111111-2222-3333-4444-666666666666" };
+  const answering = globalThis.fetch;
+  // 1 回目: AI の答えが返らないまま止まる
+  let asked;
+  const reached = new Promise((resolve) => (asked = resolve));
+  globalThis.fetch = (target, init) => {
+    if (!String(target).includes("/v1/responses")) return answering(target, init);
+    asked();
+    return new Promise(() => {});
+  };
+  cut(env, REQUEST, headers);
+  await reached;
+  const held = 2000 - points(env);
+  assert.ok(held > 213, "上限を確保している");
+  globalThis.fetch = answering;
+  const again = await cut(env, REQUEST, headers);
+  assert.equal(again.status, 200);
+  assert.equal(again.body.spent, 213);
+  assert.equal(points(env), 2000 - 213);
+  // もう一度送っても控えを返すだけ
+  await cut(env, REQUEST, headers);
+  assert.equal(points(env), 2000 - 213);
+});
+
+test("AI カット: 前の回が遅れて答えたら、送り直しはその控えを返し、二重に戻さない", async () => {
+  const env = setup(2000, { CUT_WAIT_MS: 20 });
+  const calls = [];
+  mockOpenAI(calls, ANSWER);
+  const headers = { ...TESTFLIGHT, "x-vm-request-id": "11111111-2222-3333-4444-777777777777" };
+  const answering = globalThis.fetch;
+  let asked;
+  const reached = new Promise((resolve) => (asked = resolve));
+  let open;
+  const gate = new Promise((resolve) => (open = resolve));
+  let count = 0;
+  globalThis.fetch = async (target, init) => {
+    if (String(target).includes("/v1/responses")) {
+      count += 1;
+      asked();
+      await gate;
+    }
+    return answering(target, init);
+  };
+  const first = cut(env, REQUEST, headers);
+  await reached;
+  const second = cut(env, REQUEST, headers);
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  open();
+  assert.equal((await first).status, 200);
+  assert.equal((await second).status, 200);
+  assert.equal(count, 1);
+  assert.equal(points(env), 2000 - 213);
+});
+
+test("AI カット: 止まったまま送り直されなかった分は、毎日の片づけで全部戻す", async () => {
+  const env = setup(1500);
+  const old = Date.now() - 2 * 3600 * 1000;
+  const insert = env.DB.raw.prepare("INSERT INTO cut_results (user_id, request_id, body_hash, result, created_at) VALUES (?, ?, ?, ?, ?)");
+  insert.run("apple:a", "r1", "h", JSON.stringify({ pending: true, owner: "x", reserved: 500, fromPlan: 0 }), old);
+  insert.run("apple:a", "r2", "h", JSON.stringify({ keep: [], spent: 10 }), old);
+  const jobs = [];
+  await worker.scheduled({}, env, { waitUntil: (job) => jobs.push(job) });
+  await Promise.allSettled(jobs);
+  assert.equal(points(env), 2000);
+  assert.equal(env.DB.raw.prepare("SELECT COUNT(*) AS n FROM cut_results").get().n, 0);
+});
+
 test("AI カット: 形の違う本文は 400", async () => {
   const env = setup();
   mockOpenAI([], ANSWER);

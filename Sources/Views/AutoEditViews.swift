@@ -284,6 +284,12 @@ struct AutoEditSheetView: View {
         onlyClipID.flatMap { clipOnlySnapshot($0) } ?? project.snapshot()
     }
 
+    /// AI カットに渡す注文
+    private func cutWishes(_ settings: AutoEditSettings, snapshot: ProjectSnapshot) -> AICutEditor.Wishes {
+        AICutEditor.Wishes(order: orderText, automaticLength: settings.automaticLength, keeps: settings.planHints?.keeps ?? [],
+                           must: snapshot.sponsorBrief?.mustSay ?? [], avoid: snapshot.sponsorBrief?.avoid ?? [])
+    }
+
     /// 設定に、必ず残す場面(人が選んだ所と、案件で入れる約束の言葉がある所)を足したもの
     private func settingsWithKeeps(_ snapshot: ProjectSnapshot) -> AutoEditSettings {
         var result = settings
@@ -1164,7 +1170,14 @@ struct AutoEditSheetView: View {
                 return
             }
             history.record(project)
+            // 前に作品全体を作ったときの記録があれば、そこに足す(前にカットした場面も戻せるままにする)
             var edit = AutoEditReport(original: project.snapshot())
+            if let last = project.autoEditReport, let before = last.original.first,
+               project.clips.allSatisfy({ ClipOrigin.index(of: $0, in: before.clips) != nil }) {
+                edit = last
+                edit.id = UUID()
+                edit.usedAI = false
+            }
             let seconds = project.removeOutputRanges(removed)
             edit.fillReasons(current: project.clips)
             project.autoEditReport = edit
@@ -1191,7 +1204,8 @@ struct AutoEditSheetView: View {
             }
             let snapshot = project.snapshot()
             // 先に上限のポイントを確保するので、足りなければ送る前に知らせる(前は送ってから断られていた)
-            let maximum = AICutEditor.estimate(snapshot: snapshot, source: aiCutSource).maximum
+            let wishes = cutWishes(settingsWithKeeps(snapshot), snapshot: snapshot)
+            let maximum = AICutEditor.estimate(snapshot: snapshot, source: aiCutSource, wishes: wishes).maximum
             if let have = AccountService.shared.points, have < maximum {
                 Task { @MainActor in
                     await Self.waitForPresentationsToSettle()
@@ -1203,7 +1217,7 @@ struct AutoEditSheetView: View {
             Task { @MainActor in
                 await Self.waitForPresentationsToSettle()
                 guard isConfirmingPlanner else { return }
-                let accepted = await AICutEditor.confirmSpend(snapshot: snapshot, source: aiCutSource)
+                let accepted = await AICutEditor.confirmSpend(snapshot: snapshot, source: aiCutSource, wishes: wishes)
                 guard isConfirmingPlanner else { return }
                 isConfirmingPlanner = false
                 if accepted { startBuild(plannerOrder: nil, aiCut: true) }
@@ -1255,8 +1269,7 @@ struct AutoEditSheetView: View {
         let cutSource = aiCutSource
         let requested = settingsWithKeeps(original)
         let keptScenes = requested.planHints?.keeps ?? []
-        let wishes = AICutEditor.Wishes(order: orderText, automaticLength: requested.automaticLength, keeps: keptScenes,
-                                        must: original.sponsorBrief?.mustSay ?? [], avoid: original.sponsorBrief?.avoid ?? [])
+        let wishes = cutWishes(requested, snapshot: original)
         // いつもの自動では、オーダーから読み取って設定に入れたものを結果に並べる
         let readItems = orderText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? [] : orderSummary
         let chosen = highlights
@@ -1351,6 +1364,9 @@ struct AutoEditSheetView: View {
                         // 言い直しは AI が選び分けたので、整理では切らない(間を詰めるのはそのまま)
                         talkOptions.cutRetakes = false
                         requests = cutPlan.requests ?? []
+                        if requests.isEmpty, !wishes.order.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                            plannerNotes.append(String(localized: "オーダーがどうなったかの答えは届きませんでした。できあがりを見て確かめてください"))
+                        }
                         reasons = (cutPlan.removed ?? []).map {
                             AutoEditReport.Reason(clip: $0.clip, start: $0.start, end: $0.end, text: $0.reason)
                         }

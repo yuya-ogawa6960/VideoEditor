@@ -825,7 +825,17 @@ enum AutoEditor {
             let start = max(clip.startTime, keep.start)
             let end = min(clip.endTime, keep.end)
             guard end - start > 0.05 else { continue }
-            let piece = Piece(clipIndex: index, start: start, end: end, speed: clip.speed, score: 3)
+            var piece = Piece(clipIndex: index, start: start, end: end, speed: clip.speed, score: 3)
+            // 順番を頼まれた区間と重なるなら 1 つにまとめ、その順番に置く(重なった区間はこのあと使われないため)
+            let related = hinted.map { $0.piece }
+                .filter { $0.clipIndex == index && $0.start < end - 0.05 && $0.end > start + 0.05 }
+            if let order = related.compactMap({ $0.orderKey }).min() {
+                piece.orderKey = order
+                var wide = piece
+                wide.start = min(start, related.map { $0.start }.min() ?? start)
+                wide.end = max(end, related.map { $0.end }.max() ?? end)
+                if !overlaps(wide, chosen) { piece = wide }
+            }
             chosen.append(piece)
             total += piece.outputDuration
         }
@@ -1068,7 +1078,13 @@ enum AutoEditor {
             // 指定の区間をその順に先に並べ、残りは撮った順で後ろへ
             let keyed = list.filter { $0.orderKey != nil }.sorted { ($0.orderKey ?? 0) < ($1.orderKey ?? 0) }
             let rest = list.filter { $0.orderKey == nil }
-            list = keyed + rest
+            list = keyed + rest.filter { $0.score < 3 }
+            // 必ず残す場面は、後ろにまとめずに撮った順の場所へ入れる
+            for piece in rest where piece.score >= 3 {
+                let place = ScenePlacement.insertionIndex(list.map { ScenePlacement.Item(clip: $0.clipIndex, start: $0.start) },
+                                                          clip: piece.clipIndex, start: piece.start)
+                list.insert(piece, at: min(place, list.count))
+            }
         } else if let order = hints?.clipOrder, !order.isEmpty {
             var rank: [Int: Int] = [:]
             for (r, id) in order.enumerated() {

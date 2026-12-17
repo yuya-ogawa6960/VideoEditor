@@ -7101,7 +7101,9 @@ struct ContentView: View {
             // 写真ライブラリを参照している動画と、取り込んだときの長さ
             // (写真アプリで編集されて長さが変わった動画を、取り込んだときの版で開くため)
             let photoReferences: [String] = await Task.detached(priority: .userInitiated) { () -> [String] in
-                ProjectStore.photoReferences(projectID: openingID)
+                // おまかせ編集でカットした場面だけで使う動画は待たない(結果の画面を開いたときに読み込む)
+                let shown = ProjectStore.shownPhotoReferences(projectID: openingID)
+                return ProjectStore.photoReferences(projectID: openingID).filter { shown.contains($0) }
             }.value
             if Task.isCancelled { return }
             var photoResult: PhotoMediaResolver.PrepareResult? = nil
@@ -7120,14 +7122,7 @@ struct ContentView: View {
                 })
                 // 「一覧へ戻る」で止めたときは開かない(画面はもう閉じている)
                 if Task.isCancelled { return }
-                // おまかせ編集でカットした場面だけで使う動画が見つからなくても、いまの動画には影響しないので知らせない
-                let shown: Set<String> = await Task.detached(priority: .userInitiated) { () -> Set<String> in
-                    ProjectStore.shownPhotoReferences(projectID: openingID)
-                }.value
-                if Task.isCancelled { return }
-                photoResult?.missing.removeAll { !shown.contains($0) }
-                photoResult?.offline.removeAll { !shown.contains($0) }
-                photoResult?.changed.removeAll { !shown.contains($0) }
+
             }
             let loaded: ProjectStore.LoadResult = await Task.detached(priority: .userInitiated) { () -> ProjectStore.LoadResult in
                 ProjectStore.open(projectID: openingID)

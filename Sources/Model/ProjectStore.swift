@@ -540,7 +540,7 @@ enum ProjectStore {
         return !FileManager.default.fileExists(atPath: url.path)
     }
 
-    private static func unavailablePhotoReference(for url: URL) -> String? {
+    static func unavailablePhotoReference(for url: URL) -> String? {
         unresolvedLock.lock()
         defer { unresolvedLock.unlock() }
         return unavailableReferenceByPath[url.standardizedFileURL.path]
@@ -829,6 +829,13 @@ enum ProjectStore {
         return Set(file.referencedFileNames(includingReport: false).media)
     }
 
+    /// おまかせ編集の記録を、読み出せるようになった写真ライブラリの動画で作り直す(印は同じ)
+    static func reloaded(_ report: AutoEditReport) async -> AutoEditReport? {
+        await Task.detached(priority: .userInitiated) { () -> AutoEditReport? in
+            StoredAutoEditReport(report).value
+        }.value
+    }
+
     /// project.json が素材として参照している写真ライブラリの動画("photos:<id>"。クリップ・アングル・オーバーレイ。重複なし)。
     /// 保存ファイルを読んで素材の項目だけを見る(テキストやキャプションの文が "photos:" で始まっても数えない)。読めなければ空
     static func photoReferences(inProjectFileData data: Data) -> [String] {
@@ -876,7 +883,9 @@ enum ProjectStore {
             names.append(clip.file)
             names.append(contentsOf: clip.angles.map { $0.file })
         }
-        names.append(contentsOf: (file.overlays ?? []).map { $0.file })
+        for source in [file] + (file.autoEditReport?.original ?? []) {
+            names.append(contentsOf: (source.overlays ?? []).map { $0.file })
+        }
         var takes: [String] = names.filter { isInAppCameraTakeName($0) }
         guard !takes.isEmpty else { return [] }
         // ほかのプロジェクトで使っているものは消えない
@@ -911,7 +920,7 @@ enum ProjectStore {
     static func hasRecordedAudio(projectID: UUID) -> Bool {
         guard let data = projectFileData(projectID: projectID),
               let file = try? JSONDecoder().decode(ProjectFile.self, from: data) else { return false }
-        var names = Set((file.narration ?? []).map { $0.file })
+        var names = Set(([file] + (file.autoEditReport?.original ?? [])).flatMap { ($0.narration ?? []).map { $0.file } })
         guard !names.isEmpty else { return false }
         for id in storedProjectIDs() where id != projectID {
             guard let otherData = projectFileData(projectID: id),
@@ -931,8 +940,8 @@ enum ProjectStore {
             guard let name, !name.isEmpty, !names.contains(name) else { return }
             names.append(name)
         }
-        for text in file.textClips ?? [] {
-            add(text.style.fontName)
+        for source in [file] + (file.autoEditReport?.original ?? []) {
+            for text in source.textClips ?? [] { add(text.style.fontName) }
         }
         add(file.subtitleStyle?.fontName)
         add(file.cover?.fontName)
