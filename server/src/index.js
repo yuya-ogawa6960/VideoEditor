@@ -20,6 +20,7 @@
 
 import { verifyAppTransaction, isSandbox } from "./appTransaction.js";
 import { isBGMPath, serveBGM } from "./bgm.js";
+import { askMessages, sanitizeQuestions } from "./autoEditAsk.js";
 import { PLAN_MAX_BODY_CHARS, parsePlanContent, parsePlanRequest, planMessages, sanitizePlan } from "./autoEditPlan.js";
 import { CUT_MAX_BODY_CHARS, CUT_MODEL, VIDEO_TOKEN_PATTERN, cutCostPoints, cutPayload, cutReservePoints, cutSpeechText, cutOrderText, parseCutOutput, parseCutRequest, sanitizeCut } from "./aiCut.js";
 import { ensureSubscriptionTables, expirePlanPoints, forgetSubscriptions, handleNotification, subscriptionState, syncSubscriptions } from "./subscriptions.js";
@@ -35,6 +36,7 @@ const POINTS = {
   adRewardDailyLimit: 3,  // リワード広告の 1 日の上限(日本時間)
   featureTrial: 50,       // 有料プランの機能を無料プランで 1 回使う(FEATURE_TRIALS)
   autoEditPlan: 20,       // おまかせ編集のオーダーを AI が読んで場面の順番を決める 1 回(/v1/autoedit/plan。チャット 1 回と同じ値段)
+  autoEditAsk: 20,        // おまかせ編集の会話で、AI が依頼と場面の一覧を読んで質問を作る 1 回(/v1/autoedit/ask。聞くことが無ければ戻す)
   // AI カット(GPT-6.3 Astra。/v1/autoedit/cut)は、実際に使った分の AI の費用 1 ドルあたりこのポイント。
   // 原価をポイントの売り上げの 30% にする(オーナー 2026-12-16「ポイントは原価30％になるように設定」)。
   // 1pt の売り上げはいちばん安い Pro(1,490 円で 5,000pt。Apple の手数料 15% を引いて 0.253 円)で見る。
@@ -220,6 +222,7 @@ export default {
       if (request.method === "POST" && path === "/v1/chat/completions") return await chat(request, user, env);
       if (request.method === "POST" && path === "/v1/audio/speech") return await speech(request, user, env);
       if (request.method === "POST" && path === "/v1/autoedit/plan") return await autoEditPlan(request, user, env);
+      if (request.method === "POST" && path === "/v1/autoedit/ask") return await autoEditAsk(request, user, env);
       if (request.method === "POST" && path === "/v1/autoedit/cut") return await autoEditCut(request, user, env, ctx);
       if (request.method === "POST" && path === "/v1/autoedit/video") return await autoEditVideo(request, user, env);
       if (request.method === "POST" && path === "/v1/ads/claim") return await adClaim(request, user, env);
@@ -2701,6 +2704,24 @@ const PLAN_PER_USER_PER_HOUR = 30;
 const PLAN_MAX_TOKENS = 1500;
 
 async function autoEditPlan(request, user, env) {
+  return await runPlanner(request, user, env, {
+    cost: POINTS.autoEditPlan, reason: "autoedit:plan", messages: planMessages,
+    finish: (answer, ids) => sanitizePlan(answer, ids),
+  });
+}
+
+/** おまかせ編集の会話の質問(src/autoEditAsk.js)。使える人・入力・値段・回数の数え方はオーダー読み取りと同じ。
+ *  聞くことが無かったとき(質問が 0 個)はポイントを戻す */
+async function autoEditAsk(request, user, env) {
+  return await runPlanner(request, user, env, {
+    cost: POINTS.autoEditAsk, reason: "autoedit:ask", messages: askMessages,
+    finish: (answer, ids) => (Array.isArray(answer.questions) ? { questions: sanitizeQuestions(answer, ids) } : null),
+    isFree: (result) => result.questions.length === 0,
+  });
+}
+
+/** 場面の一覧と依頼を AI に読ませて答えを返す(ポイントを確保し、失敗・isFree なら戻す) */
+async function runPlanner(request, user, env, { cost, reason, messages, finish, isFree = () => false }) {
   if (!modeAllows(env.AUTO_EDIT_PLANNER, request)) {
     return error(403, "この機能はまだ使えません。", "planner_unavailable");
   }
@@ -2719,21 +2740,20 @@ async function autoEditPlan(request, user, env) {
   const spoken = parsed.shots.map((s) => s.speech).filter(Boolean).join("\n");
   if (await isContentFlagged(parsed.order + "\n" + spoken, env)) return contentBlocked();
 
-  const cost = POINTS.autoEditPlan;
   const repeat = await chargedRepeat(request, user.id, raw, env);
   let taken = null;
   if (!repeat || !repeat.free) {
-    taken = await reserve(env, user.id, cost, "autoedit:plan");
+    taken = await reserve(env, user.id, cost, reason);
     if (!taken) return insufficient(cost, await balance(env, user.id));
     await noteCharged(env, repeat);
   }
   const giveBack = async () => {
     if (!taken) return;
     await forgetCharged(env, repeat);
-    await refund(env, user.id, cost, "autoedit:plan:refund", taken.fromPlan);
+    await refund(env, user.id, cost, reason + ":refund", taken.fromPlan);
   };
 
-  const options = { messages: planMessages(parsed), maxTokens: PLAN_MAX_TOKENS, temperature: 0.2, format: "json_object" };
+  const options = { messages: messages(parsed), maxTokens: PLAN_MAX_TOKENS, temperature: 0.2, format: "json_object" };
   let upstream;
   try {
     upstream = await openAIChat(env, options, undefined, request);
@@ -2751,12 +2771,14 @@ async function autoEditPlan(request, user, env) {
     content = JSON.parse(upstream.text).choices[0].message.content;
   } catch (_) {}
   const answer = parsePlanContent(content);
-  if (!answer) {
+  const plan = answer ? finish(answer, parsed.shots.map((s) => s.id)) : null;
+  if (!plan) {
     await giveBack();
     return error(502, "AI の答えを読み取れませんでした。ポイントは戻しました。", "bad_ai_response");
   }
-  const plan = sanitizePlan(answer, parsed.shots.map((s) => s.id));
-  await noteBackend(env, "autoedit:plan");
+  await noteBackend(env, reason);
+  const free = isFree(plan);
+  if (free) await giveBack();
   const points = await balance(env, user.id);
-  return json({ ...plan, points, spent: taken ? cost : 0 }, 200, { "x-vm-points": String(points), "x-vm-model": upstream.model });
+  return json({ ...plan, points, spent: taken && !free ? cost : 0 }, 200, { "x-vm-points": String(points), "x-vm-model": upstream.model });
 }

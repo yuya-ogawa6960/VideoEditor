@@ -230,9 +230,16 @@ struct AutoEditReportView: View {
     @Bindable var project: EditorProject
     let player: PlayerController
     let history: EditorHistory
+    /// 「もう少し短く」などの直しを頼む(直しの文と、この画面で戻した場面を渡す)。nil なら頼む欄を出さない
+    var onFollowUp: ((String, [AutoEditShotHint]) -> Void)? = nil
+    /// 「これで編集へ」を押したとき(nil ならこの画面を閉じるだけ)
+    var onEdit: (() -> Void)? = nil
 
     @Environment(\.dismiss) private var dismiss
     @State private var scenes: [AutoEditCutScene] = []
+    /// この画面で「戻す」を押した場面(作り直しでも残す)
+    @State private var restored: [AutoEditShotHint] = []
+    @State private var followUp = ""
     /// 最後に戻した場面の一言
     @State private var restoredNote: String?
     @State private var showsSponsor = false
@@ -244,7 +251,9 @@ struct AutoEditReportView: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 18) {
                     if let report {
+                        preview
                         summaryCard(report)
+                        if let onFollowUp { followUpSection(onFollowUp) }
                         if !report.requests.isEmpty { requestsSection(report) }
                         if project.sponsorBrief != nil { sponsorRow }
                         cutsSection(report)
@@ -257,21 +266,36 @@ struct AutoEditReportView: View {
             }
             .background(Color(white: 0.07).ignoresSafeArea())
             .safeAreaInset(edge: .bottom) {
-                if let restoredNote { restoredBar(restoredNote) }
-            }
-            .navigationTitle("編集の結果")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("完了") { dismiss() }
+                VStack(spacing: 0) {
+                    if let restoredNote { restoredBar(restoredNote) }
+                    Button {
+                        if let onEdit { onEdit() } else { dismiss() }
+                    } label: {
+                        Text("これで編集へ")
+                            .font(.headline)
+                            .frame(maxWidth: .infinity, minHeight: 50)
+                    }
+                    .buttonStyle(BrandProminentButtonStyle())
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 8)
+                    .background(.bar)
                 }
             }
+            .navigationTitle("できあがり")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("閉じる") { dismiss() }
+                }
+            }
+            .scrollDismissesKeyboard(.interactively)
             .sheet(isPresented: $showsSponsor) {
                 SponsorCheckView(project: project, history: history)
             }
         }
         .preferredColorScheme(.dark)
         .onAppear { refresh() }
+        .onDisappear { player.pause() }
         .task(id: !cutVideosToLoad.isEmpty) { await loadCutVideos() }
         // 「元に戻す」のボタンは、最後にしたことが「戻す」のときだけ出す(案件チェックの変更を戻してしまわないように)
         .onChange(of: showsSponsor) { _, _ in restoredNote = nil }
@@ -305,6 +329,70 @@ struct AutoEditReportView: View {
         guard !Task.isCancelled, let fresh = await ProjectStore.reloaded(report), project.autoEditReport == report else { return }
         project.autoEditReport = fresh
         refresh()
+    }
+
+    /// その場で見る(タップで再生・停止)
+    private var preview: some View {
+        let size = player.renderSize
+        return PreviewView(player: player)
+            .overlay {
+                if !player.isPlaying {
+                    Image(systemName: "play.circle.fill")
+                        .font(.system(size: 54))
+                        .foregroundStyle(.white, Color.black.opacity(0.45))
+                }
+            }
+            .clipShape(RoundedRectangle(cornerRadius: BrandStyle.Radius.card, style: .continuous))
+            .contentShape(Rectangle())
+            .onTapGesture { player.togglePlay() }
+            .accessibilityElement()
+            .accessibilityLabel(player.isPlaying ? Text("一時停止") : Text("再生"))
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction { player.togglePlay() }
+            .frame(height: size.width > size.height ? 210 : 340)
+            .frame(maxWidth: .infinity)
+    }
+
+    /// できあがったあとの直し: 選ぶか、ひとこと書く
+    private func followUpSection(_ send: @escaping (String, [AutoEditShotHint]) -> Void) -> some View {
+        let isLoading = !cutVideosToLoad.isEmpty
+        let text = followUp.trimmingCharacters(in: .whitespacesAndNewlines)
+        return VStack(alignment: .leading, spacing: 10) {
+            Text("直したい所はありますか?")
+                .font(.headline)
+                .foregroundStyle(.white)
+            EditorChipFlow {
+                ForEach([String(localized: "もう少し短く"), String(localized: "もう少し長く"),
+                         String(localized: "テンポよく"), String(localized: "ゆったり")], id: \.self) { wish in
+                    EditorChip(title: wish, isSelected: false) { send(wish, restored) }
+                }
+            }
+            HStack(spacing: 8) {
+                TextField("ほかの直しを書く", text: $followUp)
+                    .submitLabel(.send)
+                    .onSubmit { if !text.isEmpty, !isLoading { send(text, restored) } }
+                    .padding(.horizontal, 12)
+                    .frame(minHeight: 44)
+                    .background(Color.white.opacity(0.08), in: Capsule())
+                Button {
+                    send(text, restored)
+                } label: {
+                    Image(systemName: "arrow.up.circle.fill")
+                        .font(.title)
+                }
+                .disabled(text.isEmpty)
+                .accessibilityLabel(Text("直しを送る"))
+            }
+            Text(isLoading ? String(localized: "元の動画を読み込んでいます…")
+                           : String(localized: "作る前に、内容をもう一度確かめます。元の動画から作り直すので、できあがったあとに手で直した所は消えます(「戻す」で戻した場面は残します)。"))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(BrandStyle.surface, in: RoundedRectangle(cornerRadius: BrandStyle.Radius.card, style: .continuous))
+        .disabled(isLoading)
     }
 
     private func summaryCard(_ report: AutoEditReport) -> some View {
@@ -466,6 +554,7 @@ struct AutoEditReportView: View {
             return
         }
         EditorHaptics.success()
+        restored.append(AutoEditShotHint(clipID: item.scene.clipID, start: item.scene.start, end: item.scene.end))
         player.seek(to: time)
         var note = String(localized: "\(SponsorCheck.clock(time)) の所に戻しました")
         if item.isManual {
@@ -485,6 +574,7 @@ struct AutoEditReportView: View {
             Spacer()
             Button("元に戻す") {
                 history.undo(project)
+                if !restored.isEmpty { restored.removeLast() }
                 withAnimation { restoredNote = nil }
             }
             .font(.subheadline.weight(.semibold))

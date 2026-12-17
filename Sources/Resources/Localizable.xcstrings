@@ -22136,28 +22136,6 @@
         }
       }
     },
-    "AI におまかせ": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Let AI edit"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Deja que la IA edite"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Deixe a IA editar"
-          }
-        }
-      }
-    },
     "AI のサービスにつながりませんでした。時間をおいてお試しください。": {
       "extractionState": "manual",
       "localizations": {
@@ -30369,29 +30347,6 @@
         }
       }
     },
-    "いまのプロジェクトを作り直しますか?": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Rebuild the current project?"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "¿Rehacer el proyecto actual?"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Refazer o projeto atual?"
-          }
-        }
-      }
-    },
     "いまのプロジェクトを置き換えます。「元に戻す」で戻せます。": {
       "extractionState": "manual",
       "localizations": {
@@ -36162,29 +36117,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Toque em “Enviar para outro aparelho” de novo."
-          }
-        }
-      }
-    },
-    "もう一度「動画を作る」を押してください。続くときは、長さを変えるかクリップを減らしてお試しください。\n\n詳細: ": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tap “Create video” again. If it keeps happening, change the length or use fewer clips.\n\nDetails: "
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Toca “Crear video” otra vez. Si sigue pasando, cambia la duración o usa menos clips.\n\nDetalles: "
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Toque em “Criar vídeo” de novo. Se continuar, mude a duração ou use menos clipes.\n\nDetalhes: "
           }
         }
       }
@@ -68648,29 +68580,6 @@
         }
       }
     },
-    "動画を作る": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Create video"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Crear video"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Criar vídeo"
-          }
-        }
-      }
-    },
     "動画を写真アプリに保存しました。": {
       "extractionState": "manual",
       "localizations": {
@@ -95193,29 +95102,6 @@
         }
       }
     },
-    "見どころを探せませんでした。このまま「動画を作る」を押すと、全体から均等に選んで作ります。\n\n詳細: ": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Couldn't search for highlights. Tap “Create video” to build it from evenly spaced picks.\n\nDetails: "
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "No se pudieron buscar momentos destacados. Toca “Crear video” para hacerlo con partes repartidas por igual.\n\nDetalles: "
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Não foi possível buscar destaques. Toque em “Criar vídeo” para montar com trechos distribuídos por igual.\n\nDetalhes: "
-          }
-        }
-      }
-    },
     "見どころを見つけられませんでした。「作成」では全体から均等に選びます。": {
       "extractionState": "manual",
       "localizations": {
@@ -110319,72 +110205,6 @@
         }
       }
     },
-    "AI のオーダー読み取りは、まだ使えません。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "AI reading of your request isn't available yet."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "La lectura de tu pedido con IA aún no está disponible."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "A leitura do seu pedido com IA ainda não está disponível."
-          }
-        }
-      }
-    },
-    "AI でオーダーを読み取る": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Read your request with AI"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Leer tu pedido con IA"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ler seu pedido com IA"
-          }
-        }
-      }
-    },
-    "オーダーの文と、場面ごとに写っているもの(「海」「夕日」などの言葉)・話している言葉の一部を AI に送ります。動画や写真そのものは送りません。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Your request, what each scene shows (words like \"beach\" or \"sunset\") and part of what is said will be sent to AI. The videos and photos themselves are not sent."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Se enviarán a la IA tu pedido, lo que se ve en cada escena (palabras como \"playa\" o \"atardecer\") y parte de lo que se dice. Los videos y las fotos no se envían."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Seu pedido, o que aparece em cada cena (palavras como \"praia\" ou \"pôr do sol\") e parte do que é falado serão enviados à IA. Os vídeos e as fotos em si não são enviados."
-          }
-        }
-      }
-    },
     "サーバーにつながりませんでした": {
       "localizations": {
         "en": {
@@ -110407,50 +110227,6 @@
         }
       }
     },
-    "AI のオーダー読み取りを続けて使いすぎました。しばらくしてからお試しください。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "You've used AI request reading too many times in a row. Please try again later."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Usaste la lectura de pedidos con IA demasiadas veces seguidas. Inténtalo más tarde."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Você usou a leitura de pedidos com IA muitas vezes seguidas. Tente novamente mais tarde."
-          }
-        }
-      }
-    },
-    "このオーダーは AI で読み取れません。言葉を変えてお試しください。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "AI can't read this request. Try different wording."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "La IA no puede leer este pedido. Prueba con otras palabras."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "A IA não consegue ler este pedido. Tente com outras palavras."
-          }
-        }
-      }
-    },
     "AI でくわしく読む(%lldpt)": {
       "localizations": {
         "en": {
@@ -110469,116 +110245,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Ler em detalhes com IA (%lldpt)"
-          }
-        }
-      }
-    },
-    "AI で読み取れなかったため、言葉の手がかりだけで作りました": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "AI couldn't read your request, so it was made from the keywords only"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "La IA no pudo leer tu pedido, así que se hizo solo con las palabras clave"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "A IA não conseguiu ler seu pedido, então foi feito só com as palavras-chave"
-          }
-        }
-      }
-    },
-    "場面の順番と選び方を AI が決めました": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "AI chose the scenes and their order"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "La IA eligió las escenas y su orden"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "A IA escolheu as cenas e a ordem"
-          }
-        }
-      }
-    },
-    "AI が読み取った内容: %@": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "What AI understood: %@"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Lo que entendió la IA: %@"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "O que a IA entendeu: %@"
-          }
-        }
-      }
-    },
-    "ポイントが足りないため、AI では読み取らずに作りました": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "You didn't have enough points, so it was made without the AI reading your request"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "No tenías puntos suficientes, así que se hizo sin que la IA leyera tu pedido"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Você não tinha pontos suficientes, então foi feito sem a IA ler seu pedido"
-          }
-        }
-      }
-    },
-    "ログインの期限が切れたため、AI では読み取らずに作りました": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Your sign-in expired, so it was made without the AI reading your request"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tu inicio de sesión caducó, así que se hizo sin que la IA leyera tu pedido"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Seu login expirou, então foi feito sem a IA ler seu pedido"
           }
         }
       }
@@ -110790,52 +110456,6 @@
         }
       }
     },
-    "詳しく設定": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "More settings"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Más ajustes"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mais ajustes"
-          }
-        }
-      }
-    },
-    "スタイル・音楽・AI がやること": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Style, music and what the AI does"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Estilo, música y lo que hace la IA"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Estilo, música e o que a IA faz"
-          }
-        }
-      }
-    },
     "AI カットができませんでした": {
       "extractionState": "manual",
       "localizations": {
@@ -110855,52 +110475,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "O corte com IA não funcionou"
-          }
-        }
-      }
-    },
-    "いつもの自動で作る": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Use the standard auto edit"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Usar la edición automática estándar"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Usar a edição automática padrão"
-          }
-        }
-      }
-    },
-    "前の編集でカットした場面を見る": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "See scenes cut in the last edit"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ver las escenas cortadas en la última edición"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ver as cenas cortadas na última edição"
           }
         }
       }
@@ -110993,29 +110567,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Cenas que devem ficar"
-          }
-        }
-      }
-    },
-    "選んだ場面は、AI でもいつもの自動でも切りません": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Scenes you pick are never cut, by AI or by the standard auto edit"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Las escenas elegidas nunca se cortan, ni con IA ni con la edición estándar"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "As cenas escolhidas nunca são cortadas, nem pela IA nem pela edição padrão"
           }
         }
       }
@@ -111936,29 +111487,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Não há registro de edição automática"
-          }
-        }
-      }
-    },
-    "編集の結果": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Edit result"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Resultado de la edición"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Resultado da edição"
           }
         }
       }
@@ -113044,29 +112572,6 @@
         }
       }
     },
-    "長さを選ぶだけで作れます。あとからカットした場面を見て、戻すこともできます": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Just pick a length. Afterwards you can see what was cut and bring scenes back"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Solo elige la duración. Después puedes ver lo que se cortó y recuperar escenas"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "É só escolher a duração. Depois você pode ver o que foi cortado e recuperar cenas"
-          }
-        }
-      }
-    },
     "どんな内容にしたい?": {
       "extractionState": "manual",
       "localizations": {
@@ -113132,6 +112637,1639 @@
           "stringUnit": {
             "state": "translated",
             "value": "Definir"
+          }
+        }
+      }
+    },
+    "ポイントは、実際に AI が使った分だけ引きます。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You only pay points for what the AI actually uses."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Solo se descuentan los puntos que la IA use de verdad."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Só são descontados os pontos que a IA realmente usar."
+          }
+        }
+      }
+    },
+    "AI の質問は、まだ使えません。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI questions aren't available yet."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Las preguntas de la IA aún no están disponibles."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "As perguntas da IA ainda não estão disponíveis."
+          }
+        }
+      }
+    },
+    "AI の質問を続けて使いすぎました。しばらくしてからお試しください。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Too many AI questions in a row. Please try again later."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Has pedido demasiadas preguntas a la IA seguidas. Inténtalo más tarde."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Muitas perguntas da IA seguidas. Tente novamente mais tarde."
+          }
+        }
+      }
+    },
+    "この依頼は AI で読み取れません。言葉を変えてお試しください。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The AI can't process this request. Try different wording."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La IA no puede procesar esta petición. Prueba con otras palabras."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A IA não consegue processar este pedido. Tente outras palavras."
+          }
+        }
+      }
+    },
+    "どんな雰囲気にしますか?": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "What feel do you want?"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "¿Qué ambiente quieres?"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Que clima você quer?"
+          }
+        }
+      }
+    },
+    "短いカットでどんどん進む": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Short cuts that keep moving"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cortes cortos que avanzan rápido"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cortes curtos que avançam rápido"
+          }
+        }
+      }
+    },
+    "ゆったり": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Relaxed"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Relajado"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tranquilo"
+          }
+        }
+      }
+    },
+    "1 つの場面を長めに見せる": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stays longer on each scene"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Muestra cada escena más tiempo"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mostra cada cena por mais tempo"
+          }
+        }
+      }
+    },
+    "どの場面から始めますか?": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Which scene should it start with?"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "¿Con qué escena empezamos?"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Com qual cena começamos?"
+          }
+        }
+      }
+    },
+    "いちばんの見どころから": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The best moment first"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El mejor momento primero"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O melhor momento primeiro"
+          }
+        }
+      }
+    },
+    "撮った順のまま": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In the order it was filmed"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "En el orden de grabación"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Na ordem em que foi gravado"
+          }
+        }
+      }
+    },
+    "中身を見て、ちょうどよい長さに": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The right length for the content"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La duración adecuada según el contenido"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A duração certa para o conteúdo"
+          }
+        }
+      }
+    },
+    "約 %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "About %@"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unos %@"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cerca de %@"
+          }
+        }
+      }
+    },
+    "間や言い直しだけ詰める": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Only trims pauses and retakes"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Solo recorta pausas y repeticiones"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Só corta pausas e repetições"
+          }
+        }
+      }
+    },
+    "長さはどれくらいにしますか?": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "How long should it be?"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "¿Cuánto debe durar?"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Qual deve ser a duração?"
+          }
+        }
+      }
+    },
+    "作り直しの希望: %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Change requested: %@"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cambio pedido: %@"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mudança pedida: %@"
+          }
+        }
+      }
+    },
+    "これで編集へ": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Continue to Editor"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ir al editor"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ir para o editor"
+          }
+        }
+      }
+    },
+    "できあがり": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your Video"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tu video"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seu vídeo"
+          }
+        }
+      }
+    },
+    "直したい所はありますか?": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Anything you'd like to change?"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "¿Quieres cambiar algo?"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quer mudar alguma coisa?"
+          }
+        }
+      }
+    },
+    "もう少し短く": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A bit shorter"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un poco más corto"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Um pouco mais curto"
+          }
+        }
+      }
+    },
+    "もう少し長く": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A bit longer"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un poco más largo"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Um pouco mais longo"
+          }
+        }
+      }
+    },
+    "ほかの直しを書く": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Write another change"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Escribe otro cambio"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Escreva outra mudança"
+          }
+        }
+      }
+    },
+    "直しを送る": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Send change"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enviar cambio"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enviar mudança"
+          }
+        }
+      }
+    },
+    "元の動画を読み込んでいます…": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Loading the original video…"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cargando el video original…"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Carregando o vídeo original…"
+          }
+        }
+      }
+    },
+    "作る前に、内容をもう一度確かめます。元の動画から作り直すので、できあがったあとに手で直した所は消えます(「戻す」で戻した場面は残します)。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You'll review everything before it's made. The video is rebuilt from the original footage, so edits you made by hand afterward are removed (scenes you restored are kept)."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Podrás revisarlo todo antes de crearlo. El video se rehace desde el original, así que se pierden los cambios hechos a mano después (las escenas que recuperaste se conservan)."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Você poderá conferir tudo antes de criar. O vídeo é refeito a partir do original, então as edições feitas à mão depois se perdem (as cenas que você restaurou são mantidas)."
+          }
+        }
+      }
+    },
+    "どんな動画にしますか? ひとことで大丈夫です。足りないことは、こちらから聞きます。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "What kind of video do you want? A few words are enough. I'll ask about anything else I need."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "¿Qué video quieres? Con unas palabras basta. Si falta algo, te lo pregunto."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Que vídeo você quer? Poucas palavras bastam. Se faltar algo, eu pergunto."
+          }
+        }
+      }
+    },
+    "前の仕上がりを見る・直す": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "View or change the last result"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ver o cambiar el resultado anterior"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ver ou mudar o resultado anterior"
+          }
+        }
+      }
+    },
+    "どんな動画にしたいか": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "What kind of video you want"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Qué video quieres"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Que vídeo você quer"
+          }
+        }
+      }
+    },
+    "作り方": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "How to make it"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cómo crearlo"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Como criar"
+          }
+        }
+      }
+    },
+    "かんたん自動(無料)": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Simple auto (free)"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automático sencillo (gratis)"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automático simples (grátis)"
+          }
+        }
+      }
+    },
+    "見どころを自動で選びます。質問は長さや雰囲気だけ": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Picks the highlights automatically. Only asks about things like length and feel"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Elige los mejores momentos. Solo pregunta cosas como la duración y el ambiente"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Escolhe os melhores momentos. Só pergunta coisas como duração e clima"
+          }
+        }
+      }
+    },
+    "AI が中身を見る(ポイント)": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI reviews the content (points)"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La IA revisa el contenido (puntos)"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A IA analisa o conteúdo (pontos)"
+          }
+        }
+      }
+    },
+    "話の中身に合わせて質問し、流れを考えてカットします": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Asks questions about your content and cuts with the story in mind"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pregunta según tu contenido y corta pensando en la historia"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pergunta sobre o seu conteúdo e corta pensando na história"
+          }
+        }
+      }
+    },
+    "質問を作るのに %lldpt 使います(聞くことが無ければ戻ります)。依頼の文と、場面に写っているもの・話している言葉の一部を AI に送ります。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Preparing the questions uses %lld pt (returned if there's nothing to ask). Your request, what appears in the scenes and part of what is said are sent to the AI."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Preparar las preguntas cuesta %lld pt (se devuelven si no hay nada que preguntar). Se envían a la IA tu petición, lo que aparece en las escenas y parte de lo que se dice."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Preparar as perguntas usa %lld pt (devolvidos se não houver o que perguntar). Seu pedido, o que aparece nas cenas e parte do que é dito são enviados à IA."
+          }
+        }
+      }
+    },
+    "おまかせで作って": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Just make it for me"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hazlo tú"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Faça para mim"
+          }
+        }
+      }
+    },
+    "動画に合わせた質問を考えています…": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Preparing questions about your video…"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Preparando preguntas sobre tu video…"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Preparando perguntas sobre o seu vídeo…"
+          }
+        }
+      }
+    },
+    "こう作り直します。合っていますか?": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Here's how I'll remake it. Does this look right?"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Así lo voy a rehacer. ¿Está bien?"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vou refazer assim. Está certo?"
+          }
+        }
+      }
+    },
+    "こう作ります。合っていますか?": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Here's how I'll make it. Does this look right?"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Así lo voy a crear. ¿Está bien?"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vou criar assim. Está certo?"
+          }
+        }
+      }
+    },
+    "書き直す": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rewrite"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reescribir"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reescrever"
+          }
+        }
+      }
+    },
+    "答え直す": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Change answers"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cambiar respuestas"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mudar respostas"
+          }
+        }
+      }
+    },
+    "こだわり設定": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Detailed settings"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ajustes detallados"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ajustes detalhados"
+          }
+        }
+      }
+    },
+    "書かずに進む": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Continue without writing"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seguir sin escribir"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Continuar sem escrever"
+          }
+        }
+      }
+    },
+    "これでお願いする": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Send request"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enviar petición"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enviar pedido"
+          }
+        }
+      }
+    },
+    "ほかの答えを書く": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Write another answer"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Escribe otra respuesta"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Escreva outra resposta"
+          }
+        }
+      }
+    },
+    "答えを送る": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Send answer"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enviar respuesta"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enviar resposta"
+          }
+        }
+      }
+    },
+    "これで作り直す": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remake it"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rehacer así"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Refazer assim"
+          }
+        }
+      }
+    },
+    "これで作る": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Make it"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Crear así"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Criar assim"
+          }
+        }
+      }
+    },
+    "ひとつ戻る": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Go back one"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Volver atrás"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Voltar uma"
+          }
+        }
+      }
+    },
+    "あとはおまかせ": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Leave the rest to you"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Decide tú el resto"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Decida o resto"
+          }
+        }
+      }
+    },
+    "かんたん自動(無料)で作る": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Make it with Simple auto (free)"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Crear con Automático sencillo (gratis)"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Criar com Automático simples (grátis)"
+          }
+        }
+      }
+    },
+    "約 %lldpt(多くても %lldpt)": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "About %1$lld pt (%2$lld pt at most)"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unos %1$lld pt (%2$lld pt como máximo)"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cerca de %1$lld pt (no máximo %2$lld pt)"
+          }
+        }
+      }
+    },
+    "無料(ポイントは使いません)": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Free (no points used)"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gratis (no usa puntos)"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Grátis (não usa pontos)"
+          }
+        }
+      }
+    },
+    "直す所": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Change"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cambio"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mudança"
+          }
+        }
+      }
+    },
+    "内容": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Request"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Petición"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pedido"
+          }
+        }
+      }
+    },
+    "おまかせ(中身を見て決めます)": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Auto (decided from the content)"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automática (según el contenido)"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automática (conforme o conteúdo)"
+          }
+        }
+      }
+    },
+    "おまかせ(約 %@)": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Auto (about %@)"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automática (unos %@)"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automática (cerca de %@)"
+          }
+        }
+      }
+    },
+    "反映すること": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Will apply"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se aplicará"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Será aplicado"
+          }
+        }
+      }
+    },
+    "答え": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Answers"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Respuestas"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Respostas"
+          }
+        }
+      }
+    },
+    "合う曲を選ぶ": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pick a matching track"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Elegir una canción que encaje"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Escolher uma música que combine"
+          }
+        }
+      }
+    },
+    "%lld か所": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld scenes"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld escenas"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld cenas"
+          }
+        }
+      }
+    },
+    "選んだ場面は、どちらの作り方でも切りません": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scenes you pick are never cut, whichever way you make it"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Las escenas que elijas no se cortan con ninguno de los dos modos"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "As cenas escolhidas não são cortadas em nenhum dos dois modos"
+          }
+        }
+      }
+    },
+    "AI に送らないので、決まった質問だけ聞きます": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nothing is sent to the AI, so I'll only ask the standard questions"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se envía nada a la IA, así que solo haré las preguntas básicas"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nada será enviado à IA, então farei só as perguntas básicas"
+          }
+        }
+      }
+    },
+    "ポイントが足りないため、決まった質問だけ聞きます": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not enough points, so I'll only ask the standard questions"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No hay puntos suficientes, así que solo haré las preguntas básicas"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pontos insuficientes, então farei só as perguntas básicas"
+          }
+        }
+      }
+    },
+    "見どころを残して、見やすくまとめて": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keep the highlights and make it easy to watch"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conserva lo mejor y hazlo fácil de ver"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mantenha o melhor e deixe fácil de assistir"
+          }
+        }
+      }
+    },
+    "AI の質問は作れませんでした。このまま作れます。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn't prepare the AI questions. You can still make the video."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudieron preparar las preguntas de la IA. Puedes crear el video igualmente."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível preparar as perguntas da IA. Você ainda pode criar o vídeo."
+          }
+        }
+      }
+    },
+    "この依頼は、かんたん自動では反映できません。「AI が中身を見る」なら、内容に合わせてカットします。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Simple auto can't apply this request. With \"AI reviews the content\", the cuts follow what's in your video."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automático sencillo no puede aplicar esta petición. Con \"La IA revisa el contenido\", los cortes se adaptan a tu video."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Automático simples não consegue aplicar este pedido. Com \"A IA analisa o conteúdo\", os cortes seguem o seu vídeo."
+          }
+        }
+      }
+    },
+    "この依頼は、かんたん自動では反映できません。長さや雰囲気は選べます。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Simple auto can't apply this request. You can still choose the length and feel."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automático sencillo no puede aplicar esta petición. Puedes elegir la duración y el ambiente."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Automático simples não consegue aplicar este pedido. Você pode escolher a duração e o clima."
+          }
+        }
+      }
+    },
+    "長さは「1分30秒」のように書いてください": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Write the length like \"1 min 30 sec\""
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Escribe la duración así: \"1 min 30 s\""
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Escreva a duração assim: \"1 min 30 s\""
+          }
+        }
+      }
+    },
+    "見どころを探せませんでした。このまま作ると、全体から均等に選びます。\n\n詳細: ": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn't find highlights. If you continue, scenes are picked evenly from the whole video.\n\nDetails: "
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se encontraron momentos destacados. Si continúas, se elegirán escenas de todo el video por igual.\n\nDetalles: "
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível encontrar destaques. Se continuar, as cenas serão escolhidas por igual em todo o vídeo.\n\nDetalhes:"
+          }
+        }
+      }
+    },
+    "動画を送れなかったため、静止画で AI に見せました": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The video couldn't be sent, so the AI was shown still images"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo enviar el video, así que la IA vio imágenes fijas"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível enviar o vídeo, então a IA viu imagens estáticas"
+          }
+        }
+      }
+    },
+    "もう一度「これで作る」を押してください。続くときは、長さを変えるかクリップを減らしてお試しください。\n\n詳細: ": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tap \"Make it\" again. If it keeps happening, change the length or use fewer clips.\n\nDetails: "
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Toca \"Crear así\" otra vez. Si sigue pasando, cambia la duración o usa menos clips.\n\nDetalles: "
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Toque em \"Criar assim\" de novo. Se continuar, mude a duração ou use menos clipes.\n\nDetalhes:"
           }
         }
       }

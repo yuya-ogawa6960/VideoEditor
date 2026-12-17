@@ -64,9 +64,9 @@ async function sessionToken(userID) {
   return "vm1." + body + "." + Buffer.from(signature).toString("base64url");
 }
 
-async function plan(env, body, headers = TESTFLIGHT) {
+async function plan(env, body, headers = TESTFLIGHT, path = "plan") {
   const response = await worker.fetch(
-    new Request("https://videomania.test/v1/autoedit/plan", {
+    new Request("https://videomania.test/v1/autoedit/" + path, {
       method: "POST",
       headers: { authorization: "Bearer " + (await sessionToken("apple:a")), "content-type": "application/json", ...headers },
       body: typeof body === "string" ? body : JSON.stringify(body),
@@ -282,4 +282,40 @@ test("sanitizePlan: 知らない id・範囲外の値・全部外す答え・同
   assert.deepEqual(sanitizePlan(null, ids), {});
   assert.deepEqual(parsePlanContent('前置き {"notes":"ok"} 後ろ'), { notes: "ok" });
   assert.equal(parsePlanContent("[1,2]"), null);
+});
+
+test("会話の質問: 20pt で AI が質問を作り、場面の id・答えの形を確かめて 2 つまで返す", async () => {
+  const env = setup();
+  const calls = [];
+  const choice = (label, shots = [], effect = "none") => ({ label, shots, effect });
+  mockOpenAI(calls, { questions: [
+    { question: "オチは「うわー、海きれい!」の所?", shot: "s1", choices: [choice("そこ", ["s1", "s9", "s1"], "keep"), choice("ちがう"), choice("ちがう")] },
+    { question: "選べない質問", shot: null, choices: [choice("1 つだけ")] },
+    { question: "道の場面は?", shot: "s77", choices: [choice("切る", ["s2"], "drop"), choice("残す", ["s99"], "keep")] },
+    { question: "3 つ目", shot: null, choices: [choice("a"), choice("b")] },
+  ] });
+  const result = await plan(env, ORDER, TESTFLIGHT, "ask");
+  assert.equal(result.status, 200);
+  assert.deepEqual(result.body, {
+    questions: [
+      { question: "オチは「うわー、海きれい!」の所?", shot: "s1", choices: [choice("そこ", ["s1"], "keep"), choice("ちがう")] },
+      { question: "道の場面は?", shot: null, choices: [choice("切る", ["s2"], "drop"), choice("残す")] },
+    ],
+    points: 80, spent: 20,
+  });
+  assert.match(calls[0].messages[0].content, /Never ask about the length/);
+  assert.match(calls[0].messages[1].content, /s1 \| clip 1 \| 10\.0-15\.0s/);
+  assert.equal((await plan(env, ORDER, {}, "ask")).status, 403);
+});
+
+test("会話の質問: 聞くことが無い・AI の答えが読めないときは、ポイントを戻す", async () => {
+  const env = setup();
+  mockOpenAI([], { questions: [] });
+  const none = await plan(env, ORDER, TESTFLIGHT, "ask");
+  assert.deepEqual(none.body, { questions: [], points: 100, spent: 0 });
+  mockOpenAI([], { hello: 1 });
+  const bad = await plan(env, ORDER, TESTFLIGHT, "ask");
+  assert.equal(bad.status, 502);
+  assert.equal(bad.body.error.code, "bad_ai_response");
+  assert.equal(points(env), 100);
 });

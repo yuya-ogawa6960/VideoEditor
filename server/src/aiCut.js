@@ -43,7 +43,8 @@ export const VIDEO_TOKEN_PATTERN = /^(file-[A-Za-z0-9_-]{6,80})\.([0-9a-f]{32})$
 export const CUT_PARTS = ["intro", "development", "climax", "ending"];
 
 /** 利用者の注文の文の長さ、言ってほしい言葉・避ける言葉の数と長さの上限 */
-const MAX_ORDER_CHARS = 500;
+// (アプリの会話では、依頼のあとに質問と答えが続く)
+const MAX_ORDER_CHARS = 1500;
 const MAX_WORDS = 20;
 const MAX_WORD_CHARS = 40;
 /** 必ず残す場面の数の上限(1 クリップあたり) */

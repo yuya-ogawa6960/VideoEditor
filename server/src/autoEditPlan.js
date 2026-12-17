@@ -119,9 +119,9 @@ Rules:
 - Never exclude every shot.
 - Music: "bright song" → {"wanted": true, "mood": "bright"}; "no music" → {"wanted": false}.`;
 
-/** AI に渡す messages(system と user の 2 つ) */
-export function planMessages(parsed) {
-  const lines = parsed.shots.map((s) => {
+/** 場面の一覧(1 場面 1 行) */
+export function planShotLines(parsed) {
+  return parsed.shots.map((s) => {
     const parts = [
       s.id,
       s.clip == null ? "clip ?" : "clip " + (s.clip + 1),
@@ -133,6 +133,11 @@ export function planMessages(parsed) {
     if (s.speech) parts.push('says: "' + s.speech.replace(/"/g, "'") + '"');
     return parts.join(" | ");
   });
+}
+
+/** AI に渡す messages(system と user の 2 つ) */
+export function planMessages(parsed) {
+  const lines = planShotLines(parsed);
   const settings = [];
   if (parsed.seconds != null) settings.push("target length " + (parsed.seconds === 0 ? "all footage" : parsed.seconds + " s"));
   if (parsed.style) settings.push("style " + parsed.style);

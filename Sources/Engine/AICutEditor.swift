@@ -161,7 +161,7 @@ enum AICutEditor {
         var fixed = 4500.0
         if let wishes {
             let words = (wishes.must + wishes.avoid).reduce(0) { $0 + $1.count + 4 }
-            fixed = Double(2700 + min(wishes.order.count, 500) + words + wishes.keeps.count * 12)
+            fixed = Double(2700 + min(wishes.order.count, AutoEditTalk.maxOrderCharacters) + words + wishes.keeps.count * 12)
         }
         let maximumInput = fixed + Double(frames) * 110 + text + video * 330
         let perDollar = pointsPerDollar
@@ -170,11 +170,8 @@ enum AICutEditor {
         return (max(1, Int(typical.rounded(.up))), max(1, Int(maximum.rounded(.up))))
     }
 
-    /// 送る前の確認: 初回だけの送り先の同意と、ポイントの確認。「使う」で true
-    @MainActor
-    static func confirmSpend(snapshot: ProjectSnapshot, source: AICutSource, wishes: Wishes) async -> Bool {
-        guard await CloudAIGateway.ensureConsent() else { return false }
-        let cost = estimate(snapshot: snapshot, source: source, wishes: wishes)
+    /// 何を送るか・ポイントの引き方の説明(「これで作る」の上に出す)
+    static func disclosure(snapshot: ProjectSnapshot, source: AICutSource, wishes: Wishes) -> String {
         var detail: String
         if source == .video && canUseVideo(snapshot) {
             detail = String(localized: "小さくした動画(約 \(videoUploadMB(snapshot))MB)と字幕の言葉を AI(OpenAI の GPT-6.3 Astra)に送ります。動画は使い終わるとすぐ消します。Wi-Fi をおすすめします。")
@@ -185,11 +182,11 @@ enum AICutEditor {
             detail += "\n" + String(localized: "オーダーの文と、案件の「必ず入れる言葉」「使わない言葉」も送ります。")
         }
         detail += "\n" + String(localized: "モザイクをかけた所は塗りつぶし、音を消したクリップは音を抜いて送ります。")
-        detail += "\n" + String(localized: "ポイントは実際に AI が使った分だけ引きます(多くても \(cost.maximum)pt)。")
+        detail += "\n" + String(localized: "ポイントは、実際に AI が使った分だけ引きます。")
         if snapshot.subtitles.isEmpty && !(source == .video && canUseVideo(snapshot)) {
             detail += "\n" + String(localized: "字幕が無いため、話の中身は見ずに画で決めます。先に字幕を作ると、話の中身でも選べます。")
         }
-        return await CloudAIGateway.confirmPoints(cost.typical, title: String(localized: "AI カット(GPT-6.3 Astra)"), detail: detail)
+        return detail
     }
 
     // MARK: - 送る内容を集める(端末の中だけ)
@@ -437,7 +434,7 @@ enum AICutEditor {
                                       "mode": input.mode]
         if wishes.automaticLength { payload["length"] = "auto" }
         let order = wishes.order.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !order.isEmpty { payload["order"] = String(order.prefix(500)) }
+        if !order.isEmpty { payload["order"] = String(order.prefix(AutoEditTalk.maxOrderCharacters)) }
         if !wishes.must.isEmpty { payload["must"] = wishes.must }
         if !wishes.avoid.isEmpty { payload["avoid"] = wishes.avoid }
         if let language = Locale.preferredLanguages.first { payload["language"] = language }

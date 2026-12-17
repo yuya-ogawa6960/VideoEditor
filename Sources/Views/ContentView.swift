@@ -146,6 +146,9 @@ struct ContentView: View {
     @State private var autoEditClipID: UUID?
     /// おまかせ編集のシートが閉じたら、結果の画面を出すか
     @State private var showsAutoEditReportNext = false
+    /// できあがりの画面で頼まれた直し(画面が閉じたら、おまかせ編集の会話を続きから開く)
+    @State private var autoEditFollowUp: AutoEditFollowUp?
+    @State private var opensAutoEditFollowUpNext = false
     /// 文字起こし編集で出すクリップ(nil なら全体)
     @State private var transcriptEditClipID: UUID?
     /// 「調整を全クリップに適用」の確認(元になるクリップ。LookClipboard.swift)
@@ -465,6 +468,14 @@ struct ContentView: View {
             handleAppear()
         }
         .sheet(item: $activeSheet, onDismiss: {
+            if opensAutoEditFollowUpNext {
+                opensAutoEditFollowUpNext = false
+                if activeSheet == nil {
+                    autoEditClipID = nil
+                    activeSheet = .autoEdit
+                }
+                return
+            }
             // おまかせ編集で作ったあとは、続けて結果(カットした場面)を見せる
             guard showsAutoEditReportNext else { return }
             showsAutoEditReportNext = false
@@ -3223,6 +3234,7 @@ struct ContentView: View {
             player.pause()
             activePanel = nil
             autoEditClipID = nil
+            autoEditFollowUp = nil
             activeSheet = .autoEdit
         })
         if project.autoEditReport != nil {
@@ -3507,6 +3519,7 @@ struct ContentView: View {
             player.pause()
             activePanel = nil
             autoEditClipID = clipID
+            autoEditFollowUp = nil
             activeSheet = .autoEdit
         })
         // 逆再生・タイムリマップのクリップは無音カットできない(全体の無音カットと同じ条件)
@@ -4968,13 +4981,18 @@ struct ContentView: View {
                               player: player,
                               history: history,
                               onlyClipID: autoEditClipID,
+                              followUp: autoEditFollowUp,
                               onApplied: { note in
                                   // 作品全体を作ったときは結果の画面に詳しく出すので、お知らせは短くする
                                   showsAutoEditReportNext = autoEditClipID == nil
                                   afterProjectReplaced(note: autoEditClipID == nil ? nil : note)
                               })
         case .autoEditReport:
-            AutoEditReportView(project: project, player: player, history: history)
+            AutoEditReportView(project: project, player: player, history: history, onFollowUp: { text, restored in
+                autoEditFollowUp = AutoEditFollowUp(text: text, restored: restored)
+                opensAutoEditFollowUpNext = true
+                activeSheet = nil
+            })
         case .slideshow:
             SlideshowSheetView(images: slideshowImages,
                                skippedCount: slideshowSkipped,
