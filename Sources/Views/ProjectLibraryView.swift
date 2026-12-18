@@ -264,7 +264,7 @@ struct ProjectLibraryView: View {
     }
 
     @ViewBuilder private var homeList: some View {
-        VideoPatternHomeButton(onOpen: onOpen)
+        VideoPatternHomeButton(onOpen: { meta, isNew in onOpen(meta, isNew, nil) })
         if library.projects.isEmpty {
             emptyHint
         } else {
