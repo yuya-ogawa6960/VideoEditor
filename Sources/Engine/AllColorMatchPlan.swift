@@ -81,6 +81,17 @@ struct AllColorMatchPlan {
         let changedCount: Int
         let matchedCount: Int
         let skippedCount: Int
+        let editedCount: Int
+        var unchangedCount: Int { matchedCount - changedCount }
+        var unreadableCount: Int { skippedCount - editedCount }
+
+        var summary: String {
+            var text = String(localized: "変更\(changedCount)本・変更不要\(unchangedCount)本\n読み取り失敗\(unreadableCount)本")
+            if editedCount > 0 {
+                text += String(localized: "・途中で編集したため除外\(editedCount)本")
+            }
+            return text
+        }
     }
 
     typealias Measurements = [Key: Values]
@@ -167,6 +178,7 @@ struct AllColorMatchPlan {
         var changed = 0
         var matched = 0
         var skipped = 0
+        var edited = 0
 
         let referenceValues = Values(reference.filter.adjustments)
 
@@ -181,6 +193,7 @@ struct AllColorMatchPlan {
 
             // 途中で差し替え・トリミング・色変更されたものを守る。
             guard Self.sameInput(clip, old) else {
+                edited += 1
                 skipped += 1
                 continue
             }
@@ -209,7 +222,8 @@ struct AllColorMatchPlan {
             clips: clips,
             changedCount: changed,
             matchedCount: matched,
-            skippedCount: skipped
+            skippedCount: skipped,
+            editedCount: edited
         )
     }
 

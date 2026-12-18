@@ -568,6 +568,7 @@ struct AutoEditSheetView: View {
             VStack(alignment: .leading, spacing: 22) {
                 clipHeader
                 lengthSection
+                    .onChange(of: settings) { highlights = nil }
                 orderSection
                 promisesSection
                 DisclosureGroup(isExpanded: $showsMore) {
@@ -623,7 +624,7 @@ struct AutoEditSheetView: View {
                 Label("どんな内容にしたい?", systemImage: "text.bubble.fill")
                     .font(.headline)
                     .foregroundStyle(.white)
-                Text("書かなくても作れます。長さは上で選んだものを使います")
+                Text("このクリップでは、長さと見どころの選び方だけを読み取ります")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -721,7 +722,10 @@ struct AutoEditSheetView: View {
     }
 
     private var currentExample: String {
-        let examples = AutoEditOrder.examples(aiCut: usesAICut)
+        let examples = onlyClipID == nil ? AutoEditOrder.examples(aiCut: usesAICut) : [
+            String(localized: "笑顔の場面を中心に、テンポよく"),
+            String(localized: "商品の使い心地を話している所を多めに")
+        ]
         guard !examples.isEmpty else { return "" }
         return examples[exampleIndex % examples.count]
     }
@@ -799,7 +803,7 @@ struct AutoEditSheetView: View {
             Picker("長さ", selection: lengthModeBinding) {
                 Text("おまかせ").tag(LengthMode.automatic)
                 Text("長さを決める").tag(LengthMode.custom)
-                Text("全部使う").tag(LengthMode.all)
+                if onlyClipID == nil { Text("全部使う").tag(LengthMode.all) }
             }
             .pickerStyle(.segmented)
             .labelsHidden()
@@ -1021,7 +1025,8 @@ struct AutoEditSheetView: View {
                                     isOn: $settings.preferFaces)
                 AutoEditAbilityTile(icon: "waveform", title: String(localized: "話している場面を優先"),
                                     isOn: $settings.preferSpeech)
-                AutoEditAbilityTile(icon: "scissors", title: String(localized: "話していない所を切る"),
+                if onlyClipID == nil {
+                    AutoEditAbilityTile(icon: "scissors", title: String(localized: "話していない所を切る"),
                                     detail: String(localized: "声の無い間と「えー」「あのー」を詰めます"),
                                     isOn: $settings.cutNonSpeech)
                 AutoEditAbilityTile(icon: "arrow.uturn.backward", title: String(localized: "言い直しは最後だけ残す"),
@@ -1036,6 +1041,7 @@ struct AutoEditSheetView: View {
                                     isOn: $settings.applyLook)
                 AutoEditAbilityTile(icon: "textformat", title: String(localized: "最初にタイトルを入れる"),
                                     isOn: $settings.addTitleCard)
+                            }
                 if project.audio.bgmURL != nil {
                     AutoEditAbilityTile(icon: "metronome", title: String(localized: "BGM のビートに合わせて切り替える"),
                                         isOn: $settings.useBGMBeats)
@@ -1046,7 +1052,7 @@ struct AutoEditSheetView: View {
                                         isOn: autoMusicBinding)
                 }
             }
-            if settings.addTitleCard {
+            if onlyClipID == nil, settings.addTitleCard {
                 TextField("タイトル", text: $settings.titleText)
                     .textFieldStyle(.plain)
                     .padding(12)
@@ -1188,6 +1194,10 @@ struct AutoEditSheetView: View {
     private func readOrder(thenBuild: Bool) {
         let order = orderText
         guard !isReadingOrder else { return }
+        if onlyClipID != nil, !lengthPickedByHand, AutoEditOrder.requestsAllFootage(order) {
+            errorText = String(localized: "全部使う場合は、この画面を閉じると元のクリップがそのまま残ります。")
+            return
+        }
         orderFocused = false
         isReadingOrder = true
         Task { @MainActor in
@@ -1203,7 +1213,10 @@ struct AutoEditSheetView: View {
     /// 文章を読み取って設定に入れる(読み取った内容は orderSummary)
     @MainActor
     private func interpret(_ order: String, notesLength: Bool = true) async {
-        let result = await AutoEditOrder.interpret(order, current: settings, keepsLength: lengthPickedByHand, notesLength: notesLength)
+        let result = await AutoEditOrder.interpret(
+            order, current: settings, keepsLength: lengthPickedByHand, notesLength: notesLength,
+            clipHasBGM: onlyClipID == nil ? nil : (source.audio.bgmURL != nil)
+        )
         guard !Task.isCancelled else { return }
         let hasBGM = source.audio.bgmURL != nil
         // 曲が無くても、BGM なしと頼まれていなければ AI が曲を選ぶので、ビートに合わせられる
@@ -1909,7 +1922,7 @@ struct AutoEditSheetView: View {
     /// それ以外を出力タイムラインから詰める(字幕・テキストなどもクリップを詰めたときと同じように動く)
     private func buildClip(_ id: UUID) {
         guard let reduced = clipOnlySnapshot(id) else { return }
-        let current = settingsWithKeeps(reduced)
+        let current = settingsWithKeeps(reduced).forClipCut(hasBGM: reduced.audio.bgmURL != nil)
         let chosen = highlights
         player.pause()
         analysis.run(title: String(localized: "自動編集を作成中")) { report in

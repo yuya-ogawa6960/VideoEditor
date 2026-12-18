@@ -242,6 +242,20 @@ struct MulticamInfo: Equatable {
 // MARK: - クリップ
 
 struct Clip: Identifiable, Equatable {
+    func splitFailure(atSourceTime t: Double) -> String? {
+        if isReversed && reversedURL != nil {
+            return String(localized: "逆再生中のクリップでは使えません")
+        }
+        let fast = !isStill && !speedCurve.enabled && speed > 4
+        let margin = isStill ? 0.1 : (fast ? 0.1 * speed : 0.2)
+        if t > startTime + margin && t < endTime - margin { return nil }
+        if fast {
+            return String(localized: "早送りのクリップは、端からもう少し離して分割してください")
+        }
+        return isStill
+            ? String(localized: "クリップの端に近すぎます。端から0.1秒以上離してください")
+            : String(localized: "クリップの端に近すぎます。端から0.2秒以上離してください")
+    }
     let id: UUID
     let url: URL
     /// 元素材全体の長さ(秒)
@@ -1098,19 +1112,11 @@ final class EditorProject {
 
     /// 元素材上の時刻 sourceTime で前後に分割
     @discardableResult
-    func splitClip(id: UUID, atSourceTime sourceTime: Double) -> Bool {
+    func splitClip(id: UUID, atSourceTime sourceTime: Double, recording history: EditorHistory? = nil) -> Bool {
         guard let i = index(of: id) else { return false }
         let original = clips[i]
-        // 写真は 0.1 秒ずつまで切れる(コマ撮り)。動画は 0.2 秒
-        var minimum: Double = original.isStill ? 0.1 : 0.2
-        // 4x より速いクリップは、分けたあとの出力の長さが 0.1 秒より短くならないようにする(100x では素材の 0.2 秒は一瞬で、見えないクリップができる)
-        if !original.isStill, !original.speedCurve.enabled, original.speed > 4 {
-            minimum = max(minimum, 0.1 * original.speed)
-        }
-        guard sourceTime > original.startTime + minimum, sourceTime < original.endTime - minimum else { return false }
-        // 逆再生のクリップは画面の先頭が元素材の終わり(endTime)。前を [startTime, 切れ目] にすると前後の中身が入れ替わり、
-        // 字幕なども消えたり飛んだりするので、直すまでは分割しない(呼び出し側は false を見て、分割しないまま進む)
-        guard !(original.isReversed && original.reversedURL != nil) else { return false }
+        guard original.splitFailure(atSourceTime: sourceTime) == nil else { return false }
+        history?.record(self)
         let layout = captureClipLayout()
         // 分割した切れ目はふつうのカットにする(出ていく側の設定は後ろ、入ってくる側の設定は前にだけ残す)。
         // 前は元のトランジション・J/L カット・フェード・アニメーションが切れ目にも付き、その分だけ後ろがずれていた

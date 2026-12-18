@@ -7,6 +7,23 @@ import Foundation
 // 読み取れなかった項目は今の設定のまま。読み取った内容は summary で見せる
 // =====================================================================
 
+extension AutoEditSettings {
+    func forClipCut(hasBGM: Bool) -> Self {
+        var s = self
+        s.cutNonSpeech = false
+        s.cutRetakes = false
+        s.cutLookups = false
+        s.addTitleCard = false
+        s.titleText = ""
+        s.addTransitions = false
+        s.applyLook = false
+        s.wantsMusic = nil
+        s.useBGMBeats = hasBGM && useBGMBeats
+        s.storyOrder = .chronological
+        return s
+    }
+}
+
 enum AutoEditOrder {
 
     struct Result {
@@ -35,7 +52,7 @@ enum AutoEditOrder {
     /// keepsLength: 長さを画面で選んであるとき true。文章に別の長さが書いてあっても、選んだ長さを変えない
     /// notesLength: 選んだ長さを優先したことを summary に入れるか(長さの直しを別に読んだときは入れない)
     static func interpret(_ text: String, current: AutoEditSettings, keepsLength: Bool = false,
-                          notesLength: Bool = true) async -> Result {
+        notesLength: Bool = true, clipHasBGM: Bool? = nil) async -> Result {
         let order = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !order.isEmpty else { return Result(settings: current, summary: []) }
         var settings = current
@@ -61,6 +78,12 @@ enum AutoEditOrder {
                     touched.duration = true
                 }
             }
+        }
+        if let clipHasBGM {
+            settings = settings.forClipCut(hasBGM: clipHasBGM)
+            touched = Touched(style: touched.style, duration: touched.duration,
+                faces: touched.faces, speech: touched.speech,
+                beats: touched.beats && clipHasBGM, pace: touched.pace)
         }
         let readLength = touched.duration
         var note: String? = nil

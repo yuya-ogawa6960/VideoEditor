@@ -192,6 +192,22 @@ struct ExportView: View {
     @State private var packSRT = true
     @State private var packChapters = true
     @State private var packFiles: [URL] = []
+    @State private var packOrigin: ExportSource?
+    @State private var gifOrigin: ExportSource?
+    @State private var preparingPack = false
+
+    private var packSource: ExportSource {
+        ExportSource(projectID: projectID, snapshot: project.snapshot(),
+            variant: .pack(landscape: packLandscape, portrait: packPortrait,
+                cover: packCover, srt: packSRT && !project.subtitles.isEmpty,
+                chapters: packChapters && hasChapters))
+    }
+
+    private var gifSource: ExportSource? {
+        guard let range = gifRange else { return nil }
+        return ExportSource(projectID: projectID, snapshot: project.snapshot(),
+            variant: .gif(start: range.start, end: range.end, fps: gifFPS, width: gifMaxWidth))
+    }
     @State private var packMessage: String?
     /// サムネ・キャプションファイルなどを作れなかったときの理由(作れたものはそのまま残す)
     @State private var packError: String?
@@ -477,9 +493,17 @@ struct ExportView: View {
         }
     }
 
-    /// 前の書き出しの結果が、別のプロジェクトのものか、書き出したあとに編集したものなら片付ける
-    /// (大きな「共有」「TikTok に投稿」で古い動画を送らないように。前の書き出しは下の履歴から共有できる)
+    /// 同じ作品の完了結果は残し、現在の設定と一致する間だけ共有する。
     private func clearStaleResultIfNeeded() {
+        if packOrigin == nil, let source = exporter.resultSource, source.projectID == projectID,
+        case let .pack(h, v, cover, srt, chapters) = source.variant {
+            packLandscape = h
+            packPortrait = v
+            packCover = cover
+            packSRT = srt
+            packChapters = chapters
+            packOrigin = source
+        }
         guard !exporter.isRunning else { return }
         switch exporter.state {
         case .finished, .failed, .cancelled:
@@ -487,7 +511,8 @@ struct ExportView: View {
         default:
             return
         }
-        if let source = exporter.resultSource, source.projectID == projectID, source.snapshot == project.snapshot() {
+        if let source = exporter.resultSource, source.projectID == projectID,
+        (exporter.state == .finished && exporter.lastOutputURL != nil) || source.snapshot == project.snapshot() {
             return
         }
         exporter.clearResult()
@@ -1028,9 +1053,14 @@ struct ExportView: View {
                 .frame(minHeight: 44)
             } else {
                 Button {
-                    startExport()
+                    if outputStatus == .changed, let source = exporter.resultSource,
+                    case .pack = source.variant, packLandscape || packPortrait {
+                        makePack()
+                    } else {
+                        startExport()
+                    }
                 } label: {
-                    Text("書き出す")
+                    Text(outputStatus == .changed ? String(localized: "変更を反映して書き出す") : String(localized: "書き出す"))
                         .font(.headline)
                         .lineLimit(1)
                         .frame(maxWidth: .infinity, minHeight: 44)
@@ -1072,16 +1102,25 @@ struct ExportView: View {
     }
 
     private var canStart: Bool {
-        guard !project.isEmpty, !exporter.isRunning else { return false }
+        guard !project.isEmpty, !exporter.isRunning, !preparingPack else { return false }
         guard let estimate else { return false }
         return estimate.canExport
     }
 
-    /// 書き出しが終わって、共有できるファイルがある
-    private var isFinishedWithOutput: Bool {
-        if case .finished = exporter.state { return exporter.lastOutputURL != nil }
-        return false
+    private var outputStatus: ExportSource.Status {
+        guard let source = exporter.resultSource else { return .unavailable }
+        let now: ExportSource
+        if case .pack = source.variant {
+            now = packSource
+        } else {
+            now = ExportSource(projectID: projectID, snapshot: project.snapshot())
+        }
+        return ExportSource.status(finished: !exporter.isRunning && exporter.state == .finished,
+            hasFile: exporter.lastOutputURL != nil,
+            source: source, now: now)
     }
+
+    private var isFinishedWithOutput: Bool { outputStatus == .current }
 
     /// 直前の出力が動画か(音声のみ書き出しのときは「写真に保存」を出さない)
     private var lastOutputIsVideo: Bool {
@@ -1112,8 +1151,7 @@ struct ExportView: View {
     private var resultSection: some View {
         if !exporter.isRunning {
             switch exporter.state {
-            case .finished where exporter.lastOutputURL == nil:
-                // 書き出したファイルを整理で消したあと(「できました」とだけ残さない)
+            case .finished where !isFinishedWithOutput:
                 EmptyView()
             case .finished, .failed, .cancelled:
                 Section {
@@ -1306,9 +1344,14 @@ struct ExportView: View {
 
     /// 書き出した動画を TikTok に送る。Share Kit は写真ライブラリの動画しか受け取らないので、まだなら先に写真に保存する
     private func postToTikTok() {
-        guard !isPostingToTikTok, let url = exporter.lastOutputURL else { return }
+        guard !isPostingToTikTok, isFinishedWithOutput, lastOutputIsVideo,
+        let url = exporter.lastOutputURL else { return }
         isPostingToTikTok = true
         Task { @MainActor in
+            guard isFinishedWithOutput, exporter.lastOutputURL == url else {
+                isPostingToTikTok = false
+                return
+            }
             var assetID = exporter.photoAssetIdentifier(for: url)
             if assetID == nil {
                 do {
@@ -1326,6 +1369,10 @@ struct ExportView: View {
                 isPostingToTikTok = false
                 showAlert(title: String(localized: "TikTok に送れませんでした"),
                           message: String(localized: "写真アプリに保存した動画が見つかりませんでした。「写真に保存」を押してから、もう一度お試しください。"))
+                return
+            }
+            guard !Task.isCancelled, isFinishedWithOutput, exporter.lastOutputURL == url else {
+                isPostingToTikTok = false
                 return
             }
             Analytics.shared.track("tiktok_share_start")
@@ -1437,7 +1484,7 @@ struct ExportView: View {
             } label: {
                 Label("SNS パックを作る", systemImage: "shippingbox")
             }
-            .disabled(project.isEmpty || exporter.isRunning || !packHasSelection)
+                .disabled(project.isEmpty || exporter.isRunning || preparingPack || packAwaitingVideos || !packHasSelection)
             if let packMessage {
                 Text(packMessage)
                     .font(.caption)
@@ -1448,7 +1495,7 @@ struct ExportView: View {
                     .font(.caption)
                     .foregroundStyle(Color.orange)
             }
-            if !packFiles.isEmpty {
+            if !packFiles.isEmpty, packOrigin == packSource {
                 ShareLink(items: packFiles) {
                     Label("ファイルを送る", systemImage: "square.and.arrow.up")
                 }
@@ -1460,11 +1507,12 @@ struct ExportView: View {
     }
 
     private func makePack() {
+        guard !preparingPack, !packAwaitingVideos, !exporter.isRunning else { return }
         // 動画を作るときだけプランで止める(サムネ・字幕・チャプターだけなら止めない)
         planBlockFromPack = true
         if packLandscape || packPortrait, blockedByPlan() { return }
-        let snapshot = project.snapshot()
-        let source = ExportSource(projectID: projectID, snapshot: snapshot)
+        let source = packSource
+        let snapshot = source.snapshot
         let wantCover = packCover
         let wantSRT = packSRT && !snapshot.subtitles.isEmpty
         let wantChapters = packChapters && hasChapters
@@ -1495,11 +1543,15 @@ struct ExportView: View {
             packMessage = String(localized: "空き容量が足りません。あと ") + StorageEstimator.formatBytes(need) + String(localized: " 空けてください")
             return
         }
+        packOrigin = source
+        preparingPack = true
+        let chapterText = wantChapters ? project.chapterListText() : ""
         packFiles = []
         packError = nil
         packAwaitingVideos = false
         packMessage = String(localized: "作成中…")
         Task { @MainActor in
+            defer { preparingPack = false }
             var files: [URL] = []
             // 1 つ作れなくても、ほかのファイルは作る(理由は上書きせずにまとめて出す)
             var errors: [String] = []
@@ -1544,7 +1596,7 @@ struct ExportView: View {
                 if wantChapters {
                     do {
                         let url = dir.appendingPathComponent("chapters.txt")
-                        try project.chapterListText().write(to: url, atomically: true, encoding: .utf8)
+                        try chapterText.write(to: url, atomically: true, encoding: .utf8)
                         files.append(url)
                     } catch {
                         errors.append(error.localizedDescription)
@@ -1637,7 +1689,7 @@ struct ExportView: View {
             } label: {
                 Label("音声だけ書き出す", systemImage: "waveform")
             }
-            .disabled(project.isEmpty || exporter.isRunning)
+                .disabled(project.isEmpty || exporter.isRunning || preparingPack)
 
             Button {
                 withAnimation {
@@ -1665,7 +1717,7 @@ struct ExportView: View {
             }
             .disabled(!hasChapters)
 
-            if exporter.state == .finished, !exporter.isRunning, let url = exporter.lastOutputURL, !lastOutputIsVideo {
+            if isFinishedWithOutput, !exporter.isRunning, let url = exporter.lastOutputURL, !lastOutputIsVideo {
                 ShareLink(item: url) {
                     Label("書き出した音声を送る・保存", systemImage: "square.and.arrow.up")
                 }
@@ -1765,7 +1817,7 @@ struct ExportView: View {
             .disabled(project.isEmpty || gifRange == nil)
         }
 
-        if let url = gifURL {
+        if let url = gifURL, let gifOrigin, gifOrigin == gifSource {
             ShareLink(item: url) {
                 Label("GIFを送る・保存", systemImage: "square.and.arrow.up")
             }
@@ -1784,6 +1836,7 @@ struct ExportView: View {
             try? FileManager.default.removeItem(at: old)
         }
         gifURL = nil
+        gifOrigin = gifSource
         gifError = nil
         gifProgress = 0
         let snapshot = project.snapshot()

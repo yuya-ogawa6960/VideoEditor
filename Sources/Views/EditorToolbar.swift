@@ -853,7 +853,7 @@ struct EditorToastView: View {
             Text(toast.message)
                 .font(.subheadline)
                 .foregroundStyle(.white)
-                .lineLimit(2)
+                .lineLimit(toast.message.contains("\n") ? nil : 2)
                 .fixedSize(horizontal: false, vertical: true)
             if toast.canUndo {
                 Button {

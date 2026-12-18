@@ -79,6 +79,19 @@ struct ExportSource: Equatable {
     let projectID: UUID?
     /// 始めたときのプロジェクトの中身(縦横同時・SNS パックで比率を変える前のもの)
     let snapshot: ProjectSnapshot
+    enum Variant: Equatable {
+        case standard
+        case pack(landscape: Bool, portrait: Bool, cover: Bool, srt: Bool, chapters: Bool)
+        case gif(start: Double, end: Double, fps: Int, width: Int)
+    }
+    var variant: Variant = .standard
+
+    enum Status: Equatable { case unavailable, current, changed }
+
+    static func status(finished: Bool, hasFile: Bool, source: Self?, now: Self) -> Status {
+        guard finished, hasFile, let source, source.projectID == now.projectID else { return .unavailable }
+        return source == now ? .current : .changed
+    }
 }
 
 /// 書き出しが失敗した理由の種類。失敗を作る場所で決める(翻訳された文言では判定できないので)。

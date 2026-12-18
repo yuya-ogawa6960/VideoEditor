@@ -143,23 +143,10 @@ final class AllColorMatchAction {
             // 表示する前に、全画面の進捗を閉じる。
             progress.wrappedValue = nil
 
-            if result.changedCount > 0 {
-                finished(
-                    String(localized: "\(result.changedCount)本のクリップの色をそろえました"),
-                    true
-                )
-            } else if result.matchedCount == 0 && result.skippedCount > 0 {
-                failed(String(localized: "映像の色を読み取れませんでした。もう一度お試しください。"))
-            } else if result.skippedCount > 0 {
-                finished(
-                    String(localized: "読み取れたクリップの色はすでにそろっています。"),
-                    false
-                )
-            } else if result.matchedCount > 0 {
-                finished(
-                    String(localized: "クリップの色はすでにそろっています。"),
-                    false
-                )
+            if result.matchedCount == 0 && result.unreadableCount > 0 {
+                failed(String(localized: "映像の色を読み取れませんでした。もう一度お試しください。") + "\n" + result.summary)
+            } else if result.matchedCount + result.skippedCount > 0 {
+                finished(result.summary, result.changedCount > 0)
             }
         }
 

@@ -112389,29 +112389,6 @@
         }
       }
     },
-    "書かなくても作れます。長さは上で選んだものを使います": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Optional. The length you picked above is used"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Opcional. Se usa la duración que elegiste arriba"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Opcional. Vale a duração escolhida acima"
-          }
-        }
-      }
-    },
     "長さを決める": {
       "extractionState": "manual",
       "localizations": {
@@ -116437,71 +116414,140 @@
         }
       }
     },
-    "%lld本のクリップの色をそろえました": {
+    "変更を反映して書き出す": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Matched the colors of %lld clips"
+            "value": "Export with Changes"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Se igualaron los colores de %lld clips"
+            "value": "Exportar con los cambios"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "As cores de %lld clipes foram igualadas"
+            "value": "Exportar com as alterações"
           }
         }
       }
     },
-    "読み取れたクリップの色はすでにそろっています。": {
+    "このクリップでは、長さと見どころの選び方だけを読み取ります": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The clips that could be read already match."
+            "value": "For this clip, only the length and how highlights are picked are read from your text."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Los clips que se pudieron leer ya coinciden."
+            "value": "Para este clip, solo se leen la duración y la forma de elegir los mejores momentos."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Os clipes que puderam ser lidos já estão iguais."
+            "value": "Para este clipe, só são lidas a duração e a forma de escolher os melhores momentos."
           }
         }
       }
     },
-    "クリップの色はすでにそろっています。": {
+    "全部使う場合は、この画面を閉じると元のクリップがそのまま残ります。": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The clip colors already match."
+            "value": "To use the whole clip, just close this screen. The original clip stays as it is."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Los colores de los clips ya coinciden."
+            "value": "Para usar todo el clip, cierra esta pantalla. El clip original se queda como está."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "As cores dos clipes já estão iguais."
+            "value": "Para usar o clipe inteiro, feche esta tela. O clipe original fica como está."
+          }
+        }
+      }
+    },
+    "早送りのクリップは、端からもう少し離して分割してください": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "For a sped-up clip, split a little farther from the edge."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "En un clip acelerado, divide un poco más lejos del borde."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Em um clipe acelerado, divida um pouco mais longe da borda."
+          }
+        }
+      }
+    },
+    "変更%lld本・変更不要%lld本\n読み取り失敗%lld本": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Changed: %lld · Already matched: %lld\nCould not read: %lld"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cambiados: %lld · Ya iguales: %lld\nNo se pudieron leer: %lld"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alterados: %lld · Já iguais: %lld\nNão foi possível ler: %lld"
+          }
+        }
+      }
+    },
+    "・途中で編集したため除外%lld本": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": " · Skipped because edited meanwhile: %lld"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": " · Omitidos por edición durante el proceso: %lld"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": " · Ignorados por edição durante o processo: %lld"
           }
         }
       }

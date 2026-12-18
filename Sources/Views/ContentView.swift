@@ -7032,22 +7032,12 @@ struct ContentView: View {
             showToast(String(localized: "再生位置をクリップの上に合わせてください"), style: .warning)
             return
         }
-        // 写真は 0.1 秒ずつまで切れる(コマ撮り)。動画は 0.2 秒(EditorProject.splitClip と同じ)
-        let minimum: Double = clip.isStill ? 0.1 : 0.2
-        guard sourceTime > clip.startTime + minimum,
-              sourceTime < clip.endTime - minimum else {
-            showToast(clip.isStill
-                      ? String(localized: "クリップの端に近すぎます。端から0.1秒以上離してください")
-                      : String(localized: "クリップの端に近すぎます。端から0.2秒以上離してください"), style: .warning)
+        guard project.splitClip(id: clipID, atSourceTime: sourceTime, recording: history) else {
+            let reason = clip.splitFailure(atSourceTime: sourceTime)
+                ?? String(localized: "再生位置をクリップの上に合わせてください")
+            showToast(reason, style: .warning)
             return
         }
-        // 逆再生のクリップは分割すると前後の中身が入れ替わるので止める(EditorProject.splitClip でも断る)。文言は追跡と同じもの
-        if clip.isReversed && clip.reversedURL != nil {
-            showToast(String(localized: "逆再生中のクリップでは使えません"), style: .warning)
-            return
-        }
-        history.record(project)
-        project.splitClip(id: clipID, atSourceTime: sourceTime)
         showToast(String(localized: "分割しました"), undo: true)
     }
 
