@@ -263,31 +263,35 @@ struct ProjectLibraryView: View {
         self.onOpen = onOpen
     }
 
+    @ViewBuilder private var homeList: some View {
+        VideoPatternHomeButton(onOpen: onOpen)
+        if library.projects.isEmpty {
+            emptyHint
+        } else {
+            newProjectButton
+            HStack(spacing: 10) {
+                cameraProjectButton
+                scriptProjectButton
+            }
+
+            HStack(alignment: .firstTextBaseline) {
+                Text("最近のプロジェクト")
+                    .font(.headline)
+                    .foregroundStyle(.white)
+                Spacer()
+                Text("\(library.projects.count) 件")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
+            grid
+        }
+    }
+
     var body: some View {
         NavigationStack {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 20) {
-                    VideoPatternHomeButton(onOpen: onOpen)
-                    if library.projects.isEmpty {
-                        emptyHint
-                    } else {
-                        newProjectButton
-                        HStack(spacing: 10) {
-                            cameraProjectButton
-                            scriptProjectButton
-                        }
-
-                        HStack(alignment: .firstTextBaseline) {
-                            Text("最近のプロジェクト")
-                                .font(.headline)
-                                .foregroundStyle(.white)
-                            Spacer()
-                            Text("\(library.projects.count) 件")
-                                .font(.subheadline)
-                                .foregroundStyle(.secondary)
-                        }
-                        grid
-                    }
+                    homeList
                 }
                 .padding(.horizontal, 16)
                 .padding(.top, 8)
