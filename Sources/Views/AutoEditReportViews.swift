@@ -92,6 +92,7 @@ struct SceneThumbnail: View {
 struct AutoEditKeepPickerView: View {
     let snapshot: ProjectSnapshot
     @Binding var keeps: [AutoEditShotHint]
+    var sponsorKeeps: [AutoEditShotHint] = []
 
     @Environment(\.dismiss) private var dismiss
     @State private var scenes: [AutoEditScene] = []
@@ -104,6 +105,12 @@ struct AutoEditKeepPickerView: View {
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
+                    Text("チェックは、場面の一部だけを選んだ場合にも付きます")
+                        .font(.caption)
+                    if !sponsorKeeps.isEmpty {
+                        Label("案件条件で残る部分は「すべて外す」でも残ります", systemImage: "lock.fill")
+                            .font(.caption)
+                    }
                     ForEach(clipIndices, id: \.self) { index in
                         section(index)
                     }
@@ -165,6 +172,7 @@ struct AutoEditKeepPickerView: View {
 
     private func tile(_ scene: AutoEditScene) -> some View {
         let selected = isSelected(scene)
+        let locked = EditKeeps.overlaps(scene, sponsorKeeps)
         return Button {
             EditorHaptics.tap()
             toggle(scene)
@@ -179,7 +187,16 @@ struct AutoEditKeepPickerView: View {
                             .shadow(radius: 2)
                             .padding(6)
                     }
-                    .overlay(alignment: .bottomLeading) {
+                        .overlay(alignment: .topLeading) {
+                        if locked {
+                            Image(systemName: "lock.fill")
+                                .foregroundStyle(.white)
+                                .padding(5)
+                                .background(.black.opacity(0.7), in: Circle())
+                                .padding(5)
+                        }
+                    }
+                        .overlay(alignment: .bottomLeading) {
                         Text(verbatim: SponsorCheck.clock(scene.start))
                             .font(.caption2.monospacedDigit())
                             .foregroundStyle(.white)
@@ -203,11 +220,12 @@ struct AutoEditKeepPickerView: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(Text(verbatim: "\(SponsorCheck.clock(scene.start)) \(scene.text)"))
-        .accessibilityAddTraits(selected ? .isSelected : [])
+            .accessibilityAddTraits(selected ? .isSelected : [])
+            .accessibilityValue(locked ? Text("案件条件で自動選択") : Text(""))
     }
 
     private func isSelected(_ scene: AutoEditScene) -> Bool {
-        keeps.contains { $0.clipID == scene.clipID && min($0.end, scene.end) - max($0.start, scene.start) >= scene.duration * 0.9 }
+        EditKeeps.overlaps(scene, keeps)
     }
 
     private func toggle(_ scene: AutoEditScene) {
@@ -215,7 +233,7 @@ struct AutoEditKeepPickerView: View {
             // この場面の分だけ外す(つながった選択は前後を残す)
             keeps = keeps.flatMap { keep -> [AutoEditShotHint] in
                 guard keep.clipID == scene.clipID else { return [keep] }
-                return EditorProject.subtracting([(scene.start, scene.end)], from: [(keep.start, keep.end)], minimumLength: 0.3)
+                return EditorProject.subtracting([(scene.start, scene.end)], from: [(keep.start, keep.end)], minimumLength: 0.000001)
                     .map { AutoEditShotHint(clipID: keep.clipID, start: $0.start, end: $0.end) }
             }
         } else {

@@ -255,12 +255,14 @@ struct AutoEditSheetView: View {
                 if choosingAnswerScenes {
                     AutoEditKeepPickerView(
                         snapshot: pickerSnapshot,
-                        keeps: $selectedAnswerKeeps
+                        keeps: $selectedAnswerKeeps,
+                        sponsorKeeps: requiredKeeps
                     )
                 } else {
                     AutoEditKeepPickerView(
                         snapshot: pickerSnapshot,
-                        keeps: $keeps
+                        keeps: combinedKeeps,
+                        sponsorKeeps: requiredKeeps
                     )
                 }
             }
@@ -346,6 +348,26 @@ struct AutoEditSheetView: View {
         onlyClipID.flatMap { clipOnlySnapshot($0) } ?? source
     }
 
+    private var requiredKeeps: [AutoEditShotHint] {
+        SponsorCheck.mustSayKeeps(project.sponsorBrief, snapshot: pickerSnapshot)
+    }
+
+    private var userKeeps: [AutoEditShotHint] {
+        AutoEditScenes.merged(keeps + talk.keeps)
+    }
+
+    private var combinedKeeps: Binding<[AutoEditShotHint]> {
+        Binding(get: { userKeeps }, set: { selected in
+                let update = EditKeeps.update(talk, manual: keeps, selected: selected)
+                keeps = update.manual
+                talk = update.talk
+            })
+    }
+
+    private var removesMusic: Bool {
+        onlyClipID == nil && AutoEditOrder.explicitlyRemovesMusic(talk.request)
+    }
+
     /// AI カットに渡す注文
     private func cutWishes(_ settings: AutoEditSettings, snapshot: ProjectSnapshot) -> AICutEditor.Wishes {
         AICutEditor.Wishes(order: talk.orderText(clipIDs: snapshot.clips.map(\.id)), automaticLength: settings.automaticLength, keeps: settings.planHints?.keeps ?? [],
@@ -354,9 +376,11 @@ struct AutoEditSheetView: View {
 
     /// 設定に、必ず残す場面(人が選んだ所と、案件で入れる約束の言葉がある所)を足したもの
     private func settingsWithKeeps(_ snapshot: ProjectSnapshot) -> AutoEditSettings {
-        var result = settings
-        let all = AutoEditScenes.merged(keeps + talk.keeps + SponsorCheck.mustSayKeeps(project.sponsorBrief, snapshot: snapshot))
-        guard !all.isEmpty else { return result }
+        var result = onlyClipID == nil
+            ? EditMusic.settings(settings, for: snapshot, request: talk.request)
+            : settings
+        let all = AutoEditScenes.merged(userKeeps + SponsorCheck.mustSayKeeps(project.sponsorBrief, snapshot: snapshot))
+        guard !all.isEmpty || result.planHints != nil else { return result }
         var hints = result.planHints ?? AutoEditPlanHints()
         hints.keeps = all
         result.planHints = hints
@@ -479,7 +503,7 @@ struct AutoEditSheetView: View {
             snapshot: snapshot
         )
 
-        let kept = AutoEditScenes.merged(keeps + talk.keeps + sponsor)
+        let kept = userKeeps
 
         var description: [String] = []
 
@@ -510,8 +534,15 @@ struct AutoEditSheetView: View {
                 title: String(localized: "残す場面"),
                 value: kept.isEmpty
                     ? String(localized: "おまかせ")
-                    : String(localized: "\(kept.count) か所")
-            ))
+                        : String(localized: "\(kept.count) か所")
+                ))
+            if !sponsor.isEmpty {
+                rows.append(AutoEditTalkRow(title: String(localized: "案件条件で自動選択"),
+                        value: String(localized: "\(AutoEditScenes.merged(sponsor).count) か所")))
+            }
+            if removesMusic {
+                rows.append(AutoEditTalkRow(title: String(localized: "音楽"), value: String(localized: "BGM なし")))
+            }
 
         rows.append(AutoEditTalkRow(
                 title: String(localized: "長さ"),
@@ -536,7 +567,7 @@ struct AutoEditSheetView: View {
                 if usesAICut { aiCutSourcePicker }
                 styleSection
                 // 作り直しのときの曲は、前に作ったときのものをそのまま使う(選び直すといまの作品の曲が変わるため)
-                if redoBase == nil {
+                if redoBase == nil, !removesMusic {
                     bgmSection
                 }
                 abilitiesSection
@@ -887,7 +918,7 @@ struct AutoEditSheetView: View {
                     showsKeepPicker = true
                 } label: {
                     HStack(spacing: 12) {
-                        Image(systemName: keeps.isEmpty ? "pin" : "pin.fill")
+                        Image(systemName: userKeeps.isEmpty ? "pin" : "pin.fill")
                             .foregroundStyle(Color.accentColor)
                             .frame(width: 26)
                         VStack(alignment: .leading, spacing: 2) {
@@ -926,6 +957,7 @@ struct AutoEditSheetView: View {
     }
 
     private var keepCaption: String {
+        let keeps = userKeeps
         let seconds = keeps.reduce(0) { $0 + ($1.end - $1.start) }
         if keeps.isEmpty { return String(localized: "選んだ場面は、どちらの作り方でも切りません") }
         if settings.targetDuration > 0, !settings.automaticLength, seconds > settings.targetDuration {
@@ -989,7 +1021,7 @@ struct AutoEditSheetView: View {
                             Text("BGMを選ぶ")
                                 .font(.subheadline.weight(.semibold))
                                 .foregroundStyle(.white)
-                            Text(settings.wantsMusic == false
+                            Text(settings.wantsMusic == false || EditMusic.hasMusic(source)
                                  ? String(localized: "曲を入れると、ビートに合わせて切り替えます")
                                  : String(localized: "選ばなければ、動画に合う曲を AI が選んでビートに合わせます"))
                                 .font(.caption)
@@ -1042,11 +1074,13 @@ struct AutoEditSheetView: View {
                 AutoEditAbilityTile(icon: "textformat", title: String(localized: "最初にタイトルを入れる"),
                                     isOn: $settings.addTitleCard)
                             }
-                if project.audio.bgmURL != nil {
+                if removesMusic {
+                    Text("BGM なし")
+                } else if project.audio.bgmURL != nil {
                     AutoEditAbilityTile(icon: "metronome", title: String(localized: "BGM のビートに合わせて切り替える"),
                                         isOn: $settings.useBGMBeats)
-                } else if onlyClipID == nil {
-                    // 曲が無いときは、用意された曲から AI が選ぶ(オフなら BGM なしで作る)
+            } else if onlyClipID == nil, !EditMusic.hasMusic(source) {
+                // 曲が無いときは、用意された曲から AI が選ぶ(オフなら BGM なしで作る)
                     AutoEditAbilityTile(icon: "music.note", title: String(localized: "合う曲を AI が選んでつける"),
                                         detail: String(localized: "用意された曲から選び、ビートに合わせて切り替えます"),
                                         isOn: autoMusicBinding)
@@ -1220,7 +1254,8 @@ struct AutoEditSheetView: View {
         guard !Task.isCancelled else { return }
         let hasBGM = source.audio.bgmURL != nil
         // 曲が無くても、BGM なしと頼まれていなければ AI が曲を選ぶので、ビートに合わせられる
-        let musicComing = hasBGM || result.settings.wantsMusic != false
+        let musicComing = (onlyClipID != nil || !AutoEditOrder.explicitlyRemovesMusic(order))
+            && (hasBGM || result.settings.wantsMusic != false)
         let beatsLabel = String(localized: "BGM のビートに合わせて切り替える")
         // 長さが「おまかせ」で、オーダーに長さが書いてあればそれを使う(長さの欄にも出る)
         if result.usesOrderLength { lengthIsExplicit = true }
@@ -1740,22 +1775,16 @@ struct AutoEditSheetView: View {
         checkpoints = []
         addCheckpoint()
         settings = recipe.settings
-        keeps = AutoEditScenes.merged(recipe.keeps)
+        keeps = AutoEditScenes.merged(recipe.keeps + (recipe.restoredKeeps ?? []))
         cutEngine = report.usedAI ? "astra" : "standard"
         // 案件の約束と曲は、いまのものを使う(変えた曲・外した曲を元に戻さない)
         base.sponsorBrief = project.sponsorBrief
         // 現在の曲、音量、開始位置、フェード、ミュートに関わる音量設定を使用する。
-        base.audio = project.audio
-        base.markers.removeAll { $0.fromBGM }
-        base.markers.append(contentsOf: project.markers.filter { $0.fromBGM })
+        base = EditMusic.copyTracks(from: project.snapshot(), into: base)
 
         // 前の「BGMなし」を、現在存在する曲に適用しない。
-        settings.wantsMusic = project.audio.bgmURL != nil
-
-        if project.audio.bgmURL == nil {
-            settings.wantsMusic = false
-            settings.useBGMBeats = false
-        }
+        settings.wantsMusic = EditMusic.hasMusic(base)
+        if base.audio.bgmURL == nil { settings.useBGMBeats = false }
         redoBase = base
         // 言われたこと以外は変えない(長さも、いまの長さから始める)
         let current = CompositionBuilder.totalDuration(for: project.snapshot())
@@ -1798,14 +1827,8 @@ struct AutoEditSheetView: View {
                     talk.understood.insert(item, at: 0)
                 }
             }
-            if AutoEditOrder.explicitlyRemovesMusic(wish.text) {
-                settings.wantsMusic = false
-                settings.useBGMBeats = false
-                redoBase?.audio.bgmURL = nil
-                redoBase?.audio.bgmName = nil
-                redoBase?.markers.removeAll { $0.fromBGM }
-            } else if project.audio.bgmURL != nil {
-                settings.wantsMusic = true
+            if let currentBase = redoBase {
+                settings = EditMusic.settings(settings, for: currentBase, request: wish.text)
             }
             talk.isReading = false
         }
@@ -2031,9 +2054,9 @@ struct AutoEditSheetView: View {
     /// aiCut: AI カット(GPT-6.3 Astra)で残す所を決める
     private func startBuild(aiCut: Bool = false) {
         let beforeBuilding = project.snapshot()
-        let original = source
-        let chosenSettings = settings
-        let recipeKeeps = keeps + talk.keeps
+        let original = EditMusic.input(source, request: talk.request)
+        let chosenSettings = EditMusic.settings(settings, for: original, request: talk.request)
+        let recipeKeeps = userKeeps
         // AI の質問に答えたあと、かんたん自動で作るとき
         let ignoresAnswers = !aiCut && hasAnswersOnlyForAI
         let cutSource = aiCutSource
@@ -2055,8 +2078,9 @@ struct AutoEditSheetView: View {
         }
 
         let freeWish = submittedTalk.request
+        let restored = beforeBuilding.autoEditReport?.recipe?.restoredKeeps
         let previousRestored = submittedTalk.isFollowUp
-            ? beforeBuilding.autoEditReport?.recipe?.restoredKeeps
+            ? restored.map { EditKeeps.intersection($0, recipeKeeps) }
             : nil
         let chosen = highlights
         player.pause()
@@ -2132,7 +2156,7 @@ struct AutoEditSheetView: View {
             // 2) 曲が無く「BGM なし」と頼まれていなければ、用意された曲から合う曲を選んでつける
             //    (ビート合わせに使うので組み立ての前に。選べなくても BGM なしで作り、そう伝える)
             var musicNote: String? = nil
-            if snapshot.audio.bgmURL == nil, current.wantsMusic != false {
+            if !EditMusic.hasMusic(snapshot), current.wantsMusic != false {
                 report(buildStart - 0.03)
                 let length = current.targetDuration > 0 ? current.targetDuration : snapshot.totalDuration
                 do {
@@ -2212,7 +2236,10 @@ struct AutoEditSheetView: View {
                 TalkCleanup.apply(plan, to: completed)
             }
 
-            let completedSnapshot = completed.snapshot()
+            let builtCopy = completed.snapshot()
+            let completedSnapshot = EditMusic.hasMusic(original)
+                ? EditMusic.copyTracks(from: original, into: builtCopy)
+                : builtCopy
             let completedDuration = CompositionBuilder.totalDuration(
                 for: completedSnapshot
             )

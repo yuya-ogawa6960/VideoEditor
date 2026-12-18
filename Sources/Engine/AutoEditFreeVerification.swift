@@ -79,7 +79,7 @@ enum AutoEditFreeVerification {
         }
 
         if settings.wantsMusic == false {
-            let absent = output.audio.bgmURL == nil
+            let absent = !EditMusic.hasMusic(output)
 
             result.append(Request(
                     request: String(localized: "BGMなし"),
@@ -89,7 +89,7 @@ enum AutoEditFreeVerification {
                         : String(localized: "BGMが残っています。")
                 ))
         } else if settings.wantsMusic == true {
-            let present = output.audio.bgmURL != nil
+            let present = EditMusic.hasMusic(output)
 
             result.append(Request(
                     request: String(localized: "BGMをつける"),

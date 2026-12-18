@@ -421,7 +421,10 @@ struct AutoEditTalk: Equatable {
         }
         for answer in answers where answer.question.id != Self.lengthID {
             // 「おまかせ」は何も決めていないので渡さない
-            if answer.effect == .none && answer.text == String(localized: "おまかせ") { continue }
+            if answer.text == String(localized: "おまかせ") {
+                if case .keep = answer.effect { continue }
+                if answer.effect == .none { continue }
+            }
             if case .purpose(let purpose) = answer.effect {
                 if !purpose.instruction.isEmpty {
                     lines.append(purpose.instruction)

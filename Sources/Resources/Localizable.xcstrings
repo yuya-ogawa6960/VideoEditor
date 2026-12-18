@@ -116690,6 +116690,98 @@
           }
         }
       }
+    },
+    "案件条件で自動選択": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kept automatically for the sponsor terms"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se conserva automáticamente por las condiciones del patrocinio"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mantido automaticamente pelas condições do patrocínio"
+          }
+        }
+      }
+    },
+    "チェックは、場面の一部だけを選んだ場合にも付きます": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A check also appears when only part of a scene is selected"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La marca también aparece cuando solo se elige una parte de la escena"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A marca também aparece quando só parte da cena está selecionada"
+          }
+        }
+      }
+    },
+    "案件条件で残る部分は「すべて外す」でも残ります": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Parts kept for the sponsor terms stay even after \"Clear all\""
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Las partes que se conservan por las condiciones del patrocinio siguen ahí aunque uses «Quitar todas»"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "As partes mantidas pelas condições do patrocínio continuam mesmo com \"Remover todas\""
+          }
+        }
+      }
+    },
+    "変更前の見た目に戻す": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restore the Previous Look"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restaurar el aspecto anterior"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restaurar o visual anterior"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

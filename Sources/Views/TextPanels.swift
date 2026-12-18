@@ -490,6 +490,8 @@ struct EditorTextStylePanel: View {
         var placedEdge: Bool
     }
     @State private var templateEffects: TemplateEffects? = nil
+    @State private var openingDesign: TextClip?
+    @State private var restoredBody: String?
     /// 表示時間のスライダーの上限。動かしている間は変えない(章ラベルは 30 秒より長くなることがある)
     @State private var durationLimit: Double = 30
     /// 文字の入力中(「完了」でキーボードを閉じる)
@@ -566,7 +568,13 @@ struct EditorTextStylePanel: View {
             }
         }
         .padding(.top, 6)
-        .onChange(of: text.text) { oldText, newText in
+            .onChange(of: text.text) { oldText, newText in
+            let restoring = restoredBody == newText
+            restoredBody = nil
+            if restoring {
+                syncEdgeCenter()
+                return
+            }
             // 左右の端: 打ち直して日本語の有無が変わったら縦書き・横書きも合わせ直す(変わらない間は「縦書き」スイッチの選択を残す)
             if let anchor = text.edgeAnchor, text.keyframes.isEmpty,
                anchor.usesVerticalText(for: oldText) != anchor.usesVerticalText(for: newText) {
@@ -577,7 +585,8 @@ struct EditorTextStylePanel: View {
         .onChange(of: text.style) { _, _ in syncEdgeCenter() }
         .onChange(of: text.scale) { _, _ in syncEdgeCenter() }
         .onChange(of: text.widthRatio) { _, _ in syncEdgeCenter() }
-        .onAppear {
+            .onAppear {
+            if openingDesign?.id != text.id { openingDesign = text }
             durationLimit = max(30, text.duration)
             syncEdgeCenter()
             // 追加したばかり(文字が空。1.12.115 までに足したものは初期の「テキスト」のまま)のときだけ、すぐ打てるように入力欄を選ぶ。
@@ -679,6 +688,13 @@ struct EditorTextStylePanel: View {
 
             VStack(alignment: .leading, spacing: 6) {
                 EditorSectionTitle(title: String(localized: "デザイン"))
+                if let openingDesign, openingDesign.id == text.id,
+                templateEffects != nil || TextDesignTrial.differs(openingDesign, text) {
+                    Button("変更前の見た目に戻す") {
+                        restoreDesign(openingDesign)
+                    }
+                        .buttonStyle(.bordered)
+                }
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 6) {
                         ForEach(TextTemplatePreview.order) { template in
@@ -786,8 +802,19 @@ struct EditorTextStylePanel: View {
         )
     }
 
+    private func restoreDesign(_ opening: TextClip) {
+        guard opening.id == text.id else { return }
+        let oldBody = text.text
+        _ = undoTemplateEffects()
+        text = TextDesignTrial.restored(opening, current: text)
+        restoredBody = oldBody == text.text ? nil : text.text
+        durationLimit = max(30, text.duration)
+        syncEdgeCenter()
+    }
+
     /// デザインを選ぶ。端のタイトルは端に、締めの帯は下に傾けて置く
     private func applyTemplate(_ template: TextTemplate) {
+        guard TextDesignTrial.shouldApply(template, to: text) else { return }
         let wasBand = text.template == .closingBand
         // 端のデザインのまま手で動かしたテキストは、別の端のデザインに替えても位置と角度をそのままにする
         // (undoTemplateEffects が動かすので、その前に控える)
@@ -804,6 +831,9 @@ struct EditorTextStylePanel: View {
         let accentTurnedOff = text.style.accentColorHex == nil && TextStyle.preset(text.template).accentColorHex != nil
         text.template = template
         text.style = TextStyle.preset(template)
+        if !template.isEdgeTitle, before.edgeAnchor == nil {
+            text.style.vertical = before.style.vertical
+        }
         if accentTurnedOff { text.style.accentColorHex = nil }
         if template == .chapterLabel { applyChapterText() }
         var placedEdge = false

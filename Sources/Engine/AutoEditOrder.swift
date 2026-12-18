@@ -281,9 +281,7 @@ enum AutoEditOrder {
 
         // BGM: 「BGMなし」を先に見る(「BGM」の言葉だけで曲をつけないように)。「BGM なし」のような空白は詰めて見る
         let packed = text.replacingOccurrences(of: " ", with: "").replacingOccurrences(of: "\u{3000}", with: "")
-        if contains(packed, ["BGMなし","BGM無し", "BGMはいらない", "BGMいらない", "BGM不要", "BGMは不要", "音楽なし", "音楽無し",
-                           "音楽はいらない", "音楽いらない", "曲なし", "曲はいらない", "nomusic", "withoutmusic", "nobgm",
-                           "sinmúsica", "semmúsica"]) {
+        if explicitlyRemovesMusic(raw) {
             s.wantsMusic = false
             t.music = true
         } else if contains(packed, ["BGMつけ", "BGMを付け", "BGMをつけ", "BGM付け", "BGM入れ", "BGMを入れ", "BGMをいれ",
@@ -341,21 +339,26 @@ enum AutoEditOrder {
     }
 
     static func explicitlyRemovesMusic(_ raw: String) -> Bool {
-        let text = raw.precomposedStringWithCompatibilityMapping
-            .lowercased()
-            .replacingOccurrences(of: " ", with: "")
-            .replacingOccurrences(of: " ", with: "")
+        let words = raw.precomposedStringWithCompatibilityMapping.lowercased()
+            .replacingOccurrences(of: "無し", with: "なし")
+        let veto = ["なしにしない", "なしではなく", "なしじゃなく", "なしにせず",
+            "なしはやめ", "なしにしたくない", "外してほしくない", "消してほしくない"]
+        let text: String = veto.reduce(words.filter { !$0.isWhitespace }) {
+            $0.replacingOccurrences(of: $1, with: "·")
+        }
 
         let terms = [
             "bgmなし", "bgm無し", "bgmはいらない", "bgmいらない",
             "bgm不要", "bgmは不要", "bgmを外して", "bgmを消して",
             "音楽なし", "音楽無し", "音楽はいらない", "音楽いらない",
             "音楽を外して", "音楽を消して", "曲なし", "曲はいらない",
-            "曲を外して", "曲を消して", "nomusic", "withoutmusic",
-            "nobgm", "removemusic", "removebgm",
-            "sinmúsica", "semmúsica"
+            "曲を外して", "曲を消して", "bgmはなし", "bgmは無し", "音楽はなし", "音楽は無し"
         ]
-        return terms.contains { text.contains($0) }
+        if terms.contains(where: { text.contains($0) }) { return true }
+        guard !["don'tremove", "don’tremove", "donotremove", "nomusicchange"]
+            .contains(where: { text.contains($0) }) else { return false }
+        let pattern = #"(?<![a-z])(?:(?:no|without|remove)\s*(?:music|bgm)|(?:sin|sem)\s*música)(?![a-z])"#
+        return words.range(of: pattern, options: .regularExpression) != nil
     }
 
     static func hasSceneTime(_ raw: String) -> Bool {
