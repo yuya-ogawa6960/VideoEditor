@@ -153,6 +153,7 @@ struct ContentView: View {
     @State private var transcriptEditClipID: UUID?
     /// 「調整を全クリップに適用」の確認(元になるクリップ。LookClipboard.swift)
     @State private var showLookApplyAllConfirm = false
+    @State private var allColorMatchAction = AllColorMatchAction()
     @State private var lookApplyAllClipID: UUID?
     /// 無音カット・音量そろえの進捗(nil なら実行中でない)
     @State private var audioToolProgress: AudioToolProgress?
@@ -3758,8 +3759,33 @@ struct ContentView: View {
             openPanel(.filter(clipID))
         })
         items.append(EditorToolItem(String(localized: "自動補正"), systemImage: "wand.and.rays") {
-            autoEnhance(clipID)
-        })
+                autoEnhance(clipID)
+            })
+        items.append(EditorToolItem(
+                String(localized: "全部の色をそろえる"),
+                systemImage: "circle.lefthalf.filled",
+                id: "match-all-colors",
+                enabled: project.clips.count > 1 && mediaToolProgress == nil,
+                disabledReason: project.clips.count < 2
+                    ? String(localized: "クリップが 2 つ以上あるときに使えます")
+                    : String(localized: "今は使えません")
+            ) {
+                guard !isPanelOrToolBusy else { return }
+                allColorMatchAction.confirm(
+                    referenceID: clipID,
+                    project: project,
+                    history: history,
+                    task: $mediaToolTask,
+                    progress: $mediaToolProgress,
+                    pause: { player.pause() },
+                    failed: { message in
+                        alertMessage = message
+                    },
+                    finished: { message, undo in
+                        showToast(message, style: undo ? .success : .info, undo: undo)
+                    }
+                )
+            })
         items.append(EditorToolItem(String(localized: "カラー補正"), systemImage: "slider.horizontal.3") {
             openPanel(.colorAdjust(clipID))
         })

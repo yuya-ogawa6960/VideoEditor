@@ -116344,6 +116344,167 @@
           }
         }
       }
+    },
+    "全部の色をそろえる": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Match All Colors"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Igualar todos los colores"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Igualar todas as cores"
+          }
+        }
+      }
+    },
+    "全部の色をそろえますか？": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Match all colors?"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "¿Igualar todos los colores?"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Igualar todas as cores?"
+          }
+        }
+      }
+    },
+    "選んでいるクリップの色をお手本にして、ほかのすべてのクリップの色を近づけます。重ねた動画や写真は変わりません。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The selected clip is used as the reference, and every other clip is adjusted to look closer to it. Overlaid videos and photos are not changed."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El clip seleccionado se usa como referencia y el color de todos los demás clips se acerca al suyo. Los videos y fotos superpuestos no cambian."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O clipe selecionado é usado como referência, e a cor de todos os outros clipes é aproximada da dele. Vídeos e fotos sobrepostos não mudam."
+          }
+        }
+      }
+    },
+    "クリップの色をそろえています": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Matching clip colors"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Igualando los colores de los clips"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Igualando as cores dos clipes"
+          }
+        }
+      }
+    },
+    "%lld本のクリップの色をそろえました": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Matched the colors of %lld clips"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se igualaron los colores de %lld clips"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "As cores de %lld clipes foram igualadas"
+          }
+        }
+      }
+    },
+    "読み取れたクリップの色はすでにそろっています。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The clips that could be read already match."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Los clips que se pudieron leer ya coinciden."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Os clipes que puderam ser lidos já estão iguais."
+          }
+        }
+      }
+    },
+    "クリップの色はすでにそろっています。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The clip colors already match."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Los colores de los clips ya coinciden."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "As cores dos clipes já estão iguais."
+          }
+        }
+      }
     }
   },
   "version": "1.0"
