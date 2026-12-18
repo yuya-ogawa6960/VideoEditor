@@ -65,6 +65,14 @@ struct EditorSoundEffectsPanel: View {
     @State private var preview = SoundEffectPreviewPlayer()
     @State private var resultText: String?
     @State private var errorText: String?
+    private struct Overflow {
+        let clip: NarrationClip
+        let name: String
+        let choices: [EffectSpot]
+        let total: Double
+        let version: Int
+    }
+    @State private var overflow: Overflow?
 
     /// 同梱の効果音を使うか(アプリに入っていないときは前の合成の効果音)
     private var usesBundled: Bool { !SFXLibrary.available.isEmpty }
@@ -177,8 +185,30 @@ struct EditorSoundEffectsPanel: View {
             }
             prepareScene()
         }
-        .onDisappear {
+            .confirmationDialog("効果音が動画の終わりを超えます",
+            isPresented: Binding(get: { overflow != nil },
+                set: { if !$0 { overflow = nil } }),
+            titleVisibility: .visible, presenting: overflow
+        ) { request in
+            if let first = request.choices.first {
+                if first.duration == request.clip.duration {
+                    Button("終わりに合わせて全部入れる") { insert(request, first) }
+                } else {
+                    Button("先頭から入る分だけ入れる") { insert(request, first) }
+                }
+            }
+            if request.choices.count == 2 {
+                Button("再生位置から入る分だけ入れる") {
+                    insert(request, request.choices[1])
+                }
+            }
+            Button("キャンセル", role: .cancel) {}
+        } message: { request in
+            Text("\(request.clip.name)・長さ \(MediaTimeText.precise(request.clip.duration))")
+        }
+            .onDisappear {
             preview.stop()
+            overflow = nil
         }
         .onChange(of: browse) {
             preview.stop()
@@ -277,18 +307,43 @@ struct EditorSoundEffectsPanel: View {
             errorText = String(localized: "効果音を作れませんでした。")
             return
         }
-        EditorHaptics.tap()
         errorText = nil
-        let startTime = max(0, player.currentTime)
-        history.record(project)
-        var clip = NarrationClip(url: url,
-                                 name: String(localized: "効果音: ") + item.name,
-                                 start: startTime,
-                                 duration: duration)
+        resultText = nil
+        let total = CompositionBuilder.playbackDuration(for: project.snapshot())
+        let start = max(0, player.currentTime)
+        let choices = EffectSpot.choices(at: start, seconds: duration, total: total)
+        guard let first = choices.first else {
+            errorText = String(localized: "効果音を置ける長さがありません")
+            return
+        }
+        var clip = NarrationClip(url: url, name: String(localized: "効果音: ") + item.name,
+            start: start, duration: duration)
         clip.soundRecipeID = item.recipeID
+        let request = Overflow(clip: clip, name: item.name, choices: choices,
+            total: total, version: project.restoreCount)
+        if first.start == start, first.duration == duration {
+            insert(request, first)
+        } else {
+            player.pause()
+            overflow = request
+        }
+    }
+
+    private func insert(_ request: Overflow, _ spot: EffectSpot) {
+        guard request.version == project.restoreCount,
+        request.total == CompositionBuilder.playbackDuration(for: project.snapshot()),
+        !project.narration.contains(where: { $0.id == request.clip.id }) else {
+            errorText = String(localized: "作品が変わったため、効果音を追加しませんでした")
+            return
+        }
+        var clip = request.clip
+        clip.start = spot.start
+        clip.duration = spot.duration
+        EditorHaptics.tap()
+        history.record(project)
         project.narration.append(clip)
         project.sortNarration()
-        resultText = String(localized: "\(MediaTimeText.precise(startTime)) に「\(item.name)」を追加しました。")
+        resultText = String(localized: "\(MediaTimeText.precise(clip.start)) に「\(request.name)」を追加しました。")
     }
 }
 

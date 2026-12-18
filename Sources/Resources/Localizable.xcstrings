@@ -107358,72 +107358,6 @@
         }
       }
     },
-    "ここからは追加できません": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Can't Add From Here"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "No se puede agregar desde aquí"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Não dá para adicionar a partir daqui"
-          }
-        }
-      }
-    },
-    "再生位置が動画の終わりにあります。2 曲目を始めたい所へ再生位置を動かしてから、もう一度曲を選んでください。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The playhead is at the end of the video. Move it to where the second song should start, then choose the song again."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "El cabezal está al final del video. Muévelo a donde quieras que empiece la segunda canción y vuelve a elegirla."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "O cursor está no fim do vídeo. Mova-o para onde a segunda música deve começar e escolha a música de novo."
-          }
-        }
-      }
-    },
-    "再生位置が今の BGM の始まりにあります。2 曲目を始めたい所へ再生位置を動かしてから、もう一度曲を選んでください。同じ所から別の曲にするときは「今の BGM と入れ替える」を選びます。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The playhead is at the start of the current music. Move it to where the second song should start, then choose the song again. To use a different song from the same spot, choose “Replace the current music”."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "El cabezal está al inicio de la música actual. Muévelo a donde quieras que empiece la segunda canción y vuelve a elegirla. Para usar otra canción desde el mismo punto, elige “Reemplazar la música actual”."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "O cursor está no início da música atual. Mova-o para onde a segunda música deve começar e escolha a música de novo. Para usar outra música a partir do mesmo ponto, escolha “Substituir a música atual”."
-          }
-        }
-      }
-    },
     "%@ から「%@」を追加しました。前の曲はそこで終わります(重ねたいときは、タイムラインで前の曲のバーを伸ばします)": {
       "localizations": {
         "en": {
@@ -117193,6 +117127,489 @@
           "stringUnit": {
             "state": "translated",
             "value": "Confira de novo o preço ou o seu saldo."
+          }
+        }
+      }
+    },
+    "分けた音声をどうしますか?": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "What about the detached audio?"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "¿Qué hacemos con el audio separado?"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O que fazer com o áudio separado?"
+          }
+        }
+      }
+    },
+    "映像だけ削除": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete Video Only"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eliminar solo el vídeo"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apagar só o vídeo"
+          }
+        }
+      }
+    },
+    "音声も一緒に削除": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete Audio Too"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eliminar también el audio"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apagar o áudio também"
+          }
+        }
+      }
+    },
+    "映像だけ削除すると、同じ長さの黒い画面になり、分けた音声と字幕は動きません。映像に付いたままの音声は消えます。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deleting only the video leaves a black screen of the same length, so the detached audio and captions stay in place. Audio still attached to the video is removed."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Si eliminas solo el vídeo, queda una pantalla negra de la misma duración y el audio separado y los subtítulos no se mueven. El audio que sigue unido al vídeo se elimina."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ao apagar só o vídeo, fica uma tela preta com a mesma duração e o áudio separado e as legendas não se movem. O áudio ainda preso ao vídeo é removido."
+          }
+        }
+      }
+    },
+    "音声も一緒に削除すると、その区間の音声も切り、後ろを詰めます。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deleting the audio too cuts the audio in that section and closes the gap."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Si eliminas también el audio, se corta el audio de ese tramo y se cierra el hueco."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ao apagar o áudio também, o áudio desse trecho é cortado e o espaço é fechado."
+          }
+        }
+      }
+    },
+    "音声も一緒に削除すると、すべてのクリップと字幕・テキスト・ナレーションなども消えます。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deleting the audio too removes every clip along with the captions, text, narration and more."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Si eliminas también el audio, se borran todos los clips junto con los subtítulos, el texto, la narración y lo demás."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ao apagar o áudio também, todos os clipes são removidos junto com legendas, texto, narração e o resto."
+          }
+        }
+      }
+    },
+    "作品か選択が変わったため、削除しませんでした": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The project or the selection changed, so nothing was deleted"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El proyecto o la selección ha cambiado, así que no se eliminó nada"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O projeto ou a seleção mudou, então nada foi apagado"
+          }
+        }
+      }
+    },
+    "映像を黒い画面に替え、分けた音声を残しました": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Replaced the video with a black screen and kept the detached audio"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se sustituyó el vídeo por una pantalla negra y se conservó el audio separado"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O vídeo foi trocado por uma tela preta e o áudio separado foi mantido"
+          }
+        }
+      }
+    },
+    "黒い画面を作れなかったため、削除しませんでした": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not create the black screen, so nothing was deleted"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo crear la pantalla negra, así que no se eliminó nada"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível criar a tela preta, então nada foi apagado"
+          }
+        }
+      }
+    },
+    "黒い画面": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Black Screen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pantalla negra"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tela preta"
+          }
+        }
+      }
+    },
+    "開始位置を選び直してください": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose a different start position"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Elige otra posición de inicio"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Escolha outra posição de início"
+          }
+        }
+      }
+    },
+    "動画の終わりや、ほかの曲の始まりから離してください": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Move it away from the end of the video and from the start of another song"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aléjalo del final del vídeo y del inicio de otra canción"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Afaste do fim do vídeo e do início de outra música"
+          }
+        }
+      }
+    },
+    "入れ替える": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Replace"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reemplazar"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Substituir"
+          }
+        }
+      }
+    },
+    "ここに追加": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add Here"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Añadir aquí"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Adicionar aqui"
+          }
+        }
+      }
+    },
+    "効果音が動画の終わりを超えます": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The sound effect runs past the end of the video"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El efecto de sonido pasa del final del vídeo"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O efeito sonoro passa do fim do vídeo"
+          }
+        }
+      }
+    },
+    "終わりに合わせて全部入れる": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fit It All Before the End"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Colocarlo entero antes del final"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Colocar inteiro antes do fim"
+          }
+        }
+      }
+    },
+    "先頭から入る分だけ入れる": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add What Fits From the Start"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Añadir lo que quepa desde el inicio"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Adicionar o que couber desde o início"
+          }
+        }
+      }
+    },
+    "再生位置から入る分だけ入れる": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add What Fits From the Playhead"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Añadir lo que quepa desde el cursor"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Adicionar o que couber a partir do cursor"
+          }
+        }
+      }
+    },
+    "%@・長さ %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ · length %2$@"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ · duración %2$@"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ · duração %2$@"
+          }
+        }
+      }
+    },
+    "効果音を置ける長さがありません": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "There is no room to place a sound effect"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No hay espacio para colocar un efecto de sonido"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não há espaço para colocar um efeito sonoro"
+          }
+        }
+      }
+    },
+    "作品が変わったため、効果音を追加しませんでした": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The project changed, so the sound effect was not added"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El proyecto ha cambiado, así que no se añadió el efecto de sonido"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O projeto mudou, então o efeito sonoro não foi adicionado"
           }
         }
       }

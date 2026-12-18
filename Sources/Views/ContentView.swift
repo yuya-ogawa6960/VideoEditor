@@ -133,6 +133,7 @@ struct ContentView: View {
     /// 消すとクリップが 0 本になる削除の確認と、確かめたあとに行う削除(キャプション・テキストなども一緒に消えるため)
     @State private var showDeleteAllClipsConfirm = false
     @State private var pendingClipDelete: (() -> Void)? = nil
+    @State private var audioDelete: DetachedDelete?
     /// 無音カットのテンポを選ぶ
     @State private var showSilenceCutConfirm = false
     /// 無音カットをかけるクリップ(nil なら全クリップ)。確認を出すときに決める
@@ -545,7 +546,20 @@ struct ContentView: View {
         } message: {
             Text("このプロジェクトのクリップ・字幕・BGM・オーバーレイ・ナレーション・テキスト・手書き・マーカーはすべて消え、元に戻せません。プロジェクト自体は一覧に残ります。")
         }
-        .confirmationDialog("すべてのクリップを削除しますか?",
+            .confirmationDialog("分けた音声をどうしますか?",
+            isPresented: Binding(get: { audioDelete != nil },
+                set: { if !$0 { audioDelete = nil } }),
+            titleVisibility: .visible, presenting: audioDelete
+        ) { request in
+            Button("映像だけ削除") { finishDelete(request, keepAudio: true) }
+            Button("音声も一緒に削除", role: .destructive) {
+                finishDelete(request, keepAudio: false)
+            }
+            Button("キャンセル", role: .cancel) {}
+        } message: { request in
+            Text(request.message)
+        }
+            .confirmationDialog("すべてのクリップを削除しますか?",
                             isPresented: $showDeleteAllClipsConfirm,
                             titleVisibility: .visible) {
             Button("削除", role: .destructive) {
@@ -4988,9 +5002,64 @@ struct ContentView: View {
         }
     }
 
+    private func askAboutAudio(_ ids: Set<UUID>, multi: Bool) -> Bool {
+        let snap = project.snapshot()
+        guard DetachedDelete.overlaps(snap, ids: ids) else { return false }
+        player.pause()
+        audioDelete = DetachedDelete(before: snap, ids: ids, multi: multi,
+            version: project.restoreCount)
+        return true
+    }
+
+    private func finishDelete(_ request: DetachedDelete, keepAudio: Bool) {
+        guard request.version == project.restoreCount,
+        request.before == project.snapshot(),
+        !request.multi || timeline.multiSelectedClipIDs == request.ids else {
+            showToast(String(localized: "作品か選択が変わったため、削除しませんでした"), style: .warning)
+            return
+        }
+        if !keepAudio {
+            if request.multi { deleteMultiSelected(confirmed: true) }
+            else if let id = request.ids.first { deleteClip(id, confirmed: true) }
+            return
+        }
+        let url = MediaStore.uniqueDestination(forFileName: "black.png")
+        do {
+            let size = CompositionBuilder.renderSize(for: request.before, purpose: .export)
+            guard size.width >= 2, size.height >= 2, max(size.width, size.height) <= 16384,
+            size.width * size.height <= 20000000 else {
+                throw MediaStoreError.unreadableImage("PNG")
+            }
+            let format = UIGraphicsImageRendererFormat()
+            format.preferredRange = .standard
+            format.scale = 1
+            format.opaque = true
+            let image = UIGraphicsImageRenderer(size: size, format: format).image { ctx in
+                UIColor.black.setFill()
+                ctx.fill(CGRect(origin: .zero, size: size))
+            }
+            guard let data = image.pngData() else { throw MediaStoreError.unreadableImage("PNG") }
+            try data.write(to: url, options: .atomic)
+            let still = try makeStillClip(from: url)
+            guard let clips = request.replacing(with: still) else {
+                throw MediaStoreError.unreadableImage("PNG")
+            }
+            history.record(project)
+            if request.multi { timeline.endMultiSelect() }
+            selection = nil
+            project.clips = clips
+            showToast(String(localized: "映像を黒い画面に替え、分けた音声を残しました"), undo: true)
+        } catch {
+            try? FileManager.default.removeItem(at: url)
+            alertMessage = String(localized: "黒い画面を作れなかったため、削除しませんでした")
+        }
+    }
+
     private func deleteMultiSelected(confirmed: Bool = false) {
         let ids = timeline.multiSelectedClipIDs
         guard !ids.isEmpty else { return }
+        guard ids.isSubset(of: Set(project.clips.map(\.id))) else { return }
+        if !confirmed, askAboutAudio(ids, multi: true) { return }
         // すべてのクリップを選んでいたら、「このプロジェクトを空にする」と同じく先に確かめる
         if !confirmed, project.clips.allSatisfy({ ids.contains($0.id) }) {
             pendingClipDelete = { deleteMultiSelected(confirmed: true) }
@@ -5018,6 +5087,8 @@ struct ContentView: View {
 
     /// クリップを削除(「元に戻す」つきのトースト)
     private func deleteClip(_ clipID: UUID, confirmed: Bool = false) {
+        guard project.index(of: clipID) != nil else { return }
+        if !confirmed, askAboutAudio([clipID], multi: false) { return }
         // 最後の 1 本を消すとキャプション・テキストなども全部消えるので、「このプロジェクトを空にする」と同じく先に確かめる
         if !confirmed, project.clips.count == 1, project.clips.first?.id == clipID {
             pendingClipDelete = { deleteClip(clipID, confirmed: true) }
