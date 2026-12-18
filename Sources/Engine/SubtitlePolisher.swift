@@ -139,7 +139,10 @@ enum SubtitlePolisher {
         private let lock = NSLock()
         private var gaveUp = false
 
-        init(pauseReporter: BackgroundPauseReporter?) {
+        let pointStop: PointStop
+
+        init(pauseReporter: BackgroundPauseReporter?, usage: GrowthRules.Usage = .polish) {
+            pointStop = PointStop(usage)
             self.pauseReporter = pauseReporter
         }
 
@@ -291,7 +294,7 @@ enum SubtitlePolisher {
                                : "次の字幕を翻訳してください。"
         let apiKey = settings.cloudCredential
         let texts: [String] = cues.map { $0.text }
-        let network = CloudRequestState(pauseReporter: nil)
+        let network = CloudRequestState(pauseReporter: nil, usage: .translate)
         // 文の途中で分かれた字幕は、印を付けて 1 つの文として訳させる(「最近」「iPhoneの」を 1 件ずつ訳すと、つながらない訳になる)
         let continuing = continuingIndices(cues, language: language)
         let mark = toEnglish ? continuesMarkEnglish : continuesMarkJapanese
@@ -348,7 +351,7 @@ enum SubtitlePolisher {
         let prompt = "次の文章を要約してください。\n\n" + body
         guard let raw = await generate(engine: engine, instructions: instructions, prompt: prompt,
                                        apiKey: settings.cloudCredential,
-                                       network: CloudRequestState(pauseReporter: nil)) else { return nil }
+                                       network: CloudRequestState(pauseReporter: nil, usage: .summary)) else { return nil }
         if Task.isCancelled { return nil }
         if let object = extractJSON(raw) as? [String: Any] {
             for key in ["summary", "text", "result", "output"] {
@@ -681,6 +684,7 @@ enum SubtitlePolisher {
                     setLastError(.sessionExpired)
                 case 401: setLastError(.invalidAPIKey)
                 case 402:
+                if viaServer { network.pointStop.report() }
                     // ポイント不足は他のバッチも同じなので、残りは送らない
                     network.giveUp()
                     setLastError(.insufficientPoints)

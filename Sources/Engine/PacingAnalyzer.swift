@@ -436,6 +436,7 @@ enum PacingAnalyzer {
         各区間について、話の面白さ・情報量・テンポを 1〜5 で採点します(5 = 引きつけられる、1 = 退屈・同じ話の繰り返し・前置きが長い)。
         \(outputFormat)\(ScriptWriter.replyLanguageNote)
         """
+        let pointStop = PointStop(.pacing)
         var applied = false
         var index = 0
         while index < chunks.count {
@@ -446,7 +447,7 @@ enum PacingAnalyzer {
                 prompt += "\(k + 1): \(chunks[k].text.prefix(400))\n"
             }
             if let reply = try? await ScriptWriter.generate(engine: engine, instructions: instructions, prompt: prompt,
-                                                           apiKey: settings.cloudCredential, temperature: 0.2) {
+                                                           apiKey: settings.cloudCredential, temperature: 0.2, usage: pointStop) {
                 for parsed in parseReviewReply(reply) {
                     guard parsed.number >= 1, parsed.number <= chunks.count else { continue }
                     let chunk = chunks[parsed.number - 1]

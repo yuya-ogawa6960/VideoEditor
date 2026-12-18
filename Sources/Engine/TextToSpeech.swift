@@ -381,7 +381,10 @@ enum CloudTextToSpeech {
                 ? (String(data: data.prefix(200), encoding: .utf8) ?? "")
                 : errorBody.displayMessage
             // ポイント不足(サーバーの文は日本語だけなので、端末の言語の文を出す)
-            if status == 402 { throw CloudTextToSpeechError.insufficientPoints("") }
+            if status == 402 {
+                if viaServer { GrowthRules.blocked(language == nil ? .speech : .dubbing) }
+                throw CloudTextToSpeechError.insufficientPoints("")
+            }
             if status == 401, viaServer {
                 // ログインの期限切れ。送ったトークンが今のものならサインアウトする
                 await MainActor.run { AccountService.shared.handleSessionExpired(sentToken: credential) }

@@ -1998,6 +1998,8 @@ struct AutoEditSheetView: View {
         let chosen = highlights
         player.pause()
         analysis.run(title: String(localized: "自動編集を作成中")) { report in
+            let meter = AutoBuildMeasure(ai: false, clip: true)
+            defer { meter.end(cancelled: Task.isCancelled) }
             let resolved = try await Self.resolvedSettings(current, snapshot: reduced) { fraction in report(0.05 * fraction) }
             let result = try await AutoEditor.build(snapshot: reduced, settings: resolved, highlights: chosen,
                                                     progress: { fraction in report(0.05 + 0.95 * fraction) })
@@ -2033,6 +2035,7 @@ struct AutoEditSheetView: View {
             if original.endTime > cursor + 0.05 { removed.append((start: output(cursor), end: output(original.endTime))) }
             guard !removed.isEmpty else {
                 dismiss()
+                meter.completed = true
                 onApplied(String(localized: "このクリップには詰める所がありませんでした"))
                 return
             }
@@ -2045,6 +2048,7 @@ struct AutoEditSheetView: View {
             let seconds = project.removeOutputRanges(removed)
             edit.fillReasons(current: project.clips)
             project.autoEditReport = edit
+            meter.completed = true
             player.seek(to: placement.start)
             dismiss()
             onApplied(String(localized: "このクリップの \(String(format: "%.1f", seconds)) 秒を詰めて、見どころだけにしました"))
@@ -2087,6 +2091,7 @@ struct AutoEditSheetView: View {
         }
 
         if let have = AccountService.shared.points, have < maximum {
+            GrowthRules.blocked(.cut)
             aiCutFailure = String(localized: "AI カットには、いったん \(maximum)pt が必要です(いま \(have)pt)。使わなかった分はすぐに戻ります。静止画で見せると少なくなります。")
             return
         }
@@ -2139,6 +2144,8 @@ struct AutoEditSheetView: View {
         let buildEnd = cleanup.isEnabled ? 0.8 : 1.0
         let buildStart = aiCut ? 0.42 : 0.08
         analysis.run(title: String(localized: "自動編集を作成中")) { report in
+            let meter = AutoBuildMeasure(ai: aiCut, clip: false)
+            defer { meter.end(cancelled: Task.isCancelled) }
             var snapshot = original
             // 1) スタイルが「おまかせ」なら素材から決める
             var current = try await Self.resolvedSettings(requested, snapshot: snapshot) { fraction in report(0.04 * fraction) }
@@ -2354,6 +2361,7 @@ struct AutoEditSheetView: View {
                                   project.restore(finalSnapshot)
                                   player.seek(to: 0)
                                   dismiss()
+            meter.completed = true
             onApplied(notes.isEmpty ? nil : notes.joined(separator: "\n"))
         } onError: { error in
             errorText = String(localized: "もう一度「これで作る」を押してください。続くときは、長さを変えるかクリップを減らしてお試しください。\n\n詳細: ") + error.localizedDescription

@@ -380,7 +380,7 @@ enum ScriptWriter {
         }
         prompt += body
         let raw = try await generate(engine: engine, instructions: instructions, prompt: prompt,
-                                     apiKey: settings.cloudCredential, temperature: 0.3)
+                                     apiKey: settings.cloudCredential, temperature: 0.3, usage: PointStop(.outline))
         try Task.checkCancellation()
 
         // 空(不適切な内容で AI が断ったときも)は空のまま返す。画面が「作れませんでした」を出す
@@ -444,7 +444,7 @@ enum ScriptWriter {
     // MARK: - 生成
 
     static func generate(engine: SubtitlePolisher.ResolvedEngine, instructions: String, prompt: String,
-                                 apiKey: String, temperature: Double) async throws -> String {
+        apiKey: String, temperature: Double, usage: PointStop = PointStop(.script)) async throws -> String {
         switch engine {
         case .onDevice:
             #if canImport(FoundationModels)
@@ -462,13 +462,15 @@ enum ScriptWriter {
             #endif
             throw ScriptWriterError.noEngine
         case .cloud:
-            return try await chatCompletion(instructions: instructions, prompt: prompt, apiKey: apiKey, temperature: temperature)
+            return try await chatCompletion(instructions: instructions, prompt: prompt, apiKey: apiKey,
+                temperature: temperature, usage: usage)
         case .none:
             throw ScriptWriterError.noEngine
         }
     }
 
-    private static func chatCompletion(instructions: String, prompt: String, apiKey: String, temperature: Double) async throws -> String {
+    private static func chatCompletion(instructions: String, prompt: String, apiKey: String,
+        temperature: Double, usage: PointStop) async throws -> String {
         let key = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !key.isEmpty else { throw ScriptWriterError.noEngine }
         let payload: [String: Any] = [
@@ -521,7 +523,9 @@ enum ScriptWriter {
                 await MainActor.run { AccountService.shared.handleSessionExpired(sentToken: key) }
                 throw ScriptWriterError.sessionExpired
             case 401: throw ScriptWriterError.invalidAPIKey
-            case 402: throw ScriptWriterError.insufficientPoints
+            case 402:
+            if viaServer { usage.report() }
+            throw ScriptWriterError.insufficientPoints
             case 429: throw ScriptWriterError.requestFailed(String(localized: "OpenAI の利用上限に達しました"))
             default:
                 let summary = viaServer ? String(localized: "サーバーがエラーを返しました(\(status))")

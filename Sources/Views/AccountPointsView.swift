@@ -47,7 +47,8 @@ struct AccountPointsView: View {
                 }
             }
         }
-        .navigationTitle("アカウントとポイント")
+            .navigationTitle("アカウントとポイント")
+            .modifier(PointsPageMeasure())
         .navigationBarTitleDisplayMode(.inline)
         .refreshable {
             await account.refresh()
@@ -60,7 +61,7 @@ struct AccountPointsView: View {
         }
         .sheet(isPresented: $showPlans) {
             // サインインの案内は、この画面のプランの欄に出す(planSection)
-            PlanPaywallView(guidesSignIn: false)
+            PlanPaywallView(guidesSignIn: false, entry: .points)
         }
         .manageSubscriptionsSheet(isPresented: $showManageSubscriptions)
         // サブスクリプションの管理を閉じたら、解約(自動更新のオフ)などを読み直す

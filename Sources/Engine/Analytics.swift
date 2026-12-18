@@ -85,8 +85,12 @@ final class Analytics {
     /// 出来事を 1 つ記録する(params の値は短い文字列だけ。個人情報や本文は入れない)
     func track(_ name: String, _ params: [String: String] = [:]) {
         guard isEnabled else { return }
-        let event = Event(name: name, params: params, t: formatter.string(from: Date()))
         lock.lock()
+        var fields = params
+        if GrowthRules.first(name, source: params["source"], defaults: .standard) {
+            fields["first"] = "1"
+        }
+        let event = Event(name: name, params: fields, t: formatter.string(from: Date()))
         queue.append(event)
         if queue.count > Self.maxQueued { queue.removeFirst(queue.count - Self.maxQueued) }
         let count = queue.count

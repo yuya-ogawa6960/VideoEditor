@@ -23,15 +23,48 @@ struct PlanPaywallView: View {
     /// 復元で有料プランが見つかった(結果を閉じたら、この画面も閉じる)
     @State private var restoredPaid = false
 
+    var entry: PlanEntry = .export
+    @State private var yearly = false
+    @State private var offers: [YearOffer] = []
+    @State private var seen = false
+
+    private var origin: String {
+        feature?.rawValue ?? entry.rawValue
+    }
+
     var body: some View {
         NavigationStack {
-            SubscriptionStoreView(productIDs: PlanStore.productIDs) {
-                PlanMarketingHeader(feature: feature)
+            SubscriptionStoreView(productIDs: yearly && !offers.isEmpty
+                    ? offers.map(\.id) : PlanStore.monthIDs) {
+                if offers.isEmpty {
+                    PlanMarketingHeader(feature: feature)
+                } else {
+                    VStack(spacing: 12) {
+                        PlanMarketingHeader(feature: feature)
+                        Picker("お支払いの期間", selection: $yearly) {
+                            Text("月額").tag(false)
+                            Text("年額").tag(true)
+                        }
+                            .pickerStyle(.segmented)
+                        if yearly {
+                            ForEach(offers) { offer in
+                                Text(offer.label).font(.footnote)
+                            }
+                            Text("年額は1年分をまとめてお支払い。ポイントは毎月付きます。")
+                                .font(.caption)
+                        }
+                    }
+                }
             }
+                .id(yearly)
             // 「購入を復元」は右上の自分のボタンで出す(StoreKit のボタンは、復元が終わったことをアプリに知らせない。restore())
             .subscriptionStorePolicyDestination(url: CloudAIGateway.termsURL, for: .termsOfService)
             .subscriptionStorePolicyDestination(url: CloudAIGateway.privacyPolicyURL, for: .privacyPolicy)
-            .onInAppPurchaseCompletion { _, result in
+                .onInAppPurchaseStart { product in
+                await PurchaseMeasure.start(product.id)
+            }
+                .onInAppPurchaseCompletion { product, result in
+                await PurchaseMeasure.finish(product.id, result)
                 // 承認待ち(Ask to Buy など)は、承認されると Transaction.updates で届く。この端末で買ったことを Meta の計測のために覚えておく
                 if case .success(.pending) = result {
                     MetaAds.notePendingPurchase()
@@ -52,7 +85,17 @@ struct PlanPaywallView: View {
                     if guides { PlanSignInGuide.offerIfNeeded() }
                 }
             }
-            .navigationTitle("プラン")
+                .onAppear {
+                guard !seen else { return }
+                seen = true
+                Analytics.shared.track("paywall_view", ["source": origin])
+            }
+                .task {
+                guard offers.isEmpty else { return }
+                let loaded = await YearOffer.load()
+                if !Task.isCancelled { offers = loaded }
+            }
+                .navigationTitle("プラン")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -127,7 +170,8 @@ enum PlanSignInGuide {
 enum PlanPaywall {
     static func present(for feature: PlanFeature? = nil) {
         guard let presenter = AdsManager.presentingViewController() else { return }
-        presenter.present(UIHostingController(rootView: PlanPaywallView(feature: feature)), animated: true)
+        let view = PlanPaywallView(feature: feature, entry: .length)
+        presenter.present(UIHostingController(rootView: view), animated: true)
     }
 }
 

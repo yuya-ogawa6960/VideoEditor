@@ -680,6 +680,9 @@ async function adClaim(request, user, env) {
 
 const MAX_EVENTS_PER_POST = 100;
 const ALLOWED_EVENT_NAMES = new Set([
+  // growth metrics: paywall, purchase steps, point shortage, auto edit start/finish
+  "paywall_view", "purchase_start", "purchase_success", "purchase_failed", "purchase_cancelled", "purchase_pending",
+  "points_blocked", "points_view", "auto_edit_start", "auto_edit_done", "auto_edit_cancelled", "auto_edit_failed",
   "app_open", "app_close", "project_create", "project_open", "panel", "sheet", "analysis",
   "export_start", "export_done", "export_failed", "export_cancelled",
   // 字幕の自動作成: Whisper モデルの読み込み時間(区分)と、待ちきれずに Apple 音声認識へ切り替えた回

@@ -291,7 +291,8 @@ enum AutoEditPlanner {
                 await MainActor.run { AccountService.shared.handleSessionExpired(sentToken: token) }
                 throw ScriptWriterError.sessionExpired
             case 402:
-                throw ScriptWriterError.insufficientPoints
+            GrowthRules.blocked(path == "v1/autoedit/ask" ? .ask : .plan)
+            throw ScriptWriterError.insufficientPoints
             case 403 where errorBody.code == "planner_unavailable":
                 throw AutoEditPlannerError.unavailable
             case 429:

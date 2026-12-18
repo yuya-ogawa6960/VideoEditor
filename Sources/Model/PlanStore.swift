@@ -183,7 +183,11 @@ final class PlanStore {
 
     static let standardProductID = "com.yuyaogawa6960.videomania.standard.month"
     static let proProductID = "com.yuyaogawa6960.videomania.pro.month"
-    static let productIDs = [standardProductID, proProductID]
+    static let standardYearID = "com.yuyaogawa6960.videomania.standard.year"
+    static let proYearID = "com.yuyaogawa6960.videomania.pro.year"
+    static let monthIDs = [standardProductID, proProductID]
+    static let yearIDs = [standardYearID, proYearID]
+    static let productIDs = monthIDs + yearIDs
 
     /// 前回わかったプラン(起動直後、StoreKit に聞き終わる前の表示・広告の判断に使う)
     private static let cacheKey = "vm.planTier"
@@ -252,8 +256,8 @@ final class PlanStore {
 
     static func tier(forProductID id: String) -> PlanTier? {
         switch id {
-        case standardProductID: return .standard
-        case proProductID: return .pro
+        case standardProductID, standardYearID: return .standard
+        case proProductID, proYearID: return .pro
         default: return nil
         }
     }
@@ -265,6 +269,7 @@ final class PlanStore {
             for await update in Transaction.updates {
                 if case .verified(let transaction) = update {
                     // 承認待ちだった購入(Ask to Buy など)は、購入画面を通らずここに届く
+                    PurchaseMeasure.approved(transaction)
                     MetaAds.logApprovedPurchase(transaction)
                     await transaction.finish()
                 }

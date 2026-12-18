@@ -484,7 +484,8 @@ enum AICutEditor {
                 await MainActor.run { AccountService.shared.handleSessionExpired(sentToken: token) }
                 throw ScriptWriterError.sessionExpired
             case 402:
-                throw ScriptWriterError.insufficientPoints
+            GrowthRules.blocked(.cut)
+            throw ScriptWriterError.insufficientPoints
             case 403 where errorBody.code == "ai_cut_unavailable":
                 throw AICutError.unavailable
             case 429:

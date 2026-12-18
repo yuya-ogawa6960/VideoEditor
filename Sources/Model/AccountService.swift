@@ -515,6 +515,9 @@ final class AccountService {
             return confirmed
         } catch {
             if case .server(_, let status, let code)? = error as? AccountError, (400..<500).contains(status) {
+                if status == 402 || code == "insufficient_points" {
+                    Analytics.shared.track("points_blocked", ["feature": feature.rawValue])
+                }
                 // サーバーが断った(引かれていない)
                 closeFeatureTrial(trialID)
                 // 前に送った回がもう返されていた: 新しい ID で 1 回だけやり直す

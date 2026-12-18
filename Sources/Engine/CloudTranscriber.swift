@@ -229,8 +229,9 @@ final class CloudTranscriber: @unchecked Sendable {
         // 最大 maxInFlight 本を同時に処理し、1 本終わるたびに次を投入する。終わったピースの結果は collected に残る。
         // 一時的な通信エラーやバックグラウンド待ちは各ピースの中(transcribePiece)で再試行するので、ほかのピースは止めない。
         // 再試行を使い切ったなど、ピースが失敗を投げたとき(またはこのタスクがキャンセルされたとき)だけ残りはグループごとキャンセルされる
+        let paidRoute = CloudAIGateway.usesPoints
         let perPiece: [[TimedToken]] = try await withThrowingTaskGroup(of: PieceResult.self,
-                                                                       returning: [[TimedToken]].self) { group in
+            returning: [[TimedToken]].self) { group in
             var collected = [[TimedToken]](repeating: [], count: total)
             var launched = 0
             var finished = 0
@@ -248,7 +249,14 @@ final class CloudTranscriber: @unchecked Sendable {
                     }
                     launched += 1
                 }
-                guard let result = try await group.next() else { break }
+                let next: PieceResult?
+                do {
+                    next = try await group.next()
+                } catch {
+                    GrowthRules.transcription(error, points: paidRoute)
+                    throw error
+                }
+                guard let result = next else { break }
                 collected[result.index] = result.tokens
                 finished += 1
                 progress(min(1, Double(finished) / Double(total)))
@@ -325,6 +333,7 @@ final class CloudTranscriber: @unchecked Sendable {
         guard !key.isEmpty else { throw CloudTranscriptionError.missingAPIKey }
         guard !clips.isEmpty else { throw CloudTranscriptionError.noAudio }
         if DirectOpenAI.ended(Self.endpoint) { throw CloudTranscriptionError.retired }
+        let paidRoute = CloudAIGateway.usesPoints
         // 切り出し・送信の途中でバックグラウンドへ入ったかを判定できるように、監視を始めておく
         await BackgroundEpoch.install()
         let resolvedQuality = quality ?? AppSettings.shared.cloudQuality
@@ -454,8 +463,9 @@ final class CloudTranscriber: @unchecked Sendable {
                 results = try await uploader.waitForCompletion(jobID: jobID) { done, total in
                     progress(BatchProgress(phase: .transcribing, completed: done, total: total, inBackgroundSession: true))
                 }
-            } catch let error as CloudTranscriptionError {
-                // 途中で止まった(ポイント不足・通信エラー・サーバーの障害など): 終わったピースの字幕は残す
+        } catch let error as CloudTranscriptionError {
+            GrowthRules.transcription(error, points: paidRoute)
+            // 途中で止まった(ポイント不足・通信エラー・サーバーの障害など): 終わったピースの字幕は残す
                 // (使ったポイントの分が 1 つも残らないことがないように)。利用者が中止したときは、今までどおり何も残さない
                 guard !Task.isCancelled,
                       let stopped = uploader.job(withID: jobID),
@@ -481,6 +491,7 @@ final class CloudTranscriber: @unchecked Sendable {
         }
         try Task.checkCancellation()
         if let failure = uploaded.stoppedBy {
+            GrowthRules.transcription(failure, points: paidRoute)
             try Self.noteStopped(job: manifest, parsed: uploaded.parsed, error: failure)
             return try finish(job: manifest, parsed: uploaded.parsed, skipMissing: true)
         }
