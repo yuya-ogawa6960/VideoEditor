@@ -79,7 +79,7 @@ extension EditorProject {
                     w.end = we
                     return w
                 }
-                return result
+                return CutCaption.apply(cue, mapped: result, map: ripple.map)
             }
         }
 

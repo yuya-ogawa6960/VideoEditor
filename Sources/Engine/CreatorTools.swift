@@ -158,7 +158,7 @@ extension EditorProject {
     /// クリップの削除と同じように消したり詰めたりする。トランジションの重なりの所は切らない。
     /// 実際に短くなった秒を返す(クリップの無い所は無視)
     @discardableResult
-    func removeOutputRanges(_ input: [(start: Double, end: Double)]) -> Double {
+    func removeOutputRanges(_ input: [(start: Double, end: Double)], updateCaptionText: Bool = true) -> Double {
         // 1) 区間を整えてまとめる
         let sorted = input.filter { $0.end > $0.start + 0.01 }.sorted { $0.start < $1.start }
         var ranges: [(start: Double, end: Double)] = []
@@ -313,7 +313,7 @@ extension EditorProject {
                 word.end = shifted(w.end)
                 return word.end - word.start >= 0.02 ? word : nil
             }
-            return c
+            return updateCaptionText ? CutCaption.apply(cue, mapped: c, map: shifted) : c
         }
         // マーカー(章の区切りなど)は消さずに、詰めた先へ寄せる(無音カットと同じ)
         // BGM の拍のマーカーは曲に付いたまま(removeTimelineRange が BGM の範囲と一緒に動かす)

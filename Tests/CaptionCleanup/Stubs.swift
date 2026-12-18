@@ -29,6 +29,7 @@ struct SubtitleCue: Identifiable, Equatable {
     var bilingual: Bool = false
     var doubtfulWords: [String] = []
     var issueDismissed: Bool = false
+    var cutReview = false
     var removedFillers: RemovedSubtitleFillers? = nil
 
     var duration: Double { max(0, end - start) }

@@ -12,6 +12,7 @@ import Foundation
 
 enum CaptionIssue: Equatable {
     case doubtful([String])
+    case afterCut
     case commonMistake
     case repeated
     case repeatedCharacters
@@ -21,6 +22,7 @@ enum CaptionIssue: Equatable {
     /// 一覧に出す短い理由
     var message: String {
         switch self {
+        case .afterCut: return String(localized: "カット後に要確認")
         case .doubtful(let words):
             let shown = words.prefix(2).joined(separator: "」「")
             return String(localized: "「\(shown)」の聞き取りに自信がありません")
@@ -79,6 +81,7 @@ enum CaptionIssueCheck {
 
     static func issue(for cue: SubtitleCue, previous: SubtitleCue?) -> CaptionIssue? {
         guard !cue.issueDismissed else { return nil }
+        if cue.cutReview { return .afterCut }
         let text = cue.text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return nil }
         let visible = visibleCharacters(text)

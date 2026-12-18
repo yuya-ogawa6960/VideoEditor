@@ -415,6 +415,9 @@ struct AutoEditSheetView: View {
             aiAvailable: AICutEditor.isAvailable,
             askCost: questionCost(snapshot),
             combinedPrice: combinedPrice(snapshot),
+            totalLimit: cutEstimate(snapshot).maximum + questionCost(snapshot),
+            canSendVideo: AICutEditor.canUseVideo(snapshot),
+            sourceChoice: $aiCutSourceRaw,
             methodWarning: methodWarning(snapshot),
             example: currentExample,
             clips: snapshot.clips,
@@ -1522,6 +1525,44 @@ struct AutoEditSheetView: View {
     }
 
     private func selectMethod(_ ai: Bool) {
+        guard ai else { beginMethod(false); return }
+        guard talk.phase == .choosingMethod, !isConfirming, !analysis.isRunning,
+        AICutEditor.isAvailable, methodWarning(source) == nil else { return }
+        let account = AccountService.shared
+        let owner = account.userID
+        let snapshot = source
+        let limit = cutEstimate(snapshot).maximum
+        let fee = questionCost(snapshot)
+        let choice = aiCutSource
+        let generation = UUID()
+        methodGeneration = generation
+        talkNotice = String(localized: "ポイント残高を確認しています")
+        isConfirming = true
+        talkTask = Task { @MainActor in
+            await account.refresh()
+            guard !Task.isCancelled, methodGeneration == generation else { return }
+            isConfirming = false
+            guard talk.phase == .choosingMethod else { return }
+            guard owner == account.userID, AICutEditor.isAvailable,
+            account.lastError == nil, let balance = account.points else {
+                talkNotice = String(localized: "残高を確認できません。ポイントは使っていません。")
+                return
+            }
+            let cost = cutEstimate(source).maximum
+            let ask = questionCost(source)
+            guard snapshot == source, choice == aiCutSource, cost <= limit, ask <= fee else {
+                talkNotice = String(localized: "料金または素材が変わりました。もう一度確認してください。")
+                return
+            }
+            guard EditBudget.allows(balance, question: ask, cut: cost) else {
+                talkNotice = String(localized: "質問とカットの上限分が足りません。ポイントは使っていません。")
+                return
+            }
+            beginMethod(true)
+        }
+    }
+
+    private func beginMethod(_ ai: Bool) {
         guard talk.phase == .choosingMethod,
         !analysis.isRunning,
         !isConfirming else {
@@ -1603,6 +1644,14 @@ struct AutoEditSheetView: View {
                 return
             }
             if !isAsked {
+                let cut = cutEstimate(source).maximum
+                guard cut <= approvedCutMaximum,
+                EditBudget.allows(AccountService.shared.points,
+                    question: questionCost(snapshot), cut: cut) else {
+                    returnToMethods()
+                    talkNotice = String(localized: "料金または残高をもう一度確認してください。")
+                    return
+                }
                 asked?.task.cancel()
                 asked = AskedQuestions(order: order, clipIDs: clipIDs, task: Task {
                     try await AutoEditTalk.askAI(order: order, snapshot: snapshot)

@@ -106,6 +106,22 @@ struct SponsorCheckView: View {
             Section {
                 TextField("例: 新発売、公式サイト", text: $mustText, axis: .vertical)
                     .lineLimit(2...6)
+                ForEach(project.sponsorBrief?.mustSay ?? [], id: \.self) { word in
+                    Picker(word, selection: Binding<SponsorBrief.Delivery>(
+                            get: { project.sponsorBrief?.mode(word) ?? .either },
+                            set: { mode in
+                                change { b in
+                                    var modes = b.delivery ?? [:]
+                                    modes[word] = mode
+                                    b.delivery = modes
+                                }
+                            }
+                        )) {
+                        ForEach(SponsorBrief.Delivery.allCases, id: \.self) { mode in
+                            Text(mode.label).tag(mode)
+                        }
+                    }
+                }
             } header: {
                 Text("必ず入れる言葉")
             } footer: {
@@ -136,7 +152,13 @@ struct SponsorCheckView: View {
         .scrollDismissesKeyboard(.interactively)
         .onAppear(perform: load)
         .onDisappear { history?.discardLastIfUnchanged(project) }
-        .onChange(of: mustText) { _, text in change { $0.mustSay = SponsorBrief.words(from: text) } }
+            .onChange(of: mustText) { _, text in
+            change { brief in
+                let words = SponsorBrief.words(from: text)
+                brief.mustSay = words
+                brief.delivery = brief.delivery?.filter { words.contains($0.key) }
+            }
+        }
         .onChange(of: avoidText) { _, text in change { $0.avoid = SponsorBrief.words(from: text) } }
         .onChange(of: minText) { _, text in change { $0.minSeconds = Self.seconds(text) } }
         .onChange(of: maxText) { _, text in change { $0.maxSeconds = Self.seconds(text) } }

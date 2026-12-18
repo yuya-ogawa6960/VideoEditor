@@ -171,6 +171,27 @@ struct ExportView: View {
     @State private var exportedBytes: Int64 = 0
     /// 書き出し中のカードの「キャンセル」の確認
     @State private var confirmCancelExport = false
+    @State private var reviewDelivery = false
+    @State private var deliveryText = ""
+    @State private var deliveryPack = false
+    @State private var deliverySource: ProjectSnapshot?
+    @State private var deliveryAccepted = false
+
+    private func pauseForDelivery(pack: Bool) -> Bool {
+        guard let brief = project.sponsorBrief else { return false }
+        let live = project.snapshot()
+        if deliveryAccepted, deliverySource == live {
+            deliverySource = nil
+            return false
+        }
+        let issues = SponsorCheck.run(brief, snapshot: live).filter { $0.status != .pass }
+        guard !issues.isEmpty else { return false }
+        deliveryText = issues.map { $0.title + "\n" + $0.detail }.joined(separator: "\n\n")
+        deliveryPack = pack
+        deliverySource = live
+        reviewDelivery = true
+        return true
+    }
     /// 素材の動画が 50 / 60fps のとき、その値(それ以外は nil)。フレームレートが初期値の 30 のままなら、合わせるか勧める
     @State private var suggestedFrameRate: Int?
 
@@ -262,7 +283,18 @@ struct ExportView: View {
             PlanPaywallView()
         }
         // 書き出し中のカードの「キャンセル」は、編集画面のバナーの ■ と同じく確認してから止める
-        .confirmationDialog("書き出しを止めますか?", isPresented: $confirmCancelExport, titleVisibility: .visible) {
+            .alert("案件条件に要確認の項目があります", isPresented: $reviewDelivery) {
+            Button("確認して書き出す") {
+                deliveryAccepted = true
+                if deliveryPack { makePack() } else { startExport() }
+                deliveryAccepted = false
+                if !reviewDelivery { deliverySource = nil }
+            }
+            Button("戻る", role: .cancel) { deliverySource = nil }
+        } message: {
+            Text(deliveryText)
+        }
+            .confirmationDialog("書き出しを止めますか?", isPresented: $confirmCancelExport, titleVisibility: .visible) {
             Button("止める", role: .destructive) {
                 exporter.cancel()
             }
@@ -1303,6 +1335,7 @@ struct ExportView: View {
         guard canStart else { return }
         planBlockFromPack = false
         guard !blockedByPlan() else { return }
+        guard !pauseForDelivery(pack: false) else { return }
         let snapshot = project.snapshot()
         let wantsPhotos = saveToPhotos
         exporter.start(snapshot: snapshot, saveToPhotos: wantsPhotos,
@@ -1511,6 +1544,7 @@ struct ExportView: View {
         // 動画を作るときだけプランで止める(サムネ・字幕・チャプターだけなら止めない)
         planBlockFromPack = true
         if packLandscape || packPortrait, blockedByPlan() { return }
+        if packLandscape || packPortrait, pauseForDelivery(pack: true) { return }
         let source = packSource
         let snapshot = source.snapshot
         let wantCover = packCover

@@ -333,7 +333,7 @@ struct TranscriptEditView: View {
         project.subtitles = TranscriptEditor.applyDeletion(to: project.subtitles, deleting: items)
         let lostTranslation = before - project.subtitles.count
             < hadTranslations - project.subtitles.filter { $0.translatedText != nil }.count
-        let removed = project.removeOutputRanges(ranges)
+        let removed = project.removeOutputRanges(ranges, updateCaptionText: false)
         // 単語の番号と時刻を今の字幕に付け直す(続けて同じ行の単語を消しても、字幕から別の単語が消えないように)
         lines = TranscriptEditor.resynced(TranscriptEditor.linesAfterDeletion(lines, deleted: removing, ranges: ranges),
                                           with: project.subtitles)

@@ -256,6 +256,9 @@ struct SubtitleSegmenter {
         cues.sort { $0.start < $1.start }
         adjustTiming(&cues)
         Self.attachRemovedFillers(removedStretched, to: &cues)
+        for i in cues.indices {
+            cues[i].cutTimed = CutCaption.measured(cues[i].words)
+        }
         return cues
     }
 

@@ -2333,6 +2333,9 @@ struct SubtitleEditorView: View {
                 if newValue != (binding.wrappedValue.translatedText ?? "") {
                     recordCueUndo(group: .typing(cueID))
                 }
+                if newValue != (binding.wrappedValue.translatedText ?? "") {
+                    binding.wrappedValue.cutTimed = false
+                }
                 binding.wrappedValue.translatedText = newValue
             }
         )
@@ -2603,6 +2606,7 @@ struct SubtitleCueEditView: View {
                     get: { cue.wrappedValue.translatedText ?? "" },
                     set: { newValue in
                         var c = cue.wrappedValue
+                        if newValue != (c.translatedText ?? "") { c.cutTimed = false }
                         c.translatedText = newValue.isEmpty ? nil : newValue
                         cue.wrappedValue = c
                     }

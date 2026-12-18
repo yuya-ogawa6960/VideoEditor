@@ -17,6 +17,21 @@ struct SponsorBrief: Codable, Equatable {
     var maxSeconds: Double? = nil
     /// 言う(または画面に出す)約束の言葉
     var mustSay: [String] = []
+    enum Delivery: String, Codable, CaseIterable {
+        case either, voice, screen
+        var label: String {
+            switch self {
+                case .either: return String(localized: "どちらでもよい")
+                case .voice: return String(localized: "声で言う")
+                case .screen: return String(localized: "画面に出す")
+            }
+        }
+    }
+    var delivery: [String: Delivery]? = nil
+
+    func mode(_ word: String) -> Delivery {
+        delivery?[word] ?? .either
+    }
     /// 使わない約束の言葉
     var avoid: [String] = []
     /// PR の表示がいるか
@@ -74,7 +89,7 @@ enum SponsorCheck {
 
         let speech = SearchText(captions(snapshot))
         let signs = screenTexts(snapshot)
-        let screen = (signs + translations(snapshot)).sorted { $0.start < $1.start }
+        let screen = (signs + visibleCaptions(snapshot)).sorted { $0.start < $1.start }
         let hasCaptions = !speech.isEmpty
         // 音があるのに字幕が 1 つも無い所があると、「無い」とは言い切れない
         let coversAll = hasCaptions && !hasUncaptionedSound(snapshot)
@@ -82,19 +97,25 @@ enum SponsorCheck {
         for word in brief.mustSay {
             let spoken = speech.firstMatch(of: word)?.time
             let shown = screen.first { SearchText([($0.start, $0.text)]).firstMatch(of: word) != nil }?.start
-            let title = String(localized: "「\(word)」を入れる")
-            if let spoken {
-                items.append(SponsorCheckItem(id: "must-" + word, kind: .mustSay, status: .pass, title: title,
-                                              detail: String(localized: "\(clock(spoken)) の字幕にあります"), time: spoken))
-            } else if let shown {
-                items.append(SponsorCheckItem(id: "must-" + word, kind: .mustSay, status: .pass, title: title,
-                                              detail: String(localized: "\(clock(shown)) の画面の文字にあります(話しているかは確かめていません)"),
-                                              time: shown))
+            let mode = brief.mode(word)
+            let title = "「\(word)」 " + mode.label
+            let id = "must-" + word
+            if mode != .voice, let shown {
+                items.append(SponsorCheckItem(id: id, kind: .mustSay, status: .pass, title: title,
+                        detail: String(localized: "\(clock(shown)) の画面の文字にあります"), time: shown))
             } else {
-                items.append(SponsorCheckItem(id: "must-" + word, kind: .mustSay, status: coversAll ? .fail : .unknown, title: title,
-                                              detail: coversAll ? String(localized: "字幕にも画面の文字にも見つかりません")
-                                                  : hasCaptions ? partly
-                                                  : String(localized: "字幕が無いため確かめられません。字幕を作ると確かめられます")))
+                let note: String
+                if mode == .screen {
+                    note = snapshot.canvas.burnInSubtitles
+                        ? String(localized: "画面に出る文字に見つかりません。映像内の文字は目で確認してください")
+                        : String(localized: "字幕の書き出しがオフです。ほかの表示も確認してください")
+                } else if spoken != nil {
+                    note = String(localized: "字幕にあります。実際に声が入っているか再生して確認してください")
+                } else {
+                    note = String(localized: "発言を確認できません。再生して確認してください")
+                }
+                items.append(SponsorCheckItem(id: id, kind: .mustSay, status: .unknown,
+                        title: title, detail: note, time: spoken))
             }
         }
         for word in brief.avoid {
@@ -181,13 +202,14 @@ enum SponsorCheck {
         snapshot.subtitles.sorted { $0.start < $1.start }.map { ($0.start, $0.text) }
     }
 
-    /// 画面に出している訳文(「訳文」「両方」のとき)
-    private static func translations(_ snapshot: ProjectSnapshot) -> [(start: Double, end: Double, text: String)] {
-        return snapshot.subtitles.compactMap { cue -> (start: Double, end: Double, text: String)? in
+    private static func visibleCaptions(_ snapshot: ProjectSnapshot) -> [(start: Double, end: Double, text: String)] {
+        guard snapshot.canvas.burnInSubtitles else { return [] }
+        let end = CompositionBuilder.playbackDuration(for: snapshot)
+        return snapshot.subtitles.flatMap { cue -> [(start: Double, end: Double, text: String)] in
+            let a = max(0, cue.start), b = min(end, cue.end)
+            guard b > a else { return [] }
             let mode = cue.resolvedStyle(snapshot.subtitleStyle).displayMode
-            guard mode != .original else { return nil }
-            let text = cue.displayLines(mode: mode).joined(separator: " ")
-            return (start: cue.start, end: cue.end, text: text)
+            return cue.displayLines(mode: mode).map { (a, b, $0) }
         }
     }
 

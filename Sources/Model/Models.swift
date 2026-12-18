@@ -618,10 +618,16 @@ struct SubtitleCue: Identifiable, Equatable {
     var id = UUID()
     var start: Double
     var end: Double
-    var text: String
+    var text: String {
+        didSet { if text != oldValue { cutTimed = false } }
+    }
     var translatedText: String? = nil
     /// 単語ごとの時刻(カラオケ風字幕用)。空なら不明
-    var words: [SubtitleWord] = []
+    var words: [SubtitleWord] = [] {
+        didSet {
+            if cutTimed, oldValue != words { cutTimed = false }
+        }
+    }
     /// 前の版の「＋訳」の印(原文と訳を 2 行で出す)。今は表示に使わない: 「表示」(原文 / 訳文 / 両方)の選択が優先。
     /// 前に保存した印は、読み込むときに「両方」へ移して外す(ProjectStore.makeSnapshotHoldingUnresolved)
     var bilingual: Bool = false
@@ -629,6 +635,8 @@ struct SubtitleCue: Identifiable, Equatable {
     var doubtfulWords: [String] = []
     /// 要確認の印を「問題なし」で消した
     var issueDismissed: Bool = false
+    var cutTimed = false
+    var cutReview = false
     /// 自動字幕が本文から取り除いた言いよどみの時刻(言いよどみカットの候補。プロジェクトには保存しない)
     var removedFillers: RemovedSubtitleFillers? = nil
     /// この字幕だけの置き場所(映像の中での、字幕のかたまりの中心。0〜1、左上が原点)。nil なら字幕デザインの位置(上・中央・下)。

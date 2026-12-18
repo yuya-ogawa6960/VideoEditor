@@ -2285,6 +2285,8 @@ private struct StoredCue: Codable {
     /// 要確認の言葉・「問題なし」(後から追加したので省略可能)
     var doubtfulWords: [String]?
     var issueDismissed: Bool?
+    var cutTimed: Bool?
+    var cutReview: Bool?
     /// この字幕だけの置き場所(1.12.116 で追加したので省略可能。両方あるときだけ使う)
     var placementX: Double?
     var placementY: Double?
@@ -2306,6 +2308,8 @@ private struct StoredCue: Codable {
         words = c.words.isEmpty ? nil : c.words.map { StoredWord(text: $0.text, start: $0.start, end: $0.end) }
         doubtfulWords = c.doubtfulWords.isEmpty ? nil : c.doubtfulWords
         issueDismissed = c.issueDismissed ? true : nil
+        cutTimed = c.cutTimed ? true : nil
+        cutReview = c.cutReview ? true : nil
     }
 
     var value: SubtitleCue {
@@ -2316,6 +2320,8 @@ private struct StoredCue: Codable {
         cue.bilingual = bilingual ?? false
         cue.doubtfulWords = doubtfulWords ?? []
         cue.issueDismissed = issueDismissed ?? false
+        cue.cutTimed = cutTimed ?? false
+        cue.cutReview = cutReview ?? false
         if let x = placementX, let y = placementY, x.isFinite, y.isFinite {
             cue.placement = NormalizedPoint(x: x, y: y)
         }

@@ -19,6 +19,10 @@ struct AutoEditTalkView: View {
     let aiAvailable: Bool
     let askCost: Int
     let combinedPrice: String
+    let totalLimit: Int
+    let canSendVideo: Bool
+    @Binding var sourceChoice: String
+    @State private var showsPoints = false
     let methodWarning: String?
     let example: String
     let clips: [Clip]
@@ -176,6 +180,16 @@ struct AutoEditTalkView: View {
 
             caption(String(localized: "長さやテンポに加え、映像や字幕から話の流れや出来事を読み取って編集します。"))
 
+            if canSendVideo {
+                Picker("AI に見せるもの", selection: $sourceChoice) {
+                    Text("動画").tag(AICutSource.video.rawValue)
+                    Text("静止画で見せる").tag(AICutSource.stills.rawValue)
+                }
+                    .pickerStyle(.segmented)
+            } else {
+                caption(String(localized: "静止画で見せます"))
+            }
+
             Text(combinedPrice)
                 .font(.headline.monospacedDigit())
                 .foregroundStyle(.white)
@@ -187,6 +201,26 @@ struct AutoEditTalkView: View {
             } else if !talk.isFollowUp {
                 caption(String(localized: "同じ依頼の質問を再利用します。追加の質問料金はかかりません。"))
             }
+
+            if let balance = AccountService.shared.points {
+                if balance < totalLimit {
+                    Text("残高 \(balance)pt・上限まであと \(totalLimit - balance)pt")
+                        .foregroundStyle(.orange)
+                } else {
+                    caption(String(localized: "残高 \(balance)pt"))
+                }
+            } else {
+                caption(String(localized: "AIで進む前に残高を確認します"))
+            }
+            HStack {
+                Button("ポイントを追加") { showsPoints = true }
+                Button("残高を更新") {
+                    Task { await AccountService.shared.refresh() }
+                }
+                    .disabled(AccountService.shared.isRefreshing)
+            }
+                .buttonStyle(.bordered)
+                .sheet(isPresented: $showsPoints) { AccountPointsSheet() }
 
             if let methodWarning {
                 Text(methodWarning)
@@ -203,7 +237,8 @@ struct AutoEditTalkView: View {
                     .frame(maxWidth: .infinity, minHeight: 46)
             }
                 .buttonStyle(.borderedProminent)
-                .disabled(!canBuild || methodWarning != nil)
+                    .disabled(!canBuild || methodWarning != nil || AccountService.shared.isRefreshing
+                        || (AccountService.shared.points.map { $0 < totalLimit } ?? false))
         }
             .padding(14)
             .background(
