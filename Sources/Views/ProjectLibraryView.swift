@@ -267,6 +267,7 @@ struct ProjectLibraryView: View {
         NavigationStack {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 20) {
+                    VideoPatternHomeButton(onOpen: onOpen)
                     if library.projects.isEmpty {
                         emptyHint
                     } else {

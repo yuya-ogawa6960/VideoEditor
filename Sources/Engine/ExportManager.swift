@@ -1023,7 +1023,24 @@ final class ExportManager {
     @MainActor
     private func finishSucceeded(outputURL: URL, saved: Bool, photoError: Error?, fellBackToSDR: Bool = false,
                                  duration: Double, canvasDescription: String, audioOnly: Bool = false) {
+        let exportedProject = resultSource?.snapshot
+
+        let usedVideoPattern = VideoPatternHistoryRules.usedPattern(
+            exportedProject
+        )
+
+        if !audioOnly,
+        let source = resultSource,
+        let projectID = source.projectID,
+        usedVideoPattern {
+            VideoPatternHistory.record(
+                snapshot: source.snapshot,
+                projectID: projectID
+            )
+        }
+
         Analytics.shared.track("export_done", ["length": Analytics.durationBucket(duration),
+                "style": usedVideoPattern ? "1" : "0",
                                                "saved": saved ? "1" : "0",
                                                "sdr_fallback": fellBackToSDR ? "1" : "0",
                                                "audio_only": audioOnly ? "1" : "0"]

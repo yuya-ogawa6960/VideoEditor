@@ -1029,6 +1029,9 @@ struct ExportView: View {
                 // 書き出しが終わったら、下のボタンは「共有」1 つにする(同じ形のボタンが上下に 2 つ並ばないように)。
                 // 縦横同時で 2 本できたときは 2 本とも送る
                 let outputs = exporter.lastRunOutputURLs
+                if lastOutputIsVideo {
+                    SaveVideoPatternButton(project: project)
+                }
                 if outputs.count > 1 {
                     ShareLink(items: outputs) {
                         Label("共有", systemImage: "square.and.arrow.up")

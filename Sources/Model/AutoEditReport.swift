@@ -15,6 +15,7 @@ struct AutoEditReport: Equatable {
         var start: Double
         var end: Double
         var text: String
+        var kind: String? = nil
     }
 
     /// 注文の 1 つと、できたかどうか
@@ -57,6 +58,14 @@ struct AutoEditReport: Equatable {
 
         /// 画面上で人が戻した場面。自動で長くした場面とは区別する。
         var restoredKeeps: [AutoEditShotHint]? = nil
+
+        // 編集の型を使った作品だけに入る。
+        // 古い作品や普通のおまかせ編集では nil。
+        var patternID: UUID? = nil
+
+        // 編集直後の比較用の値。文章・名前・素材は入れない。
+        // 比較用の値だけ読めなくなってもレシピ全体を失わないよう Data にする。
+        var patternStart: Data? = nil
     }
 
     var id = UUID()
@@ -249,7 +258,19 @@ extension AutoEditReport {
                 } else {
                     text = String(localized: "長さに合わせてカット")
                 }
-                reasons.append(Reason(clip: range.clip, start: part.start, end: part.end, text: text))
+                let code = usedAI
+                    ? "ai"
+                    : (hasCaptions && !talks ? "quietLength" : "length")
+
+                reasons.append(
+                    Reason(
+                        clip: range.clip,
+                        start: part.start,
+                        end: part.end,
+                        text: text,
+                        kind: code
+                    )
+                )
             }
         }
     }
@@ -261,11 +282,20 @@ extension AutoEditReport {
         var result: [Reason] = []
         for cut in plan.cuts {
             let text: String
+            let code: String
             switch cut.reason {
-            case .nonSpeech: text = String(localized: "話していない間")
-            case .retake: text = String(localized: "言い直しの前の回")
-            case .thinking: text = String(localized: "言いよどみ")
-            case .lookup: text = String(localized: "調べ物をしている所")
+                case .nonSpeech:
+                code = "silence"
+                text = String(localized: "話していない間")
+                case .retake:
+                code = "retake"
+                text = String(localized: "言い直しの前の回")
+                case .thinking:
+                code = "thinking"
+                text = String(localized: "言いよどみ")
+                case .lookup:
+                code = "lookup"
+                text = String(localized: "調べ物をしている所")
             }
             for (index, clip) in built.clips.enumerated() where index < layout.count {
                 let place = layout[index]

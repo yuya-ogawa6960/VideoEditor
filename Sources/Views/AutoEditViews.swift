@@ -43,7 +43,19 @@ struct AutoEditSheetView: View {
     /// できあがりの画面から、直しを頼まれて開いた
     var followUp: AutoEditFollowUp? = nil
     /// 置き換えが終わった後に呼ぶ(サムネイルの読み直しなど)。話の整理をした結果の一言があれば渡す
+    var videoPattern: VideoPattern? = nil
     let onApplied: (String?) -> Void
+
+    private var activeVideoPattern: VideoPattern? {
+        guard VideoPatternRules.shouldUse(
+            pattern: videoPattern,
+            onlyClipID: onlyClipID,
+            isFollowUp: talk.isFollowUp
+        ) else {
+            return nil
+        }
+        return videoPattern
+    }
 
     @Environment(\.dismiss) private var dismiss
 
@@ -298,6 +310,40 @@ struct AutoEditSheetView: View {
             }
             // 全画面広告のあとにも呼ばれるので、会話の途中なら何もしない
             guard !talk.isStarted else { return }
+            if let pattern = activeVideoPattern, followUp == nil {
+                cutEngine = "standard"
+                approvedCutMaximum = 0
+                highlights = nil
+                keeps = []
+                orderText = ""
+                orderSummary = []
+                isUnread = false
+
+                settings = VideoPatternRules.settings(
+                    pattern: pattern,
+                    footage: sourceTotal,
+                    vertical: isVerticalProject
+                )
+
+                lengthIsExplicit = !settings.automaticLength
+                lengthPickedByHand = false
+
+                checkpoints = []
+                addCheckpoint()
+                addCheckpoint()
+
+                var initial = AutoEditTalk()
+                initial.isStarted = true
+                initial.isSkipped = true
+                initial.isReading = false
+                initial.isThinking = false
+                initial.isChoosingMethod = false
+
+                talk = initial
+                talkNotice = String(localized: "保存した編集の型を使います。今回だけ設定を変えることもできます。")
+                return
+            }
+
             let ids = Set(project.clips.map(\.id))
             if keeps.isEmpty {
                 keeps = AutoEditDraft.keeps.filter { keep in
@@ -2148,6 +2194,13 @@ struct AutoEditSheetView: View {
             defer { meter.end(cancelled: Task.isCancelled) }
             var snapshot = original
             // 1) スタイルが「おまかせ」なら素材から決める
+            let appliedPattern = activeVideoPattern
+
+            snapshot = VideoPatternRules.prepared(
+                snapshot,
+                pattern: appliedPattern
+            )
+
             var current = try await Self.resolvedSettings(requested, snapshot: snapshot) { fraction in report(0.04 * fraction) }
             var candidates = chosen
             var aiNotes: [String] = ignoresAnswers ? [Self.aiOnlyAnswersNote] : []
@@ -2193,7 +2246,13 @@ struct AutoEditSheetView: View {
                             aiNotes.append(String(localized: "オーダーがどうなったかの答えは届きませんでした。できあがりを見て確かめてください"))
                         }
                         reasons = (cutPlan.removed ?? []).map {
-                            AutoEditReport.Reason(clip: $0.clip, start: $0.start, end: $0.end, text: $0.reason)
+                            AutoEditReport.Reason(
+                                clip: $0.clip,
+                                start: $0.start,
+                                end: $0.end,
+                                text: $0.reason,
+                                kind: "ai"
+                            )
                         }
                         let summary = AICutEditor.summary(cutPlan)
                         if !summary.isEmpty { aiNotes.append(summary) }
@@ -2222,7 +2281,9 @@ struct AutoEditSheetView: View {
                         snapshot.audio.bgmSourceStart = 0
                         // 前の曲の拍のマーカーは、新しい曲には合わないので消す
                         snapshot.markers.removeAll { $0.fromBGM }
-                        current.useBGMBeats = true
+                        current.useBGMBeats = appliedPattern == nil
+                            ? true
+                            : chosenSettings.useBGMBeats
                         musicNote = String(localized: "BGM に「\(BGMTrack.displayName(forStoredName: picked.name))」をつけました。あとで別の曲に変えられます")
                     } else {
                         musicNote = String(localized: "合う曲を用意できなかったため、BGM なしで作りました")
@@ -2293,9 +2354,14 @@ struct AutoEditSheetView: View {
             }
 
             let builtCopy = completed.snapshot()
-            let completedSnapshot = EditMusic.hasMusic(original)
+            let mergedCopy = EditMusic.hasMusic(original)
                 ? EditMusic.copyTracks(from: original, into: builtCopy)
                 : builtCopy
+            let completedSnapshot = VideoPatternRules.finished(
+                mergedCopy,
+                pattern: appliedPattern,
+                settings: chosenSettings
+            )
             let completedDuration = CompositionBuilder.totalDuration(
                 for: completedSnapshot
             )
@@ -2333,7 +2399,12 @@ struct AutoEditSheetView: View {
             // 何をカットしたかの記録(結果の画面と、あとから「戻す」ため)
             var made = chosenSettings
             made.useBGMBeats = current.useBGMBeats
-            var edit = AutoEditReport(original: original,
+            let patternOriginal = VideoPatternRules.prepared(
+                original,
+                pattern: appliedPattern
+            )
+
+            var edit = AutoEditReport(original: patternOriginal,
                                       reasons: reasons + AutoEditReport.reasons(for: plan, built: result, originals: original.clips),
                                       requests: requests, notes: notes, usedAI: aiCut,
                                       recipe: AutoEditReport.Recipe(
@@ -2359,6 +2430,13 @@ struct AutoEditSheetView: View {
                                   // 一度だけ記録する。作り直し前の手動編集と編集記録をまとめて戻せる。
                                   history.record(project)
                                   project.restore(finalSnapshot)
+
+                                  if appliedPattern != nil {
+                                      Analytics.shared.track(
+                                          "style_apply",
+                                          ["mode": aiCut ? "ai" : "free"]
+                                      )
+                                  }
                                   player.seek(to: 0)
                                   dismiss()
             meter.completed = true

@@ -34,6 +34,12 @@ struct ContentView: View {
 
     @State private var project = EditorProject()
     @State private var didRestore = false
+
+    // ホームから選んで、新しい素材の取り込みを待っている型。
+    @State private var patternPending: VideoPattern?
+
+    // 今回開いたおまかせ編集だけに渡す型。
+    @State private var patternLaunch: VideoPattern?
     /// 開いた直後に復元した内容。復元による最初の変化は保存しない(保存済みの内容と同じ)
     @State private var restoredSnapshot: ProjectSnapshot?
     /// 開いてから 1 回でも編集したか(一覧の更新日時を動かすかどうか)
@@ -606,6 +612,54 @@ struct ContentView: View {
             topBarWithDialogs
             // 本体をタップすると書き出し画面に戻る
             ExportProgressBanner(onOpen: { openExport() })
+
+            if let pattern = patternPending,
+            !project.clips.isEmpty,
+            !isProjectUnreadable {
+                VideoPatternStartBar(
+                    pattern: pattern,
+                    enabled: VideoPatternRules.canStart(
+                        hasPattern: true,
+                        clipCount: project.clips.count,
+                        importing: isImporting,
+                        loading: isLoadingPhotoMedia,
+                        busy: isPanelOrToolBusy || activeSheet != nil,
+                        unreadable: isProjectUnreadable
+                    ),
+                    onStart: {
+                        guard VideoPatternRules.canStart(
+                            hasPattern: patternPending != nil,
+                            clipCount: project.clips.count,
+                            importing: isImporting,
+                            loading: isLoadingPhotoMedia,
+                            busy: isPanelOrToolBusy || activeSheet != nil,
+                            unreadable: isProjectUnreadable
+                        ) else {
+                            return
+                        }
+
+                        guard let current = VideoPatternStore.shared.item(
+                            id: pattern.id
+                        ) else {
+                            patternPending = nil
+                            showToast(
+                                String(localized: "選んだ型が見つかりません。"),
+                                style: .warning
+                            )
+                            return
+                        }
+
+                        player.pause()
+                        autoEditClipID = nil
+                        autoEditFollowUp = nil
+                        patternLaunch = current
+                        activeSheet = .autoEdit
+                    },
+                    onCancel: {
+                        patternPending = nil
+                    }
+                )
+            }
             // プランで書き出せる長さを超えている間、帯で知らせる(はじめて超えたときはトーストでも。PlanLengthNotice.swift)
             PlanLengthNotice(project: project, onFirstExceed: { showToast($0, style: .warning) })
             if saveFailed && !isProjectUnreadable {
@@ -5189,9 +5243,14 @@ struct ContentView: View {
                               history: history,
                               onlyClipID: autoEditClipID,
                               followUp: autoEditFollowUp,
+                              videoPattern: patternLaunch,
                               onApplied: { note in
                                   // 作品全体を作ったときは結果の画面に詳しく出すので、お知らせは短くする
                                   showsAutoEditReportNext = autoEditClipID == nil
+                                  if patternLaunch != nil ||
+                                  project.autoEditReport?.recipe?.patternID != nil {
+                                      patternPending = nil
+                                  }
                                   afterProjectReplaced(note: autoEditClipID == nil ? nil : note)
                               })
         case .autoEditReport:
@@ -5604,7 +5663,12 @@ struct ContentView: View {
         let start = placementStart(length: 3)
         // 文字は空で始める(1.12.115 までは「テキスト」という文字が入り、消してから打っていた)。パネルが入力欄を選んで
         // キーボードを出す。何も打たずに閉じたら、足したテキストは残さない(removeEmptyTextOrCaption)
-        let clip = TextClip(text: "", start: start)
+        var clip = TextClip(text: "", start: start)
+
+        if let id = project.autoEditReport?.recipe?.patternID,
+        let look = VideoPatternStore.shared.item(id: id)?.textLook {
+            look.apply(to: &clip)
+        }
         project.textClips.append(clip)
         project.sortTextClips()
         selection = .text(clip.id)
@@ -7286,6 +7350,7 @@ struct ContentView: View {
         if !didRestore {
             didRestore = true
             Analytics.shared.projectOpened()
+            patternPending = VideoPatternHandoff.take(for: projectID)
             saveFailed = ProjectStore.hasSaveFailure(projectID: projectID)
             // 前に取り込めずに残したカメラの撮影があれば、また聞く(アプリが終了しても行き先を失わないよう覚えている)
             restoreKeptCameraTakes()

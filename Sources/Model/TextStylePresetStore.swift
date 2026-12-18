@@ -70,7 +70,7 @@ struct SavedTextStyle: Identifiable, Equatable {
     let createdAt: Date
 }
 
-private struct StoredSavedTextStyle: Codable {
+struct StoredSavedTextStyle: Codable {
     var id: UUID
     var name: String
     var style: StoredTextStyle

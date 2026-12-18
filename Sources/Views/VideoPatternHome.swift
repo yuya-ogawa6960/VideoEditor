@@ -1,0 +1,366 @@
+import SwiftUI
+
+// MARK: - ホームの入口
+
+struct VideoPatternHomeButton: View {
+    let onOpen: (ProjectMeta, Bool) -> Void
+
+    @State private var showing = false
+    @State private var chosen: VideoPattern?
+    @State private var errorMessage: String?
+
+    var body: some View {
+        Button {
+            chosen = nil
+            showing = true
+        } label: {
+            HStack(spacing: 14) {
+                Image(systemName: "square.stack.3d.up.fill")
+                    .font(.title2)
+                    .foregroundStyle(.cyan)
+
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("いつもの動画から作る")
+                        .font(.headline)
+                        .foregroundStyle(.white)
+
+                    Text("前の作品の字幕・色・音楽の設定を使えます")
+                        .font(.caption)
+                        .foregroundStyle(.white.opacity(0.72))
+                        .multilineTextAlignment(.leading)
+                }
+
+                Spacer()
+
+                Image(systemName: "chevron.right")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
+                .padding(16)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(
+                RoundedRectangle(cornerRadius: 16)
+                    .fill(Color.white.opacity(0.08))
+            )
+        }
+            .buttonStyle(.plain)
+            .sheet(isPresented: $showing, onDismiss: openChosen) {
+            VideoPatternHomeSheet { item in
+                chosen = item
+                showing = false
+            }
+        }
+            .alert(
+            "いつもの動画から作る",
+            isPresented: Binding(
+                get: { errorMessage != nil },
+                set: { if !$0 { errorMessage = nil } }
+            )
+        ) {
+            Button("OK") {
+                errorMessage = nil
+            }
+        } message: {
+            Text(errorMessage ?? "")
+        }
+    }
+
+    private func openChosen() {
+        guard let selected = chosen else { return }
+        chosen = nil
+
+        guard let item = VideoPatternStore.shared.item(id: selected.id)
+        else {
+            errorMessage = String(localized: "選んだ型が見つかりません。")
+            return
+        }
+
+        let mode = NewProjectMediaMode.last
+        let library = ProjectLibrary.shared
+        let meta = library.create(mediaMode: mode)
+
+        var initial = EditorProject().snapshot()
+        initial.canvas.aspect = item.ratio
+
+        if item.ratio == .portrait9x16 {
+            initial.canvas.scaling = .fitBlur
+        }
+
+        // まだ素材のない新規プロジェクトだけを初期化する。
+        guard ProjectStore.saveNow(initial, projectID: meta.id) else {
+            library.delete(id: meta.id)
+            errorMessage = String(localized: "新しい作品を保存できませんでした。空き容量を確認してください。")
+            return
+        }
+
+        VideoPatternHandoff.set(patternID: item.id, for: meta.id)
+
+        Analytics.shared.track(
+            "project_create",
+            ["media": String(describing: mode)]
+        )
+
+        onOpen(meta, true)
+    }
+}
+
+// MARK: - 型を選ぶ・作る
+
+struct VideoPatternHomeSheet: View {
+    let onChoose: (VideoPattern) -> Void
+
+    @Environment(\.dismiss) private var dismiss
+
+    @State private var showProjects = false
+    @State private var savedToUse: VideoPattern?
+
+    private var store: VideoPatternStore {
+        VideoPatternStore.shared
+    }
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 0) {
+                Button {
+                    showProjects = true
+                } label: {
+                    Label(
+                        "Video Mania で作った作品から選ぶ",
+                        systemImage: "film.stack"
+                    )
+                        .frame(maxWidth: .infinity, minHeight: 42)
+                }
+                    .buttonStyle(.borderedProminent)
+                    .padding()
+
+                ReferenceCaptionButton(onChoose: onChoose)
+                    .padding(.horizontal)
+                    .padding(.bottom, 8)
+
+                VideoPatternListView(onChoose: onChoose)
+            }
+                .navigationTitle("いつもの動画から作る")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("閉じる") {
+                        dismiss()
+                    }
+                }
+            }
+                .sheet(
+                isPresented: $showProjects,
+                onDismiss: {
+                    if let item = savedToUse {
+                        savedToUse = nil
+                        onChoose(item)
+                    }
+                }
+            ) {
+                VideoPatternProjectPicker { item in
+                    savedToUse = item
+                    showProjects = false
+                }
+            }
+        }
+    }
+}
+
+// MARK: - 既存作品から設定を読む
+
+struct VideoPatternProjectPicker: View {
+    let onSaved: (VideoPattern) -> Void
+
+    @Environment(\.dismiss) private var dismiss
+
+    @State private var reading = false
+    @State private var loaded: Loaded?
+    @State private var message: String?
+    @State private var generation = UUID()
+    @State private var savedItem: VideoPattern?
+
+    private struct Loaded: Identifiable {
+        let id: UUID
+        let snapshot: ProjectSnapshot
+    }
+
+    private var projects: [ProjectMeta] {
+        ProjectLibrary.shared.projects.filter { $0.clipCount > 0 }
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                if projects.isEmpty {
+                    ContentUnavailableView(
+                        "選べる作品がありません",
+                        systemImage: "film",
+                        description: Text("動画を入れた作品を保存すると、ここに表示されます。")
+                    )
+                } else {
+                    Section {
+                        ForEach(projects) { meta in
+                            Button {
+                                read(meta)
+                            } label: {
+                                HStack(spacing: 12) {
+                                    Image(systemName: "film")
+                                        .foregroundStyle(.secondary)
+
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        Text(meta.name)
+                                            .foregroundStyle(.primary)
+                                            .lineLimit(2)
+
+                                        Text("\(meta.clipCount) 本のクリップ")
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                    }
+
+                                    Spacer()
+
+                                    Image(systemName: "chevron.right")
+                                        .foregroundStyle(.secondary)
+                                }
+                                    .contentShape(Rectangle())
+                            }
+                                .disabled(reading)
+                        }
+                    } footer: {
+                        Text("元の作品は変更しません。編集の設定だけを読み取ります。")
+                    }
+                }
+            }
+                .navigationTitle("お手本の作品")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("閉じる") {
+                        generation = UUID()
+                        dismiss()
+                    }
+                }
+            }
+                .overlay {
+                if reading {
+                    ProgressView("編集の設定を読み込んでいます")
+                        .padding(24)
+                        .background(
+                            .regularMaterial,
+                        in: RoundedRectangle(cornerRadius: 16)
+                    )
+                }
+            }
+                .sheet(
+                item: $loaded,
+                onDismiss: {
+                    if let item = savedItem {
+                        savedItem = nil
+                        onSaved(item)
+                    }
+                }
+            ) { source in
+                VideoPatternSaveSheet(
+                    snapshot: source.snapshot,
+                    source: .project
+                ) { item in
+                    savedItem = item
+                }
+            }
+                .alert(
+                "作品の読み込み",
+                isPresented: Binding(
+                    get: { message != nil },
+                    set: { if !$0 { message = nil } }
+                )
+            ) {
+                Button("OK") {
+                    message = nil
+                }
+            } message: {
+                Text(message ?? "")
+            }
+        }
+    }
+
+    private func read(_ meta: ProjectMeta) {
+        guard !reading else { return }
+
+        reading = true
+        generation = UUID()
+
+        let token = generation
+        let id = meta.id
+
+        Task { @MainActor in
+            let data = await Task.detached(priority: .userInitiated) {
+                ProjectStore.projectFileData(projectID: id)
+            }.value
+
+            guard generation == token else { return }
+            reading = false
+
+            guard let data,
+            !ProjectStore.projectFileIsFromNewerApp(data),
+            let snapshot = ProjectStore.snapshot(
+                fromProjectFileData: data
+            ),
+            !snapshot.clips.isEmpty else {
+                message = String(localized: "この作品の設定を読み込めませんでした。元の作品を開いて確認してください。")
+                return
+            }
+
+            loaded = Loaded(id: id, snapshot: snapshot)
+        }
+    }
+}
+
+// MARK: - 素材の取り込み後に型を使う
+
+struct VideoPatternStartBar: View {
+    let pattern: VideoPattern
+    let enabled: Bool
+    let onStart: () -> Void
+    let onCancel: () -> Void
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "square.stack.3d.up")
+                .foregroundStyle(.cyan)
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(pattern.name)
+                    .font(.subheadline.weight(.semibold))
+                    .lineLimit(1)
+
+                Text(pattern.captionOnly == true
+                        ? String(localized: "保存した字幕の見た目を使います")
+                        : String(localized: "字幕の見た目・色・BGMの設定を使います"))
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+            }
+
+            Spacer(minLength: 0)
+
+            Button("この型で作る") {
+                onStart()
+            }
+                .font(.subheadline.weight(.semibold))
+                .buttonStyle(.borderedProminent)
+                .disabled(!enabled)
+
+            Button {
+                onCancel()
+            } label: {
+                Image(systemName: "xmark")
+                    .frame(width: 32, height: 36)
+            }
+                .buttonStyle(.plain)
+                .accessibilityLabel("型を使わずに編集する")
+        }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .background(Color.white.opacity(0.08))
+    }
+}

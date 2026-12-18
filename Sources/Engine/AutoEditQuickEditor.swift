@@ -404,7 +404,8 @@ enum AutoEditQuickEditor {
                     clip: cut.originalIndex,
                     start: a,
                     end: b,
-                    text: reason
+                    text: reason,
+                    kind: change == .faster ? "faster" : "shorter"
                 ))
         }
 
