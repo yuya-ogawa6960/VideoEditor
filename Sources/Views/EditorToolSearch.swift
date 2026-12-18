@@ -164,7 +164,9 @@ enum EditorToolSearchIndex {
         let title = entry.item.title
         if title.localizedCaseInsensitiveContains(q) { return true }
         if entry.breadcrumb.localizedCaseInsensitiveContains(q) { return true }
-        for word in synonyms[title] ?? [] where word.localizedCaseInsensitiveContains(q) || q.localizedCaseInsensitiveContains(word) {
+        let alias = entry.item.id == "clip-ai-autoedit" ? String(localized: "おまかせ編集") : entry.item.id
+        let words = synonyms[title] ?? synonyms[alias] ?? []
+        for word in words where word.localizedCaseInsensitiveContains(q) || q.localizedCaseInsensitiveContains(word) {
             return true
         }
         return false

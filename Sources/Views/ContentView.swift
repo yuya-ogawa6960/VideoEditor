@@ -259,7 +259,10 @@ struct ContentView: View {
     @State private var showGIFPhotoPicker = false
     @State private var showGIFFileImporter = false
 
-    init(projectID: UUID, onClose: @escaping (_ wasImporting: Bool) -> Void) {
+    @State private var firstPicker: MediaPickKind?
+
+    init(projectID: UUID, initialPicker: MediaPickKind? = nil, onClose: @escaping (_ wasImporting: Bool) -> Void) {
+        _firstPicker = State(initialValue: initialPicker)
         self.projectID = projectID
         self.onClose = onClose
     }
@@ -354,6 +357,9 @@ struct ContentView: View {
                       matching: mediaPickerFilter,
                       preferredItemEncoding: .current,
                       photoLibrary: .shared())
+            .onChange(of: showMediaPicker) { _, shown in
+            if !shown { scheduleIncomingCheck() }
+        }
         // 動画と写真を混ぜずに選べるよう、先にどちらかを聞く
         .confirmationDialog("何を追加しますか?", isPresented: mediaKindDialogShown,
                             titleVisibility: .visible, presenting: mediaKindQuestion,
@@ -1873,7 +1879,7 @@ struct ContentView: View {
                           replacePickerItem: $replacePickerItem,
                           extractAudioPickerItem: $extractAudioPickerItem,
                           slideshowPickerItems: $slideshowPickerItems,
-                          axis: .vertical)
+                          axis: .vertical, shortcuts: entryShortcuts)
         )
     }
 
@@ -1891,6 +1897,14 @@ struct ContentView: View {
     }
 
     /// キャプションの一覧(生成した文と注意書き)を、その場で直すモードで開く。再生位置の行まで送られる
+    private func openAutoCaptions() {
+        player.pause()
+        activePanel = nil
+        history.record(project)
+        subtitleSheetSection = .automatic
+        activeSheet = .subtitles
+    }
+
     private func openCaptionList() {
         history.record(project)
         player.pause()
@@ -1921,7 +1935,7 @@ struct ContentView: View {
         importAppendsAtEnd = appendAtEnd
         mediaPickerFilter = kind.filter
         // 一緒に選んだときだけ、取り込んだあと撮った順に並べる
-        importSortsByCaptureDate = (kind == .both)
+        importSortsByCaptureDate = EditorEntryPoints.sortsByDate(kind)
         showMediaPicker = true
     }
 
@@ -1937,7 +1951,7 @@ struct ContentView: View {
             requestMediaAdd(appendAtEnd: appendAtEnd, kind: .photos)
         })
         // 動画と写真を一緒に選ぶ(撮った順に並べて足す)
-        entries.append(EditorToolMenuEntry(String(localized: "動画と写真を一緒に選ぶ"), systemImage: "photo.on.rectangle") {
+        entries.append(EditorToolMenuEntry(EditorEntryPoints.mixedTitle, systemImage: "photo.on.rectangle") {
             requestMediaAdd(appendAtEnd: appendAtEnd, kind: .both)
         })
         entries.append(EditorToolMenuEntry(String(localized: "カメラで撮る"), systemImage: "camera") {
@@ -2170,10 +2184,14 @@ struct ContentView: View {
         case .text:
             addTextAtPlayhead()
         case .subtitle:
-            player.pause()
-            activePanel = nil
-            history.record(project)
-            activeSheet = .subtitles
+        openAutoCaptions()
+        case .manualSubtitle:
+        guard activePanel == nil else { return }
+        player.pause()
+        addSubtitleAtPlayhead()
+        case .subtitleList:
+        guard activePanel == nil, !project.subtitles.isEmpty else { return }
+        openCaptionList()
         case .overlay:
             requestOverlayAdd()
         case .pasteImage:
@@ -2232,7 +2250,8 @@ struct ContentView: View {
                               overlayPickerItems: $overlayPickerItems,
                               replacePickerItem: $replacePickerItem,
                               extractAudioPickerItem: $extractAudioPickerItem,
-                              slideshowPickerItems: $slideshowPickerItems)
+                              slideshowPickerItems: $slideshowPickerItems,
+                              shortcuts: entryShortcuts)
                     // 隙間をなくしたので、タイムラインの「+ 追加」に重ならないよう中央に出す
                     .overlay(alignment: .top) {
                         EditorModeBadge(title: toolbarModeTitle)
@@ -3046,6 +3065,16 @@ struct ContentView: View {
     }
 
     /// ツールバーの項目(有料の機能は、いまのプランで使えなければ王冠付き・タップでプランの画面。EditorToolItem.gatedByPlan)
+    private var entryShortcuts: [EditorToolItem] {
+        guard EditorEntryPoints.showsShortcuts(selection, multi: timeline.isMultiSelecting),
+        toolbarGroupPath.isEmpty else { return [] }
+        var choices = audioGroupItems + textGroupItems + [projectAutoEditTool]
+        if let id = selection?.clipID, let clip = project.clips.first(where: { $0.id == id }) {
+            choices.append(clipAutoEditTool(clip))
+        }
+        return EditorToolItem.gatedByPlan(EditorEntryPoints.shortcuts(in: choices))
+    }
+
     private var toolbarItems: [EditorToolItem] {
         EditorToolItem.gatedByPlan(planlessToolbarItems)
     }
@@ -3148,13 +3177,13 @@ struct ContentView: View {
         items.append(EditorToolItem(String(localized: "テキスト"), systemImage: "textformat") {
             addTextAtPlayhead()
         })
-        items.append(EditorToolItem(String(localized: "字幕"), systemImage: "captions.bubble") {
-            addSubtitleAtPlayhead()
-        })
         items.append(EditorToolItem(String(localized: "自動字幕"), systemImage: "text.bubble") {
-            history.record(project)
-            activeSheet = .subtitles
-        })
+                openAutoCaptions()
+            })
+        items.append(EditorToolItem(String(localized: "字幕を手入力"), systemImage: "captions.bubble",
+                id: String(localized: "字幕")) {
+                addSubtitleAtPlayhead()
+            })
         items.append(EditorToolItem(String(localized: "字幕一覧"), systemImage: "list.bullet.rectangle", id: "text-caption-list",
                                     enabled: !project.subtitles.isEmpty,
                                     disabledReason: String(localized: "先に「自動字幕」で字幕を作ってください")) {
@@ -3209,7 +3238,8 @@ struct ContentView: View {
             openPanel(.narrationRecord)
         })
         items.append(EditorToolItem(String(localized: "効果音"), systemImage: "speaker.wave.3") {
-            openPanel(.soundEffects)
+                selection = nil
+                openPanel(.soundEffects)
         })
         items.append(EditorToolItem(String(localized: "AI読み上げ"), systemImage: "waveform.badge.mic") {
             openPanel(.textToSpeech)
@@ -3265,6 +3295,35 @@ struct ContentView: View {
     /// AI: AI を使う機能をここに集める。小見出しは付けず、ショートでテンポを作る機能を先頭に並べる。
     /// ほかのグループにも入口がある AI読み上げ(オーディオ)・顔モザイク(エフェクト)・自動字幕と字幕一覧(テキスト)・
     /// 自動補正(クリップのカラー)は外した。終了画面(横長の動画向け)とスライドショーは最後
+    private var projectAutoEditTool: EditorToolItem {
+        EditorToolItem(String(localized: "おまかせ編集 作品全体"),
+            systemImage: "sparkles.rectangle.stack.fill", id: String(localized: "おまかせ編集"),
+            enabled: !analysis.isRunning, disabledReason: Self.analysisBusyReason) {
+            player.pause()
+            activePanel = nil
+            autoEditClipID = nil
+            autoEditFollowUp = nil
+            activeSheet = .autoEdit
+        }
+    }
+
+    private func clipAutoEditTool(_ clip: Clip) -> EditorToolItem {
+        let reversed = clip.isReversed && clip.reversedURL != nil
+        let reason = clip.isStill ? String(localized: "写真のクリップでは使えません")
+            : (reversed ? String(localized: "逆再生中のクリップでは使えません") : Self.analysisBusyReason)
+        return EditorToolItem(String(localized: "おまかせ編集 このクリップだけ"),
+            systemImage: "sparkles.rectangle.stack.fill", id: "clip-ai-autoedit",
+            enabled: !clip.isStill && !reversed && !analysis.isRunning,
+            disabledReason: reason) {
+            guard project.index(of: clip.id) != nil else { return }
+            player.pause()
+            activePanel = nil
+            autoEditClipID = clip.id
+            autoEditFollowUp = nil
+            activeSheet = .autoEdit
+        }
+    }
+
     private var autoGroupItems: [EditorToolItem] {
         let running = analysis.isRunning
         let noClips = project.clips.isEmpty
@@ -3272,14 +3331,7 @@ struct ContentView: View {
         let needCaptions = String(localized: "先に「自動字幕」で字幕を作ってください")
         var items: [EditorToolItem] = []
 
-        items.append(EditorToolItem(String(localized: "おまかせ編集"), systemImage: "sparkles.rectangle.stack.fill",
-                                    enabled: !running, disabledReason: Self.analysisBusyReason) {
-            player.pause()
-            activePanel = nil
-            autoEditClipID = nil
-            autoEditFollowUp = nil
-            activeSheet = .autoEdit
-        })
+        items.append(projectAutoEditTool)
         if project.autoEditReport != nil {
             items.append(EditorToolItem(String(localized: "カットした場面"), systemImage: "film.stack", id: "ai-cut-scenes") {
                 player.pause()
@@ -3556,15 +3608,7 @@ struct ContentView: View {
         let stillReason = String(localized: "写真のクリップでは使えません")
         let reversedReason = String(localized: "逆再生中のクリップでは使えません")
         var items: [EditorToolItem] = []
-        items.append(EditorToolItem(String(localized: "おまかせ編集"), systemImage: "sparkles.rectangle.stack.fill", id: "clip-ai-autoedit",
-                                    enabled: !isStill && !isReversed && !running,
-                                    disabledReason: isStill ? stillReason : (isReversed ? reversedReason : Self.analysisBusyReason)) {
-            player.pause()
-            activePanel = nil
-            autoEditClipID = clipID
-            autoEditFollowUp = nil
-            activeSheet = .autoEdit
-        })
+        if let clip { items.append(clipAutoEditTool(clip)) }
         // 逆再生・タイムリマップのクリップは無音カットできない(全体の無音カットと同じ条件)
         let silenceBlocked = isReversed || (clip?.speedCurve.enabled ?? false)
         items.append(EditorToolItem(String(localized: "無音カット"), systemImage: "waveform.slash", id: "ai-silence",
@@ -4454,8 +4498,7 @@ struct ContentView: View {
     private func openTranscriptEdit(onlyClip clipID: UUID?) {
         let hasCaptions = clipID.map { !project.subtitles(inClip: $0).isEmpty } ?? !project.subtitles.isEmpty
         guard hasCaptions else {
-            history.record(project)
-            activeSheet = .subtitles
+            openAutoCaptions()
             return
         }
         player.pause()
@@ -7175,7 +7218,9 @@ struct ContentView: View {
             saveFailed = ProjectStore.hasSaveFailure(projectID: projectID)
             // 前に取り込めずに残したカメラの撮影があれば、また聞く(アプリが終了しても行き先を失わないよう覚えている)
             restoreKeptCameraTakes()
-            openSavedProject()
+            openSavedProject {
+                if firstPicker != nil { checkIncomingMedia() }
+            }
         }
         player.update(with: project.snapshot())
         // 共有で受け取った動画・写真がないか見る(一覧の「新しいプロジェクトで編集」から開いたときは、ここで取り込む)
@@ -8066,6 +8111,20 @@ struct ContentView: View {
             activeSheet = .scriptWriter
             return
         }
+        if let kind = firstPicker, didRestore, !isLoadingPhotoMedia {
+            if ScreenPresentation.isPresentingSomething {
+                scheduleIncomingCheck(retry: true)
+                return
+            }
+            firstPicker = nil
+            if EditorEntryPoints.canStartPicker(empty: project.isEmpty,
+                busy: isImporting || isPanelOrToolBusy || activeSheet != nil || alertMessage != nil
+                    || showMediaPicker || mediaKindQuestion != nil || showFileImporter) {
+                requestMediaAdd(appendAtEnd: true, kind: kind)
+                return
+            }
+        }
+        guard !showMediaPicker else { return }
         let center = IncomingMediaCenter.shared
         let urls: [URL] = center.pendingURLs
         guard !urls.isEmpty, didRestore, !isLoadingPhotoMedia, !isImporting else { return }

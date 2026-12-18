@@ -99,6 +99,7 @@ fileprivate enum CaptionLook: String, CaseIterable, Identifiable {
 
 /// 開いたときに開いて見せる場所(編集画面の「キャプションを翻訳」などから渡す)
 enum SubtitleEditorSection {
+    case automatic
     case translate
     /// 一覧(その場で直すモード)。「キャプションを一覧で直す」から開いたとき
     case list
@@ -577,26 +578,24 @@ struct SubtitleEditorView: View {
             previewHeader
             ScrollViewReader { proxy in
                 Form {
+                    let first = project.subtitles.isEmpty ||
+                    (initialSection == .automatic && (!didPrepareOnAppear || expandedTool == .autoCaption))
+                    if first { transcriptionSection }
                     pendingCloudJobSection
-                    if project.subtitles.isEmpty {
-                        // キャプションが無いときは「自動で作る」を最初に大きく出す
-                        transcriptionSection
-                        designSection
-                        cueListSection
-                    } else {
-                        // キャプションがあるときは デザイン → 操作列 → 開いたツール → 一覧
-                        designSection
+                    designSection
+                    if !project.subtitles.isEmpty {
                         captionToolSection
                         if let tool = expandedTool {
                             switch tool {
-                            case .autoCaption: transcriptionSection
+                            case .autoCaption:
+                            if !first { transcriptionSection }
                             case .translate: translationSection
                             case .file: subtitleFileSection
                             }
-                        }
-                        cueListSection
                     }
                 }
+                cueListSection
+            }
                 // カラオケなど単語を使う描き方にしたら、単語の時刻が無いキャプションにその場で付ける
                 .onChange(of: project.subtitleStyle.template) { _, template in
                     fillMissingWordTimings(for: template)
@@ -611,7 +610,8 @@ struct SubtitleEditorView: View {
                     wholeCaptionChoice = initialChoice
                     // クリップを選んで開いたときは「選んだクリップだけ」にし、自動作成を開いておく
                     applyFocusClipDefaults()
-                    if focusClip != nil, !project.subtitles.isEmpty {
+                    if !project.subtitles.isEmpty,
+                    EditorEntryPoints.opensCreation(initialSection, focused: focusClip != nil) {
                         expandedTool = .autoCaption
                     }
                     // 「キャプションを翻訳」から開いたときは翻訳を開いて、そこへスクロールする
@@ -715,19 +715,19 @@ struct SubtitleEditorView: View {
     private var transcriptionSection: some View {
         let isFirstTime = project.subtitles.isEmpty
         return Section {
-            if isFirstTime {
-                autoCaptionIntro
-            }
-
-            // クリップを選んで開いたときは、そのクリップだけ作ることもできる
             if focusClip != nil {
                 Picker("作る範囲", selection: $captionScope) {
-                    Text("全体").tag(CaptionScope.all)
+                    Text("作品全体").tag(CaptionScope.all)
                     Text("選んだクリップだけ").tag(CaptionScope.clip)
                 }
-                .pickerStyle(.segmented)
-                .disabled(isTranscribing)
+                    .pickerStyle(.segmented)
+                    .disabled(isTranscribing)
+            } else {
+                LabeledContent("作る範囲") {
+                    Text("作品全体")
+                }
             }
+            if isFirstTime { autoCaptionIntro }
 
             Picker("話している言語", selection: $captionChoice) {
                 ForEach(CaptionLanguage.allCases) { choice in
@@ -1966,7 +1966,7 @@ struct SubtitleEditorView: View {
     private var captionToolSection: some View {
         Section {
             HStack(spacing: 8) {
-                toolChip(.autoCaption, title: String(localized: "自動作成"), systemImage: "waveform")
+                toolChip(.autoCaption, title: String(localized: "自動字幕"), systemImage: "waveform")
                 toolChip(.translate, title: String(localized: "翻訳"), systemImage: "globe")
                 toolChip(.file, title: String(localized: "ファイル"), systemImage: "doc.text")
                 Spacer(minLength: 0)
@@ -2015,7 +2015,7 @@ struct SubtitleEditorView: View {
                 let cue = project.addSubtitle(at: player.currentTime, text: "")
                 editingCueID = cue.id
             } label: {
-                Label(project.subtitles.isEmpty ? String(localized: "自分で 1 件ずつ入力する") : String(localized: "再生位置に追加"), systemImage: "plus.bubble")
+                Label("字幕を手入力", systemImage: "plus.bubble")
             }
 
             if project.subtitles.isEmpty {
@@ -2079,7 +2079,7 @@ struct SubtitleEditorView: View {
             }
         } header: {
             HStack {
-                Text("一覧 \(project.subtitles.count)")
+                Text("字幕一覧 \(project.subtitles.count)")
                     .id(Self.listHeaderID)
                 let issueCount = issues.count
                 if issueCount > 0 {

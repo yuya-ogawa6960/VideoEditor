@@ -58187,29 +58187,6 @@
         }
       }
     },
-    "一覧 %lld": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "List %lld"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Lista %lld"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Lista %lld"
-          }
-        }
-      }
-    },
     "一覧(%lld)": {
       "extractionState": "manual",
       "localizations": {
@@ -64419,29 +64396,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Ir para a posição de reprodução"
-          }
-        }
-      }
-    },
-    "再生位置に追加": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Add at Playhead"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Agregar en la posición de reproducción"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Adicionar na posição de reprodução"
           }
         }
       }
@@ -92333,29 +92287,6 @@
         }
       }
     },
-    "自分で 1 件ずつ入力する": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Enter captions one by one"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Escribir uno por uno"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Digitar uma a uma"
-          }
-        }
-      }
-    },
     "自分で1つずつ入力する": {
       "extractionState": "manual",
       "localizations": {
@@ -92789,29 +92720,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Auto · aprox. %lld Mbps"
-          }
-        }
-      }
-    },
-    "自動作成": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Auto Create"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Creación automática"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Criação automática"
           }
         }
       }
@@ -109716,28 +109624,6 @@
         }
       }
     },
-    "動画と写真を一緒に選ぶ": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Choose videos and photos together"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Elegir videos y fotos juntos"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Escolher vídeos e fotos juntos"
-          }
-        }
-      }
-    },
     "「%@」は %@ 形式のため、このままでは使えません。MP4 か MOV に変換してから選んでください。": {
       "localizations": {
         "en": {
@@ -116548,6 +116434,259 @@
           "stringUnit": {
             "state": "translated",
             "value": " · Ignorados por edição durante o processo: %lld"
+          }
+        }
+      }
+    },
+    "BGM・効果音": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Music · SFX"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Música · SFX"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Música · SFX"
+          }
+        }
+      }
+    },
+    "字幕・おまかせ": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Captions · Auto"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Subtítulos · Auto"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Legendas · Auto"
+          }
+        }
+      }
+    },
+    "BGM・効果音・字幕・おまかせ編集": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Music, sound effects, captions and auto edit"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Música, efectos de sonido, subtítulos y edición automática"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Música, efeitos sonoros, legendas e edição automática"
+          }
+        }
+      }
+    },
+    "おまかせ編集 作品全体": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Auto Edit: Whole Project"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Edición automática: todo el proyecto"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Edição automática: projeto inteiro"
+          }
+        }
+      }
+    },
+    "おまかせ編集 このクリップだけ": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Auto Edit: This Clip Only"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Edición automática: solo este clip"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Edição automática: só este clipe"
+          }
+        }
+      }
+    },
+    "字幕を手入力": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Type a Caption"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Escribir subtítulo"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Digitar legenda"
+          }
+        }
+      }
+    },
+    "作品全体": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Whole project"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Todo el proyecto"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Projeto inteiro"
+          }
+        }
+      }
+    },
+    "字幕一覧 %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Caption list %lld"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lista de subtítulos %lld"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lista de legendas %lld"
+          }
+        }
+      }
+    },
+    "動画と写真を一緒に選ぶ（撮影日時順）": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose Videos and Photos Together (by date taken)"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Elegir videos y fotos juntos (por fecha de captura)"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Escolher vídeos e fotos juntos (por data de captura)"
+          }
+        }
+      }
+    },
+    "ファイル・カメラなどから始める": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Start from Files, Camera and More"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Empezar desde Archivos, cámara y más"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Começar por Arquivos, câmera e mais"
+          }
+        }
+      }
+    },
+    "画面の比率 %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aspect ratio %@"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Relación de aspecto %@"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Proporção %@"
           }
         }
       }

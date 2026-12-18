@@ -5,6 +5,7 @@ import QuartzCore
 /// タイムラインの「+ 追加」から追加するものの種類
 enum TimelineAddKind {
     case media, text, subtitle, overlay, bgm, narration
+    case manualSubtitle, subtitleList
     /// コピーした画像を、再生位置にオーバーレイとして貼る
     case pasteImage
     /// いちばんの見どころを先頭にコピーして差し込む(AI)
@@ -590,7 +591,20 @@ struct TimelineView: View {
             Button {
                 onAdd(.subtitle)
             } label: {
-                Label("字幕", systemImage: "captions.bubble")
+                Label("自動字幕", systemImage: "text.bubble")
+            }
+            if !followsPanelSelection {
+                Button {
+                    onAdd(.manualSubtitle)
+                } label: {
+                    Label("字幕を手入力", systemImage: "captions.bubble")
+                }
+                Button {
+                    onAdd(.subtitleList)
+                } label: {
+                    Label("字幕一覧", systemImage: "list.bullet.rectangle")
+                }
+                    .disabled(project.subtitles.isEmpty)
             }
             Button {
                 onAdd(.overlay)

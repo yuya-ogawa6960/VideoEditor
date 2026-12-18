@@ -266,6 +266,43 @@ struct EditorToolbar: View {
     @Binding var slideshowPickerItems: [PhotosPickerItem]
     /// .horizontal: 下の横並び(いつもの形)。.vertical: iPhone Duo を開いたときに右の列(時刻などが出る列)に縦に並べる
     var axis: Axis = .horizontal
+    var shortcuts: [EditorToolItem] = []
+
+    @ViewBuilder
+    private var shortcutMenu: some View {
+        if groupPath.isEmpty, !shortcuts.isEmpty {
+            Menu {
+                ForEach(shortcuts) { item in
+                    Button {
+                        EditorHaptics.tap()
+                        if !item.isEnabled {
+                            if let reason = item.disabledReason { onDisabledTap(reason) }
+                        } else if case .action(let run) = item.kind {
+                            run()
+                        }
+                    } label: {
+                        Label(item.title, systemImage: item.systemImage)
+                    }
+                }
+            } label: {
+                VStack(spacing: 3) {
+                    Image(systemName: "square.grid.2x2.fill")
+                        .font(.system(size: 18))
+                    Text("BGM・効果音")
+                    Text("字幕・おまかせ")
+                }
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                    .frame(width: 72, height: 60)
+                    .contentShape(Rectangle())
+            }
+                .menuOrder(.fixed)
+                .buttonStyle(.plain)
+                .accessibilityLabel("BGM・効果音・字幕・おまかせ編集")
+        }
+    }
 
     /// 項目を並べる列の幅(広い画面では中央に寄せるため)
     @State private var rowWidth: CGFloat = 0
@@ -396,6 +433,7 @@ struct EditorToolbar: View {
                 rowScrolledFromStart = false
             }
 
+            shortcutMenu
             if !pinnedItems.isEmpty {
                 Rectangle()
                     .fill(Color.white.opacity(0.2))
@@ -449,6 +487,7 @@ struct EditorToolbar: View {
             }
             .id(groupPath.joined(separator: "/"))
 
+            shortcutMenu
             if showsBack {
                 verticalDivider
                 Button {

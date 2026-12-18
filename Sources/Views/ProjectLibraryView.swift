@@ -13,6 +13,7 @@ import Photos
 /// アプリのルート。プロジェクトを開いていなければ一覧、開いていれば編集画面(ContentView)
 struct RootView: View {
     @State private var openProjectID: UUID?
+    @State private var initialPicker: MediaPickKind?
     /// 使い方の統計を送るかを初回に聞く
     @State private var showAnalyticsPrompt = false
     /// 開いたときの動画の置き場所(閉じるときに変わっていれば、次の「新しいプロジェクト」に使う)
@@ -31,7 +32,7 @@ struct RootView: View {
                 .ignoresSafeArea()
 
             if let projectID = openProjectID {
-                ContentView(projectID: projectID, onClose: { wasImporting in
+                ContentView(projectID: projectID, initialPicker: initialPicker, onClose: { wasImporting in
                     // 編集画面の「設定」で動画の置き場所を変えていたら、次に作るプロジェクトもそれにする
                     if let mode = ProjectLibrary.shared.project(id: projectID)?.effectiveMediaMode, mode != openedMediaMode {
                         NewProjectMediaMode.last = mode
@@ -53,7 +54,8 @@ struct RootView: View {
                 .id(projectID)
                 .transition(.move(edge: .trailing).combined(with: .opacity))
             } else {
-                ProjectLibraryView(openedPackageURL: $openedPackageURL, onOpen: { meta, isFresh in
+                ProjectLibraryView(openedPackageURL: $openedPackageURL, onOpen: { meta, isFresh, picker in
+                        initialPicker = isFresh ? picker : nil
                     openedMediaMode = meta.effectiveMediaMode
                     freshProjectID = isFresh ? meta.id : nil
                     openProjectID = meta.id
@@ -166,8 +168,7 @@ enum NewProjectAspect {
     static var last: CanvasAspect {
         get {
             let saved: CanvasAspect? = CanvasAspect(rawValue: UserDefaults.standard.string(forKey: key) ?? "")
-            if let saved, choices.contains(saved) { return saved }
-            return .portrait9x16
+            return EditorEntryPoints.initialAspect(saved)
         }
         set { UserDefaults.standard.set(newValue.rawValue, forKey: key) }
     }
@@ -192,7 +193,7 @@ struct ProjectLibraryView: View {
     /// 「ファイル」アプリなどから開かれた .videomania。受け取りを始めたら nil に戻す
     @Binding var openedPackageURL: URL?
     /// 2 つ目は「新しいプロジェクト」で作ったばかりか(空のまま閉じたら消す)
-    let onOpen: (ProjectMeta, Bool) -> Void
+    let onOpen: (ProjectMeta, Bool, MediaPickKind?) -> Void
 
     /// 送るプロジェクトのパッケージ(<名前>.videomania)の種類(project.yml の UTExportedTypeDeclarations)
     private static let packageType = UTType(exportedAs: "com.yuyaogawa6960.videomania.project", conformingTo: .package)
@@ -245,6 +246,8 @@ struct ProjectLibraryView: View {
     @State private var showAspectPicker = false
     /// シートで選んだ比率(閉じ終わってから作って開く)
     @State private var pickedAspect: CanvasAspect?
+    @State private var selectedAspect = NewProjectAspect.last
+    @State private var pickedSource: MediaPickKind?
     /// 「カメラで撮る」(CameraRecorderView)
     @State private var showCameraRecorder = false
     /// カメラで撮った動画(閉じ終わってから、その動画で新しいプロジェクトを作って開く)
@@ -255,7 +258,7 @@ struct ProjectLibraryView: View {
         GridItem(.adaptive(minimum: 160), spacing: 12)
     ]
 
-    init(openedPackageURL: Binding<URL?>, onOpen: @escaping (ProjectMeta, Bool) -> Void) {
+    init(openedPackageURL: Binding<URL?>, onOpen: @escaping (ProjectMeta, Bool, MediaPickKind?) -> Void) {
         self._openedPackageURL = openedPackageURL
         self.onOpen = onOpen
     }
@@ -302,15 +305,18 @@ struct ProjectLibraryView: View {
                 // シートが閉じ終わってから開く(閉じる途中で画面を切り替えない)
                 guard let aspect = pickedAspect else { return }
                 pickedAspect = nil
-                createProject(mediaMode: NewProjectMediaMode.last, aspect: aspect)
+                let picker = pickedSource
+                pickedSource = nil
+                createProject(mediaMode: NewProjectMediaMode.last, aspect: aspect, picker: picker)
             }) {
-                NewProjectAspectSheet(selected: NewProjectAspect.last,
+            NewProjectAspectSheet(selected: $selectedAspect,
                                       mediaMode: newMediaMode,
                                       onChangeMediaMode: { mode in
                                           NewProjectMediaMode.last = mode
                                           newMediaMode = mode
-                                      }) { aspect in
-                    NewProjectAspect.last = aspect
+                                  }) { aspect, picker in
+                                  pickedSource = picker
+                                  NewProjectAspect.last = aspect
                     pickedAspect = aspect
                     showAspectPicker = false
                 }
@@ -569,6 +575,9 @@ struct ProjectLibraryView: View {
             // 比率を選んでから作る(動画の置き場所は最後に使ったもの。シートに出して、そこでも変えられる)
             guard !isPackageBusy else { return }
             newMediaMode = NewProjectMediaMode.last
+            selectedAspect = NewProjectAspect.last
+            pickedSource = nil
+            pickedAspect = nil
             showAspectPicker = true
         } label: {
             HStack(spacing: 10) {
@@ -645,7 +654,7 @@ struct ProjectLibraryView: View {
     /// startsWithScript: 開いたら AI 台本を出す(一覧の「台本から作る」)
     private func createProject(mediaMode: ProjectMediaMode, importingIncomingMedia: Bool = false,
                                droppedMedia: [URL]? = nil, aspect: CanvasAspect? = nil,
-                               startsWithScript: Bool = false) {
+                               startsWithScript: Bool = false, picker: MediaPickKind? = nil) {
         Analytics.shared.track("project_create", ["media": String(describing: mediaMode)])
         let meta = library.create(mediaMode: mediaMode)
         if let aspect {
@@ -666,7 +675,7 @@ struct ProjectLibraryView: View {
             ScriptStartHandoff.set(for: meta.id)
         }
         let isFresh: Bool = aspect != nil && !importingIncomingMedia && droppedMedia == nil
-        onOpen(meta, isFresh)
+        onOpen(meta, isFresh, startsWithScript ? nil : picker)
     }
 
     /// ほかのアプリから落とした動画・写真で新しいプロジェクトを作る(素材はアプリ内にコピーする)
@@ -745,7 +754,7 @@ struct ProjectLibraryView: View {
             ForEach(library.projects) { meta in
                 ProjectCardView(meta: meta,
                                 thumbnailRevision: library.thumbnailRevision,
-                                onOpen: { onOpen(meta, false) },
+                                onOpen: { onOpen(meta, false, nil) },
                                 onRename: { beginRename(meta) },
                                 onDuplicate: { _ = library.duplicate(id: meta.id) },
                                 onExport: { exportPackage(meta) },
@@ -949,11 +958,11 @@ private enum PackageShare {
 
 /// 「新しいプロジェクト」を押したときの画面の形の選択(大きなアイコンを 3 つずつ並べる)
 private struct NewProjectAspectSheet: View {
-    let selected: CanvasAspect
+    @Binding var selected: CanvasAspect
     /// 動画の置き場所(前のプロジェクトで変えたものが引き継がれるので、黙って使わずにここに出す)
     let mediaMode: ProjectMediaMode
     let onChangeMediaMode: (ProjectMediaMode) -> Void
-    let onPick: (CanvasAspect) -> Void
+    let onPick: (CanvasAspect, MediaPickKind?) -> Void
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
@@ -964,16 +973,39 @@ private struct NewProjectAspectSheet: View {
         // シートの高さ: タイルの行数 × 126pt + 置き場所の行(+ 注意)。大きな文字の設定では半分・全画面まで広げられるようにし、
         // 入りきらない分は中でスクロールする
         let rowCount: Int = (NewProjectAspect.choices.count + 2) / 3
-        let sheetHeight: CGFloat = CGFloat(rowCount) * 126 + (mediaMode == .photoLibrary ? 120 : 90)
+        let sheetHeight: CGFloat = CGFloat(rowCount) * 126 + (mediaMode == .photoLibrary ? 300 : 270)
         let detents: Set<PresentationDetent> = dynamicTypeSize.isAccessibilitySize
             ? [.medium, .large]
             : [.height(sheetHeight)]
         ScrollView(.vertical) {
             VStack(spacing: 6) {
+                HStack {
+                    Button {
+                        onPick(selected, .videos)
+                    } label: {
+                        Label("動画を選ぶ", systemImage: "video")
+                            .frame(maxWidth: .infinity, minHeight: 32)
+                    }
+                        .buttonStyle(.borderedProminent)
+                    Button {
+                        onPick(selected, .photos)
+                    } label: {
+                        Label("写真を選ぶ", systemImage: "photo")
+                            .frame(maxWidth: .infinity, minHeight: 32)
+                    }
+                        .buttonStyle(.bordered)
+                }
+                Button(EditorEntryPoints.mixedTitle) { onPick(selected, .both) }
+                    .frame(minHeight: 44)
+                Button("ファイル・カメラなどから始める") { onPick(selected, nil) }
+                    .frame(minHeight: 44)
+                mediaModeRow
+                Text("画面の比率 \(Self.ratioText(selected))")
+                    .font(.headline)
                 LazyVGrid(columns: Self.columns, spacing: 6) {
                     ForEach(NewProjectAspect.choices) { aspect in
                         Button {
-                            onPick(aspect)
+                            selected = aspect
                         } label: {
                             tile(aspect)
                         }
@@ -982,7 +1014,6 @@ private struct NewProjectAspectSheet: View {
                         .accessibilityAddTraits(aspect == selected ? .isSelected : [])
                     }
                 }
-                mediaModeRow
             }
             .padding(.horizontal, 16)
             .padding(.top, 28)
