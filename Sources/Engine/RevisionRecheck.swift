@@ -173,6 +173,7 @@ struct RevisionRecheckSection: View {
         if !list.isEmpty {
             let count = RevisionRecheck.counts(list)
             Section {
+                VM4ReplyButton(rows: list)
                 ForEach(list) { item in
                     HStack(alignment: .top, spacing: 10) {
                         Image(systemName: icon(item.status))
