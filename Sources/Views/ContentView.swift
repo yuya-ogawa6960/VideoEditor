@@ -322,12 +322,27 @@ struct ContentView: View {
         }
     }
 
+    /// 画面全体。部品と修飾子を 1 本の鎖で書くと、途中の値(編集画面まるごとの大きさ)を修飾子の数だけ
+    /// スタックに置くことになり、1.12.133 では実機のメインスレッドのスタック(1MB)を使い切って落ちた。
+    /// そこで、まず中身を AnyView の箱(置き場はヒープ)に入れ、修飾子は小さな段に分けて順番に付ける。
+    /// 段は入れ子にせず 1 つずつ呼んで戻るので、同時にスタックに乗るのは 1 段ぶんだけ。
+    /// 使う量は Tests/AutoEdit/EditorStackUseTests.swift が測っている。修飾子を足すときは、近い役目の段に足す
     var body: some View {
-        ZStack {
+        let column = mainColumn
+        let layers = bodyLayers(column)
+        let pickers = bodyPickers(layers)
+        let watchers = bodyWatchers(pickers)
+        let sheets = bodySheets(watchers)
+        return bodyDialogs(sheets)
+    }
+
+    /// 段 1: 重ねる部品(本体・進捗・お知らせ)
+    private func bodyLayers(_ column: AnyView) -> AnyView {
+        AnyView(ZStack {
             Color.black
                 .ignoresSafeArea()
 
-            mainColumn
+            column
 
             if isImporting {
                 importOverlay
@@ -367,6 +382,12 @@ struct ContentView: View {
             }
         }
         .preferredColorScheme(.dark)
+        )
+    }
+
+    /// 段 2: 素材を選ぶ画面と、選んだあとの取り込み
+    private func bodyPickers(_ content: AnyView) -> AnyView {
+        AnyView(content
         .photosPicker(isPresented: $showMediaPicker,
                       selection: $pickerItems,
                       maxSelectionCount: nil,
@@ -415,6 +436,12 @@ struct ContentView: View {
                 mediaToolTask = nil
             }
         }
+        )
+    }
+
+    /// 段 3: 作品・選択・パネル・キーボードの変化を見る
+    private func bodyWatchers(_ content: AnyView) -> AnyView {
+        AnyView(content
         .onChange(of: project.snapshot()) { previous, newSnapshot in
             player.update(with: newSnapshot)
             if let restored = restoredSnapshot {
@@ -498,6 +525,12 @@ struct ContentView: View {
         .onAppear {
             handleAppear()
         }
+        )
+    }
+
+    /// 段 4: シートと全画面の画面
+    private func bodySheets(_ content: AnyView) -> AnyView {
+        AnyView(content
         .sheet(item: $activeSheet, onDismiss: {
             if opensAutoEditFollowUpNext {
                 opensAutoEditFollowUpNext = false
@@ -567,6 +600,12 @@ struct ContentView: View {
             // 「キャプションを翻訳」で指定した開く場所は、字幕のシートを閉じたら忘れる
             if sheet != .subtitles { subtitleSheetSection = nil }
         }
+        )
+    }
+
+    /// 段 5: 確認とお知らせ
+    private func bodyDialogs(_ content: AnyView) -> AnyView {
+        AnyView(content
         .confirmationDialog("このプロジェクトを空にしますか?",
                             isPresented: $showClearProjectConfirm,
                             titleVisibility: .visible) {
@@ -625,6 +664,7 @@ struct ContentView: View {
         } message: {
             Text("スライドショーにすると、1 枚あたりの秒数・ゆっくりズーム・BGM をまとめて決められます。")
         }
+        )
     }
 
     // MARK: - 上部バー + 空の画面 / 編集画面
@@ -632,9 +672,35 @@ struct ContentView: View {
     /// 上部バーと、空の画面 / 編集画面。
     /// 「ファイル」から選ぶ画面と、共有で受け取った素材の確認もここに付ける
     /// (body の型チェックを軽くするため、またほかのシート・お知らせと別の View に付けるため分けている)
-    private var mainColumn: some View {
-        VStack(spacing: 0) {
-            topBarWithDialogs
+    /// body と同じ理由で、中身を先に箱に入れてから、修飾子を段に分けて付ける
+    private var mainColumn: AnyView {
+        let top = AnyView(topBarWithDialogs)
+        let content = mainContent
+        let stack = mainColumnStack(top: top, content: content)
+        let importers = mainColumnImporters(stack)
+        return mainColumnWatchers(importers)
+    }
+
+    /// 上部バーの下に出す本体(読めない・読み込み中・空・編集画面のどれか)
+    private var mainContent: AnyView {
+        if isProjectUnreadable {
+            // 保存ファイルが読めなかった: 空の画面の代わりに説明を出す(空のまま編集しても保存されず、作業が消えるため)
+            return AnyView(unreadableProjectView)
+        }
+        if isLoadingPhotoMedia {
+            // 写真ライブラリの動画を読み込み中: 空の画面は出さない
+            // (前は空の画面で素材を足せてしまい、足したクリップやカメラの撮影が読み込みの完了で黙って消えていた)
+            return AnyView(photoLoadingView)
+        }
+        if project.isEmpty {
+            return AnyView(emptyState)
+        }
+        return AnyView(editor)
+    }
+
+    private func mainColumnStack(top: AnyView, content: AnyView) -> AnyView {
+        AnyView(VStack(spacing: 0) {
+            top
             // 本体をタップすると書き出し画面に戻る
             ExportProgressBanner(onOpen: { openExport() })
 
@@ -690,21 +756,16 @@ struct ContentView: View {
             if saveFailed && !isProjectUnreadable {
                 saveFailureBanner
             }
-            if isProjectUnreadable {
-                // 保存ファイルが読めなかった: 空の画面の代わりに説明を出す(空のまま編集しても保存されず、作業が消えるため)
-                unreadableProjectView
-            } else if isLoadingPhotoMedia {
-                // 写真ライブラリの動画を読み込み中: 空の画面は出さない
-                // (前は空の画面で素材を足せてしまい、足したクリップやカメラの撮影が読み込みの完了で黙って消えていた)
-                photoLoadingView
-            } else if project.isEmpty {
-                emptyState
-            } else {
-                editor
-            }
+            content
         }
         // 大きな画面では左端を少し空ける(ケースなどで端に指が届きにくいため)
         .padding(.leading, isLargeWindow ? 14 : 0)
+        )
+    }
+
+    /// 「ファイル」から選ぶ画面と、共有・データ保護のお知らせ
+    private func mainColumnImporters(_ content: AnyView) -> AnyView {
+        AnyView(content
         // 「ファイル」から選ぶ画面は、下のパネル(LUT・フォントの読み込み)の .fileImporter と入れ子にならないよう、
         // 本体とは別の枝(背景)に付ける
         .background {
@@ -738,6 +799,12 @@ struct ContentView: View {
         .background {
             dataSafetyAlerts
         }
+        )
+    }
+
+    /// 共有で受け取った素材・保存の状態・待たせていた確認を見る
+    private func mainColumnWatchers(_ content: AnyView) -> AnyView {
+        AnyView(content
         // アプリに戻ってきたら、共有で受け取った動画・写真がないか見る
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
             IncomingMediaCenter.shared.refresh()
@@ -789,6 +856,7 @@ struct ContentView: View {
             }
             DroppedMediaHandoff.discard(for: projectID)
         }
+        )
     }
 
     // MARK: - トースト
