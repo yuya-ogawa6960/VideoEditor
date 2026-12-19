@@ -28,6 +28,7 @@ struct PacePreview: View {
             ScrollView {
                 VStack(spacing: 16) {
                     Text("対象の先頭クリップから最大30秒を試します。元の映像と音声だけを再生します。")
+                    Text("速度を変更した素材も、試し再生と秒数の表示は等速です。").font(.caption)
                     Picker("無音カット", selection: $pace) {
                         ForEach(SilenceCutPace.allCases) { p in Text(p.title).tag(p) }
                     }.pickerStyle(.segmented)
@@ -88,7 +89,7 @@ struct PacePreview: View {
             }
             guard !Task.isCancelled, active, selected == pace else { return }
             guard cursor.seconds > 0 else { failed = true; return }
-            seconds = String(format: "%.1f s → %.1f s", clip.endTime - clip.startTime, cursor.seconds)
+            seconds = String(localized: "\(String(format: "%.1f", clip.endTime - clip.startTime))秒 → \(String(format: "%.1f", cursor.seconds))秒")
             preview.replaceCurrentItem(with: AVPlayerItem(asset: movie))
             ready = selected
             preview.play()
