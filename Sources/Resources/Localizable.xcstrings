@@ -127090,29 +127090,6 @@
         }
       }
     },
-    "今の作品から作り直し、字幕・文字とカットの境界を守ります。削った場面は戻りません。保護中はかんたん自動だけを使います。": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Rebuilds from the current project and keeps your captions, text and cut points. Removed scenes do not come back. While keeping edits, only the simple automatic method is used."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Rehace desde el proyecto actual y conserva subtítulos, texto y puntos de corte. Las escenas eliminadas no vuelven. Mientras se conservan los cambios, solo se usa el método automático simple."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Refaz a partir do projeto atual e mantém legendas, texto e pontos de corte. As cenas removidas não voltam. Enquanto mantém as edições, só o método automático simples é usado."
-          }
-        }
-      }
-    },
     "手直しを守った結果、仕上がりは約%lld秒です。もっと短くするには「手直しを守る」をオフにしてください。": {
       "extractionState": "manual",
       "localizations": {
@@ -127270,6 +127247,489 @@
           "stringUnit": {
             "state": "translated",
             "value": "São lidas em inglês ou japonês, ex.: Under 60 seconds / Mention \"Product name\" at least 2 times / Do not say \"cheap\" / PR label at the start for 3 seconds. Ficam salvas no projeto."
+          }
+        }
+      }
+    },
+    "%lld本目は字幕がないか、一部不足しています。作品を開いて確認してください。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Video %lld has no captions or is missing some. Open the project to check."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El video %lld no tiene subtítulos o le faltan algunos. Abre el proyecto para revisarlo."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O vídeo %lld está sem legendas ou com algumas faltando. Abra o projeto para conferir."
+          }
+        }
+      }
+    },
+    "ご依頼と異なるため、対応が必要な項目": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Items that differ from your request and still need work"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Puntos que difieren de lo solicitado y aún requieren trabajo"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Itens que diferem do solicitado e ainda precisam de ajuste"
+          }
+        }
+      }
+    },
+    "シリーズに自動字幕を付ける": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add automatic captions to the series"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Añadir subtítulos automáticos a la serie"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Adicionar legendas automáticas à série"
+          }
+        }
+      }
+    },
+    "上記は編集データに基づく途中報告です。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This is an interim report based on the edit data."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este es un informe provisional basado en los datos de edición."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este é um relatório parcial com base nos dados da edição."
+          }
+        }
+      }
+    },
+    "今の作品から作り直し、手直しした字幕・文字とカットの境界を守ります。比較記録がない作品はすべて保護します。削った場面は戻りません。保護中はかんたん自動だけを使います。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rebuilds from the current project and keeps the captions, text and cut points you adjusted by hand. In projects made before this version, everything is kept. Removed scenes do not come back. While protection is on, only Quick Auto is used."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rehace a partir del proyecto actual y conserva los subtítulos, textos y puntos de corte que ajustaste a mano. En proyectos creados antes de esta versión se conserva todo. Las escenas eliminadas no vuelven. Con la protección activada solo se usa Automático rápido."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Refaz a partir do projeto atual e mantém as legendas, os textos e os pontos de corte que você ajustou à mão. Em projetos criados antes desta versão, tudo é mantido. As cenas removidas não voltam. Com a proteção ativada, só o Automático rápido é usado."
+          }
+        }
+      }
+    },
+    "企業への返信下書き": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reply draft for the client"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Borrador de respuesta para el cliente"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rascunho de resposta ao cliente"
+          }
+        }
+      }
+    },
+    "依頼文を含みます。社内メモや不要な情報を削ってからコピーしてください。自動送信はしません。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This includes the request text. Remove internal notes and anything unnecessary before copying. Nothing is sent automatically."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Incluye el texto de la solicitud. Quita notas internas y lo que no haga falta antes de copiar. No se envía nada automáticamente."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inclui o texto do pedido. Remova notas internas e o que for desnecessário antes de copiar. Nada é enviado automaticamente."
+          }
+        }
+      }
+    },
+    "修正のご依頼ありがとうございます。現在の対応状況をご連絡します。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Thank you for your revision request. Here is the current status."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gracias por su solicitud de cambios. Este es el estado actual."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Obrigado pelo pedido de ajustes. Segue a situação atual."
+          }
+        }
+      }
+    },
+    "修正状況が変わりました。下書きを開き直してください。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The revision status has changed. Please reopen the draft."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El estado de los cambios se ha modificado. Vuelve a abrir el borrador."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A situação dos ajustes mudou. Abra o rascunho novamente."
+          }
+        }
+      }
+    },
+    "場面ごとの声の音量をそろえる": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Even out voice volume across scenes"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Igualar el volumen de la voz entre escenas"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Igualar o volume da voz entre as cenas"
+          }
+        }
+      }
+    },
+    "声を測れた%lld本のうち%lld本の音量を調整しました。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Adjusted the volume of %2$lld of the %1$lld clips where a voice could be measured."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se ajustó el volumen de %2$lld de los %1$lld clips en los que se pudo medir la voz."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O volume foi ajustado em %2$lld dos %1$lld clipes em que foi possível medir a voz."
+          }
+        }
+      }
+    },
+    "声を測れるクリップが2本以上必要です。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "At least 2 clips with a measurable voice are needed."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se necesitan al menos 2 clips con voz medible."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "São necessários pelo menos 2 clipes com voz mensurável."
+          }
+        }
+      }
+    },
+    "声を測定中：%lld / %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Measuring voices: %1$lld / %2$lld"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Midiendo voces: %1$lld / %2$lld"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Medindo vozes: %1$lld / %2$lld"
+          }
+        }
+      }
+    },
+    "映像・音声での確認が必要な項目": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Items that need checking in the video or audio"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Puntos que hay que comprobar en el video o el audio"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Itens que precisam ser conferidos no vídeo ou no áudio"
+          }
+        }
+      }
+    },
+    "端末内で字幕を作成中…": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Creating captions on the device…"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Creando subtítulos en el dispositivo…"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Criando legendas no dispositivo…"
+          }
+        }
+      }
+    },
+    "端末内の音声認識を使います。ポイントは使いません。字幕ができるまで1本ずつ待ちます。認識できない場合も動画の編集を続けます。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uses on-device speech recognition. No points are used. Each video waits until its captions are ready. If recognition fails, editing still continues."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usa el reconocimiento de voz del dispositivo. No se usan puntos. Cada video espera a que sus subtítulos estén listos. Si el reconocimiento falla, la edición continúa."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usa o reconhecimento de fala do dispositivo. Não usa pontos. Cada vídeo espera as legendas ficarem prontas. Se o reconhecimento falhar, a edição continua."
+          }
+        }
+      }
+    },
+    "編集データ上で反映を確認した項目": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Items confirmed as applied in the edit data"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Puntos confirmados como aplicados en los datos de edición"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Itens confirmados como aplicados nos dados da edição"
+          }
+        }
+      }
+    },
+    "編集中の変更を優先し、音量調整を中止しました。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The project changed while measuring, so the volume was left as it is."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El proyecto cambió durante la medición, así que el volumen no se modificó."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O projeto mudou durante a medição, então o volume não foi alterado."
+          }
+        }
+      }
+    },
+    "話す言語": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Spoken language"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Idioma hablado"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Idioma falado"
+          }
+        }
+      }
+    },
+    "調整前の音量に戻す": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restore the previous volume"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restaurar el volumen anterior"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restaurar o volume anterior"
+          }
+        }
+      }
+    },
+    "返信文をコピー": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy reply"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copiar respuesta"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copiar resposta"
           }
         }
       }
