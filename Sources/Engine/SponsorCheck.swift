@@ -201,6 +201,23 @@ enum SponsorCheck {
         return clip
     }
 
+    /// 使わない約束の言葉のうち、字幕か画面の文字に入っているもの(言葉と、最初に見つかった出力の秒)。
+    /// run の「使わない言葉」と同じ探し方。字幕を作った直後の早めの警告(JobWordWatch)で使う
+    static func avoidHits(_ brief: SponsorBrief, snapshot: ProjectSnapshot) -> [(word: String, time: Double)] {
+        guard !brief.avoid.isEmpty else { return [] }
+        let speech = SearchText(captions(snapshot))
+        let screen = (screenTexts(snapshot) + visibleCaptions(snapshot)).sorted { $0.start < $1.start }
+        var result: [(word: String, time: Double)] = []
+        for word in brief.avoid {
+            let spoken = speech.firstMatch(of: word)?.time
+            let shown = screen.first { SearchText([($0.start, $0.text)]).firstMatch(of: word) != nil }?.start
+            if let found = [spoken, shown].compactMap({ $0 }).min() {
+                result.append((word, found))
+            }
+        }
+        return result
+    }
+
     // MARK: - 文字を探す
 
     private static func captions(_ snapshot: ProjectSnapshot) -> [(time: Double, text: String)] {

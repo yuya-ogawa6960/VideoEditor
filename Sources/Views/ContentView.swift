@@ -202,6 +202,8 @@ struct ContentView: View {
 
     /// 1.5: 画面を止めない短いお知らせ(2 秒で消える)
     @State private var toast: EditorToast?
+    /// 案件の「使わない言葉」が字幕や文字に入ったときの早めの警告(JobWordWatch.swift)
+    @State private var jobWordHits: [JobWordWatch.Hit] = []
     /// 「元に戻す」つきのトーストを出したときに、↶ で戻る先(あとから別の編集をしたら、トーストからは戻さない)
     @State private var toastUndoTarget: ProjectSnapshot?
     /// 1.5: ツールバーで開いているグループ(選択が変わると閉じる)
@@ -352,6 +354,8 @@ struct ContentView: View {
                 }
             }
 
+            JobWordBanner(hits: $jobWordHits) { player.seek(to: $0) }
+
             if let current = toast {
                 toastLayer(current)
             }
@@ -414,6 +418,7 @@ struct ContentView: View {
             }
             if !isLoadingPhotoMedia && !isProjectUnreadable {
                 CorrectionMeter.observe(projectID, previous, newSnapshot, token: history.correctionToken)
+                jobWordHits = JobWordWatch.next(jobWordHits, previous: previous, current: newSnapshot)
             }
             persist(newSnapshot)
         }
