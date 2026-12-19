@@ -21,4 +21,28 @@ final class VM2QualityTests: XCTestCase {
         XCTAssertFalse(VM2Quality.outside(CGRect(origin: .zero,size: size),size))
         XCTAssertTrue(VM2Quality.outside(CGRect(x: -4,y: 0,width: 10,height: 10),size))
     }
+    func testOpeningFadeAndLongBlackRunDoNotHideLaterFrames() {
+        var hits = VM2Quality.BlackCandidates()
+        for i in 0...100 { hits.record(Double(i) / 25) }
+        hits.record(4.5)
+        hits.record(5.5)
+        hits.record(32)
+        XCTAssertEqual(hits.times, [0, 5.5, 32])
+    }
+
+    func testCandidateLimitAndInvalidTimes() {
+        var hits = VM2Quality.BlackCandidates()
+        hits.record(.nan)
+        hits.record(-1)
+        for i in 0..<8 { hits.record(Double(i) * 2) }
+        XCTAssertTrue(hits.full)
+        XCTAssertEqual(hits.times, [0, 2, 4, 6, 8])
+    }
+
+    func testProgressReservesCompletionForAudioPhase() {
+        XCTAssertNil(VM2Quality.percent(2, duration: 0))
+        XCTAssertNil(VM2Quality.percent(.nan, duration: 10))
+        XCTAssertEqual(VM2Quality.percent(5, duration: 20), 25)
+        XCTAssertEqual(VM2Quality.percent(21, duration: 20), 99)
+    }
 }
