@@ -142,6 +142,7 @@ struct ContentView: View {
     @State private var audioDelete: DetachedDelete?
     /// 無音カットのテンポを選ぶ
     @State private var showSilenceCutConfirm = false
+    @State private var showPacePreview = false
     /// 無音カットをかけるクリップ(nil なら全クリップ)。確認を出すときに決める
     @State private var silenceCutClipID: UUID?
     @State private var showPunchInDialog = false
@@ -532,6 +533,11 @@ struct ContentView: View {
                                onFinished: { count, seconds in
                                    showToast(String(localized: "文字起こしで \(count) か所・\(String(format: "%.1f", seconds)) 秒を削除しました"), undo: true)
                                })
+        }
+        .sheet(isPresented: $showPacePreview) {
+            PacePreview(snapshot: project.snapshot(), only: silenceCutClipID) { pace in
+                startSilenceCut(pace: pace, onlyClip: silenceCutClipID)
+            }
         }
         .onChange(of: activeSheet) { previous, sheet in
             // 「スライドショーにする」で外した写真は、スライドショーを作らずに閉じたら元どおり戻す
@@ -2361,6 +2367,7 @@ struct ContentView: View {
                     startSilenceCut(pace: pace, onlyClip: silenceCutClipID)
                 }
             }
+            Button("切り方を試す") { player.pause(); showPacePreview = true }
             Button("キャンセル", role: .cancel) {}
         } message: {
             // 長い動画は数百のクリップに分かれ、プレビューの作り直しや書き出しの準備に時間がかかるので先に知らせる
