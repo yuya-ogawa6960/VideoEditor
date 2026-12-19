@@ -39,6 +39,9 @@ struct CoverMakerView: View {
     @State private var alertOffersSettings = false
     /// Google Fonts を探す画面
     @State private var showsFontBrowser = false
+    /// 「おまかせで作る」の途中・結果
+    @State private var isAutoMaking = false
+    @State private var autoNote = ""
 
     /// プレビューの描画幅(px)
     private let previewWidth: CGFloat = 1280
@@ -231,6 +234,24 @@ struct CoverMakerView: View {
 
     private var backgroundSection: some View {
         Section {
+            if !project.isEmpty {
+                Button {
+                    autoMake()
+                } label: {
+                    if isAutoMaking {
+                        HStack(spacing: 8) {
+                            ProgressView()
+                            Text("コマを選んでいます…")
+                        }
+                    } else {
+                        Label("おまかせで作る", systemImage: "wand.and.stars")
+                    }
+                }
+                .disabled(isAutoMaking)
+                if !autoNote.isEmpty {
+                    Text(autoNote).font(.footnote).foregroundStyle(.secondary)
+                }
+            }
             if let imageURL = project.cover.imageURL {
                 HStack(spacing: 12) {
                     if let thumb = MediaStore.makeImageClipThumbnail(url: imageURL, maxPixel: 120) {
@@ -326,6 +347,43 @@ struct CoverMakerView: View {
         } else {
             project.cover.frameClipID = nil
             project.cover.frameSourceTime = nil
+        }
+    }
+
+    /// 明るくはっきりしたコマを背景にして、タイトルが空なら画面の文字や字幕から短い言葉を入れる(CoverAuto.swift)
+    private func autoMake() {
+        guard !isAutoMaking else { return }
+        let snapshot = project.snapshot()
+        let total = duration
+        isAutoMaking = true
+        autoNote = ""
+        Task { @MainActor in
+            var scored: [(time: Double, score: Double)] = []
+            for time in CoverAuto.times(duration: total) {
+                if let image = await CoverMakerView.frameThumbnail(snapshot: snapshot, timelineTime: time) {
+                    scored.append((time, CoverAuto.score(image)))
+                }
+            }
+            isAutoMaking = false
+            // 待っている間に作品が変わっていたら、ずれた場面を選ばないようにやめる
+            guard snapshot.clips.map(\.id) == project.clips.map(\.id) else { return }
+            var parts: [String] = []
+            if let time = CoverAuto.best(scored) {
+                project.cover.imageURL = nil
+                setFrameTime(time)
+                parts.append(String(localized: "明るくはっきりしたコマを選びました。"))
+            } else {
+                parts.append(String(localized: "使えそうなコマが見つかりませんでした。下の一覧から選んでください。"))
+            }
+            if project.cover.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                let title = CoverAuto.title(snapshot)
+                if !title.isEmpty {
+                    project.cover.title = title
+                    parts.append(String(localized: "タイトルは作品の文字から入れました。自由に書き直せます。"))
+                }
+            }
+            autoNote = parts.joined(separator: " ")
+            Analytics.shared.track("cover_auto")
         }
     }
 
