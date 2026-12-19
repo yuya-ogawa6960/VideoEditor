@@ -99,6 +99,7 @@ struct ContentView: View {
     /// 字幕のシートを開いたときに開いて見せる場所(「キャプションを翻訳」から)。シートを閉じたら忘れる
     @State private var subtitleSheetSection: SubtitleEditorSection?
     /// 「文字起こしで編集」のシート(TranscriptEditView)
+    @State private var showJoints = false
     @State private var showTranscriptEdit = false
 
     @State private var pickerItems: [PhotosPickerItem] = []
@@ -520,6 +521,9 @@ struct ContentView: View {
         }
         #endif
         // 文字起こしで編集(開くときに履歴を記録し、何も消さずに閉じたらその記録を捨てる)
+        .sheet(isPresented: $showJoints) {
+            JointReview(snapshot: project.snapshot(), controller: player)
+        }
         .sheet(isPresented: $showTranscriptEdit, onDismiss: { history.discardLastIfUnchanged(project) }) {
             TranscriptEditView(project: project, player: player,
                                onlyCueIDs: transcriptEditClipID.map { id in Set(project.subtitles(inClip: id).map { $0.id }) },
@@ -3416,6 +3420,11 @@ struct ContentView: View {
             silenceCutClipID = nil
             showSilenceCutConfirm = true
         })
+        if project.clips.count > 1 {
+            items.append(EditorToolItem(String(localized: "つなぎ目を確認"), systemImage: "waveform", id: "ai-joints") {
+                player.pause(); activePanel = nil; showJoints = true
+            })
+        }
         items.append(EditorToolItem(String(localized: "言いよどみカット"), systemImage: "scissors.badge.ellipsis", id: "ai-fillers",
                                     enabled: !project.subtitles.isEmpty,
                                     disabledReason: needCaptions) {
