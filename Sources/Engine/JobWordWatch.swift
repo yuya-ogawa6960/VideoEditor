@@ -2,9 +2,9 @@ import SwiftUI
 
 // MARK: - 案件の「使わない言葉」の早めの警告
 //
-// 書き出しの直前に「案件のチェック」で気づくのでは遅いので、
+// 書き出しの直前に「案件チェック」で気づくのでは遅いので、
 // 字幕を作った・文字を入れた直後に、使わない約束の言葉が入ったことを知らせる。
-// 探し方は「案件のチェック」と同じ(SponsorCheck.avoidHits)。
+// 探し方は「案件チェック」と同じ(SponsorCheck.avoidHits)。
 // 直すかどうかは利用者が決める。勝手に消したり書き換えたりしない。
 
 enum JobWordWatch {
@@ -121,7 +121,7 @@ struct JobWordBanner: View {
                         .foregroundStyle(.secondary)
                 }
 
-                Text("直すと自動で消えます。書き出しの前に「案件のチェック」でも確かめられます。")
+                Text("直すと自動で消えます。書き出しの前に「案件チェック」でも確かめられます。")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }

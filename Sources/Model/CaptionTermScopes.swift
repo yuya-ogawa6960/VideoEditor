@@ -81,7 +81,7 @@ struct CaptionScopePicker: View {
                     Text("この作品").tag(CaptionScope.project(project))
                     if let id = job ?? context.linked { Text("この案件").tag(CaptionScope.job(id)) }
                     if let id = context.pattern { Text("この型").tag(CaptionScope.pattern(id)) }
-                    Text("全体").tag(CaptionScope.global)
+                    Text("すべての作品").tag(CaptionScope.global)
                 }
                 if context.hasBrief {
                     Menu {
@@ -98,7 +98,7 @@ struct CaptionScopePicker: View {
                     }
                 }
             } footer: {
-                Text("同じ用語は、作品、案件、型、全体の順で優先します。")
+                Text("同じ用語は、作品、案件、型、すべての作品の順で優先します。")
             }
         }
     }
