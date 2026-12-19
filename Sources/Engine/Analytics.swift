@@ -36,7 +36,7 @@ final class Analytics {
         get { UserDefaults.standard.object(forKey: Self.enabledKey) as? Bool ?? false }
         set {
             UserDefaults.standard.set(newValue, forKey: Self.enabledKey)
-            if !newValue { UserDefaults.standard.removeObject(forKey: CorrectionMeter.storageKey) }
+            if !newValue { CorrectionMeter.reset() }
         }
     }
 

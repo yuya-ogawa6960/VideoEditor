@@ -1,6 +1,7 @@
 import Foundation
 import Observation
 import UIKit
+import CryptoKit
 
 // =====================================================================
 // プロジェクト一覧(CapCut のホーム画面に相当)のメタデータ。
@@ -167,31 +168,60 @@ final class ProjectLibrary {
         return meta
     }
 
-    // Saved and verified before starting a whole-project rebuild.
+    struct RebuildReceipt: Codable {
+        let owner: UUID
+        let meta: ProjectMeta
+        let digest: Data
+
+        init(owner: UUID, meta: ProjectMeta, data: Data) {
+            self.owner = owner
+            self.meta = meta
+            self.digest = Data(SHA256.hash(data: data))
+        }
+
+        func matches(source: UUID, current: ProjectMeta, data: Data) -> Bool {
+            owner == source && current.id != source && current == meta &&
+                digest == Data(SHA256.hash(data: data))
+        }
+    }
+
+    // No automatic removal on missing or legacy receipts, rename, edit or broken data.
     func saveBeforeRebuild(id: UUID, snapshot: ProjectSnapshot) -> Bool {
         guard let source = project(id: id), !snapshot.clips.isEmpty,
               !ProjectStore.isUnreadable(projectID: id),
               ProjectStore.saveNow(snapshot, projectID: id),
               let data = ProjectStore.projectFileData(projectID: id) else { return false }
         let key = "vm.rebuild.copy." + id.uuidString
-        if let value = UserDefaults.standard.string(forKey: key),
-           let previous = UUID(uuidString: value), previous != id,
-           project(id: previous) != nil,
-           Self.readList(at: Self.libraryURL)?.contains(where: { $0.id == previous }) == true,
-           let old = ProjectStore.projectFileData(projectID: previous),
-           Self.sameRebuildData(data, old) {
+        let previous = UserDefaults.standard.data(forKey: key).flatMap {
+            try? JSONDecoder().decode(RebuildReceipt.self, from: $0)
+        }
+        func unchanged(_ receipt: RebuildReceipt) -> Data? {
+            let oldID = receipt.meta.id
+            guard oldID != id, receipt.owner == id, let current = project(id: oldID),
+                  current == receipt.meta, !ProjectStore.isUnreadable(projectID: oldID) else { return nil }
+            ProjectStore.flush(projectID: oldID)
+            guard let old = ProjectStore.projectFileData(projectID: oldID),
+                  receipt.matches(source: id, current: current, data: old),
+                  Self.readList(at: Self.libraryURL)?.contains(current) == true else { return nil }
+            return old
+        }
+        if let previous, let old = unchanged(previous), Self.sameRebuildData(data, old) {
             return true
         }
         guard let copy = duplicate(id: id) else { return false }
         rename(id: copy.id, to: source.name + String(localized: "（作り直し前の控え）"))
         flush()
-        guard Self.readList(at: Self.libraryURL)?.contains(where: { $0.id == copy.id }) == true,
-              ProjectStore.projectFileData(projectID: copy.id) == data else {
-            // Only this newly allocated copy may be removed.
+        guard let saved = project(id: copy.id),
+              Self.readList(at: Self.libraryURL)?.contains(saved) == true,
+              ProjectStore.projectFileData(projectID: copy.id) == data,
+              let receipt = try? JSONEncoder().encode(RebuildReceipt(owner: id, meta: saved, data: data)) else {
             delete(id: copy.id)
             return false
         }
-        UserDefaults.standard.set(copy.id.uuidString, forKey: key)
+        UserDefaults.standard.set(receipt, forKey: key)
+        if let previous, previous.meta.id != copy.id, unchanged(previous) != nil {
+            delete(id: previous.meta.id)
+        }
         return true
     }
 

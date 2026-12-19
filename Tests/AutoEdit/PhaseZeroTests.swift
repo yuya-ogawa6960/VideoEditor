@@ -121,4 +121,49 @@ final class PhaseZeroTests: XCTestCase {
     func testAnnualSalesBlockedUntilServerReady() {
         XCTAssertFalse(GrowthRules.yearlySalesReady)
     }
+
+    func testSkipCountedKindButKeepOtherChangesInGesture() {
+        var a = empty()
+        a.subtitles = [SubtitleCue(start: 0, end: 1, text: "old")]
+        var b = a
+        b.subtitles[0].text = "new"
+        b.audio.bgmVolume = a.audio.bgmVolume == 0 ? 1 : 0
+        var counts = CorrectionCounts(report: UUID())
+        let token = UUID()
+        counts.add("text", token: token)
+        XCTAssertEqual(CorrectionCounts.differences(a,b,skipping: counts.counted(token)), ["volume"])
+        counts.add("volume", token: token)
+        XCTAssertTrue(CorrectionCounts.differences(a,b,skipping: counts.counted(token)).isEmpty)
+        XCTAssertTrue(counts.counted(UUID()).isEmpty)
+    }
+
+    private func backupMeta() -> ProjectMeta {
+        let now = Date()
+        return ProjectMeta(id: UUID(), name: "copy", createdAt: now, updatedAt: now,
+                           duration: 3, clipCount: 1, mediaMode: nil)
+    }
+
+    func testRebuildReceiptRoundTripAndOwnership() throws {
+        let source = UUID(), meta = backupMeta(), bytes = Data("saved".utf8)
+        let receipt = ProjectLibrary.RebuildReceipt(owner: source, meta: meta, data: bytes)
+        let decoded = try JSONDecoder().decode(ProjectLibrary.RebuildReceipt.self,
+                                               from: JSONEncoder().encode(receipt))
+        XCTAssertTrue(decoded.matches(source: source, current: meta, data: bytes))
+        XCTAssertFalse(decoded.matches(source: UUID(), current: meta, data: bytes))
+        XCTAssertFalse(decoded.matches(source: source, current: backupMeta(), data: bytes))
+        let selfCopy = ProjectLibrary.RebuildReceipt(owner: meta.id, meta: meta, data: bytes)
+        XCTAssertFalse(selfCopy.matches(source: meta.id, current: meta, data: bytes))
+    }
+
+    func testRetainEditedRenamedOrTouchedBackup() {
+        let source = UUID(), meta = backupMeta(), bytes = Data("saved".utf8)
+        let receipt = ProjectLibrary.RebuildReceipt(owner: source, meta: meta, data: bytes)
+        XCTAssertFalse(receipt.matches(source: source, current: meta, data: Data("edited".utf8)))
+        var changed = meta
+        changed.name = "mine"
+        XCTAssertFalse(receipt.matches(source: source, current: changed, data: bytes))
+        changed = meta
+        changed.updatedAt = meta.updatedAt.addingTimeInterval(1)
+        XCTAssertFalse(receipt.matches(source: source, current: changed, data: bytes))
+    }
 }

@@ -1,6 +1,213 @@
 {
   "sourceLanguage": "ja",
   "strings": {
+    "（作り直し前の控え）": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": " (Backup before rebuilding)"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": " (Copia antes de rehacer)"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": " (Cópia antes de refazer)"
+          }
+        }
+      }
+    },
+    "控えを保存できなかったため、作り直しを中止しました。空き容量を確認してください。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not save a backup. Rebuilding stopped. Check available storage."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo guardar una copia. Se detuvo la edición. Comprueba el espacio disponible."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível salvar uma cópia. A edição foi interrompida. Confira o espaço disponível."
+          }
+        }
+      }
+    },
+    "元の動画から作り直すと、直した字幕や追加した文字などは消えます。作成前に料金を確認し、ホームに編集の控えを残します。素材は共有するため削除しないでください。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rebuilding from the original video removes subtitle corrections, added text and other edits. You can review the cost first. A backup will be saved on the Home screen. Keep the original media because both projects use it."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Al rehacer el proyecto desde el vídeo original, se perderán las correcciones de subtítulos, el texto añadido y otros cambios. Podrás revisar el coste antes de empezar. Se guardará una copia en Inicio. No borres los archivos originales, ya que ambos proyectos los usan."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ao refazer o projeto a partir do vídeo original, você perderá as correções nas legendas, os textos adicionados e outras edições. Você poderá conferir o custo antes de começar. Uma cópia será salva na tela inicial. Não apague os arquivos originais, pois os dois projetos usam esses arquivos."
+          }
+        }
+      }
+    },
+    "選んだ提案を見送る": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Skip selected suggestions"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Omitir sugerencias seleccionadas"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ignorar sugestões selecionadas"
+          }
+        }
+      }
+    },
+    "選んだ項目の提案を停止": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stop suggestions for selected items"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Desactivar sugerencias para los elementos seleccionados"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Desativar sugestões para os itens selecionados"
+          }
+        }
+      }
+    },
+    "一部の提案を停止中": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Some suggestions are paused"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Algunas sugerencias están en pausa"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Algumas sugestões estão pausadas"
+          }
+        }
+      }
+    },
+    "採用後に同じ項目を2作品続けて直すと、その項目の自動反映も解除します。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "If you change the same setting in two consecutive projects after accepting it, it will also stop being applied automatically."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Si modificas el mismo ajuste en dos proyectos consecutivos tras aceptarlo, también dejará de aplicarse automáticamente."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se você alterar o mesmo ajuste em dois projetos seguidos depois de aceitá-lo, ele também deixará de ser aplicado automaticamente."
+          }
+        }
+      }
+    },
+    "停止した提案を再開": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Resume paused suggestions"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reanudar sugerencias en pausa"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Retomar sugestões pausadas"
+          }
+        }
+      }
+    },
+    "日本語で書かれた依頼文だけ自動で読み取れます。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Only requests written in Japanese can be interpreted automatically."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Solo se pueden interpretar automáticamente las solicitudes escritas en japonés."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Só é possível interpretar automaticamente solicitações escritas em japonês."
+          }
+        }
+      }
+    },
     "クラウドの音声認識(速度優先 / 精度優先)を使います。高精度で端末の負荷も小さい反面、音声がサーバーを通して OpenAI か Cloudflare に送られ、1分 %lldpt を使います。": {
       "extractionState": "manual",
       "localizations": {
