@@ -921,3 +921,23 @@ test("読み上げ: ポイントを確保してから読みの確認 → 声の�
     assert.deepEqual({ points: row(env).points, sub: row(env).sub_points, carry: speechCarry(env) }, { points: 99, sub: 29, carry: 6 });
   }
 });
+
+for (const [title, params, expected] of [
+  ["初回の手直しなし", { length:"<10s", style:"0" }, { length:"<10s", style:"0" }],
+  ["許可した回数だけ保存", { length:"1-3m", style:"1", cut:"3", text:"4", projectID:"private",
+      color:"-1", layout:"caption text", volume:[], music:"1000", retry:"1", restore:"2" },
+    { length:"1-3m", style:"1", cut:"3", text:"4", retry:"1", restore:"2" }],
+  ["区分が不正なら集計しない", { length:"private", style:"yes" }, null],
+]) {
+  test("手直し統計: " + title, async () => {
+    const env = setup();
+    const response = await worker.fetch(new Request("https://videomania.test/v1/events", {
+      method:"POST", headers:{"content-type":"application/json"},
+      body:JSON.stringify({install:"0123abcd-0000-4000-8000-000000000000",
+        events:[{name:"edit_correction_summary",params}]}),
+    }), env);
+    assert.equal((await response.json()).accepted, expected ? 1 : 0);
+    const row = env.DB.raw.prepare("SELECT params FROM events WHERE name='edit_correction_summary'").get();
+    assert.deepEqual(row ? JSON.parse(row.params) : null, expected);
+  });
+}

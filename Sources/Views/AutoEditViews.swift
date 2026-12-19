@@ -39,6 +39,7 @@ struct AutoEditSheetView: View {
     let history: EditorHistory
     /// クリップを選んで開いたときは、このクリップだけを編集する(見どころを残してほかを詰める。BGM・タイトル・色は変えない)。
     /// nil ならプロジェクト全体を作り直す
+    var recoveryProjectID: UUID? = nil
     var onlyClipID: UUID? = nil
     /// できあがりの画面から、直しを頼まれて開いた
     var followUp: AutoEditFollowUp? = nil
@@ -2154,6 +2155,13 @@ struct AutoEditSheetView: View {
     /// aiCut: AI カット(GPT-6.3 Astra)で残す所を決める
     private func startBuild(aiCut: Bool = false) {
         let beforeBuilding = project.snapshot()
+        if redoBase != nil || (onlyClipID == nil && beforeBuilding.autoEditReport != nil) {
+            guard let id = recoveryProjectID,
+                  ProjectLibrary.shared.saveBeforeRebuild(id: id, snapshot: beforeBuilding) else {
+                errorText = String(localized: "控えを保存できなかったため、作り直しを中止しました。空き容量を確認してください。")
+                return
+            }
+        }
         let original = EditMusic.input(source, request: talk.request)
         let chosenSettings = EditMusic.settings(settings, for: original, request: talk.request)
         let recipeKeeps = userKeeps
@@ -2433,6 +2441,9 @@ struct AutoEditSheetView: View {
                                   // 一度だけ記録する。作り直し前の手動編集と編集記録をまとめて戻せる。
                                   history.record(project)
                                   project.restore(finalSnapshot)
+                                  if let id = recoveryProjectID {
+                                      CorrectionMeter.begin(id, finalSnapshot, retry: redoBase != nil)
+                                  }
 
                                   if appliedPattern != nil {
                                       Analytics.shared.track(

@@ -7,6 +7,7 @@ enum PlanEntry: String {
 }
 
 enum GrowthRules {
+    static let yearlySalesReady = false
     enum Usage: String {
         case cut, ask, plan, script, outline, pacing, speech, dubbing
         case polish, translate, summary, transcribe

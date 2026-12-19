@@ -425,7 +425,8 @@ enum VideoPatternHistory {
             return
         }
 
-        guard PatternChoice.read(item.patternID,defaults:defaults).enabled else { return }
+        var choice = PatternChoice.read(item.patternID, defaults: defaults)
+        guard choice.enabled else { return }
         let old = records(for: item.patternID, defaults: defaults)
         let next = VideoPatternHistoryRules.replacing(old, with: item)
 
@@ -433,6 +434,10 @@ enum VideoPatternHistory {
             return
         }
 
+        if !old.contains(where: { $0.projectID == item.projectID }) {
+            choice.observe(item)
+            choice.save(item.patternID, defaults: defaults)
+        }
         defaults.set(data, forKey: key(item.patternID))
     }
 

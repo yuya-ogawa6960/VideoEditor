@@ -17,6 +17,39 @@ struct CaptionTerm: Codable, Identifiable, Equatable {
     var to: String
 }
 
+// Read only the original characters. Protect completed expansions and stop
+// ambiguous dictionary chains, including the second pass after AI polishing.
+enum SafeCaptionRewrite {
+    static func apply(_ input: String, rules: [(String, String)]) -> (text: String, count: Int) {
+        let valid = rules.filter { !$0.0.isEmpty && $0.0 != $0.1 }
+        guard valid.contains(where: { input.contains($0.0) }) else { return (input, 0) }
+        let active = valid.filter { input.contains($0.0) }.sorted { $0.0.count > $1.0.count }
+        let protected = Set(valid.map { $0.1 }.filter { value in
+            !value.isEmpty && input.contains(value) && active.contains { value.contains($0.0) }
+        })
+        var rest = input[...]
+        var result = ""
+        var count = 0
+        while let first = rest.first {
+            let match = active.first { rest.hasPrefix($0.0) }
+            let length = match?.0.count ?? 0
+            if let original = protected.filter({ $0.count >= length && rest.hasPrefix($0) })
+                .max(by: { $0.count < $1.count }) {
+                result += original
+                rest = rest.dropFirst(original.count)
+            } else if let (old, new) = match {
+                result += new
+                count += 1
+                rest = rest.dropFirst(old.count)
+            } else {
+                result.append(first)
+                rest = rest.dropFirst()
+            }
+        }
+        return (result, count)
+    }
+}
+
 enum CaptionTermDictionary {
     private static let storageKey = "captions.termDictionary"
 
@@ -53,10 +86,7 @@ enum CaptionTermDictionary {
             .sorted { $0.from.count > $1.from.count }
         guard !terms.isEmpty else { return cues }
         return cues.map { cue in
-            var text = cue.text
-            for term in terms where text.contains(term.from) {
-                text = text.replacingOccurrences(of: term.from, with: term.to)
-            }
+            let text = SafeCaptionRewrite.apply(cue.text, rules: terms.map { ($0.from, $0.to) }).text
             guard text != cue.text else { return cue }
             var result = cue
             result.text = text

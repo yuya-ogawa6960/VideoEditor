@@ -51,6 +51,10 @@ struct JobPasteSection: View {
             NavigationStack {
                 Form {
                     Section {
+                        if Locale.current.language.languageCode?.identifier != "ja" {
+                            Text("Only requests written in Japanese can be interpreted automatically.")
+                                .font(.footnote)
+                        }
                         TextEditor(text:$input).frame(minHeight:110)
                             .onChange(of:input) { _,_ in
                             lines = []

@@ -126,6 +126,9 @@ enum JobRules {
                     var counts = brief.minMentions ?? [:]
                     counts[word] = count
                     brief.minMentions = counts
+                } else if line.range(of: "」(?:は|を)?(?:必ず)?1回以上", options: .regularExpression) != nil {
+                    brief.minMentions?.removeValue(forKey: word)
+                    if brief.minMentions?.isEmpty == true { brief.minMentions = nil }
                 }
                 targets = ["must-"+word]
                 desc = String(localized:"必須の言葉に追加（\(count)回以上）")
@@ -141,28 +144,31 @@ enum JobRules {
                 targets = ["opening"]
                 desc = String(localized:"冒頭のPR条件を\(n)秒に設定")
                 case .replace(let old,let new,let t):
+                func rewrite(_ input: String) -> String {
+                    SafeCaptionRewrite.apply(input, rules: [(old, new)]).text
+                }
                 let cues = before.subtitles.indices.filter { i in
                     let c = before.subtitles[i]
-                    return c.text.contains(old) && (t.map { c.start <= $0 && $0 < c.end } ?? true)
+                    return rewrite(c.text) != c.text && (t.map { c.start <= $0 && $0 < c.end } ?? true)
                 }
                 let texts = before.textClips.indices.filter { i in
                     let c = before.textClips[i]
-                    return !c.isSticker && c.text.contains(old) &&
+                    return !c.isSticker && rewrite(c.text) != c.text &&
                     (t.map { c.start <= $0 && $0 < c.start+c.duration } ?? true)
                 }
                 let total = cues.count + texts.count
                 guard total > 0, t == nil || total == 1 else { break }
-                guard cues.allSatisfy({ before.subtitles[$0].text.replacingOccurrences(of:old,with:new).count <= 1000 }),
-                texts.allSatisfy({ before.textClips[$0].text.replacingOccurrences(of:old,with:new).count <= 2000 }) else { break }
+                guard cues.allSatisfy({ rewrite(before.subtitles[$0].text).count <= 1000 }),
+                texts.allSatisfy({ rewrite(before.textClips[$0].text).count <= 2000 }) else { break }
                 for i in cues {
                     let c = before.subtitles[i]
-                    var edited = SubtitleWordTiming.retexted(c,newText:c.text.replacingOccurrences(of:old,with:new))
+                    var edited = SubtitleWordTiming.retexted(c,newText:rewrite(c.text))
                     edited.issueDismissed = false
                     work.subtitles[i] = edited
                     targets.append("cue-\(i)")
                 }
                 for i in texts {
-                    work.textClips[i].text = before.textClips[i].text.replacingOccurrences(of:old,with:new)
+                    work.textClips[i].text = rewrite(before.textClips[i].text)
                     targets.append("text-\(i)")
                 }
                 desc = String(localized:"\(total)件の原文を置換。音声と翻訳は変わりません")

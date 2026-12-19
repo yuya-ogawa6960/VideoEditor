@@ -159,6 +159,71 @@ struct PatternChoice: Codable {
     var accepted = PatternPreferences()
     var enabled = true
     var seen: [UUID] = []
+    // Optional for compatibility with already saved choices.
+    var pauses: [String: Pause]?
+    struct Pause: Codable {
+        var refusals = 0
+        var until: Date?
+        var stopped = false
+        var reversals = 0
+        var lastProject: UUID?
+    }
+
+    mutating func feedback(_ fields: Set<PatternPreferences.Field>, accept: Bool,
+                           stop: Bool = false, now: Date = Date()) {
+        var map = pauses ?? [:]
+        for f in fields {
+            if accept { map[f.rawValue] = nil; continue }
+            var p = map[f.rawValue] ?? Pause()
+            p.refusals += 1
+            if p.refusals >= 2 { p.until = now.addingTimeInterval(30 * 86400) }
+            p.stopped = stop || p.refusals >= 3
+            map[f.rawValue] = p
+        }
+        pauses = map
+    }
+
+    func allows(_ field: PatternPreferences.Field, now: Date) -> Bool {
+        guard let p = pauses?[field.rawValue] else { return true }
+        return !p.stopped && (p.until ?? .distantPast) <= now
+    }
+
+    // Treat only reversals from an accepted starting value as evidence.
+    mutating func observe(_ item: VideoPatternChange) {
+        guard enabled else { return }
+        let start = item.before
+        let keys: [PatternPreferences.Field: String] = [
+            .size:"subtitleSize", .position:"subtitlePosition", .design:"subtitleDesign",
+            .music:"musicEnabled", .volume:"musicVolume", .pace:"pace", .length:"duration"
+        ]
+        var map = pauses ?? [:]
+        for f in accepted.fields {
+            var p = map[f.rawValue] ?? Pause()
+            guard p.lastProject != item.projectID else { continue }
+            let matched: Bool
+            switch f {
+            case .size: matched = accepted.size == start.subtitleSize
+            case .position: matched = accepted.position == start.subtitlePosition &&
+                accepted.x == start.subtitleX && accepted.y == start.subtitleY
+            case .design: matched = accepted.color == start.subtitleColor &&
+                accepted.background == start.subtitleBackground && accepted.template == start.subtitleTemplate
+            case .music: matched = accepted.music == start.musicEnabled
+            case .volume: matched = start.musicEnabled && abs((accepted.volume ?? -1) - start.musicVolume) < 0.001
+            case .pace: matched = accepted.pace == start.pace
+            case .length: matched = abs((accepted.length ?? -100) - start.duration) < 1
+            case .silence, .retakes: matched = false
+            }
+            guard matched, let key = keys[f] else { continue }
+            p.lastProject = item.projectID
+            p.reversals = item.changedFields.contains(key) ? p.reversals + 1 : 0
+            if p.reversals >= 2 {
+                accepted.accept(PatternPreferences(), fields: [f])
+                p.stopped = true
+            }
+            map[f.rawValue] = p
+        }
+        pauses = map
+    }
     private static func key(_ id:UUID) -> String { "vm.pattern.choice.v1." + id.uuidString }
 
     static func read(_ id:UUID, defaults:UserDefaults = .standard) -> Self {
@@ -181,6 +246,9 @@ struct PatternChoice: Codable {
         guard seen.isEmpty || (latest.count == 5 && Set(seen).isDisjoint(with:latest.map(\.projectID))) else {
             return PatternPreferences()
         }
-        return PatternPreferences.proposed(latest)
+        let proposal = PatternPreferences.proposed(latest)
+        var filtered = PatternPreferences()
+        filtered.accept(proposal, fields: Set(proposal.fields.filter { allows($0, now: Date()) }))
+        return filtered
     }
 }

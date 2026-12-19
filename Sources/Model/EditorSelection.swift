@@ -245,6 +245,8 @@ final class EditorHistory {
     private var undoStack: [ProjectSnapshot] = []
     private var redoStack: [ProjectSnapshot] = []
     private let limit = 50
+    // One gesture / edit session can generate many SwiftUI updates.
+    @ObservationIgnored private(set) var correctionToken: UUID?
     /// 直前の record() で消した「やり直す」と、そのとき積んだ記録。
     /// パネル・シートを開いて何も変えずに閉じた(discardLastIfUnchanged でその記録を捨てた)ときは、やり直しを戻す。
     /// 元に戻したあとにパネルを開いて閉じただけで「やり直す」が消えていた
@@ -256,6 +258,7 @@ final class EditorHistory {
     /// 変更前の状態を保存する。新しく積んだら true(直前の記録と同じ状態なら積まずに false)
     @discardableResult
     func record(_ project: EditorProject) -> Bool {
+        correctionToken = UUID()
         let snap = project.snapshot()
         if let last = undoStack.last, last == snap { return false }
         undoStack.append(snap)
@@ -266,6 +269,7 @@ final class EditorHistory {
     }
 
     func undo(_ project: EditorProject) {
+        correctionToken = nil
         let current = project.snapshot()
         // 今と同じ状態の記録(パネルを開いただけで何も変えなかったときなど)は飛ばす
         while let last = undoStack.last, last == current {
@@ -296,6 +300,7 @@ final class EditorHistory {
     }
 
     func redo(_ project: EditorProject) {
+        correctionToken = nil
         guard let next = redoStack.popLast() else { return }
         stashedRedo = nil
         undoStack.append(project.snapshot())
@@ -303,6 +308,7 @@ final class EditorHistory {
     }
 
     func clear() {
+        correctionToken = nil
         undoStack.removeAll()
         redoStack.removeAll()
         stashedRedo = nil

@@ -34,7 +34,10 @@ final class Analytics {
     /// 送信するか(初回に聞いて決める。設定で変えられる)
     var isEnabled: Bool {
         get { UserDefaults.standard.object(forKey: Self.enabledKey) as? Bool ?? false }
-        set { UserDefaults.standard.set(newValue, forKey: Self.enabledKey) }
+        set {
+            UserDefaults.standard.set(newValue, forKey: Self.enabledKey)
+            if !newValue { UserDefaults.standard.removeObject(forKey: CorrectionMeter.storageKey) }
+        }
     }
 
     @ObservationIgnored private let lock = NSLock()

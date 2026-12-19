@@ -27,9 +27,22 @@ struct PatternChoiceView: View {
                     }
                     Button("次から反映する") { decide(true) }.disabled(selection.isEmpty)
                     Button("今は変更しない") { decide(false) }
+                    Button("選んだ提案を見送る") { decide(false, decline: true) }.disabled(selection.isEmpty)
+                    Button("選んだ項目の提案を停止") { decide(false, stop: true) }.disabled(selection.isEmpty)
                 }
             } else if state.enabled {
                 Text("同じ手直しが3作品以上で続いたら、ここで提案します。")
+            }
+            if state.pauses?.values.contains(where: { $0.stopped || ($0.until ?? .distantPast) > Date() }) == true {
+                Section("一部の提案を停止中") {
+                    Text("採用後に同じ項目を2作品続けて直すと、その項目の自動反映も解除します。")
+                    Button("停止した提案を再開") {
+                        state.pauses = nil
+                        state.seen = []
+                        state.save(item.id)
+                        refresh()
+                    }
+                }
             }
             Section("採用した設定") {
                 ForEach(state.accepted.fields) { field in
@@ -56,7 +69,10 @@ struct PatternChoiceView: View {
         selection = Set(offer.fields)
     }
 
-    private func decide(_ accept:Bool) {
+    private func decide(_ accept:Bool, decline: Bool = false, stop: Bool = false) {
+        if accept || decline || stop {
+            state.feedback(selection, accept: accept, stop: stop)
+        }
         if accept { state.accepted.accept(offer,fields:selection) }
         Analytics.shared.track(accept ? "preference_accept" : "preference_reject")
         state.seen = VideoPatternHistory.records(for:item.id).prefix(5).map(\.projectID)

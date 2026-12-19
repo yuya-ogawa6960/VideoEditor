@@ -167,6 +167,40 @@ final class ProjectLibrary {
         return meta
     }
 
+    // Saved and verified before starting a whole-project rebuild.
+    func saveBeforeRebuild(id: UUID, snapshot: ProjectSnapshot) -> Bool {
+        guard let source = project(id: id), !snapshot.clips.isEmpty,
+              !ProjectStore.isUnreadable(projectID: id),
+              ProjectStore.saveNow(snapshot, projectID: id),
+              let data = ProjectStore.projectFileData(projectID: id) else { return false }
+        let key = "vm.rebuild.copy." + id.uuidString
+        if let value = UserDefaults.standard.string(forKey: key),
+           let previous = UUID(uuidString: value), previous != id,
+           project(id: previous) != nil,
+           Self.readList(at: Self.libraryURL)?.contains(where: { $0.id == previous }) == true,
+           let old = ProjectStore.projectFileData(projectID: previous),
+           Self.sameRebuildData(data, old) {
+            return true
+        }
+        guard let copy = duplicate(id: id) else { return false }
+        rename(id: copy.id, to: source.name + String(localized: "（作り直し前の控え）"))
+        flush()
+        guard Self.readList(at: Self.libraryURL)?.contains(where: { $0.id == copy.id }) == true,
+              ProjectStore.projectFileData(projectID: copy.id) == data else {
+            // Only this newly allocated copy may be removed.
+            delete(id: copy.id)
+            return false
+        }
+        UserDefaults.standard.set(copy.id.uuidString, forKey: key)
+        return true
+    }
+
+    static func sameRebuildData(_ a: Data, _ b: Data) -> Bool {
+        guard let lhs = try? JSONSerialization.jsonObject(with: a) as? NSDictionary,
+              let rhs = try? JSONSerialization.jsonObject(with: b) as? NSDictionary else { return false }
+        return lhs.isEqual(rhs)
+    }
+
     func rename(id: UUID, to newName: String) {
         let trimmed = newName.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty,

@@ -55,7 +55,7 @@ enum CaptionTermReplace {
         guard from.count >= 2, from != to else { return nil }
         let count = cues
             .filter { $0.id != editedCueID }
-            .reduce(0) { $0 + occurrences(of: from, in: $1.text) }
+            .reduce(0) { $0 + SafeCaptionRewrite.apply($1.text, rules: [(from, to)]).count }
         guard count > 0 else { return nil }
         return CaptionTermReplacement(from: from, to: to, count: count, editedCueID: editedCueID)
     }
@@ -66,7 +66,9 @@ enum CaptionTermReplace {
         var cues = project.subtitles
         var changed = 0
         for i in cues.indices where cues[i].id != replacement.editedCueID && cues[i].text.contains(replacement.from) {
-            cues[i].text = cues[i].text.replacingOccurrences(of: replacement.from, with: replacement.to)
+            let next = SafeCaptionRewrite.apply(cues[i].text, rules: [(replacement.from, replacement.to)])
+            guard next.text != cues[i].text else { continue }
+            cues[i].text = next.text
             // 単語ごとの時刻(カラオケ風)は文字が変わると合わなくなるので、文字数で付け直す
             if !cues[i].words.isEmpty {
                 cues[i].words = SubtitleWordTiming.distribute(cue: cues[i])

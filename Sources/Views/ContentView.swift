@@ -405,12 +405,15 @@ struct ContentView: View {
                 mediaToolTask = nil
             }
         }
-        .onChange(of: project.snapshot()) { _, newSnapshot in
+        .onChange(of: project.snapshot()) { previous, newSnapshot in
             player.update(with: newSnapshot)
             if let restored = restoredSnapshot {
                 // 開いた直後の復元による変化は保存しない(内容は保存済みのものと同じ)
                 restoredSnapshot = nil
                 if restored == newSnapshot { return }
+            }
+            if !isLoadingPhotoMedia && !isProjectUnreadable {
+                CorrectionMeter.observe(projectID, previous, newSnapshot, token: history.correctionToken)
             }
             persist(newSnapshot)
         }
@@ -5241,6 +5244,7 @@ struct ContentView: View {
             AutoEditSheetView(project: project,
                               player: player,
                               history: history,
+                              recoveryProjectID: projectID,
                               onlyClipID: autoEditClipID,
                               followUp: autoEditFollowUp,
                               videoPattern: patternLaunch,

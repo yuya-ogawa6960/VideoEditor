@@ -586,7 +586,7 @@ struct AutoEditReportView: View {
                 ? String(localized: "元の動画の一部が見つからないため、作り直せません。")
                 : String(localized: "元の動画を読み込んでいます…")
         } else {
-            status = String(localized: "元の動画から作り直します。手動の編集は消えます。料金は作る前に確認でき、作り直したあとも1回の「元に戻す」で前の版に戻せます。")
+            status = String(localized: "元の動画から作り直すと、直した字幕や追加した文字などは消えます。作成前に料金を確認し、ホームに編集の控えを残します。素材は共有するため削除しないでください。")
         }
 
         let text = followUp.trimmingCharacters(in: .whitespacesAndNewlines)

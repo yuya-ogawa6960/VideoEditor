@@ -91,7 +91,9 @@ struct PlanPaywallView: View {
                 Analytics.shared.track("paywall_view", ["source": origin])
             }
                 .task {
-                guard offers.isEmpty else { return }
+                // Keep recognition/restoration intact. Enable sales only after the
+                // server verifies yearly purchases and grants monthly credits.
+                guard GrowthRules.yearlySalesReady, offers.isEmpty else { return }
                 let loaded = await YearOffer.load()
                 if !Task.isCancelled { offers = loaded }
             }

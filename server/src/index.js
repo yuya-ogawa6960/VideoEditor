@@ -687,6 +687,7 @@ const ALLOWED_EVENT_NAMES = new Set([
   "style_save", "style_apply", "style_import_start", "style_import_done", "style_import_failed", "style_import_cancelled",
   "preference_accept", "preference_reject", "brief_create", "revision_parse", "revision_apply", "brief_export",
   "app_open", "app_close", "project_create", "project_open", "panel", "sheet", "analysis",
+  "edit_correction_summary",
   "export_start", "export_done", "export_failed", "export_cancelled",
   // 字幕の自動作成: Whisper モデルの読み込み時間(区分)と、待ちきれずに Apple 音声認識へ切り替えた回
   "whisper_load", "whisper_switch_apple",
@@ -764,9 +765,19 @@ async function ingestEvents(request, env) {
     const params = {};
     if (e.params && typeof e.params === "object") {
       for (const [k, v] of Object.entries(e.params).slice(0, 12)) {
+        if (e.name === "edit_correction_summary") {
+          // Counts only. Never accept free text or project identifiers here.
+          if (typeof v !== "string") continue;
+          if (["text", "layout", "volume", "cut", "restore", "music", "color", "retry"].includes(k)
+              && /^(0|[1-9][0-9]{0,2})$/.test(v)) params[k] = v;
+          if (k === "style" && ["0", "1"].includes(v)) params[k] = v;
+          if (k === "length" && ["<10s", "10-30s", "30s-1m", "1-3m", "3-10m", ">10m"].includes(v)) params[k] = v;
+          continue;
+        }
         params[String(k).slice(0, 32)] = String(v).slice(0, 80);
       }
     }
+    if (e.name === "edit_correction_summary" && !(params.length && params.style)) continue;
     statements.push(
       env.DB.prepare(
         "INSERT INTO events (install_id, name, params, app_version, os_version, device, locale, client_time, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"

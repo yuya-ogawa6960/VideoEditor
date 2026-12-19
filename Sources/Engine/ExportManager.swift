@@ -1024,6 +1024,9 @@ final class ExportManager {
     private func finishSucceeded(outputURL: URL, saved: Bool, photoError: Error?, fellBackToSDR: Bool = false,
                                  duration: Double, canvasDescription: String, audioOnly: Bool = false) {
         let exportedProject = resultSource?.snapshot
+        if !audioOnly, let source = resultSource, let id = source.projectID {
+            CorrectionMeter.finish(id, source.snapshot)
+        }
 
         let usedVideoPattern = VideoPatternHistoryRules.usedPattern(
             exportedProject
