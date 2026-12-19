@@ -62,6 +62,12 @@ struct EditorSoundEffectsPanel: View {
 
     @State private var browse: SoundEffectBrowse = SFXLibrary.available.isEmpty ? .scene(.ui) : .bundled(.transition)
     @State private var query = ""
+    @AppStorage("vm.w2.fx.banks") private var banks = Data()
+    @State private var selectedBank: UUID?
+    @State private var managingBanks = false
+    private var activeBank: VM2SoundBank? {
+        VM2SoundBank.read(banks).first { $0.id == selectedBank }
+    }
     @State private var preview = SoundEffectPreviewPlayer()
     @State private var resultText: String?
     @State private var errorText: String?
@@ -87,6 +93,7 @@ struct EditorSoundEffectsPanel: View {
     }
 
     private var items: [SoundEffectItem] {
+        if let activeBank { return activeBank.items }
         if usesBundled, !trimmedQuery.isEmpty {
             return SFXLibrary.search(trimmedQuery).map { SoundEffectItem.bundled($0) }
         }
@@ -115,9 +122,15 @@ struct EditorSoundEffectsPanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            if usesBundled {
+            VM2SoundBar(data: $banks, selected: $selectedBank)
+                .onChange(of: selectedBank) { _, _ in preview.stop(); query = "" }
+                .sheet(isPresented: $managingBanks) {
+                    VM2SoundManager(data: $banks, selected: $selectedBank)
+                }
+            if activeBank == nil, usesBundled {
                 searchField
             }
+            if activeBank == nil {
             // 分類のチップ(多いので横に流す)。名前で探しているあいだは、どのチップも選んでいない表示にする
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
@@ -146,8 +159,10 @@ struct EditorSoundEffectsPanel: View {
                 .padding(.horizontal, 2)
             }
 
+            }
             ScrollView {
                 VStack(spacing: 6) {
+                    if let activeBank, activeBank.items.isEmpty { Text("一覧の星から効果音を登録できます。") }
                     ForEach(items) { item in
                         row(item)
                     }
@@ -269,6 +284,19 @@ struct EditorSoundEffectsPanel: View {
             .buttonStyle(.plain)
             .accessibilityLabel(isPlaying ? Text("試聴を止める") : Text("試聴"))
 
+            Menu {
+                ForEach(VM2SoundBank.read(banks)) { bank in
+                    Button {
+                        banks = VM2SoundBank.toggled(banks, bank: bank.id, sound: item.id)
+                    } label: {
+                        Label(bank.name, systemImage: bank.ids.contains(item.id) ? "checkmark" : "plus")
+                    }
+                }
+                Button("セットを管理") { managingBanks = true }
+            } label: {
+                Image(systemName: VM2SoundBank.read(banks).contains(where: { $0.ids.contains(item.id) }) ? "star.fill" : "star")
+                    .frame(width: 32, height: 40)
+            }.accessibilityLabel("定番の効果音")
             Text(item.name)
                 .font(.subheadline)
                 .lineLimit(1)
