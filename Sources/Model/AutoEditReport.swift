@@ -67,6 +67,7 @@ struct AutoEditReport: Equatable {
         // 比較用の値だけ読めなくなってもレシピ全体を失わないよう Data にする。
         var patternStart: Data? = nil
         var retakeSpeaker: Int? = nil
+        var manualBaseline: Data? = nil
     }
 
     var id = UUID()

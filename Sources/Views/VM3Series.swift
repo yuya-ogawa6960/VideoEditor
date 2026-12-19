@@ -104,6 +104,7 @@ struct VM3Series: View {
             recipe: .init(settings: settings, order: "", keeps: []))
         report.fillReasons(current: result.clips)
         VideoPatternRules.stamp(&report, pattern: pattern, previousID: nil, result: result)
+        report.recipe?.manualBaseline = VM4Baseline.capture(result)
         result.autoEditReport = report
         try Task.checkCancellation()
         let library = ProjectLibrary.shared
