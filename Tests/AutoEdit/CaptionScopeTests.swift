@@ -19,9 +19,9 @@ final class CaptionScopeTests: XCTestCase {
 
     func testNamespacesAndNoBrief() {
         let id = UUID()
-        XCTAssertNotEqual(CaptionScope.job(id).key, CaptionScope.project(id).key)
-        XCTAssertNotEqual(CaptionScope.pattern(id).key, CaptionScope.job(id).key)
+        XCTAssertNotEqual(CaptionTermScope.job(id).key, CaptionTermScope.project(id).key)
+        XCTAssertNotEqual(CaptionTermScope.pattern(id).key, CaptionTermScope.job(id).key)
         XCTAssertNil(CaptionScopes(project: id).linked)
-        XCTAssertNil(CaptionScope.global.key)
+        XCTAssertNil(CaptionTermScope.global.key)
     }
 }
