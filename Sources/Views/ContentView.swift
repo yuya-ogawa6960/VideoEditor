@@ -5250,6 +5250,7 @@ struct ContentView: View {
             // クリップを選んで開いたときは、そのクリップだけ字幕を作れる
             SubtitleEditorView(project: project, player: player, focusClipID: selection?.clipID,
                                initialSection: subtitleSheetSection)
+                .environment(\.captionScopes, CaptionScopes(project: projectID, pattern: project.autoEditReport?.recipe?.patternID, hasBrief: project.sponsorBrief != nil))
         case .audio:
             AudioSettingsView(project: project, playhead: player.currentTime)
         case .export:

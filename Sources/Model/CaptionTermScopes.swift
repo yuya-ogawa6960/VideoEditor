@@ -1,0 +1,111 @@
+import SwiftUI
+
+enum CaptionScope: Hashable {
+    case project(UUID), job(UUID), pattern(UUID), global
+
+    var key: String? {
+        switch self {
+        case .project(let id): return "vm.terms.project." + id.uuidString
+        case .job(let id): return "vm.terms.job." + id.uuidString
+        case .pattern(let id): return "vm.terms.pattern." + id.uuidString
+        case .global: return nil
+        }
+    }
+
+    func load() -> [CaptionTerm] {
+        guard let key else { return CaptionTermDictionary.load() }
+        guard let data = UserDefaults.standard.data(forKey: key) else { return [] }
+        return (try? JSONDecoder().decode([CaptionTerm].self, from: data)) ?? []
+    }
+
+    func save(_ items: [CaptionTerm]) {
+        guard let key else { CaptionTermDictionary.save(items); return }
+        if let data = try? JSONEncoder().encode(items) { UserDefaults.standard.set(data, forKey: key) }
+    }
+
+    func add(from: String, to: String) {
+        guard self != .global else { CaptionTermDictionary.add(from: from, to: to); return }
+        let name = from.trimmingCharacters(in: .whitespacesAndNewlines)
+        let value = to.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty, name != value else { return }
+        var terms = load()
+        if let i = terms.firstIndex(where: { $0.from == name }) { terms[i].to = value }
+        else { terms.append(CaptionTerm(from: name, to: value)) }
+        save(terms)
+    }
+}
+
+struct CaptionScopes {
+    var project: UUID? = nil
+    var pattern: UUID? = nil
+    var hasBrief = false
+
+    var bindingKey: String { "vm.terms.binding." + (project?.uuidString ?? "") }
+    var linked: UUID? {
+        guard hasBrief, let project else { return nil }
+        return UserDefaults.standard.string(forKey: bindingKey).flatMap { UUID(uuidString: $0) } ?? project
+    }
+    func resolved() -> [CaptionTerm] {
+        let scopes: [CaptionScope?] = [project.map(CaptionScope.project), linked.map(CaptionScope.job),
+                                       pattern.map(CaptionScope.pattern), .global]
+        return Self.merge(scopes.compactMap { $0?.load() })
+    }
+
+    static func merge(_ groups: [[CaptionTerm]]) -> [CaptionTerm] {
+        var seen = Set<String>()
+        return groups.flatMap { $0 }.filter {
+            !$0.from.isEmpty && $0.from != $0.to && seen.insert($0.from).inserted
+        }
+    }
+}
+
+private struct CaptionScopesKey: EnvironmentKey {
+    static let defaultValue = CaptionScopes()
+}
+
+extension EnvironmentValues {
+    var captionScopes: CaptionScopes {
+        get { self[CaptionScopesKey.self] }
+        set { self[CaptionScopesKey.self] = newValue }
+    }
+}
+
+struct CaptionScopePicker: View {
+    let context: CaptionScopes
+    @Binding var selected: CaptionScope
+    @State private var job: UUID?
+    var body: some View {
+        if let project = context.project {
+            Section {
+                Picker("用語を使う範囲", selection: $selected) {
+                    Text("この作品").tag(CaptionScope.project(project))
+                    if let id = job ?? context.linked { Text("この案件").tag(CaptionScope.job(id)) }
+                    if let id = context.pattern { Text("この型").tag(CaptionScope.pattern(id)) }
+                    Text("全体").tag(CaptionScope.global)
+                }
+                if context.hasBrief {
+                    Menu {
+                        Button("この作品専用の案件辞書に戻す") { link(project) }
+                        ForEach(ProjectLibrary.shared.projects.filter {
+                            $0.id != project && !CaptionScope.job($0.id).load().isEmpty
+                        }) { other in
+                            Button { link(other.id) } label: { Text(verbatim: other.name) }
+                        }
+                    } label: { Label("別の作品と案件辞書を共有", systemImage: "books.vertical") }
+                    if let id = job ?? context.linked, id != project {
+                        Text("共有中の辞書を変更すると、共有先にも反映されます。")
+                        if let meta = ProjectLibrary.shared.project(id: id) { Text(verbatim: meta.name) }
+                    }
+                }
+            } footer: {
+                Text("同じ用語は、作品、案件、型、全体の順で優先します。")
+            }
+        }
+    }
+
+    private func link(_ id: UUID) {
+        UserDefaults.standard.set(id.uuidString, forKey: context.bindingKey)
+        job = id
+        selected = .job(id)
+    }
+}

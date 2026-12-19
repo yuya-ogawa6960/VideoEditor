@@ -5,6 +5,8 @@ import SwiftUI
 // =====================================================================
 
 struct CaptionTermListView: View {
+    @Environment(\.captionScopes) private var context
+    @State private var selected = CaptionScope.global
     @State private var terms: [CaptionTerm] = CaptionTermDictionary.load()
     @State private var newFrom = ""
     @State private var newTo = ""
@@ -16,6 +18,8 @@ struct CaptionTermListView: View {
 
     var body: some View {
         Form {
+            CaptionScopePicker(context: context, selected: $selected)
+                .onChange(of: selected) { _, value in terms = value.load() }
             Section {
                 HStack(spacing: 8) {
                     TextField("変える前", text: $newFrom)
@@ -26,8 +30,8 @@ struct CaptionTermListView: View {
                 .autocorrectionDisabled()
                 .textInputAutocapitalization(.never)
                 Button("追加") {
-                    CaptionTermDictionary.add(from: newFrom, to: newTo)
-                    terms = CaptionTermDictionary.load()
+                    selected.add(from: newFrom, to: newTo)
+                    terms = selected.load()
                     newFrom = ""
                     newTo = ""
                 }
@@ -55,7 +59,7 @@ struct CaptionTermListView: View {
                 }
                 .onDelete { offsets in
                     terms.remove(atOffsets: offsets)
-                    CaptionTermDictionary.save(terms)
+                    selected.save(terms)
                 }
             } footer: {
                 Text("文字起こしのあとに自動で置き換えます。")
