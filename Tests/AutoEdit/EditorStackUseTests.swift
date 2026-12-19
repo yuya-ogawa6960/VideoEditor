@@ -78,14 +78,14 @@ enum StackProbe {
         return (count - index) + reserve
     }
 
-    /// スタックに 200KB を置いて、全部に書き込む
+    /// スタックを 300KB ほど使う(1KB の置き場を持ったまま 300 回もぐる)
     @inline(never)
-    static func burn() {
-        withUnsafeTemporaryAllocation(of: UInt8.self, capacity: 200 * 1024) { buffer in
-            for i in buffer.indices { buffer[i] = UInt8(truncatingIfNeeded: i) | 1 }
-            var sum = 0
-            for value in buffer { sum &+= Int(value) }
-            precondition(sum > 0)
+    @discardableResult
+    static func burn(_ depth: Int = 300) -> Int {
+        withUnsafeTemporaryAllocation(of: UInt8.self, capacity: 1024) { buffer in
+            for i in buffer.indices { buffer[i] = UInt8(truncatingIfNeeded: i &+ depth) | 1 }
+            let below = depth > 0 ? burn(depth - 1) : 0
+            return below &+ Int(buffer[depth % 1024])
         }
     }
 }
