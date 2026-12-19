@@ -10,6 +10,10 @@ struct VM3Window: Equatable {
     func offsets(_ length: Double) -> ClosedRange<Double> {
         active ? (min(lower,upper) * length)...(max(lower,upper) * length) : 0...length
     }
+    func previewOffset(length: Double, end: Bool) -> Double {
+        let slice = offsets(length)
+        return end ? max(slice.lowerBound, slice.upperBound - 1.0 / 30) : slice.lowerBound
+    }
     static func shift(_ cue: SubtitleCue, from: Double, to: Double) -> SubtitleCue? {
         guard cue.end > from, cue.start < to else { return nil }
         var c = cue
@@ -28,20 +32,35 @@ struct VM3Window: Equatable {
 
 struct VM3WindowControls: View {
     @Binding var window: VM3Window
-    let seconds: Double
+    let clip: Clip
+    let seek: (Double) -> Void
+    private var seconds: Double { clip.outputDuration }
+    @State private var preview: Double?
+    @State private var pending: Double?
     var body: some View {
         VStack(alignment: .leading) {
             Toggle("このクリップの一部だけを編集", isOn: $window.active)
             if window.active {
+                SceneThumbnail(clip: clip, time: clip.shownSourceTime(atOutputOffset: preview ?? window.offsets(seconds).lowerBound))
+                    .frame(width: 144, height: 90)
+                    .task(id: pending) {
+                        guard let pending else { return }
+                        try? await Task.sleep(nanoseconds: 80_000_000)
+                        guard !Task.isCancelled else { return }
+                        preview = pending
+                        seek(pending)
+                    }
                 Text("開始 \(window.lower * seconds, specifier: "%.1f")秒")
                 Slider(value: $window.lower, in: 0...1)
                     .onChange(of: window.lower) { _, v in
                         if v > window.upper - 1 / seconds { window.lower = window.upper - 1 / seconds }
+                        pending = window.previewOffset(length: seconds, end: false)
                     }
                 Text("終了 \(window.upper * seconds, specifier: "%.1f")秒")
                 Slider(value: $window.upper, in: 0...1)
                     .onChange(of: window.upper) { _, v in
                         if v < window.lower + 1 / seconds { window.upper = window.lower + 1 / seconds }
+                        pending = window.previewOffset(length: seconds, end: true)
                     }
             }
         }

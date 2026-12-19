@@ -33,6 +33,7 @@ struct VM3Series: View {
             Form {
                 Text(verbatim: pattern.name)
                 Text("動画1本につき1作品を端末内で作ります。作成済みの作品は中止しても残ります。")
+                Text("字幕は各作品を開いてから作ります。シリーズ作成時は字幕を使った言い直しのカットは行いません。")
                 if job == nil {
                     PhotosPicker(selection: $picks, maxSelectionCount: 0, selectionBehavior: .ordered, matching: .videos) {
                         Text("動画を順番に選ぶ")

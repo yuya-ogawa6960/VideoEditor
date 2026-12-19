@@ -152,8 +152,11 @@ struct AutoEditSheetView: View {
     }
 
     /// AI カットを使うか(選べる版・設定で、プロジェクト全体を作るときだけ)
+    private var canUseCutAI: Bool {
+        VM3Keep.allowsAI(protected: protectedBase != nil, available: AICutEditor.isAvailable)
+    }
     private var usesAICut: Bool {
-        cutEngine == "astra" && onlyClipID == nil && AICutEditor.isAvailable
+        cutEngine == "astra" && onlyClipID == nil && canUseCutAI
     }
 
     /// このクリップだけを編集するときのクリップ(まだプロジェクトにあれば)
@@ -461,7 +464,7 @@ struct AutoEditSheetView: View {
             talk: talk,
             request: $orderText,
             usesAI: usesAICut,
-            aiAvailable: AICutEditor.isAvailable,
+            aiAvailable: canUseCutAI,
             askCost: questionCost(snapshot),
             combinedPrice: combinedPrice(snapshot),
             totalLimit: cutEstimate(snapshot).maximum + questionCost(snapshot),
@@ -510,7 +513,7 @@ struct AutoEditSheetView: View {
         var messages: [String] = []
 
         if isUnread {
-            messages.append(Self.unreadNote)
+            messages.append(unreadNote)
         }
 
         if hasAnswersOnlyForAI {
@@ -655,7 +658,11 @@ struct AutoEditSheetView: View {
             VStack(alignment: .leading, spacing: 22) {
                 clipHeader
                 if let clip = onlyClip, VM3Window.supports(clip) {
-                    VM3WindowControls(window: $window, seconds: clip.outputDuration)
+                    VM3WindowControls(window: $window, clip: clip) { offset in
+                        guard let slot = project.outputRange(ofClip: clip.id) else { return }
+                        player.pause()
+                        player.seek(to: min(slot.end, slot.start + offset))
+                    }
                         .onChange(of: window) { _, _ in highlights = nil }
                 }
                 lengthSection
@@ -1585,7 +1592,7 @@ struct AutoEditSheetView: View {
     private func selectMethod(_ ai: Bool) {
         guard ai else { beginMethod(false); return }
         guard talk.phase == .choosingMethod, !isConfirming, !analysis.isRunning,
-        AICutEditor.isAvailable, methodWarning(source) == nil else { return }
+        canUseCutAI, methodWarning(source) == nil else { return }
         let account = AccountService.shared
         let owner = account.userID
         let snapshot = source
@@ -1601,7 +1608,7 @@ struct AutoEditSheetView: View {
             guard !Task.isCancelled, methodGeneration == generation else { return }
             isConfirming = false
             guard talk.phase == .choosingMethod else { return }
-            guard owner == account.userID, AICutEditor.isAvailable,
+            guard owner == account.userID, canUseCutAI,
             account.lastError == nil, let balance = account.points else {
                 talkNotice = String(localized: "残高を確認できません。ポイントは使っていません。")
                 return
@@ -1631,7 +1638,7 @@ struct AutoEditSheetView: View {
         let wish = talk.request
 
         if ai {
-            guard AICutEditor.isAvailable else { return }
+            guard canUseCutAI else { return }
 
             if let warning = methodWarning(snapshot) {
                 talkNotice = warning
@@ -1734,8 +1741,8 @@ struct AutoEditSheetView: View {
     }
 
     /// かんたん自動では読み取れない依頼だったとき
-    private static var unreadNote: String {
-        AICutEditor.isAvailable
+    private var unreadNote: String {
+        canUseCutAI
             ? String(localized: "この依頼は、かんたん自動では反映できません。「AI が中身を見る」なら、内容に合わせてカットします。")
             : String(localized: "この依頼は、かんたん自動では反映できません。長さや雰囲気は選べます。")
     }
@@ -1895,6 +1902,7 @@ struct AutoEditSheetView: View {
         if base.audio.bgmURL == nil { settings.useBGMBeats = false }
         protectedBase = VM3Keep.enabled ? project.snapshot() : nil
         if let present = protectedBase {
+            cutEngine = "standard"
             keeps = VM3Keep.rebase(keeps, from: base, to: present)
             base = present
             settings.planHints = nil
@@ -2192,6 +2200,7 @@ struct AutoEditSheetView: View {
     /// aiCut: AI カット(GPT-6.3 Astra)で残す所を決める
     private func startBuild(aiCut: Bool = false) {
         let beforeBuilding = project.snapshot()
+        guard !aiCut || canUseCutAI else { return }
         if let saved = protectedBase, saved != beforeBuilding {
             errorText = String(localized: "作品が変更されました。作り直しを開き直してください。")
             return
@@ -2436,7 +2445,10 @@ struct AutoEditSheetView: View {
             // 素材が頼んだ長さに足りないときは、そう伝える(黙って短い動画になると、長さを無視したように見える)
             var notes: [String] = aiNotes
             let finalLength = completedDuration
-            if !aiCut, !keptScenes.isEmpty, requested.targetDuration > 0, !requested.automaticLength,
+            if protectedBase != nil, VM3Keep.missed(target: requested.targetDuration, actual: finalLength, automatic: requested.automaticLength) {
+                let seconds = Int(finalLength.rounded(.up))
+                notes.append(String(localized: "手直しを守った結果、仕上がりは約\(seconds)秒です。もっと短くするには「手直しを守る」をオフにしてください。"))
+            } else if !aiCut, !keptScenes.isEmpty, requested.targetDuration > 0, !requested.automaticLength,
                finalLength > requested.targetDuration * 1.15 {
                 notes.append(String(localized: "必ず残す場面を優先したため、選んだ長さより長くなりました"))
             }
