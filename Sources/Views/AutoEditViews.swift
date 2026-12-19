@@ -2494,6 +2494,7 @@ struct AutoEditSheetView: View {
                                                           previousID: original.autoEditReport?.recipe?.patternID ?? project.autoEditReport?.recipe?.patternID,
                                                           result: completedSnapshot)
 
+                                  edit.recipe?.manualBaseline = VM4Baseline.capture(completedSnapshot, carrying: protectedBase)
                                   var finalSnapshot = completedSnapshot
                                   finalSnapshot.autoEditReport = edit
 

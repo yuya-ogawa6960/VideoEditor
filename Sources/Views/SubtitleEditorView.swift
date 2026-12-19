@@ -1179,6 +1179,7 @@ struct SubtitleEditorView: View {
                 if !placed.isEmpty {
                     recordCueUndo()
                     project.subtitles = insertion.subtitles
+                    VM4Baseline.register(insertion.applied, in: project)
                     project.sortSubtitles()
                     // 「＋訳」で訳が付いたら、原文と訳文の 2 行で出す(2 行にするかは「表示」の選択で決まる)
                     if placed.contains(where: { !($0.translatedText ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) {
@@ -1392,6 +1393,7 @@ struct SubtitleEditorView: View {
                 if !cues.isEmpty {
                     recordCueUndo()
                     project.subtitles = insertion.subtitles
+                    VM4Baseline.register(insertion.applied, in: project)
                     project.sortSubtitles()
                 }
 

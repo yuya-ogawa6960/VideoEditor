@@ -75,6 +75,10 @@ enum LoudnessAnalyzer {
     /// ファイルの [start, end](元素材上の秒、nil = 先頭 / 末尾)を測定する。
     /// 音声トラックがない場合は AudioAnalysisError.noAudioTrack を投げる。
     static func measure(url: URL, start: Double? = nil, end: Double? = nil) async throws -> LoudnessMeasurement {
+        try await measure(url: url, start: start, end: end, speech: nil)
+    }
+
+    static func measure(url: URL, start: Double?, end: Double?, speech: [ClosedRange<Double>]?) async throws -> LoudnessMeasurement {
         final class State {
             var pre = LoudnessAnalyzer.makePreFilter()
             var hp = LoudnessAnalyzer.makeHighPass()
@@ -127,6 +131,10 @@ enum LoudnessAnalyzer {
 
         try Task.checkCancellation()
 
+        if let speech {
+            energies = VM4VoiceMeasure.selected(energies, start: start ?? 0, runs: speech)
+            guard energies.count >= 4 else { throw CocoaError(.fileReadUnknown) }
+        }
         let peakDB: Double = state.peak > 0 ? 20 * log10(Double(state.peak)) : -Double.infinity
         let integrated = integratedLoudness(hopEnergies: energies,
                                             samplesPerHop: trailingSamples > 0 ? trailingSamples : hop)

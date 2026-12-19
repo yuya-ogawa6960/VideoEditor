@@ -476,13 +476,15 @@ final class TranscriptionService {
     @ObservationIgnored private var lifecycleObservers: [NSObjectProtocol] = []
     @ObservationIgnored private var lifecycleGeneration = 0
 
-    init() {}
+    private let seriesLocal: Bool
+    init() { seriesLocal = false }
+    init(seriesLocal: Bool) { self.seriesLocal = seriesLocal }
 
     // MARK: - 公開 API
 
     func requestAuthorization() async -> Bool {
         // Apple 以外のエンジンは iOS の音声認識権限を使わない
-        guard AppSettings.shared.transcriptionEngine == .apple else { return true }
+        guard seriesLocal || AppSettings.shared.transcriptionEngine == .apple else { return true }
         let status = SFSpeechRecognizer.authorizationStatus()
         switch status {
         case .authorized:
@@ -666,7 +668,7 @@ final class TranscriptionService {
                                       pauseReporter: BackgroundPauseReporter,
                                       whisperReporter: BackgroundPauseReporter) async throws -> [SubtitleCue] {
         let settings = AppSettings.shared
-        let requestedEngine = settings.transcriptionEngine
+        let requestedEngine: TranscriptionEngine = seriesLocal ? .apple : settings.transcriptionEngine
 
         // エンジンごとの前提条件
         switch requestedEngine {
@@ -687,7 +689,7 @@ final class TranscriptionService {
             includingNarration: true)
         guard !jobs.isEmpty else { throw TranscriptionError.noAudioClips }
         // クリップごとの言語(選んでいなければ全体の選び方)
-        func caption(of job: ClipJob) -> CaptionLanguage { job.clip.captionLanguage ?? defaultCaption }
+        func caption(of job: ClipJob) -> CaptionLanguage { seriesLocal ? CaptionLanguage(language) : (job.clip.captionLanguage ?? defaultCaption) }
         let totalUnits = max(1, jobs.reduce(0) { $0 + $1.chunks.count })
         var doneUnits = 0
 
@@ -707,7 +709,7 @@ final class TranscriptionService {
         func cacheKey(_ job: ClipJob, engine: TranscriptionEngine) -> String {
             let variant: String
             switch engine {
-            case .apple: variant = "apple"
+            case .apple: variant = seriesLocal ? "series-device" : "apple"
             case .whisper: variant = settings.whisperModel
             case .cloud: variant = settings.cloudQuality.rawValue
             }
@@ -946,6 +948,10 @@ final class TranscriptionService {
         for choice in CaptionLanguage.allCases {
             guard let group = cuesByCaption[choice], !group.isEmpty else { continue }
             let cleanedGroup = await cleaned(group)
+            if seriesLocal {
+                all.append(contentsOf: CaptionTermDictionary.apply(to: cleanedGroup, scoped: activeTerms))
+                continue
+            }
             var polished = try await polishIfEnabled(cleanedGroup, language: choice.spoken,
                                                      settings: settings, pauseReporter: pauseReporter)
             if let toEnglish = choice.translatesToEnglish {
@@ -1552,7 +1558,10 @@ final class TranscriptionService {
     private func recognize(fileURL: URL, recognizer: SFSpeechRecognizer) async throws -> [TranscriptionWord] {
         let request = SFSpeechURLRecognitionRequest(url: fileURL)
         request.shouldReportPartialResults = false
-        request.requiresOnDeviceRecognition = recognizer.supportsOnDeviceRecognition
+        if seriesLocal && !recognizer.supportsOnDeviceRecognition {
+            throw TranscriptionError.recognizerUnavailable(recognizer.locale.identifier)
+        }
+        request.requiresOnDeviceRecognition = seriesLocal || recognizer.supportsOnDeviceRecognition
         request.addsPunctuation = true
         request.taskHint = .dictation
 

@@ -924,6 +924,7 @@ struct EditorVolumePanel: View {
                     clip.audio.volume = 1
                 }
             }
+            if project.clips.count > 1 { VM4VoiceButton(project: project) }
             // 音のフェードイン・フェードアウト(0〜3 秒。AudioFadePanels.swift)
             AudioFadeSliders(fadeIn: $clip.audioFadeIn, fadeOut: $clip.audioFadeOut)
                 .disabled(!clip.hasAudio)

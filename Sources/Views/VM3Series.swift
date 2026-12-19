@@ -19,6 +19,11 @@ struct VM3Series: View {
     let pattern: VideoPattern
     @State private var picks: [PhotosPickerItem] = []
     @State private var job: Task<Void, Never>?
+    @State private var captions = true
+    @State private var language = TranscriptionLanguage.japanese
+    @State private var incomplete = [Int]()
+    @State private var speech = TranscriptionService(seriesLocal: true)
+    @State private var recognizing = false
     @State private var saved = 0
     @State private var failed = [Int]()
     @State private var current = 0
@@ -33,7 +38,7 @@ struct VM3Series: View {
             Form {
                 Text(verbatim: pattern.name)
                 Text("動画1本につき1作品を端末内で作ります。作成済みの作品は中止しても残ります。")
-                Text("字幕は各作品を開いてから作ります。シリーズ作成時は字幕を使った言い直しのカットは行いません。")
+                VM4SeriesSettings(enabled: $captions, language: $language).disabled(job != nil)
                 if job == nil {
                     PhotosPicker(selection: $picks, maxSelectionCount: 0, selectionBehavior: .ordered, matching: .videos) {
                         Text("動画を順番に選ぶ")
@@ -42,6 +47,7 @@ struct VM3Series: View {
                         let queue = picks
                         saved = 0
                         failed = []
+                        incomplete = []
                         job = Task { @MainActor in
                             defer { job = nil; picks = [] }
                             for (i, pick) in queue.enumerated() {
@@ -61,9 +67,16 @@ struct VM3Series: View {
                 } else {
                     ProgressView(value: Double(saved + failed.count), total: Double(max(1, picks.count)))
                     Text("作成中：\(current) / \(picks.count)")
-                    Button("中止") { job?.cancel() }
+                    if recognizing {
+                        ProgressView("端末内で字幕を作成中…", value: speech.progress, total: 1)
+                        Text(speech.statusText).font(.caption)
+                    }
+                    Button("中止") { job?.cancel(); speech.cancel() }
                 }
                 Text("保存済み：\(saved)本")
+                ForEach(incomplete, id: \.self) { number in
+                    Text("\(number)本目は字幕がないか、一部不足しています。作品を開いて確認してください。")
+                }
                 ForEach(failed, id: \.self) { number in
                     Text("\(number)本目を作成できませんでした。")
                 }
@@ -83,6 +96,21 @@ struct VM3Series: View {
         var source = EditorProject().snapshot()
         source.clips = [clip]
         source = VideoPatternRules.prepared(source, pattern: pattern)
+        var partial = false
+        if captions && clip.hasAudio {
+            recognizing = true
+            defer { recognizing = false }
+            do {
+                let cues = try await speech.transcribe(snapshot: source, language: language,
+                    scopes: CaptionScopes(pattern: pattern.id))
+                source.subtitles = SubtitleWordTiming.fillingMissing(VM2LineMemory.apply(cues))
+                partial = !speech.lastUnfinishedRanges.isEmpty
+            } catch {
+                try Task.checkCancellation()
+                partial = true
+            }
+        }
+        try Task.checkCancellation()
         let size = CompositionBuilder.renderSize(for: source, purpose: .export)
         var settings = VideoPatternRules.settings(pattern: pattern, footage: clip.outputDuration, vertical: size.height > size.width)
         if !settings.styleIsExplicit {
@@ -98,12 +126,17 @@ struct VM3Series: View {
         let plan = try await TalkCleanup.plan(snapshot: built, subtitles: built.subtitles, options: options)
         if !plan.isEmpty { TalkCleanup.apply(plan, to: work) }
         var result = VideoPatternRules.finished(work.snapshot(), pattern: pattern, settings: settings)
+        if captions && !result.subtitles.isEmpty {
+            result.canvas.burnInSubtitles = true
+            result.subtitleStyle.displayMode = EditorProject().snapshot().subtitleStyle.displayMode
+        }
         guard !result.clips.isEmpty else { throw CocoaError(.fileReadUnknown) }
         var report = AutoEditReport(original: source,
             reasons: AutoEditReport.reasons(for: plan, built: built, originals: source.clips),
             recipe: .init(settings: settings, order: "", keeps: []))
         report.fillReasons(current: result.clips)
         VideoPatternRules.stamp(&report, pattern: pattern, previousID: nil, result: result)
+        report.recipe?.manualBaseline = VM4Baseline.capture(result)
         result.autoEditReport = report
         try Task.checkCancellation()
         let library = ProjectLibrary.shared
@@ -113,6 +146,9 @@ struct VM3Series: View {
             throw CocoaError(.fileWriteUnknown)
         }
         savedCopy = true
+        if VM4SeriesSettings.warn(enabled: captions, count: result.subtitles.count, partial: partial) {
+            incomplete.append(index + 1)
+        }
         library.touch(id: meta.id, duration: CompositionBuilder.totalDuration(for: result), clipCount: result.clips.count)
         library.flush()
     }
