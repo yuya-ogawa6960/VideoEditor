@@ -124606,29 +124606,6 @@
         }
       }
     },
-    "各動画で最初の候補を種類ごとに表示します。音声はモノラル、映像は各コマの一部、字幕は表示中間の位置で判定します。": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Shows the first candidate of each kind for each video. Audio is checked in mono, video on part of each frame, captions at the middle of their display time."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Muestra el primer candidato de cada tipo en cada video. El audio se revisa en mono, el video en parte de cada fotograma y los subtítulos a la mitad de su tiempo en pantalla."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mostra o primeiro candidato de cada tipo em cada vídeo. O áudio é verificado em mono, o vídeo em parte de cada quadro e as legendas no meio do tempo de exibição."
-          }
-        }
-      }
-    },
     "字幕が変わりました。閉じてもう一度確認してください。": {
       "extractionState": "manual",
       "localizations": {
@@ -125637,6 +125614,75 @@
           "stringUnit": {
             "state": "translated",
             "value": "Exportar o vídeo para a entrega"
+          }
+        }
+      }
+    },
+    "動画ごとに黒いコマは1秒以上離れた候補を最大5件、音割れと字幕はそれぞれ最初の候補を表示します。音声はモノラル、映像は各コマの一部、字幕は表示中間の位置で判定します。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "For each video, shows up to 5 possible black frames at least 1 second apart, and the first candidate for audio clipping and for captions. Audio is checked in mono, video on part of each frame, captions at the middle of their display time."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "En cada video muestra hasta 5 posibles fotogramas negros separados al menos 1 segundo, y el primer candidato de saturación de audio y de subtítulos. El audio se revisa en mono, el video en parte de cada fotograma y los subtítulos a la mitad de su tiempo en pantalla."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Em cada vídeo, mostra até 5 possíveis quadros pretos com pelo menos 1 segundo de distância, e o primeiro candidato de áudio estourado e de legendas. O áudio é verificado em mono, o vídeo em parte de cada quadro e as legendas no meio do tempo de exibição."
+          }
+        }
+      }
+    },
+    "音声を検査中…": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Checking audio…"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Revisando el audio…"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verificando o áudio…"
+          }
+        }
+      }
+    },
+    "映像を検査中…": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Checking video…"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Revisando el video…"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verificando o vídeo…"
           }
         }
       }
