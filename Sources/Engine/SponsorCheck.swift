@@ -40,6 +40,8 @@ struct SponsorBrief: Codable, Equatable {
     var minMentions: [String:Int]? = nil
     var openingPR: Double? = nil
     var changesMade: [String]? = nil
+    /// 修正依頼のうち、自動では反映せずに残した行(書き出し前の再チェックで「目で確認」に出す。RevisionRecheck.swift)
+    var pendingRevisions: [String]? = nil
 
     /// 1 行に 1 つの文章 → 言葉の一覧(「、」「,」でも分ける)
     static func words(from text: String) -> [String] {

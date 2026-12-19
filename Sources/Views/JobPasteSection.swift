@@ -144,7 +144,13 @@ struct JobPasteSection: View {
                 }
                 history?.record(project)
                 if revision {
-                    project.restore(plan.result)
+                    // 反映しなかった行は、書き出し前の再チェックで「目で確認」に出すために残す
+                    var result = plan.result
+                    let applied = Set(plan.changed.map { lines[$0] })
+                    let left = lines.indices.filter { !plan.changed.contains($0) }.map { lines[$0] }
+                    let kept = (brief.pendingRevisions ?? []).filter { !applied.contains($0) }
+                    result.sponsorBrief?.pendingRevisions = RevisionRecheck.pending(kept, adding: left)
+                    project.restore(result)
                     project.sortTextClips()
                 } else {
                     project.sponsorBrief = brief
@@ -156,6 +162,23 @@ struct JobPasteSection: View {
             }
                 .disabled(plan.conflict || selected.isEmpty || selected != plan.changed ||
                 plan.result == snapshot || (revision && history == nil))
+            if revision, selected.isEmpty {
+                // 自動で直せる行が 1 つも無い依頼でも、書き出し前の再チェックに出せるようにする
+                let left = lines.indices.filter { !plan.changed.contains($0) }.map { lines[$0] }
+                if !left.isEmpty {
+                    Button("自動で直さない\(left.count)件を書き出し前の確認に残す") {
+                        guard snapshot == project.snapshot(), var brief = project.sponsorBrief else {
+                            confirm = true
+                            return
+                        }
+                        history?.record(project)
+                        brief.pendingRevisions = RevisionRecheck.pending(brief.pendingRevisions, adding: left)
+                        project.sponsorBrief = brief
+                        note = String(localized:"\(left.count)件を書き出し前の確認に残しました。")
+                        open = false
+                    }
+                }
+            }
         }
     }
 }

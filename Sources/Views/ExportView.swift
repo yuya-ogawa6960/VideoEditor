@@ -372,7 +372,10 @@ struct ExportView: View {
                 resultSection
                 summarySection
                 // 案件の約束を書いてあるときは、書き出す前に見えるように上に出す
-                if project.sponsorBrief != nil { sponsorSection }
+                if project.sponsorBrief != nil {
+                    sponsorSection
+                    RevisionRecheckSection(project: project)
+                }
                 presetSection
                 frameRateHintSection
                 advancedToggleSection
