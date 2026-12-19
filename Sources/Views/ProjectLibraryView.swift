@@ -273,6 +273,7 @@ struct ProjectLibraryView: View {
             HStack(spacing: 10) { cameraProjectButton; scriptProjectButton }
             SampleProjectButton(open: { onOpen($0, false, nil) })
         } else {
+            VM3SeriesButton()
             VideoPatternHomeButton(onOpen: { meta, isNew in onOpen(meta, isNew, nil) })
             newProjectButton
             HStack(spacing: 10) {
