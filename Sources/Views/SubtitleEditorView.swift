@@ -106,6 +106,7 @@ enum SubtitleEditorSection {
 }
 
 struct SubtitleEditorView: View {
+    @Environment(\.captionScopes) private var captionScopes
     @Bindable var project: EditorProject
     let player: PlayerController
     /// 選択中のクリップ(クリップのメニューの「キャプションを作成」から開いたとき)。そのクリップだけ字幕を作れる
@@ -1122,7 +1123,7 @@ struct SubtitleEditorView: View {
             let startedAt = Date()
             Analytics.shared.track("transcribe_start", ["engine": engine])
             do {
-                let transcribed = try await transcriber.transcribe(snapshot: snapshot, language: language,
+                let transcribed = try await transcriber.transcribe(snapshot: snapshot, language: language, scopes: captionScopes,
                                                                    defaultCaption: defaultCaption,
                                                                    clipIDs: onlyClipID.map { [$0] })
                 // カラオケ風テンプレート用に、単語タイミングが無い字幕へ文字数比例のタイミングを付ける
@@ -1372,7 +1373,7 @@ struct SubtitleEditorView: View {
         let language = selectedLanguage
         transcriptionTask = Task { @MainActor in
             do {
-                let rebuilt = try await transcriber.cues(fromPendingJob: job, snapshot: snapshot, language: language)
+                let rebuilt = try await transcriber.cues(fromPendingJob: job, snapshot: snapshot, scopes: captionScopes, language: language)
                 let incoming = SubtitleWordTiming.fillingMissing(rebuilt)
                 if Task.isCancelled {
                     transcriptionTask = nil

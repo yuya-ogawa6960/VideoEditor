@@ -420,6 +420,7 @@ private final class WhisperRunState: @unchecked Sendable {
 
 @Observable
 final class TranscriptionService {
+    @ObservationIgnored private var activeTerms: [CaptionTerm]?
     private(set) var isRunning: Bool = false
     private(set) var progress: Double = 0
     /// Whisper のモデルを準備(ダウンロード・読み込み)している間は true。進み具合は % ではなく「準備中」として見せる
@@ -503,7 +504,7 @@ final class TranscriptionService {
     ///   - language: 言語を選んでいないクリップの、話している言語
     ///   - defaultCaption: 言語を選んでいないクリップの言語の選び方(訳を付けるか。nil なら language のまま訳なし)
     ///   - clipIDs: このクリップだけ字幕を作る(nil なら全部)
-    func transcribe(snapshot: ProjectSnapshot, language: TranscriptionLanguage,
+    func transcribe(snapshot: ProjectSnapshot, language: TranscriptionLanguage, scopes: CaptionScopes = .init(),
                     defaultCaption: CaptionLanguage? = nil,
                     clipIDs: Set<UUID>? = nil,
                     removeFillers: Bool = true) async throws -> [SubtitleCue] {
@@ -515,6 +516,7 @@ final class TranscriptionService {
         busy = true
         cancelRequested = false
         lock.unlock()
+        activeTerms = scopes.resolved()
 
         // 画面ロック・アプリ切り替えの直後も、送信中のリクエストが終わるまで(約 30 秒)動けるようにする。
         // 時間切れで終了しても、フォアグラウンドに戻るたびに取り直す(willEnterForeground の監視はこの実行の間だけ)。
@@ -610,7 +612,7 @@ final class TranscriptionService {
     /// - 字幕の区切り方はジョブの言語(無ければ language)。AI 仕上げが有効なら仕上げてから返す。
     /// 実行中は isRunning / progress / statusText が変わり、cancel() で止められる。
     /// 取り込みが済んだら呼び出し側で CloudBackgroundUploader.shared.discard(jobID:) すること
-    func cues(fromPendingJob job: CloudJobManifest, snapshot: ProjectSnapshot,
+    func cues(fromPendingJob job: CloudJobManifest, snapshot: ProjectSnapshot, scopes: CaptionScopes = .init(),
               language: TranscriptionLanguage, removeFillers: Bool = true) async throws -> [SubtitleCue] {
         lock.lock()
         if busy {
@@ -620,6 +622,7 @@ final class TranscriptionService {
         busy = true
         cancelRequested = false
         lock.unlock()
+        activeTerms = scopes.resolved()
 
         await MainActor.run {
             self.lastCleanupReport = CaptionCleanup.Report()
@@ -971,7 +974,7 @@ final class TranscriptionService {
     /// 仕上げで元に戻されないよう後にもう一度置き換える
     private func polishIfEnabled(_ cues: [SubtitleCue], language: TranscriptionLanguage, settings: AppSettings,
                                  pauseReporter: BackgroundPauseReporter) async throws -> [SubtitleCue] {
-        let fixed = CaptionTermDictionary.apply(to: cues)
+        let fixed = CaptionTermDictionary.apply(to: cues, scoped: activeTerms)
         guard settings.polishSubtitles, !fixed.isEmpty else { return fixed }
         let polishEngine = SubtitlePolisher.resolveEngine(settings: settings)
         guard polishEngine != .none else { return fixed }
@@ -990,7 +993,7 @@ final class TranscriptionService {
         }
         let polished = outcome.cues
         let carried = CaptionIssueCheck.carryDoubtfulWords(from: fixed, to: polished)
-        return Self.finalize(CaptionTermDictionary.apply(to: carried))
+        return Self.finalize(CaptionTermDictionary.apply(to: carried, scoped: activeTerms))
     }
 
     // MARK: - 前回のクラウド文字起こしの取り込み

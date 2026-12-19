@@ -80,8 +80,8 @@ enum CaptionTermDictionary {
     }
 
     /// 登録した用語で字幕の文を置き換える(長い用語から。単語ごとの時刻は文字が変わった字幕だけ付け直す)
-    static func apply(to cues: [SubtitleCue]) -> [SubtitleCue] {
-        let terms = load()
+    static func apply(to cues: [SubtitleCue], scoped: [CaptionTerm]? = nil) -> [SubtitleCue] {
+        let terms = (scoped ?? load())
             .filter { !$0.from.isEmpty && $0.from != $0.to }
             .sorted { $0.from.count > $1.from.count }
         guard !terms.isEmpty else { return cues }
