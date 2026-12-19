@@ -112,6 +112,7 @@ struct AutoEditSheetView: View {
     /// 「こだわり設定」を開いているか
     @State private var showsDetails = false
     /// 作り直しのときの元の作品(前に作る前のもの)。nil ならいまの作品から作る
+    @State private var protectedBase: ProjectSnapshot?
     @State private var redoBase: ProjectSnapshot?
     private struct AskedQuestions {
         var order: String
@@ -426,7 +427,8 @@ struct AutoEditSheetView: View {
         var result = onlyClipID == nil
             ? EditMusic.settings(settings, for: snapshot, request: talk.request)
             : settings
-        let all = AutoEditScenes.merged(userKeeps + SponsorCheck.mustSayKeeps(project.sponsorBrief, snapshot: snapshot))
+        let protected = protectedBase.map(VM3Keep.hints) ?? []
+        let all = AutoEditScenes.merged(protected + userKeeps + SponsorCheck.mustSayKeeps(project.sponsorBrief, snapshot: snapshot))
         guard !all.isEmpty || result.planHints != nil else { return result }
         var hints = result.planHints ?? AutoEditPlanHints()
         hints.keeps = all
@@ -1855,6 +1857,7 @@ struct AutoEditSheetView: View {
     private func dismissFollowUp() {
         talkTask?.cancel()
         restoreCheckpoint(0)
+        protectedBase = nil
         redoBase = nil
         keeps = []
         if project.audio.bgmURL == nil { settings.useBGMBeats = false }
@@ -1884,6 +1887,13 @@ struct AutoEditSheetView: View {
         // 前の「BGMなし」を、現在存在する曲に適用しない。
         settings.wantsMusic = EditMusic.hasMusic(base)
         if base.audio.bgmURL == nil { settings.useBGMBeats = false }
+        protectedBase = VM3Keep.enabled ? project.snapshot() : nil
+        if let present = protectedBase {
+            keeps = VM3Keep.rebase(keeps, from: base, to: present)
+            base = present
+            settings.planHints = nil
+            settings.addTitleCard = false
+        }
         redoBase = base
         // 言われたこと以外は変えない(長さも、いまの長さから始める)
         let current = CompositionBuilder.totalDuration(for: project.snapshot())
@@ -2158,6 +2168,10 @@ struct AutoEditSheetView: View {
     /// aiCut: AI カット(GPT-6.3 Astra)で残す所を決める
     private func startBuild(aiCut: Bool = false) {
         let beforeBuilding = project.snapshot()
+        if let saved = protectedBase, saved != beforeBuilding {
+            errorText = String(localized: "作品が変更されました。作り直しを開き直してください。")
+            return
+        }
         if redoBase != nil || (onlyClipID == nil && beforeBuilding.autoEditReport != nil) {
             guard let id = recoveryProjectID,
                   ProjectLibrary.shared.saveBeforeRebuild(id: id, snapshot: beforeBuilding) else {
@@ -2375,6 +2389,13 @@ struct AutoEditSheetView: View {
             )
             if let appliedPattern, chosenSettings.wantsMusic != false {
                 PatternChoice.read(appliedPattern.id).accepted.sound(&completedSnapshot)
+            }
+            if let saved = protectedBase {
+                completedSnapshot.subtitleStyle = saved.subtitleStyle
+                guard VM3Keep.valid(saved, completedSnapshot) else {
+                    errorText = String(localized: "手直しを保護できないため、元の作品を残しました。")
+                    return
+                }
             }
             let completedDuration = CompositionBuilder.totalDuration(
                 for: completedSnapshot
