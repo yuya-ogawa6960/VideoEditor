@@ -685,7 +685,7 @@ const ALLOWED_EVENT_NAMES = new Set([
   "points_blocked", "points_view", "auto_edit_start", "auto_edit_done", "auto_edit_cancelled", "auto_edit_failed",
   // editing styles: save/apply, reading a finished video on device
   "style_save", "style_apply", "style_import_start", "style_import_done", "style_import_failed", "style_import_cancelled",
-  "preference_accept", "preference_reject", "preference_offer", "style_update", "job_word_warning", "sample_open", "revision_recheck", "job_diff", "revision_replay", "style_export_apply", "review_copy_export", "brief_create", "revision_parse", "revision_apply", "brief_export",
+  "preference_accept", "preference_reject", "preference_offer", "style_update", "job_word_warning", "sample_open", "revision_recheck", "job_diff", "revision_replay", "style_export_apply", "review_copy_export", "client_preset_save", "client_preset_apply", "safe_area_check", "style_bookends_insert", "cover_auto", "brief_create", "revision_parse", "revision_apply", "brief_export",
   "app_open", "app_close", "project_create", "project_open", "panel", "sheet", "analysis",
   "edit_correction_summary",
   "export_start", "export_done", "export_failed", "export_cancelled",
