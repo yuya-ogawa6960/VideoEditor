@@ -31,6 +31,40 @@ final class EditorStackUseTests: XCTestCase {
                           "編集画面の組み立てでスタックを \(used / 1024)KB 使っている(上限 \(Self.limit / 1024)KB)")
     }
 
+    /// 画面に出して最初の描画まで進めたときの量(SwiftUI の中の処理も含む)。
+    /// 開くのは保存の無い新しい作品なので、空の画面までを測っている(クリップのある編集画面は測れていない)
+    @MainActor
+    func testEditorFirstRenderFitsInTheStack() throws {
+        let stackSize = pthread_get_stacksize_np(pthread_self())
+        guard stackSize >= 2 * 1024 * 1024 else { return }
+        guard let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first else {
+            throw XCTSkip("画面が無いので測れない")
+        }
+        var window: UIWindow?
+        let used = StackProbe.used {
+            let host = UIHostingController(rootView: ContentView(projectID: UUID(), onClose: { _ in }))
+            let made = UIWindow(windowScene: scene)
+            made.frame = CGRect(x: 0, y: 0, width: 393, height: 852)
+            made.rootViewController = host
+            made.isHidden = false
+            host.view.setNeedsLayout()
+            host.view.layoutIfNeeded()
+            RunLoop.main.run(until: Date().addingTimeInterval(1.0))
+            window = made
+        }
+        window?.isHidden = true
+        window?.rootViewController = nil
+        window = nil
+        let line = "EDITOR_RENDER_STACK_USE_KB=\(used / 1024)"
+        print(line)
+        if let dir = ProcessInfo.processInfo.environment["AUTO_EDIT_OUTPUT_DIR"], !dir.isEmpty {
+            try? line.write(toFile: (dir as NSString).appendingPathComponent("editor-render-stack.txt"),
+                            atomically: true, encoding: .utf8)
+        }
+        // 実機の上限(広げる前の 1MB)より十分小さいこと
+        XCTAssertLessThan(used, 600 * 1024, "最初の描画でスタックを \(used / 1024)KB 使っている")
+    }
+
     /// 測り方そのものの確かめ: 大きな配列をスタックに置く処理は、その分だけ多く測れる
     @MainActor
     func testProbeSeesStackUse() {
