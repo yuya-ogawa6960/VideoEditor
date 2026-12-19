@@ -43,6 +43,30 @@ final class RevisionRecheckTests: XCTestCase {
         XCTAssertEqual(row.time ?? -1, 30, accuracy: 0.001)
     }
 
+    func testTimedReplacementIsConfirmedOnlyNearTheRequestedTime() {
+        // 12 秒の字幕を直した
+        var fixed = project(["12秒の「安い」を「お手頃」に変更"])
+        fixed.subtitles = [SubtitleCue(start: 11, end: 14, text: "とてもお手頃です")]
+        let ok = RevisionRecheck.rows(fixed)[0]
+        XCTAssertEqual(ok.status, .confirmed)
+        XCTAssertEqual(ok.time ?? -1, 11, accuracy: 0.001)
+
+        // 12 秒の字幕ごと消して、40 秒に元から「お手頃」があるだけ
+        var removed = project(["12秒の「安い」を「お手頃」に変更"])
+        removed.subtitles = [SubtitleCue(start: 40, end: 42, text: "お手頃な別の話")]
+        XCTAssertEqual(RevisionRecheck.rows(removed).map(\.status), [.needsEye])
+
+        // 何も残っていない
+        XCTAssertEqual(RevisionRecheck.rows(project(["12秒の「安い」を「お手頃」に変更"])).map(\.status), [.needsEye])
+
+        // 12 秒の近くに古い書き方が戻っている
+        var back = project(["12秒の「安い」を「お手頃」に変更"])
+        back.subtitles = [SubtitleCue(start: 11, end: 14, text: "とても安いです")]
+        let row = RevisionRecheck.rows(back)[0]
+        XCTAssertEqual(row.status, .differs)
+        XCTAssertEqual(row.time ?? -1, 11, accuracy: 0.001)
+    }
+
     func testMusicRequests() {
         var s = project(["BGMを20%に変更"])
         XCTAssertEqual(RevisionRecheck.rows(s).map(\.status), [.needsEye])

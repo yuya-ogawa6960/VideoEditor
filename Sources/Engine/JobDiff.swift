@@ -55,6 +55,17 @@ enum JobDiff {
             add(.text, title(change, removed: String(localized: "テキストを削除")), change.time)
         }
 
+        // 同じ文字のまま、出す時刻だけを動かしたもの。
+        // 長さやカットの数が変わった稿では、カットで全体がずれただけかどうかを見分けられないので出さない。
+        if abs(a - b) < 0.5, old.clips.count == new.clips.count {
+            for move in moves(
+                old: old.textClips.filter { !$0.isSticker }.map { ($0.start, $0.text) },
+                new: new.textClips.filter { !$0.isSticker }.map { ($0.start, $0.text) }
+            ) {
+                add(.text, String(localized: "「\(short(move.text))」を \(SponsorCheck.clock(move.from)) → \(SponsorCheck.clock(move.to)) に移動"), move.to)
+            }
+        }
+
         // BGM
         let before = VideoPattern.Music(old)
         let after = VideoPattern.Music(new)
@@ -151,6 +162,42 @@ enum JobDiff {
         }
 
         return result
+    }
+
+    struct Move: Equatable {
+        var text: String
+        var from: Double
+        var to: Double
+    }
+
+    /// 同じ文の文字を時刻の順に 1 つずつ組にして、1 秒以上動いたものを返す。
+    /// 同じ文の数が前後で違うときは、どれが動いたか決められないので数えない(追加・削除として出る)。
+    static func moves(
+        old: [(time: Double, text: String)],
+        new: [(time: Double, text: String)]
+    ) -> [Move] {
+        func grouped(_ items: [(time: Double, text: String)]) -> [String: [Double]] {
+            var result: [String: [Double]] = [:]
+            for item in items {
+                let key = item.text.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !key.isEmpty else { continue }
+                result[key, default: []].append(item.time)
+            }
+            return result.mapValues { $0.sorted() }
+        }
+
+        let before = grouped(old)
+        let after = grouped(new)
+        var result: [Move] = []
+
+        for (text, times) in after {
+            guard let earlier = before[text], earlier.count == times.count else { continue }
+            for (from, to) in zip(earlier, times) where abs(to - from) >= 1 {
+                result.append(Move(text: text, from: from, to: to))
+            }
+        }
+
+        return result.sorted { ($0.to, $0.text) < ($1.to, $1.text) }
     }
 
     private static func short(_ text: String) -> String {

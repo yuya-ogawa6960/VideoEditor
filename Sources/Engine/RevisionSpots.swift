@@ -78,10 +78,18 @@ enum RevisionSpots {
         return index + 1 < spots.count ? .jump(index + 1) : .finish
     }
 
-    /// 作品が変わったあと、まだ作品の中にある所だけを残す
-    static func kept(_ spots: [Spot], duration: Double) -> [Spot] {
-        guard duration > 0 else { return spots }
-        return spots.filter { $0.time < duration }
+    /// ほかの編集のあとも、一覧をそのまま使えるか。
+    /// カットや並べ替えで時刻が動いたとき、直した文字をさらに変えたときは、古い時刻を再生しないように空にする。
+    static func kept(_ spots: [Spot], previous: ProjectSnapshot, current: ProjectSnapshot) -> [Spot] {
+        guard !spots.isEmpty else { return [] }
+        let before = previous.clips.map { [$0.id.uuidString, String($0.outputDuration)] }
+        let after = current.clips.map { [$0.id.uuidString, String($0.outputDuration)] }
+        guard before == after,
+              previous.subtitles.map(\.start) == current.subtitles.map(\.start),
+              previous.subtitles.map(\.text) == current.subtitles.map(\.text),
+              previous.textClips.map(\.start) == current.textClips.map(\.start),
+              previous.textClips.map(\.text) == current.textClips.map(\.text) else { return [] }
+        return spots
     }
 }
 

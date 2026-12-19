@@ -427,7 +427,7 @@ struct ContentView: View {
                 jobWordHits = JobWordWatch.next(jobWordHits, previous: previous, current: newSnapshot)
                 revisionSpots = RevisionSpots.applied(previous: previous, current: newSnapshot)
                     ? RevisionSpots.spots(previous: previous, current: newSnapshot)
-                    : RevisionSpots.kept(revisionSpots, duration: CompositionBuilder.playbackDuration(for: newSnapshot))
+                    : RevisionSpots.kept(revisionSpots, previous: previous, current: newSnapshot)
             }
             persist(newSnapshot)
         }

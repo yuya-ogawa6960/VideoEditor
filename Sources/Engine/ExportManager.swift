@@ -83,6 +83,14 @@ struct ExportSource: Equatable {
         case standard
         case pack(landscape: Bool, portrait: Bool, cover: Bool, srt: Bool, chapters: Bool)
         case gif(start: Double, end: Double, fps: Int, width: Int)
+        /// 企業確認用の動画(稿の番号と時刻入り。納品の記録には使わない。ReviewCopy.swift)
+        case review(number: Int)
+    }
+
+    /// 企業確認用の動画か
+    var isReviewCopy: Bool {
+        if case .review = variant { return true }
+        return false
     }
     var variant: Variant = .standard
 
@@ -1024,7 +1032,9 @@ final class ExportManager {
     private func finishSucceeded(outputURL: URL, saved: Bool, photoError: Error?, fellBackToSDR: Bool = false,
                                  duration: Double, canvasDescription: String, audioOnly: Bool = false) {
         let exportedProject = resultSource?.snapshot
-        if !audioOnly, let source = resultSource, let id = source.projectID {
+        // 企業確認用の動画は、完成した作品の記録(手直しの数・型の学習)には数えない
+        let reviewCopy = resultSource?.isReviewCopy == true
+        if !audioOnly, !reviewCopy, let source = resultSource, let id = source.projectID {
             CorrectionMeter.finish(id, source.snapshot)
         }
 
@@ -1032,7 +1042,7 @@ final class ExportManager {
             exportedProject
         )
 
-        if !audioOnly,
+        if !audioOnly, !reviewCopy,
         let source = resultSource,
         let projectID = source.projectID,
         usedVideoPattern {

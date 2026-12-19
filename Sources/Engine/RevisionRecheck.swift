@@ -16,6 +16,9 @@ enum RevisionRecheck {
         case needsEye
     }
 
+    /// 時刻つきの依頼で、指定の時刻からどこまでを「その所」とみなすか(秒)
+    static let nearby = 3.0
+
     struct Row: Identifiable, Equatable {
         var id: Int
         var line: String
@@ -82,9 +85,9 @@ enum RevisionRecheck {
             func stillOld(_ text: String) -> Bool {
                 SafeCaptionRewrite.apply(text, rules: [(old, new)]).text != text
             }
-            let texts: [(time: Double, text: String)] =
-                s.subtitles.map { ($0.start, $0.text) } +
-                s.textClips.filter { !$0.isSticker }.map { ($0.start, $0.text) }
+            let texts: [(time: Double, end: Double, text: String)] =
+                s.subtitles.map { ($0.start, $0.end, $0.text) } +
+                s.textClips.filter { !$0.isSticker }.map { ($0.start, $0.start + $0.duration, $0.text) }
             let leftover = texts.filter { stillOld($0.text) }.map(\.time).min()
             let hasNew = !new.isEmpty && texts.contains { $0.text.contains(new) }
 
@@ -97,17 +100,23 @@ enum RevisionRecheck {
                     : row(.needsEye, String(localized: "「\(new)」が字幕とテキストに見つかりません。動画を見て確かめてください"))
             }
 
-            // 時刻つきの依頼は 1 か所だけを直す依頼。ほかの所に古い書き方が残っていても依頼違反とは限らない。
-            if hasNew, leftover == nil {
-                return row(.confirmed, String(localized: "字幕とテキストは「\(new)」になっています"))
+            // 時刻つきの依頼は 1 か所だけを直す依頼。その時刻の近くで確かめる。
+            // (別の所に元から「新しい言葉」があるだけ、直す字幕ごと消しただけ、では確認済みにしない)
+            guard let at else { return row(.needsEye, String(localized: "動画を見て確かめてください")) }
+            let near = texts.filter { $0.time - nearby <= at && at <= $0.end + nearby }
+            let inside = at < CompositionBuilder.playbackDuration(for: s) ? at : nil
+
+            if let still = near.first(where: { stillOld($0.text) }) {
+                return row(.differs, String(localized: "「\(old)」が \(SponsorCheck.clock(still.time)) に残っています"), still.time)
             }
-            if hasNew, let leftover {
+            guard !new.isEmpty, let fixed = near.first(where: { $0.text.contains(new) }) else {
+                return row(.needsEye, String(localized: "\(SponsorCheck.clock(at)) の近くに「\(new)」が見つかりません。動画を見て確かめてください"), inside)
+            }
+            // ほかの所に古い書き方が残っていても、依頼違反とは限らない。
+            if let leftover {
                 return row(.needsEye, String(localized: "「\(old)」が \(SponsorCheck.clock(leftover)) にもあります。直す所か確かめてください"), leftover)
             }
-            if let leftover {
-                return row(.differs, String(localized: "「\(old)」が \(SponsorCheck.clock(leftover)) に残っています"), leftover)
-            }
-            return row(.needsEye, String(localized: "「\(new)」が字幕とテキストに見つかりません。動画を見て確かめてください"))
+            return row(.confirmed, String(localized: "\(SponsorCheck.clock(fixed.time)) は「\(new)」になっています"), fixed.time)
 
         case .volume(let value):
             var volumes: [Float] = []

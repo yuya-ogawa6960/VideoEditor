@@ -58,6 +58,36 @@ final class JobDiffTests: XCTestCase {
         XCTAssertEqual(changes, [JobDiff.TextChange(old: "はい", new: nil, time: nil)])
     }
 
+    func testTextMovedToAnotherTimeIsReported() {
+        // 商品名のテロップを 10 秒から 40 秒へ動かしただけ
+        var old = empty()
+        old.textClips = [TextClip(text: "商品名", start: 10), TextClip(text: "そのまま", start: 20)]
+        var new = old
+        new.textClips[0].start = 40
+
+        let rows = JobDiff.rows(old: old, new: new)
+        XCTAssertEqual(rows.count, 1)
+        XCTAssertEqual(rows.first?.kind, .text)
+        XCTAssertEqual(rows.first?.time ?? -1, 40, accuracy: 0.001)
+        XCTAssertTrue(rows.first?.title.contains("0:10") == true)
+        XCTAssertTrue(rows.first?.title.contains("0:40") == true)
+    }
+
+    func testMovesPairRepeatedTextInOrderAndIgnoreSmallShifts() {
+        XCTAssertEqual(
+            JobDiff.moves(
+                old: [(time: 5, text: "PR"), (time: 30, text: "PR"), (time: 50, text: "A")],
+                new: [(time: 5.4, text: "PR"), (time: 42, text: "PR"), (time: 50, text: "A")]
+            ),
+            [JobDiff.Move(text: "PR", from: 30, to: 42)]
+        )
+        // 数が違うときは、どれが動いたか決めない
+        XCTAssertTrue(JobDiff.moves(
+            old: [(time: 5, text: "PR")],
+            new: [(time: 5, text: "PR"), (time: 60, text: "PR")]
+        ).isEmpty)
+    }
+
     func testStickersAreIgnored() {
         var old = empty()
         var sticker = TextClip(text: "⭐️", start: 3)

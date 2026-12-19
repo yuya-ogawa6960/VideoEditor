@@ -122,7 +122,8 @@ struct VideoPatternExportRow: View {
             } footer: {
                 Text("この型を保存したときの画質や形式に、まとめて合わせます。比率は変わりません。")
             }
-        } else if let appliedName {
+        } else if let appliedName, pattern?.export?.matches(project.canvas, cap: cap) == true {
+            // 反映したあとで設定を変えたら、上の「〜の書き出し設定にする」に戻る
             Section {
                 Label("「\(appliedName)」の書き出し設定にしました", systemImage: "checkmark.circle.fill")
                     .font(.subheadline)

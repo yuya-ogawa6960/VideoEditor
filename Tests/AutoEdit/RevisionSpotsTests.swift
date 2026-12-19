@@ -105,9 +105,50 @@ final class RevisionSpotsTests: XCTestCase {
         XCTAssertEqual(RevisionSpots.step(index: 0, time: 59.97, spots: spots, duration: 60), .finish)
     }
 
-    func testSpotsPastTheEndAreDroppedAfterLaterEdits() {
+    func testSpotsAreClearedWhenLaterEditsMoveOrChangeThem() {
         let spots = [spot(0, 10), spot(1, 40)]
-        XCTAssertEqual(RevisionSpots.kept(spots, duration: 30).map(\.time), [10])
-        XCTAssertEqual(RevisionSpots.kept(spots, duration: 0).count, 2)
+
+        var base = project(changes: ["a"])
+        base.clips = [clip(30), clip(30)]
+        base.subtitles = [SubtitleCue(start: 10, end: 12, text: "お手頃です")]
+        base.textClips = [TextClip(text: "見出し", start: 40)]
+
+        // 時刻に関係のない編集(BGM の音量など)では残す
+        var volume = base
+        volume.audio.bgmVolume = 0.2
+        XCTAssertEqual(RevisionSpots.kept(spots, previous: base, current: volume), spots)
+
+        // 冒頭を切って全体がずれた
+        var cut = base
+        cut.clips.removeFirst()
+        XCTAssertTrue(RevisionSpots.kept(spots, previous: base, current: cut).isEmpty)
+
+        // 字幕の時刻を動かした
+        var moved = base
+        moved.subtitles[0].start = 5
+        XCTAssertTrue(RevisionSpots.kept(spots, previous: base, current: moved).isEmpty)
+
+        // 直した文字をさらに変えた
+        var rewritten = base
+        rewritten.subtitles[0].text = "別の文"
+        XCTAssertTrue(RevisionSpots.kept(spots, previous: base, current: rewritten).isEmpty)
+
+        var retitled = base
+        retitled.textClips[0].text = "別の見出し"
+        XCTAssertTrue(RevisionSpots.kept(spots, previous: base, current: retitled).isEmpty)
+
+        XCTAssertTrue(RevisionSpots.kept([], previous: base, current: base).isEmpty)
+    }
+
+    private func clip(_ seconds: Double) -> Clip {
+        Clip(
+            url: URL(fileURLWithPath: "/tmp/revision-spots.mov"),
+            duration: seconds,
+            naturalSize: CGSize(width: 1080, height: 1920),
+            preferredTransform: .identity,
+            hasAudio: true,
+            thumbnail: nil,
+            name: "source"
+        )
     }
 }

@@ -125525,6 +125525,121 @@
           }
         }
       }
+    },
+    "「%@」を %@ → %@ に移動": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Moved \"%1$@\" from %2$@ to %3$@"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se movió \"%1$@\" de %2$@ a %3$@"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "\"%1$@\" foi movido de %2$@ para %3$@"
+          }
+        }
+      }
+    },
+    "%@ の近くに「%@」が見つかりません。動画を見て確かめてください": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "\"%2$@\" was not found near %1$@. Check the video"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se encontró \"%2$@\" cerca de %1$@. Revisa el video"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "\"%2$@\" não foi encontrado perto de %1$@. Confira o vídeo"
+          }
+        }
+      }
+    },
+    "%@ は「%@」になっています": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ now says \"%2$@\""
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ ahora dice \"%2$@\""
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ agora diz \"%2$@\""
+          }
+        }
+      }
+    },
+    "企業確認用の動画です。納品には「書き出す」で作った動画を使ってください。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This is a review copy for the client. For delivery, use a video made with Export."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta es una copia de revisión para la marca. Para la entrega, usa un video creado con Exportar."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta é uma cópia de revisão para a marca. Para a entrega, use um vídeo feito com Exportar."
+          }
+        }
+      }
+    },
+    "納品用の動画を書き出す": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Export the video for delivery"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Exportar el video para la entrega"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Exportar o vídeo para a entrega"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

@@ -1040,7 +1040,14 @@ struct ExportView: View {
                 // 書き出しが終わったら、下のボタンは「共有」1 つにする(同じ形のボタンが上下に 2 つ並ばないように)。
                 // 縦横同時で 2 本できたときは 2 本とも送る
                 let outputs = exporter.lastRunOutputURLs
-                if lastOutputIsVideo {
+                let reviewCopy = exporter.resultSource?.isReviewCopy == true
+                if reviewCopy {
+                    Text("企業確認用の動画です。納品には「書き出す」で作った動画を使ってください。")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                }
+                if lastOutputIsVideo, !reviewCopy {
                     SaveVideoPatternButton(project: project)
                     VideoPatternUpdateButton(project: project, projectID: projectID)
                     if let id = projectID, let source = exporter.resultSource,
@@ -1065,7 +1072,7 @@ struct ExportView: View {
                     }
                     .buttonStyle(BrandProminentButtonStyle())
                 }
-                if lastOutputIsVideo, TikTokShare.isAvailable {
+                if lastOutputIsVideo, TikTokShare.isAvailable, !reviewCopy {
                     // TikTok に直接送る(写真に保存した動画を渡す。まだなら先に保存する)
                     Button {
                         postToTikTok()
@@ -1086,8 +1093,10 @@ struct ExportView: View {
                     .buttonStyle(.bordered)
                     .disabled(isPostingToTikTok || isSavingToPhotos)
                 }
-                Button("もう一度書き出す") {
+                Button {
                     startExport()
+                } label: {
+                    reviewCopy ? Text("納品用の動画を書き出す") : Text("もう一度書き出す")
                 }
                 .font(.subheadline)
                 .buttonStyle(.borderless)
@@ -1163,6 +1172,9 @@ struct ExportView: View {
         let now: ExportSource
         if case .pack = source.variant {
             now = packSource
+        } else if source.isReviewCopy {
+            // 確認用の動画は、作品が同じなら「できたて」として共有を出す
+            now = ExportSource(projectID: projectID, snapshot: project.snapshot(), variant: source.variant)
         } else {
             now = ExportSource(projectID: projectID, snapshot: project.snapshot())
         }
@@ -1381,17 +1393,20 @@ struct ExportView: View {
     }
 
     /// 企業確認用の動画(稿の番号と時刻入り)を書き出す。作品は変えない(ReviewCopy.swift)。
-    /// 納品の記録には使わないので、書き出しの出どころ(source)は渡さない
+    /// 通常の書き出しと区別する(source.variant = .review)。納品の記録・型の保存・TikTok 投稿は出さない
     private func startReviewCopy() {
         recomputeEstimate()
         guard canStart else { return }
-        guard let copy = ReviewCopy.snapshot(project.snapshot(), number: reviewCopyNumber) else { return }
+        let original = project.snapshot()
+        let number = reviewCopyNumber
+        guard let copy = ReviewCopy.snapshot(original, number: number) else { return }
         planBlockFromPack = false
         if let block = plans.exportBlock(resolution: copy.canvas.resolution, duration: timelineDuration) {
             planBlock = block
             return
         }
-        exporter.start(snapshot: copy, saveToPhotos: saveToPhotos, source: nil)
+        exporter.start(snapshot: copy, saveToPhotos: saveToPhotos,
+                       source: ExportSource(projectID: projectID, snapshot: original, variant: .review(number: number)))
         Analytics.shared.track("review_copy_export")
     }
 
