@@ -2031,6 +2031,15 @@ struct SubtitleEditorView: View {
                 .disabled(isTranscribing)
             }
 
+            if !project.subtitles.isEmpty {
+                VM2WordingButton(cues: project.subtitles) { before, after in
+                    guard project.subtitles == before, before != after, !isTranscribing, !isTranslating else { return false }
+                    recordCueUndo()
+                    project.subtitles = after
+                    return true
+                }.disabled(isTranscribing || isTranslating)
+            }
+
             if showsShiftTool && !project.subtitles.isEmpty {
                 VStack(alignment: .leading, spacing: 4) {
                     Stepper("タイミングを一括ずらす",
