@@ -31,11 +31,16 @@ struct VM2LineMemory: Codable {
         let middle = lengths[lengths.count / 2]
         return lengths.filter { abs($0 - middle) <= 2 }.count * 3 >= lengths.count * 2 ? middle : nil
     }
+    static func prohibitedStart(_ c: Character) -> Bool {
+        guard let first = String(c).precomposedStringWithCompatibilityMapping.first else { return true }
+        return "、。!?,.ーぁぃぅぇぉっゃゅょゎゕゖァィゥェォッャュョヮヵヶㇰㇱㇲㇳㇴㇵㇶㇷㇸㇹㇺㇻㇼㇽㇾㇿ」』】〕〉》〗〙〛)]}’”".contains(first)
+    }
     func wrap(_ text: String) -> String {
         guard let width, !text.contains("\n"), text.count > width + 1, text.count <= width * 2 else { return text }
         let chars = Array(text)
         let candidates = (max(2,text.count - width)...width).reversed().filter { i in
-            guard !"、。！？,.!?，」）".contains(chars[i]) else { return false }
+            guard let next = chars[i...].first(where: { !$0.isWhitespace }),
+                  !Self.prohibitedStart(next) else { return false }
             return !(chars[i-1].isASCII && chars[i].isASCII && !Self.boundary(chars[i-1]))
         }
         let punctuated = samples.filter(\.punctuation).count * 2 >= samples.count
