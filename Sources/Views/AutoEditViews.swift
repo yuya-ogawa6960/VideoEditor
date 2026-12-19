@@ -653,7 +653,11 @@ struct AutoEditSheetView: View {
             VStack(alignment: .leading, spacing: 22) {
                 clipHeader
                 if let clip = onlyClip, VM3Window.supports(clip) {
-                    VM3WindowControls(window: $window, seconds: clip.outputDuration)
+                    VM3WindowControls(window: $window, clip: clip) { offset in
+                        guard let slot = project.outputRange(ofClip: clip.id) else { return }
+                        player.pause()
+                        player.seek(to: min(slot.end, slot.start + offset))
+                    }
                         .onChange(of: window) { _, _ in highlights = nil }
                 }
                 lengthSection
