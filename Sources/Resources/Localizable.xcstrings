@@ -127733,6 +127733,75 @@
           }
         }
       }
+    },
+    "音声ファイルは、動画か写真を追加してから入れてください。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add a video or photo first, then add audio files."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Añade primero un video o una foto y después los archivos de audio."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Adicione primeiro um vídeo ou uma foto e depois os arquivos de áudio."
+          }
+        }
+      }
+    },
+    "音声を %lld 件、再生位置に追加しました": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Added %lld audio file(s) at the playhead"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se añadieron %lld archivo(s) de audio en la posición de reproducción"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld arquivo(s) de áudio adicionado(s) na posição de reprodução"
+          }
+        }
+      }
+    },
+    "読み込めなかった音声があります。MP3・M4A・WAV などのファイルを選んでください。\n%@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Some audio could not be read. Choose files such as MP3, M4A or WAV.\n%@"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo leer algún audio. Elige archivos como MP3, M4A o WAV.\n%@"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível ler algum áudio. Escolha arquivos como MP3, M4A ou WAV.\n%@"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

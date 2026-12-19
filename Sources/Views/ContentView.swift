@@ -771,7 +771,7 @@ struct ContentView: View {
         .background {
             Color.clear
                 .fileImporter(isPresented: $showFileImporter,
-                              allowedContentTypes: [.movie, .image],
+                              allowedContentTypes: [.movie, .image, .audio],
                               allowsMultipleSelection: true) { result in
                     handleFileImport(result)
                 }
@@ -7890,9 +7890,69 @@ struct ContentView: View {
     private func handleFileImport(_ result: Result<[URL], Error>) {
         switch result {
         case .success(let urls):
-            startLocalImport(urls, securityScoped: true, deleteSourcesAfter: false)
+            // 音声(WAV・MP3 など)は、動画・写真とは別にオーディオとして入れる
+            let parts = AudioFileImport.split(urls)
+            guard !parts.audio.isEmpty else {
+                startLocalImport(urls, securityScoped: true, deleteSourcesAfter: false)
+                return
+            }
+            guard !isImporting, !isLoadingPhotoMedia else { return }
+            importTask = Task {
+                if !parts.other.isEmpty {
+                    await importLocalFiles(parts.other, securityScoped: true, deleteSourcesAfter: false)
+                }
+                if !Task.isCancelled { await importAudioFiles(parts.audio) }
+            }
         case .failure(let error):
             alertMessage = String(localized: "ファイルを開けませんでした。\n\(error.localizedDescription)")
+        }
+    }
+
+    /// 「ファイル」で選んだ音声を、再生位置からオーディオとして並べる(2 件目からは前の音声の後ろ)。
+    /// BGM にしたいときは「音楽」から選ぶ
+    @MainActor
+    private func importAudioFiles(_ urls: [URL]) async {
+        guard !project.clips.isEmpty else {
+            alertMessage = String(localized: "音声ファイルは、動画か写真を追加してから入れてください。")
+            return
+        }
+        var files: [(url: URL, name: String, duration: Double)] = []
+        var failed: [String] = []
+        for url in urls {
+            if Task.isCancelled { break }
+            let fileName: String = url.lastPathComponent
+            guard let local = try? MediaStore.importExternalFile(url) else {
+                failed.append(fileName)
+                continue
+            }
+            let usable: Bool = await AudioFileCheck.isUsableAudio(local)
+            let seconds: Double = ((try? await AVURLAsset(url: local).load(.duration))?.seconds) ?? 0
+            guard usable, seconds.isFinite, seconds > 0 else {
+                try? FileManager.default.removeItem(at: local)
+                failed.append(fileName)
+                continue
+            }
+            files.append((local, url.deletingPathExtension().lastPathComponent, seconds))
+        }
+        if Task.isCancelled {
+            Self.removeUnusedFiles(files.map { $0.url })
+            return
+        }
+        if !files.isEmpty {
+            let starts: [Double] = AudioFileImport.starts(from: player.currentTime, durations: files.map { $0.duration })
+            history.record(project)
+            var firstID: UUID?
+            for (file, start) in zip(files, starts) {
+                let clip = NarrationClip(url: file.url, name: file.name, start: start, duration: file.duration)
+                if firstID == nil { firstID = clip.id }
+                project.narration.append(clip)
+            }
+            project.sortNarration()
+            if let firstID { selection = .narration(firstID) }
+            showToast(String(localized: "音声を \(files.count) 件、再生位置に追加しました"), undo: true)
+        }
+        if !failed.isEmpty {
+            alertMessage = String(localized: "読み込めなかった音声があります。MP3・M4A・WAV などのファイルを選んでください。\n\(failed.joined(separator: "\n"))")
         }
     }
 
