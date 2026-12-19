@@ -254,6 +254,9 @@ targets:
         # (クラッシュログ: KERN_PROTECTION_FAILURE / Stack Guard、ContentView.topBarWithDialogs の型情報を作る途中)。
         # 画面の部品が増えるほど深くなるので、余裕を持たせる。16KB の倍数であること
         OTHER_LDFLAGS: "$(inherited) -Wl,-stack_size,0x800000"
+        # -stack_size は実行ファイル本体にしか付けられない。Debug ではコードが別のライブラリ(debug dylib)に分かれて
+        # リンクが失敗するので、分けない(テストのビルドは Debug)
+        ENABLE_DEBUG_DYLIB: "NO"
         VM_SERVER_URL: "https://videomania-api.yuya-ogawa0906.workers.dev"
         # Google フォトから直接取り込むときの OAuth クライアント ID(iOS 用。docs/GooglePhotosSetup.md)。
         # 空のあいだは、追加の選択肢に「Google フォト」を出さない
