@@ -28,6 +28,9 @@ struct VideoPattern: Codable, Identifiable {
     // いつもの曲(型専用の置き場所にコピー済み)。以前の型との互換性のため Optional。
     var song: VideoPatternSong? = nil
 
+    // いつもの書き出し設定(VideoPatternExport.swift)。以前の型との互換性のため Optional。
+    var export: VideoPatternExport? = nil
+
     var customTone: Bool { referenceTone?.count == 3 }
 
     func applyReferenceTone(_ s: inout ProjectSnapshot) {
@@ -182,6 +185,8 @@ struct VideoPattern: Codable, Identifiable {
             source.autoEditReport?.recipe?.settings,
             music: audio.enabled
         )
+
+        export = VideoPatternExport(source.canvas)
     }
 
     var ratio: CanvasAspect {

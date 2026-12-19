@@ -12,6 +12,7 @@ enum VideoPatternUpdate {
         case color
         case music
         case song
+        case export
 
         var id: String { rawValue }
 
@@ -21,6 +22,7 @@ enum VideoPatternUpdate {
             case .color: return String(localized: "色の傾向")
             case .music: return String(localized: "BGMの有無と音量")
             case .song: return String(localized: "いつもの曲")
+            case .export: return String(localized: "書き出し設定")
             }
         }
     }
@@ -30,7 +32,8 @@ enum VideoPatternUpdate {
     static func items(
         snapshot: ProjectSnapshot,
         projectID: UUID,
-        pattern: VideoPattern
+        pattern: VideoPattern,
+        cap: ResolutionCap = .uhd4k
     ) -> [Item] {
         guard let change = VideoPatternHistoryRules.change(
             snapshot: snapshot,
@@ -62,6 +65,11 @@ enum VideoPatternUpdate {
 
         if changedSong(snapshot: snapshot, pattern: pattern) {
             result.append(.song)
+        }
+
+        // プランの上限で画質が下がっているだけのときは、違いに数えない。
+        if pattern.export?.matches(snapshot.canvas, cap: cap) != true {
+            result.append(.export)
         }
 
         return result
@@ -112,6 +120,10 @@ enum VideoPatternUpdate {
             let music = VideoPattern.Music(snapshot)
             next.music = music
             next.settings.wantsMusic = music.enabled
+        }
+
+        if items.contains(.export) {
+            next.export = VideoPatternExport(snapshot.canvas)
         }
 
         if items.contains(.song), let song {

@@ -22,7 +22,8 @@ struct VideoPatternUpdateButton: View {
         return VideoPatternUpdate.items(
             snapshot: project.snapshot(),
             projectID: projectID,
-            pattern: pattern
+            pattern: pattern,
+            cap: PlanStore.shared.terms.maxResolution
         )
     }
 
@@ -150,6 +151,8 @@ struct VideoPatternUpdateSheet: View {
             return snapshot.audio.bgmName.map {
                 BGMTrack.displayName(forStoredName: $0)
             }
+        case .export:
+            return VideoPatternExport(snapshot.canvas).summary(cap: .uhd4k)
         case .subtitle, .color:
             return nil
         }

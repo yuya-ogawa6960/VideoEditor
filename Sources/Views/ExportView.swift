@@ -376,6 +376,9 @@ struct ExportView: View {
                     sponsorSection
                     RevisionRecheckSection(project: project)
                 }
+                VideoPatternExportRow(project: project, cap: plans.terms.maxResolution) {
+                    ExportManualResolution.set(projectID, manual: true)
+                }
                 presetSection
                 frameRateHintSection
                 advancedToggleSection
