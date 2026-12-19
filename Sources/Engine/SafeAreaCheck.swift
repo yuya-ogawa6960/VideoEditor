@@ -159,7 +159,7 @@ enum SafeAreaCheck {
 /// 書き出し画面の 1 行(縦長の動画のときだけ出す)
 struct SafeAreaCheckRow: View {
     let project: EditorProject
-    let onJump: (Double) -> Void
+    let onJump: ((Double) -> Void)?
 
     var body: some View {
         let snapshot = project.snapshot()
@@ -189,7 +189,7 @@ struct SafeAreaCheckRow: View {
 
 struct SafeAreaCheckView: View {
     let snapshot: ProjectSnapshot
-    let onJump: (Double) -> Void
+    let onJump: ((Double) -> Void)?
 
     @AppStorage("safeAreaPlatform") private var platformName = SafeAreaCheck.Platform.tiktok.rawValue
     @State private var items: [SafeAreaCheck.Item]?
@@ -220,7 +220,7 @@ struct SafeAreaCheckView: View {
                     }
                     ForEach(rows) { row in
                         Button {
-                            onJump(row.time)
+                            onJump?(row.time)
                         } label: {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(verbatim: "\(SponsorCheck.clock(row.time))  \(row.title)")
@@ -250,7 +250,7 @@ struct SafeAreaCheckView: View {
     }
 
     private var footer: String {
-        var text = String(localized: "色の付いた所は、投稿先のボタンや説明文が重なる範囲の目安です。アプリの版や端末で変わるので、投稿前に実際の画面でも確認してください。映像の中に写っている文字は確かめられません。行を押すとその場面へ移ります。")
+        var text = String(localized: "色の付いた所は、投稿先のボタンや説明文が重なる範囲の目安です。アプリの版や端末で変わるので、投稿前に実際の画面でも確認してください。映像の中に写っている文字は確かめられません。")
         if !snapshot.canvas.burnInSubtitles {
             text += " " + String(localized: "字幕の書き出しがオフなので、字幕は確かめていません。")
         } else if snapshot.subtitles.count > SafeAreaCheck.captionLimit {
