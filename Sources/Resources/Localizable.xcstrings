@@ -185,29 +185,6 @@
         }
       }
     },
-    "日本語で書かれた依頼文だけ自動で読み取れます。": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Only requests written in Japanese can be interpreted automatically."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Solo se pueden interpretar automáticamente las solicitudes escritas en japonés."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Só é possível interpretar automaticamente solicitações escritas em japonês."
-          }
-        }
-      }
-    },
     "クラウドの音声認識(速度優先 / 精度優先)を使います。高精度で端末の負荷も小さい反面、音声がサーバーを通して OpenAI か Cloudflare に送られ、1分 %lldpt を使います。": {
       "extractionState": "manual",
       "localizations": {
@@ -120765,52 +120742,6 @@
         }
       }
     },
-    "例 12秒の「安い」を「お手頃」に変更／「旧名」を「新名」に統一／BGMを20%に変更／冒頭にPRを5秒／20秒を確認。時刻は現在の作品が基準です。依頼文は作品に保存され、作品ファイルを共有すると含まれます。": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Requests are read in Japanese phrasing, e.g. 12秒の「安い」を「お手頃」に変更／「旧名」を「新名」に統一／BGMを20%に変更／冒頭にPRを5秒／20秒を確認. Times refer to the current project. The request text is saved in the project and is included when you share the project file."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Las peticiones se leen en japonés, p. ej. 12秒の「安い」を「お手頃」に変更／「旧名」を「新名」に統一／BGMを20%に変更／冒頭にPRを5秒／20秒を確認. Los tiempos se refieren al proyecto actual. El texto se guarda en el proyecto y se incluye al compartir el archivo."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Os pedidos são lidos em japonês, ex.: 12秒の「安い」を「お手頃」に変更／「旧名」を「新名」に統一／BGMを20%に変更／冒頭にPRを5秒／20秒を確認. Os tempos se referem ao projeto atual. O texto fica salvo no projeto e é incluído ao compartilhar o arquivo."
-          }
-        }
-      }
-    },
-    "例 60秒以内／「商品名」は必ず2回以上入れてください／「絶対」は禁止／冒頭にPRを3秒。条件は作品に保存されます。": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Conditions are read in Japanese phrasing, e.g. 60秒以内／「商品名」は必ず2回以上入れてください／「絶対」は禁止／冒頭にPRを3秒. Conditions are saved in the project."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Las condiciones se leen en japonés, p. ej. 60秒以内／「商品名」は必ず2回以上入れてください／「絶対」は禁止／冒頭にPRを3秒. Se guardan en el proyecto."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "As condições são lidas em japonês, ex.: 60秒以内／「商品名」は必ず2回以上入れてください／「絶対」は禁止／冒頭にPRを3秒. Ficam salvas no projeto."
-          }
-        }
-      }
-    },
     "保存した初稿・修正版": {
       "extractionState": "manual",
       "localizations": {
@@ -127270,6 +127201,75 @@
           "stringUnit": {
             "state": "translated",
             "value": "Nada foi encontrado no que pôde ser verificado. Confira a olho o texto em movimento ou girado"
+          }
+        }
+      }
+    },
+    "日本語か英語で書かれた依頼文を自動で読み取れます。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Requests written in Japanese or English can be read automatically."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se pueden leer automáticamente las solicitudes escritas en japonés o en inglés."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "É possível ler automaticamente solicitações escritas em japonês ou em inglês."
+          }
+        }
+      }
+    },
+    "例 12秒の「安い」を「お手頃」に変更／「旧名」を「新名」に統一／BGMを20%に変更／冒頭にPRを5秒／20秒を確認。英語の書き方でも読み取れます。時刻は現在の作品が基準です。依頼文は作品に保存され、作品ファイルを共有すると含まれます。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "e.g. At 12s change \"cheap\" to \"affordable\" / Replace \"Old Name\" with \"New Name\" everywhere / Set the music to 20% / Add a PR label at the start for 5 seconds / Check 0:20. Japanese phrasing is read too. Times refer to the current project. The request text is saved in the project and is included when you share the project file."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se leen en inglés o japonés, p. ej. At 12s change \"cheap\" to \"affordable\" / Replace \"Old Name\" with \"New Name\" everywhere / Set the music to 20% / Add a PR label at the start for 5 seconds / Check 0:20. Los tiempos se refieren al proyecto actual. El texto se guarda en el proyecto y se incluye al compartir el archivo."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "São lidos em inglês ou japonês, ex.: At 12s change \"cheap\" to \"affordable\" / Replace \"Old Name\" with \"New Name\" everywhere / Set the music to 20% / Add a PR label at the start for 5 seconds / Check 0:20. Os tempos se referem ao projeto atual. O texto fica salvo no projeto e é incluído ao compartilhar o arquivo."
+          }
+        }
+      }
+    },
+    "例 60秒以内／「商品名」は必ず2回以上入れてください／「絶対」は禁止／冒頭にPRを3秒。英語の書き方でも読み取れます。条件は作品に保存されます。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "e.g. Under 60 seconds / Mention \"Product name\" at least 2 times / Do not say \"cheap\" / PR label at the start for 3 seconds. Japanese phrasing is read too. Conditions are saved in the project."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se leen en inglés o japonés, p. ej. Under 60 seconds / Mention \"Product name\" at least 2 times / Do not say \"cheap\" / PR label at the start for 3 seconds. Se guardan en el proyecto."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "São lidas em inglês ou japonês, ex.: Under 60 seconds / Mention \"Product name\" at least 2 times / Do not say \"cheap\" / PR label at the start for 3 seconds. Ficam salvas no projeto."
           }
         }
       }

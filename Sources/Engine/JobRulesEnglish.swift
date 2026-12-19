@@ -55,7 +55,7 @@ enum JobRulesEnglish {
 
     private static func moment(_ found: [String: String], _ tag: String) -> Double? {
         if let text = found["t" + tag], let value = Double(text) { return value }
-        if let minutes = found["tm" + tag].flatMap(Double.init), let secs = found["ts" + tag].flatMap(Double.init) {
+        if let minutes = found["tm" + tag].flatMap { Double($0) }, let secs = found["ts" + tag].flatMap { Double($0) } {
             return minutes * 60 + secs
         }
         return nil
@@ -112,7 +112,7 @@ enum JobRulesEnglish {
         ]
         for pattern in required {
             if let found = match(pattern, s, names: ["w", "count", "once"]), let w = found["w"] {
-                return .required(w, found["count"].flatMap(Int.init) ?? 1)
+                return .required(w, found["count"].flatMap { Int($0) } ?? 1)
             }
         }
 
@@ -129,7 +129,7 @@ enum JobRulesEnglish {
         ]
         for pattern in patterns {
             if let found = match(pattern, s, names: ["n", "unit"]) {
-                return .some(found["n"].flatMap(Int.init))
+                return .some(found["n"].flatMap { Int($0) })
             }
         }
         return nil
@@ -157,7 +157,7 @@ enum JobRulesEnglish {
             music + "(?:\\s+volume)?\\s*[:：]\\s*(?<v>[0-9]{1,3})\\s*[%％]"
         ]
         for pattern in volumes {
-            if let found = match(pattern, s, names: ["v"]), let v = found["v"].flatMap(Int.init), v <= 100 {
+            if let found = match(pattern, s, names: ["v"]), let v = found["v"].flatMap { Int($0) }, v <= 100 {
                 return .volume(Float(v) / 100)
             }
         }
