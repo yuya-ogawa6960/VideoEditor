@@ -442,6 +442,7 @@ struct SubtitleEditorView: View {
                 // 変えた言葉がほかの字幕にもあれば、まとめて直すか聞く
                 if let oldID, let before = editStartText,
                    let after = project.subtitles.first(where: { $0.id == oldID })?.text {
+                    VM2LineMemory.observe(oldID, before, after)
                     termReplacement = CaptionTermReplace.suggestion(oldText: before, newText: after,
                                                                     editedCueID: oldID, in: project.subtitles)
                 }
@@ -728,6 +729,7 @@ struct SubtitleEditorView: View {
                     Text("作品全体")
                 }
             }
+            VM2LineControls().disabled(isTranscribing || isTranslating)
             if isFirstTime { autoCaptionIntro }
 
             Picker("話している言語", selection: $captionChoice) {
@@ -1127,7 +1129,7 @@ struct SubtitleEditorView: View {
                                                                    defaultCaption: defaultCaption,
                                                                    clipIDs: onlyClipID.map { [$0] })
                 // カラオケ風テンプレート用に、単語タイミングが無い字幕へ文字数比例のタイミングを付ける
-                let cues = SubtitleWordTiming.fillingMissing(transcribed)
+                let cues = SubtitleWordTiming.fillingMissing(VM2LineMemory.apply(transcribed))
                 if Task.isCancelled {
                     transcriptionTask = nil
                     Analytics.shared.track("transcribe_cancelled", ["engine": engine])
@@ -1374,7 +1376,7 @@ struct SubtitleEditorView: View {
         transcriptionTask = Task { @MainActor in
             do {
                 let rebuilt = try await transcriber.cues(fromPendingJob: job, snapshot: snapshot, scopes: captionScopes, language: language)
-                let incoming = SubtitleWordTiming.fillingMissing(rebuilt)
+                let incoming = SubtitleWordTiming.fillingMissing(VM2LineMemory.apply(rebuilt))
                 if Task.isCancelled {
                     transcriptionTask = nil
                     refreshPendingCloudJobs()
