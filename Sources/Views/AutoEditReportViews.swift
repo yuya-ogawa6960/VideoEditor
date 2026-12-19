@@ -276,6 +276,11 @@ struct AutoEditReportView: View {
                     if let report {
                         preview
                         summaryCard(report)
+                        VM3HookPanel(project: project, history: history) {
+                            restoredNote = nil
+                            player.pause()
+                            player.seek(to: 0)
+                        }.disabled(quickChange != nil)
                         FirstMovieResult(report: report, snapshot: project.snapshot())
                         if report.recipe != nil {
                             quickEditSection
