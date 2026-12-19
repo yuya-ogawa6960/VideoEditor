@@ -283,6 +283,7 @@ struct AutoEditReportView: View {
                             }
                         }
                         if !report.requests.isEmpty { requestsSection(report) }
+                        VideoPatternBookendsRow(project: project, history: history)
                         if project.sponsorBrief != nil { sponsorRow }
                         cutsSection(report)
                     } else {
