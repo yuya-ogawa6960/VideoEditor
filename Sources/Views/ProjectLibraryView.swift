@@ -267,6 +267,7 @@ struct ProjectLibraryView: View {
         VideoPatternHomeButton(onOpen: { meta, isNew in onOpen(meta, isNew, nil) })
         if library.projects.isEmpty {
             emptyHint
+            SampleProjectButton(open: { onOpen($0, false, nil) })
         } else {
             newProjectButton
             HStack(spacing: 10) {
