@@ -99,9 +99,9 @@ enum CoverAuto {
             .map { $0.trimmingCharacters(in: .whitespaces) }.first { !$0.isEmpty } ?? ""
         var result = ""
         for ch in line {
-            if "。!?!?".contains(ch) { break }
+            if "。!?！？".contains(ch) { break }
             if result.count >= limit { break }
-            if "、,".contains(ch), result.count >= 6 { break }
+            if "、,，".contains(ch), result.count >= 6 { break }
             result.append(ch)
         }
         return result.trimmingCharacters(in: CharacterSet(charactersIn: " 、,"))
