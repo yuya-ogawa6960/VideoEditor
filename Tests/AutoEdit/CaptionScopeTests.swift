@@ -19,10 +19,10 @@ final class CaptionScopeTests: XCTestCase {
 
     func testNamespacesAndNoBrief() {
         let id = UUID()
-        XCTAssertNotEqual(CaptionScope.job(id).key, CaptionScope.project(id).key)
-        XCTAssertNotEqual(CaptionScope.pattern(id).key, CaptionScope.job(id).key)
+        XCTAssertNotEqual(CaptionTermScope.job(id).key, CaptionTermScope.project(id).key)
+        XCTAssertNotEqual(CaptionTermScope.pattern(id).key, CaptionTermScope.job(id).key)
         XCTAssertNil(CaptionScopes(project: id).linked)
-        XCTAssertNil(CaptionScope.global.key)
+        XCTAssertNil(CaptionTermScope.global.key)
     }
 
     func testDeletionPreservesSharedDictionaryUntilLastProject() throws {
@@ -30,9 +30,9 @@ final class CaptionScopeTests: XCTestCase {
         let db = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { db.removePersistentDomain(forName: suite) }
         let a = UUID(), b = UUID()
-        let project = try XCTUnwrap(CaptionScope.project(a).key)
-        let job = try XCTUnwrap(CaptionScope.job(a).key)
-        let pattern = try XCTUnwrap(CaptionScope.pattern(a).key)
+        let project = try XCTUnwrap(CaptionTermScope.project(a).key)
+        let job = try XCTUnwrap(CaptionTermScope.job(a).key)
+        let pattern = try XCTUnwrap(CaptionTermScope.pattern(a).key)
         for key in [project,job,pattern] { db.set("saved",forKey: key) }
         db.set(a.uuidString, forKey: CaptionScopes(project: b).bindingKey)
         CaptionTermCleanup.project(a,remaining: [b],defaults: db)

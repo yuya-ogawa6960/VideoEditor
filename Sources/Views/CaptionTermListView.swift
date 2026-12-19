@@ -6,7 +6,7 @@ import SwiftUI
 
 struct CaptionTermListView: View {
     @Environment(\.captionScopes) private var context
-    @State private var selected = CaptionScope.global
+    @State private var selected = CaptionTermScope.global
     @State private var terms: [CaptionTerm] = CaptionTermDictionary.load()
     @State private var newFrom = ""
     @State private var newTo = ""

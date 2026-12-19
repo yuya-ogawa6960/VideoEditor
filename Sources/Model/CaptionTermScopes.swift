@@ -1,6 +1,6 @@
 import SwiftUI
 
-enum CaptionScope: Hashable {
+enum CaptionTermScope: Hashable {
     case project(UUID), job(UUID), pattern(UUID), global
 
     var key: String? {
@@ -46,8 +46,8 @@ struct CaptionScopes {
         return UserDefaults.standard.string(forKey: bindingKey).flatMap { UUID(uuidString: $0) } ?? project
     }
     func resolved() -> [CaptionTerm] {
-        let scopes: [CaptionScope?] = [project.map(CaptionScope.project), linked.map(CaptionScope.job),
-                                       pattern.map(CaptionScope.pattern), .global]
+        let scopes: [CaptionTermScope?] = [project.map(CaptionTermScope.project), linked.map(CaptionTermScope.job),
+                                       pattern.map(CaptionTermScope.pattern), .global]
         return Self.merge(scopes.compactMap { $0?.load() })
     }
 
@@ -72,22 +72,22 @@ extension EnvironmentValues {
 
 struct CaptionScopePicker: View {
     let context: CaptionScopes
-    @Binding var selected: CaptionScope
+    @Binding var selected: CaptionTermScope
     @State private var job: UUID?
     var body: some View {
         if let project = context.project {
             Section {
                 Picker("用語を使う範囲", selection: $selected) {
-                    Text("この作品").tag(CaptionScope.project(project))
-                    if let id = job ?? context.linked { Text("この案件").tag(CaptionScope.job(id)) }
-                    if let id = context.pattern { Text("この型").tag(CaptionScope.pattern(id)) }
-                    Text("全体").tag(CaptionScope.global)
+                    Text("この作品").tag(CaptionTermScope.project(project))
+                    if let id = job ?? context.linked { Text("この案件").tag(CaptionTermScope.job(id)) }
+                    if let id = context.pattern { Text("この型").tag(CaptionTermScope.pattern(id)) }
+                    Text("すべての作品").tag(CaptionTermScope.global)
                 }
                 if context.hasBrief {
                     Menu {
                         Button("この作品専用の案件辞書に戻す") { link(project) }
                         ForEach(ProjectLibrary.shared.projects.filter {
-                            $0.id != project && !CaptionScope.job($0.id).load().isEmpty
+                            $0.id != project && !CaptionTermScope.job($0.id).load().isEmpty
                         }) { other in
                             Button { link(other.id) } label: { Text(verbatim: other.name) }
                         }
@@ -98,7 +98,7 @@ struct CaptionScopePicker: View {
                     }
                 }
             } footer: {
-                Text("同じ用語は、作品、案件、型、全体の順で優先します。")
+                Text("同じ用語は、作品、案件、型、すべての作品の順で優先します。")
             }
         }
     }
@@ -115,17 +115,17 @@ enum CaptionTermCleanup {
         let binding = CaptionScopes(project: id).bindingKey
         let shared = defaults.string(forKey: binding).flatMap { UUID(uuidString: $0) }
         defaults.removeObject(forKey: binding)
-        if let key = CaptionScope.project(id).key { defaults.removeObject(forKey: key) }
+        if let key = CaptionTermScope.project(id).key { defaults.removeObject(forKey: key) }
         for owner in Set([id, shared ?? id]) {
             guard !remaining.contains(owner), !remaining.contains(where: {
                 defaults.string(forKey: CaptionScopes(project: $0).bindingKey) == owner.uuidString
             }) else { continue }
-            if let key = CaptionScope.job(owner).key { defaults.removeObject(forKey: key) }
+            if let key = CaptionTermScope.job(owner).key { defaults.removeObject(forKey: key) }
         }
     }
 
     static func pattern(_ id: UUID, defaults: UserDefaults = .standard) {
-        if let key = CaptionScope.pattern(id).key { defaults.removeObject(forKey: key) }
+        if let key = CaptionTermScope.pattern(id).key { defaults.removeObject(forKey: key) }
         defaults.removeObject(forKey: "vm.pace." + id.uuidString)
     }
 }
