@@ -2398,7 +2398,7 @@ struct AutoEditSheetView: View {
             }
             if let summary = plan.summaryText { notes.append(summary) }
             if let musicNote { notes.append(musicNote) }
-            if let appliedPattern, let line = PatternChoice.appliedNote(PatternChoice.read(appliedPattern.id).accepted) { notes.append(line) }
+            if let appliedPattern, let line = PatternChoice.appliedNote(PatternChoice.read(appliedPattern.id).accepted, music: chosenSettings.wantsMusic != false) { notes.append(line) }
 
             if !aiCut {
                 requests = AutoEditFreeVerification.evaluate(
@@ -2431,7 +2431,7 @@ struct AutoEditSheetView: View {
                                       ))
                                   edit.fillReasons(current: completedSnapshot.clips)
                                   VideoPatternRules.stamp(&edit, pattern: appliedPattern,
-                                                          previousID: original.autoEditReport?.recipe?.patternID,
+                                                          previousID: original.autoEditReport?.recipe?.patternID ?? project.autoEditReport?.recipe?.patternID,
                                                           result: completedSnapshot)
 
                                   var finalSnapshot = completedSnapshot

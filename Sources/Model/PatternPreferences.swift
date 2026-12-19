@@ -302,8 +302,11 @@ extension PatternChoice {
     }
 
     /// 採用済みの好みを、完成後のお知らせ 1 行にする。無ければ nil。
-    static func appliedNote(_ accepted: PatternPreferences, limit: Int = 3) -> String? {
-        let labels = accepted.fields.map { accepted.label($0) }
+    /// music: 今回 BGM を付けたか。付けていない回は、BGM の音量・有無の好みを「反映した」と言わない。
+    static func appliedNote(_ accepted: PatternPreferences, music: Bool = true, limit: Int = 3) -> String? {
+        let labels = accepted.fields
+            .filter { music || ($0 != .volume && $0 != .music) }
+            .map { accepted.label($0) }
         guard !labels.isEmpty else { return nil }
 
         let shown = labels.prefix(max(1, limit)).joined(separator: String(localized: "、"))

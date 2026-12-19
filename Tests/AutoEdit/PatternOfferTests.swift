@@ -93,6 +93,12 @@ final class PatternOfferTests: XCTestCase {
         XCTAssertNotNil(single)
         XCTAssertTrue(single?.contains(one.label(.pace)) == true)
 
+        // BGM を付けなかった回は、音量の好みを反映したと言わない
+        var quiet = PatternPreferences()
+        quiet.volume = 0.3
+        XCTAssertNil(PatternChoice.appliedNote(quiet, music: false))
+        XCTAssertNotNil(PatternChoice.appliedNote(quiet, music: true))
+
         let many = PatternChoice.appliedNote(suggestion(), limit: 3)
         XCTAssertNotNil(many)
         XCTAssertTrue(many?.contains(suggestion().label(.size)) == true)
