@@ -731,6 +731,10 @@ struct AutoEditReportView: View {
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
+        if let speaker = report.recipe?.retakeSpeaker, speaker > 0,
+           scenes.contains(where: { VM3Retake.matches($0.scene, report) }) {
+            VM3RetakeVote(report: report, speaker: speaker)
+        }
         ForEach(scenes) { item in
             row(item, report: report)
         }
@@ -823,6 +827,7 @@ struct AutoEditReportView: View {
 
         history.record(project)
         project.restore(draft.snapshot())
+        if VM3Retake.matches(item.scene, report) { VM3Retake.record(report, restored: true) }
         refresh()
         EditorHaptics.success()
         player.seek(to: time)

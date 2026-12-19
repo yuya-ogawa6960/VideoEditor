@@ -66,6 +66,7 @@ struct AutoEditReport: Equatable {
         // 編集直後の比較用の値。文章・名前・素材は入れない。
         // 比較用の値だけ読めなくなってもレシピ全体を失わないよう Data にする。
         var patternStart: Data? = nil
+        var retakeSpeaker: Int? = nil
     }
 
     var id = UUID()
@@ -304,7 +305,7 @@ extension AutoEditReport {
                 guard to - from > 0.05, let origin = origins[index] else { continue }
                 let a = clip.shownSourceTime(atOutputOffset: from - place.start)
                 let b = clip.shownSourceTime(atOutputOffset: to - place.start)
-                result.append(Reason(clip: origin, start: min(a, b), end: max(a, b), text: text))
+                result.append(Reason(clip: origin, start: min(a, b), end: max(a, b), text: text, kind: code))
             }
         }
         return result

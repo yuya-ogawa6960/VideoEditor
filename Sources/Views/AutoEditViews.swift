@@ -1117,6 +1117,7 @@ struct AutoEditSheetView: View {
                 AutoEditAbilityTile(icon: "arrow.uturn.backward", title: String(localized: "言い直しは最後だけ残す"),
                                     detail: String(localized: "同じ出だしをすぐ話し直した所は、前の回を切ります"),
                                     isOn: $settings.cutRetakes)
+                if settings.cutRetakes && !usesAICut { VM3SpeakerPicker() }
                 AutoEditAbilityTile(icon: "magnifyingglass", title: String(localized: "調べ物の場面を切る"),
                                     detail: String(localized: "黙って手元を見ている 2 秒以上の所を切ります。切った所にはマーカーが付きます"),
                                     isOn: $settings.cutLookups)
@@ -2195,7 +2196,9 @@ struct AutoEditSheetView: View {
             : nil
         let chosen = highlights
         player.pause()
+        let speaker = aiCut ? 0 : VM3Retake.speaker
         var cleanup = TalkCleanupOptions(settings: requested)
+        cleanup.retakeLevel = VM3Retake.level(VM3Retake.votes(speaker))
         // 話が中心のクリップ(声が 35% 以上)だけ整理する。一言二言しか話していない旅行・家族の動画は触らない
         cleanup.minimumSpeechShare = 0.35
         let buildEnd = cleanup.isEnabled ? 0.8 : 1.0
@@ -2429,6 +2432,7 @@ struct AutoEditSheetView: View {
                                           initialOrder: firstOrder,
                                           restoredKeeps: previousRestored
                                       ))
+                                  edit.recipe?.retakeSpeaker = speaker
                                   edit.fillReasons(current: completedSnapshot.clips)
                                   VideoPatternRules.stamp(&edit, pattern: appliedPattern,
                                                           previousID: original.autoEditReport?.recipe?.patternID ?? project.autoEditReport?.recipe?.patternID,
