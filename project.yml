@@ -14,7 +14,7 @@ settings:
   base:
     SWIFT_VERSION: "5.0"
     # アプリと共有用の拡張機能で同じ番号にする(App Store の決まり)。上げるときはここだけ
-    MARKETING_VERSION: "1.12.133"
+    MARKETING_VERSION: "1.12.134"
     CURRENT_PROJECT_VERSION: "1"
     CODE_SIGN_STYLE: Manual
     CODE_SIGN_IDENTITY: ""
@@ -249,6 +249,11 @@ targets:
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         GENERATE_INFOPLIST_FILE: "NO"
+        # メインスレッドの作業領域(スタック)を 1MB → 8MB に広げる。
+        # 1.12.133 で、編集画面(ContentView)を開く瞬間にスタックを使い切って落ちた
+        # (クラッシュログ: KERN_PROTECTION_FAILURE / Stack Guard、ContentView.topBarWithDialogs の型情報を作る途中)。
+        # 画面の部品が増えるほど深くなるので、余裕を持たせる。16KB の倍数であること
+        OTHER_LDFLAGS: "$(inherited) -Wl,-stack_size,0x800000"
         VM_SERVER_URL: "https://videomania-api.yuya-ogawa0906.workers.dev"
         # Google フォトから直接取り込むときの OAuth クライアント ID(iOS 用。docs/GooglePhotosSetup.md)。
         # 空のあいだは、追加の選択肢に「Google フォト」を出さない
