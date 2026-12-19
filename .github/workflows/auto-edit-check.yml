@@ -4,13 +4,15 @@
 name: Auto-edit check
 
 on:
+  push:
+    branches: [ "codex/phase0-8178db5" ]
   workflow_run:
     workflows: [ "TestFlight" ]
     types: [ completed ]
   workflow_dispatch:
 
 concurrency:
-  group: auto-edit-check
+  group: auto-edit-check-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
