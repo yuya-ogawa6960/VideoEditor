@@ -275,6 +275,7 @@ struct AutoEditReportView: View {
                     if let report {
                         preview
                         summaryCard(report)
+                        FirstMovieResult(report: report, snapshot: project.snapshot())
                         if report.recipe != nil {
                             quickEditSection
                             if let onFollowUp {

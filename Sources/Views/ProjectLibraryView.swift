@@ -264,10 +264,13 @@ struct ProjectLibraryView: View {
     }
 
     @ViewBuilder private var homeList: some View {
-        VideoPatternHomeButton(onOpen: { meta, isNew in onOpen(meta, isNew, nil) })
         if library.projects.isEmpty {
-            emptyHint
+            FirstMovieChoices(open: { onOpen($0, true, nil) }) {
+                newProjectButton
+            }
+            HStack(spacing: 10) { cameraProjectButton; scriptProjectButton }
         } else {
+            VideoPatternHomeButton(onOpen: { meta, isNew in onOpen(meta, isNew, nil) })
             newProjectButton
             HStack(spacing: 10) {
                 cameraProjectButton
