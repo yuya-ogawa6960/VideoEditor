@@ -206,6 +206,8 @@ struct ContentView: View {
     @State private var toast: EditorToast?
     /// 案件の「使わない言葉」が字幕や文字に入ったときの早めの警告(JobWordWatch.swift)
     @State private var jobWordHits: [JobWordWatch.Hit] = []
+    /// 修正依頼を反映した直後に、直した所だけを続けて見るための一覧(RevisionSpots.swift)
+    @State private var revisionSpots: [RevisionSpots.Spot] = []
     /// 「元に戻す」つきのトーストを出したときに、↶ で戻る先(あとから別の編集をしたら、トーストからは戻さない)
     @State private var toastUndoTarget: ProjectSnapshot?
     /// 1.5: ツールバーで開いているグループ(選択が変わると閉じる)
@@ -357,6 +359,8 @@ struct ContentView: View {
             }
 
             JobWordBanner(hits: $jobWordHits) { player.seek(to: $0) }
+            // 使わない言葉の警告が出ている間は、そちらを先に見せる
+            if jobWordHits.isEmpty { RevisionSpotsBanner(spots: $revisionSpots, player: player) }
 
             if let current = toast {
                 toastLayer(current)
@@ -421,6 +425,9 @@ struct ContentView: View {
             if !isLoadingPhotoMedia && !isProjectUnreadable {
                 CorrectionMeter.observe(projectID, previous, newSnapshot, token: history.correctionToken)
                 jobWordHits = JobWordWatch.next(jobWordHits, previous: previous, current: newSnapshot)
+                revisionSpots = RevisionSpots.applied(previous: previous, current: newSnapshot)
+                    ? RevisionSpots.spots(previous: previous, current: newSnapshot)
+                    : RevisionSpots.kept(revisionSpots, duration: CompositionBuilder.playbackDuration(for: newSnapshot))
             }
             persist(newSnapshot)
         }
