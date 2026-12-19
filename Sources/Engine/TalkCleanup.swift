@@ -21,6 +21,7 @@ import Vision
 struct TalkCleanupOptions: Equatable {
     var cutNonSpeech = true
     var cutRetakes = true
+    var retakeLevel = 0
     var cutLookups = false
     /// 言いよどみ(「えー」「あのー」)も切る。テンプレートでは、言いよどみカットを使えるプランか試用のポイントがあるときだけ
     var cutFillers = true
@@ -230,11 +231,11 @@ enum TalkCleanup {
                     let gap = second.start - first.end
                     guard gap <= retakeGap else { continue }
                     // 長く話した前の回は、言い直しでも中身があるので残す(大事な言い直し)
-                    guard first.duration <= retakeMaxFirst else { continue }
+                    guard first.duration <= (options.retakeLevel < 0 ? 2.0 : retakeMaxFirst) else { continue }
                     var isRetake = false
                     var low = false
                     if first.hasCueText, second.hasCueText {
-                        isRetake = looksLikeRetake(first: first.text, second: second.text)
+                        isRetake = looksLikeRetake(first: first.text, second: second.text, level: options.retakeLevel)
                     } else if cues.isEmpty {
                         // 字幕なし: 「短い一言 → 間 → 長い話」の形だけで推測(当たりはずれがあるので短いときだけ)
                         isRetake = first.duration <= 1.5 && gap >= 0.4 && second.duration > first.duration + 0.5
@@ -395,6 +396,11 @@ enum TalkCleanup {
 
     /// 前の回(first)のあとに、同じ出だしの後の回(second)が来ているか
     static func looksLikeRetake(first: String, second: String) -> Bool {
+        looksLikeRetake(first: first, second: second, level: 0)
+    }
+
+    static func looksLikeRetake(first: String, second: String, level: Int) -> Bool {
+        let threshold = level < 0 ? 0.9 : (level > 0 ? 0.65 : retakeSimilarity)
         let fullA = stripLeadingFillers(FillerDetector.normalize(first))
         let fullB = stripLeadingFillers(FillerDetector.normalize(second))
         guard fullA.count >= 2, fullB.count >= 2 else { return false }
@@ -410,8 +416,8 @@ enum TalkCleanup {
         guard fullA.count <= fullB.count else { return false }
         let headA = String(fullA.prefix(retakeHeadLength))
         let headB = String(fullB.prefix(retakeHeadLength))
-        guard similarity(headA, headB) >= retakeSimilarity else { return false }
-        return similarity(fullA, String(fullB.prefix(fullA.count))) >= retakeSimilarity
+        guard similarity(headA, headB) >= threshold else { return false }
+        return similarity(fullA, String(fullB.prefix(fullA.count))) >= threshold
     }
 
     /// 文末の形(句点が無い認識結果でも文が終わっていると分かる形)。後ろに「ね」「よ」「か」が付いた形も文末
