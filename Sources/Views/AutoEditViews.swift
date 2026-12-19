@@ -647,10 +647,15 @@ struct AutoEditSheetView: View {
     }
 
     /// クリップ 1 つのときの設定
+    @State private var window = VM3Window()
     private var clipSettings: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
                 clipHeader
+                if let clip = onlyClip, VM3Window.supports(clip) {
+                    VM3WindowControls(window: $window, seconds: clip.outputDuration)
+                        .onChange(of: window) { _, _ in highlights = nil }
+                }
                 lengthSection
                     .onChange(of: settings) { highlights = nil }
                 orderSection
@@ -2021,9 +2026,19 @@ struct AutoEditSheetView: View {
         var snapshot = project.snapshot()
         guard var clip = snapshot.clips.first(where: { $0.id == id }),
               let range = project.outputRange(ofClip: id) else { return nil }
+        let slice = window.offsets(clip.outputDuration)
+        if window.active {
+            guard VM3Window.supports(clip) else { return nil }
+            let end = clip.sourceTime(atOutputOffset: slice.upperBound)
+            clip.startTime = clip.sourceTime(atOutputOffset: slice.lowerBound)
+            clip.endTime = end
+        }
         clip.transition = ClipTransition()
         snapshot.clips = [clip]
-        snapshot.subtitles = project.subtitles(inClip: id).map { cue in
+        snapshot.subtitles = project.subtitles(inClip: id).compactMap { cue in
+            if window.active {
+                return VM3Window.shift(cue, from: range.start + slice.lowerBound, to: range.start + slice.upperBound)
+            }
             var shifted = cue
             shifted.start = max(0, cue.start - range.start)
             shifted.end = max(shifted.start, cue.end - range.start)
@@ -2044,6 +2059,8 @@ struct AutoEditSheetView: View {
     /// それ以外を出力タイムラインから詰める(字幕・テキストなどもクリップを詰めたときと同じように動く)
     private func buildClip(_ id: UUID) {
         guard let reduced = clipOnlySnapshot(id) else { return }
+        let expected = project.snapshot()
+        let selection = window
         let current = settingsWithKeeps(reduced).forClipCut(hasBGM: reduced.audio.bgmURL != nil)
         let chosen = highlights
         player.pause()
@@ -2054,7 +2071,9 @@ struct AutoEditSheetView: View {
             let result = try await AutoEditor.build(snapshot: reduced, settings: resolved, highlights: chosen,
                                                     progress: { fraction in report(0.05 + 0.95 * fraction) })
             if Task.isCancelled { return }
-            guard let original = project.clips.first(where: { $0.id == id }),
+            guard expected == project.snapshot(), selection == window,
+                  let selected = reduced.clips.first,
+                  let original = project.clips.first(where: { $0.id == id }),
                   let placement = project.outputRange(ofClip: id) else { return }
             // 残す元の動画の区間(できあがりの切れ端のうち、このクリップの素材のもの。重なりはまとめる)
             let pieces: [(start: Double, end: Double)] = result.clips
@@ -2077,12 +2096,16 @@ struct AutoEditSheetView: View {
             // 残さない区間を出力タイムラインの秒に直す(速度・速度カーブを考慮)
             func output(_ source: Double) -> Double { placement.start + original.outputOffset(atSourceTime: source) }
             var removed: [(start: Double, end: Double)] = []
-            var cursor = original.startTime
+            var cursor = selected.startTime
             for range in kept {
                 if range.start > cursor + 0.05 { removed.append((start: output(cursor), end: output(range.start))) }
                 cursor = max(cursor, range.end)
             }
-            if original.endTime > cursor + 0.05 { removed.append((start: output(cursor), end: output(original.endTime))) }
+            if selected.endTime > cursor + 0.05 { removed.append((start: output(cursor), end: output(selected.endTime))) }
+            if selection.active {
+                let bounds = output(selected.startTime)...output(selected.endTime)
+                guard removed.allSatisfy({ bounds.contains($0.start) && bounds.contains($0.end) }) else { return }
+            }
             guard !removed.isEmpty else {
                 dismiss()
                 meter.completed = true
