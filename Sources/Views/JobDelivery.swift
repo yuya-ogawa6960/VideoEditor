@@ -119,6 +119,9 @@ struct JobDeliverySheet: View {
     @State private var note = ""
     @State private var changes = [String]()
     @State private var loaded = false
+    /// 前の稿(ホームの控え)と比べた違い。控えが無いときは nil(JobDiff.swift)
+    @State private var difference: [JobDiff.Row]?
+    @State private var previousNumber = 0
 
     var body: some View {
         NavigationStack {
@@ -138,6 +141,11 @@ struct JobDeliverySheet: View {
                                     report += "\n・" + changes[i]
                                 } label: { Label(changes[i],systemImage:"plus") }
                             }
+                        }
+                    }
+                    if let difference, !saved {
+                        JobDiffSection(number: previousNumber, rows: difference) { line in
+                            report += "\n・" + line
                         }
                     }
                     if saved {
@@ -174,6 +182,14 @@ struct JobDeliverySheet: View {
                     let old = rows.last?.changes ?? []
                     let current = source.sponsorBrief?.changesMade ?? []
                     changes = JobSummary.newChanges(old,current)
+                    // 前の稿の控えが残っていれば、今の作品との違いを一覧にする
+                    if let last = rows.last, ProjectLibrary.shared.project(id:last.copyID) != nil,
+                    let before = ProjectStore.load(projectID:last.copyID) {
+                        previousNumber = last.number
+                        let found = JobDiff.rows(old:before,new:source)
+                        difference = found
+                        Analytics.shared.track("job_diff",["found":found.isEmpty ? "0" : "1"])
+                    }
                     if !current.starts(with:old) {
                         note = String(localized:"前回と修正履歴が異なります。変更内容を手動で記入してください。")
                     }
