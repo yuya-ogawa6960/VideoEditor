@@ -12,11 +12,11 @@ struct VideoPattern: Codable, Identifiable {
     let createdAt: Date
 
     let aspect: String
-    let subtitle: StoredSubtitleStyle
+    var subtitle: StoredSubtitleStyle
     let text: StoredSavedTextStyle?
-    let settings: AutoEditSettings
-    let color: Tone
-    let music: Music
+    var settings: AutoEditSettings
+    var color: Tone
+    var music: Music
 
     // 写真アプリの完成動画から字幕だけを読み取った型。
     // 以前に保存した型との互換性のため Optional。
@@ -384,6 +384,20 @@ final class VideoPatternStore {
 
         var next = items
         next[index].name = name
+
+        try commit(next)
+    }
+
+    // 保存済みの型の中身を差し替える(名前と作成日は変えない)。
+    func replace(_ item: VideoPattern) throws {
+        guard let index = items.firstIndex(where: { $0.id == item.id }) else {
+            throw Failure.missing
+        }
+
+        var next = items
+        var copy = item
+        copy.name = items[index].name
+        next[index] = copy
 
         try commit(next)
     }

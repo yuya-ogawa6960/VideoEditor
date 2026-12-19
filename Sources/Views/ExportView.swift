@@ -1032,6 +1032,7 @@ struct ExportView: View {
                 let outputs = exporter.lastRunOutputURLs
                 if lastOutputIsVideo {
                     SaveVideoPatternButton(project: project)
+                    VideoPatternUpdateButton(project: project, projectID: projectID)
                     if let id = projectID, let source = exporter.resultSource,
                     source.projectID == id, source.snapshot.sponsorBrief != nil {
                         JobDeliveryButton(id:id,source:source.snapshot,url:url)

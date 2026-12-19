@@ -127,6 +127,28 @@ enum VideoPatternRules {
         return output
     }
 
+    // 型を使った作品だという記録と、編集直後の比較用の値を残す。
+    // これが無いと「私の編集の好み」と「今回の変更を型に反映」が手直しを数えられない。
+    // 型で作った作品を「もっと短く」などで直したときは、同じ型の記録を引き継ぐ。
+    static func stamp(
+        _ report: inout AutoEditReport,
+        pattern: VideoPattern?,
+        previousID: UUID?,
+        result: ProjectSnapshot
+    ) {
+        guard let id = pattern?.id ?? previousID,
+        var recipe = report.recipe else {
+            return
+        }
+
+        recipe.patternID = id
+        recipe.patternStart = VideoPatternObservation(
+            snapshot: result,
+            settings: recipe.settings
+        ).encoded
+        report.recipe = recipe
+    }
+
     static func shouldUse(
         pattern: VideoPattern?,
         onlyClipID: UUID?,

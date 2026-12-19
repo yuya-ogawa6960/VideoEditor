@@ -2426,6 +2426,9 @@ struct AutoEditSheetView: View {
                                           restoredKeeps: previousRestored
                                       ))
                                   edit.fillReasons(current: completedSnapshot.clips)
+                                  VideoPatternRules.stamp(&edit, pattern: appliedPattern,
+                                                          previousID: original.autoEditReport?.recipe?.patternID,
+                                                          result: completedSnapshot)
 
                                   var finalSnapshot = completedSnapshot
                                   finalSnapshot.autoEditReport = edit
