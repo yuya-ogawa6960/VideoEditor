@@ -2356,7 +2356,7 @@ struct ContentView: View {
         .confirmationDialog(silenceCutClipID == nil ? String(localized: "無音カット") : String(localized: "このクリップの無音カット"),
                             isPresented: $showSilenceCutConfirm,
                             titleVisibility: .visible) {
-            ForEach(SilenceCutPace.allCases) { pace in
+            ForEach(PatternPace.ordered(project.autoEditReport?.recipe?.patternID)) { pace in
                 Button(pace.title) {
                     startSilenceCut(pace: pace, onlyClip: silenceCutClipID)
                 }
@@ -7094,6 +7094,7 @@ struct ContentView: View {
         project.sortMarkers()
         movePlayheadAfterDelete(to: playhead)
         let secondsText = String(format: "%.1f", removedOutputSeconds)
+        PatternPace.save(pace, for: project.autoEditReport?.recipe?.patternID)
         showToast(String(localized: "\(removedCount) か所・\(secondsText) 秒の無音を詰めました"), undo: true)
         if !failures.isEmpty {
             alertMessage = String(localized: "解析できなかったクリップ:\n") + failures.joined(separator: "\n")
