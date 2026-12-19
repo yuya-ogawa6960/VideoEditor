@@ -24,4 +24,24 @@ final class CaptionScopeTests: XCTestCase {
         XCTAssertNil(CaptionScopes(project: id).linked)
         XCTAssertNil(CaptionScope.global.key)
     }
+
+    func testDeletionPreservesSharedDictionaryUntilLastProject() throws {
+        let suite = UUID().uuidString
+        let db = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { db.removePersistentDomain(forName: suite) }
+        let a = UUID(), b = UUID()
+        let project = try XCTUnwrap(CaptionScope.project(a).key)
+        let job = try XCTUnwrap(CaptionScope.job(a).key)
+        let pattern = try XCTUnwrap(CaptionScope.pattern(a).key)
+        for key in [project,job,pattern] { db.set("saved",forKey: key) }
+        db.set(a.uuidString, forKey: CaptionScopes(project: b).bindingKey)
+        CaptionTermCleanup.project(a,remaining: [b],defaults: db)
+        XCTAssertNil(db.object(forKey: project))
+        XCTAssertNotNil(db.object(forKey: job))
+        XCTAssertNotNil(db.object(forKey: pattern))
+        CaptionTermCleanup.project(b,remaining: [],defaults: db)
+        XCTAssertNil(db.object(forKey: job))
+        CaptionTermCleanup.pattern(a,defaults: db)
+        XCTAssertNil(db.object(forKey: pattern))
+    }
 }
