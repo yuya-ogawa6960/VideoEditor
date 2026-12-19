@@ -264,11 +264,16 @@ struct ProjectLibraryView: View {
     }
 
     @ViewBuilder private var homeList: some View {
-        VideoPatternHomeButton(onOpen: { meta, isNew in onOpen(meta, isNew, nil) })
         if library.projects.isEmpty {
-            emptyHint
+            // ロボットは残す(持ち主の好み)。その下に 3 つの入口と、素材なしで試せるサンプル
+            RobotWorkshop(clip: .emptyProjects)
+            FirstMovieChoices(open: { onOpen($0, true, nil) }) {
+                newProjectButton
+            }
+            HStack(spacing: 10) { cameraProjectButton; scriptProjectButton }
             SampleProjectButton(open: { onOpen($0, false, nil) })
         } else {
+            VideoPatternHomeButton(onOpen: { meta, isNew in onOpen(meta, isNew, nil) })
             newProjectButton
             HStack(spacing: 10) {
                 cameraProjectButton
