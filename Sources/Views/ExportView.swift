@@ -383,6 +383,8 @@ struct ExportView: View {
                     ExportManualResolution.set(projectID, manual: true)
                 }
                     .listRowBackground(exportRowBackground)
+                SafeAreaCheckRow(project: project, onJump: jumpToTime)
+                    .listRowBackground(exportRowBackground)
                 presetSection
                 frameRateHintSection
                 advancedToggleSection
