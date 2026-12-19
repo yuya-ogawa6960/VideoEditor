@@ -366,25 +366,32 @@ struct ExportView: View {
         }
     }
 
+    /// 書き出す前に見る行(案件の確認、型の書き出し設定、SNS の安全エリア)。
+    /// Form の中に直接並べると、型の推論に時間がかかりすぎてビルドが通らないので分けてある
+    @ViewBuilder
+    private var checkRows: some View {
+        if project.sponsorBrief != nil {
+            sponsorSection
+            RevisionRecheckSection(project: project)
+                .listRowBackground(exportRowBackground)
+            ReviewCopySection(number: reviewCopyNumber, disabled: !canStart) { startReviewCopy() }
+                .listRowBackground(exportRowBackground)
+        }
+        VideoPatternExportRow(project: project, cap: plans.terms.maxResolution) {
+            ExportManualResolution.set(projectID, manual: true)
+        }
+            .listRowBackground(exportRowBackground)
+        SafeAreaCheckRow(project: project, onJump: jumpToTime)
+            .listRowBackground(exportRowBackground)
+    }
+
     private var mainContent: some View {
         NavigationStack {
             Form {
                 resultSection
                 summarySection
                 // 案件の約束を書いてあるときは、書き出す前に見えるように上に出す
-                if project.sponsorBrief != nil {
-                    sponsorSection
-                    RevisionRecheckSection(project: project)
-                        .listRowBackground(exportRowBackground)
-                    ReviewCopySection(number: reviewCopyNumber, disabled: !canStart) { startReviewCopy() }
-                        .listRowBackground(exportRowBackground)
-                }
-                VideoPatternExportRow(project: project, cap: plans.terms.maxResolution) {
-                    ExportManualResolution.set(projectID, manual: true)
-                }
-                    .listRowBackground(exportRowBackground)
-                SafeAreaCheckRow(project: project, onJump: jumpToTime)
-                    .listRowBackground(exportRowBackground)
+                checkRows
                 presetSection
                 frameRateHintSection
                 advancedToggleSection
