@@ -24,8 +24,8 @@ final class SafeAreaCheckTests: XCTestCase {
     }
 
     func testSmallTouchIsIgnoredButRealOverlapIsNot() {
-        // 下の範囲(0.8 から)に 5% だけ入る → 知らせない
-        XCTAssertTrue(SafeAreaCheck.areas(CGRect(x: 0.1, y: 0.705, width: 0.5, height: 0.1), zones: zones).isEmpty)
+        // 下の範囲(0.8 から)に 3% だけ入る → 知らせない
+        XCTAssertTrue(SafeAreaCheck.areas(CGRect(x: 0.1, y: 0.703, width: 0.5, height: 0.1), zones: zones).isEmpty)
         // 30% 入る → 知らせる
         XCTAssertEqual(SafeAreaCheck.areas(CGRect(x: 0.1, y: 0.73, width: 0.5, height: 0.1), zones: zones), [.bottom])
     }
@@ -59,6 +59,17 @@ final class SafeAreaCheckTests: XCTestCase {
         let low = CGRect(x: 0.1, y: 0.85, width: 0.8, height: 0.08)
         let many = (0..<30).map { item(.text, Double($0), low) }
         XCTAssertEqual(SafeAreaCheck.rows(many, zones: zones).count, SafeAreaCheck.textLimit)
+    }
+
+    func testMovingOrRotatedTextMeansTheCheckIsPartial() {
+        var s = ProjectSnapshot(clips: [], subtitles: [], subtitleStyle: SubtitleStyle(),
+                                audio: AudioSettings(), canvas: CanvasSettings())
+        s.textClips = [TextClip(text: "まっすぐ", start: 0)]
+        XCTAssertFalse(SafeAreaCheck.isPartial(s))
+        var turned = TextClip(text: "ななめ", start: 1)
+        turned.rotation = 20
+        s.textClips.append(turned)
+        XCTAssertTrue(SafeAreaCheck.isPartial(s))
     }
 
     func testEveryPlatformHasSensibleZones() {

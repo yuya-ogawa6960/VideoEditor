@@ -126216,29 +126216,6 @@
         }
       }
     },
-    "今の作品から作り直し、字幕・文字とカットの境界を守ります。削った場面は戻りません。": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Rebuilds from the current project and keeps your captions, text and cut points. Removed scenes do not come back."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Rehace desde el proyecto actual y conserva subtítulos, texto y puntos de corte. Las escenas eliminadas no vuelven."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Refaz a partir do projeto atual e mantém legendas, texto e pontos de corte. As cenas removidas não voltam."
-          }
-        }
-      }
-    },
     "今回のテーマ：%@": {
       "extractionState": "manual",
       "localizations": {
@@ -127178,6 +127155,121 @@
           "stringUnit": {
             "state": "translated",
             "value": "Duração, palavras a incluir, palavras a evitar etc. mudam para a definição salva. O registro de revisões permanece."
+          }
+        }
+      }
+    },
+    "今の作品から作り直し、字幕・文字とカットの境界を守ります。削った場面は戻りません。保護中はかんたん自動だけを使います。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rebuilds from the current project and keeps your captions, text and cut points. Removed scenes do not come back. While keeping edits, only the simple automatic method is used."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rehace desde el proyecto actual y conserva subtítulos, texto y puntos de corte. Las escenas eliminadas no vuelven. Mientras se conservan los cambios, solo se usa el método automático simple."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Refaz a partir do projeto atual e mantém legendas, texto e pontos de corte. As cenas removidas não voltam. Enquanto mantém as edições, só o método automático simples é usado."
+          }
+        }
+      }
+    },
+    "手直しを守った結果、仕上がりは約%lld秒です。もっと短くするには「手直しを守る」をオフにしてください。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Because your edits were kept, the result is about %lld seconds. To make it shorter, turn off “Keep my edits”."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Como se conservaron tus cambios, el resultado dura unos %lld segundos. Para acortarlo, desactiva “Conservar mis cambios”."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Como suas edições foram mantidas, o resultado tem cerca de %lld segundos. Para encurtar, desative “Manter minhas edições”."
+          }
+        }
+      }
+    },
+    "字幕は各作品を開いてから作ります。シリーズ作成時は字幕を使った言い直しのカットは行いません。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Captions are made after you open each project. Series creation does not cut retakes that rely on captions."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Los subtítulos se crean al abrir cada proyecto. Al crear una serie no se cortan las repeticiones que dependen de subtítulos."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "As legendas são criadas ao abrir cada projeto. Ao criar uma série, não são cortadas as repetições que dependem de legendas."
+          }
+        }
+      }
+    },
+    "保存できるのは %lld 件までです。使わない設定を削除してから保存してください。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You can save up to %lld. Delete a setting you no longer use, then save."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Puedes guardar hasta %lld. Elimina un ajuste que ya no uses y luego guarda."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Você pode salvar até %lld. Apague uma definição que não usa mais e depois salve."
+          }
+        }
+      }
+    },
+    "確かめた範囲では見つかりませんでした。動く文字や回した文字は目で確認してください": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nothing was found in what could be checked. Please check moving or rotated text by eye"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se encontró nada en lo que se pudo revisar. Revisa a ojo el texto en movimiento o girado"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nada foi encontrado no que pôde ser verificado. Confira a olho o texto em movimento ou girado"
           }
         }
       }

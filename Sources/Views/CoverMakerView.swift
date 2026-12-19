@@ -41,6 +41,7 @@ struct CoverMakerView: View {
     @State private var showsFontBrowser = false
     /// 「おまかせで作る」の途中・結果
     @State private var isAutoMaking = false
+    @State private var autoTask: Task<Void, Never>?
     @State private var autoNote = ""
 
     /// プレビューの描画幅(px)
@@ -248,6 +249,7 @@ struct CoverMakerView: View {
                     }
                 }
                 .disabled(isAutoMaking)
+                .onDisappear { autoTask?.cancel() }
                 if !autoNote.isEmpty {
                     Text(autoNote).font(.footnote).foregroundStyle(.secondary)
                 }
@@ -354,10 +356,12 @@ struct CoverMakerView: View {
     private func autoMake() {
         guard !isAutoMaking else { return }
         let snapshot = project.snapshot()
+        let cover = project.cover
         let total = duration
         isAutoMaking = true
         autoNote = ""
-        Task { @MainActor in
+        autoTask?.cancel()
+        autoTask = Task { @MainActor in
             var scored: [(time: Double, score: Double)] = []
             for time in CoverAuto.times(duration: total) {
                 if let image = await CoverMakerView.frameThumbnail(snapshot: snapshot, timelineTime: time) {
@@ -365,8 +369,8 @@ struct CoverMakerView: View {
                 }
             }
             isAutoMaking = false
-            // 待っている間に作品が変わっていたら、ずれた場面を選ばないようにやめる
-            guard snapshot.clips.map(\.id) == project.clips.map(\.id) else { return }
+            // 待っている間に作品を変えたり、自分で写真やコマを選んだりしていたら、それを上書きしない
+            guard !Task.isCancelled, snapshot.clips == project.clips, cover == project.cover else { return }
             var parts: [String] = []
             if let time = CoverAuto.best(scored) {
                 project.cover.imageURL = nil
@@ -628,7 +632,8 @@ struct CoverMakerView: View {
                 if let still = clip.stillImageURL {
                     return MediaStore.makeImageClipThumbnail(url: still, maxPixel: 160)
                 }
-                let sourceTime = clip.startTime + local * clip.speed
+                // 速度カーブや逆再生のクリップでも、実際に映る素材の秒を使う
+                let sourceTime = clip.shownSourceTime(atOutputOffset: local)
                 return await MediaStore.thumbnail(for: clip.url, at: sourceTime, maxPixel: 160)
             }
             t = end

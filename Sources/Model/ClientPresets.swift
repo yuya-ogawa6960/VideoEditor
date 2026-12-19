@@ -101,18 +101,26 @@ enum ClientPresets {
             b.openingPR != nil || b.minMentions?.isEmpty == false
     }
 
-    /// 保存した後の一覧。同じ名前は上書き(元の id を保つ)、新しい順、上限まで
+    /// これ以上は新しい名前で保存できないか(同じ名前の上書きはできる)。古い設定を黙って消さないため
+    static func isFull(_ list: [ClientPreset], name: String) -> Bool {
+        list.count >= limit && !list.contains { key($0.name) == key(name) }
+    }
+
+    /// 保存した後の一覧。同じ名前は上書き(元の id を保つ)、新しい順。いっぱいのときの新しい名前は入れない
     static func saved(_ list: [ClientPreset], adding preset: ClientPreset) -> [ClientPreset] {
-        guard !preset.name.isEmpty else { return list }
+        guard !preset.name.isEmpty, !isFull(list, name: preset.name) else { return list }
         var item = preset
         if let old = list.first(where: { key($0.name) == key(preset.name) }) { item.id = old.id }
         let rest = list.filter { key($0.name) != key(preset.name) }
         return Array(([item] + rest).prefix(limit))
     }
 
-    static func read(from file: URL = ClientPresets.file) -> [ClientPreset] {
+    /// まだ 1 つも保存していないときは空。ファイルはあるのに読めないときは nil
+    /// (読めなかった一覧を、空の一覧で上書きしないため)
+    static func read(from file: URL = ClientPresets.file) -> [ClientPreset]? {
+        guard FileManager.default.fileExists(atPath: file.path) else { return [] }
         guard let data = try? Data(contentsOf: file),
-              let list = try? JSONDecoder().decode([ClientPreset].self, from: data) else { return [] }
+              let list = try? JSONDecoder().decode([ClientPreset].self, from: data) else { return nil }
         return Array(list.filter { !$0.name.isEmpty }.prefix(limit))
     }
 
@@ -136,6 +144,8 @@ struct ClientPresetRows: View {
 
     @State private var presets: [ClientPreset] = []
     @State private var loaded = false
+    /// 保存した一覧を読めなかった(このときは保存も削除もしない)
+    @State private var unreadable = false
     @State private var asking = false
     @State private var name = ""
     @State private var listOpen = false
@@ -144,7 +154,7 @@ struct ClientPresetRows: View {
 
     var body: some View {
         Group {
-            if ClientPresets.canSave(project.sponsorBrief) {
+            if ClientPresets.canSave(project.sponsorBrief), !unreadable {
                 Button("この条件を企業の設定として保存") {
                     name = project.sponsorBrief?.name ?? ""
                     asking = true
@@ -167,7 +177,7 @@ struct ClientPresetRows: View {
         .onAppear {
             guard !loaded else { return }
             loaded = true
-            presets = ClientPresets.read()
+            if let list = ClientPresets.read() { presets = list } else { unreadable = true }
         }
     }
 
@@ -192,8 +202,9 @@ struct ClientPresetRows: View {
                         }
                         .swipeActions {
                             Button("削除", role: .destructive) {
-                                presets.removeAll { $0.id == preset.id }
-                                ClientPresets.write(presets)
+                                // 保存できたときだけ画面から消す(失敗したのに消えたように見せない)
+                                let next = presets.filter { $0.id != preset.id }
+                                if ClientPresets.write(next) { presets = next }
                             }
                         }
                     }
@@ -226,6 +237,10 @@ struct ClientPresetRows: View {
         guard let brief = project.sponsorBrief else { return }
         let preset = ClientPreset(name: name, brief: brief)
         guard !preset.name.isEmpty else { return }
+        guard !ClientPresets.isFull(presets, name: preset.name) else {
+            note = String(localized: "保存できるのは \(ClientPresets.limit) 件までです。使わない設定を削除してから保存してください。")
+            return
+        }
         let next = ClientPresets.saved(presets, adding: preset)
         guard ClientPresets.write(next) else {
             note = String(localized: "保存できませんでした。空き容量を確認してください。")

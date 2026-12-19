@@ -23,8 +23,9 @@ enum SafeAreaCheck {
         /// 重なる範囲の目安(画面の高さ・幅に対する割合)
         var zones: Zones {
             switch self {
-                case .tiktok: return Zones(top: 0.08, bottom: 0.20, right: 0.14, rightFrom: 0.45)
-                case .reels: return Zones(top: 0.14, bottom: 0.30, right: 0.14, rightFrom: 0.50)
+                // 各社の広告向けの案内や実測の資料を参考にした目安(通常の投稿では、もう少し狭いこともある)
+                case .tiktok: return Zones(top: 0.125, bottom: 0.33, right: 0.165, rightFrom: 0.44)
+                case .reels: return Zones(top: 0.14, bottom: 0.35, right: 0.14, rightFrom: 0.50)
                 case .shorts: return Zones(top: 0.10, bottom: 0.25, right: 0.16, rightFrom: 0.45)
             }
         }
@@ -75,7 +76,14 @@ enum SafeAreaCheck {
     }
 
     /// 文字のかたまりのうち、これ以上が重なったら知らせる割合
-    static let share = 0.12
+    static let share = 0.06
+
+    /// 置き場所を正しく求められない文字があるか(動く文字・回した文字・多すぎる字幕)。
+    /// あるときは「見つかりませんでした」と言い切らない
+    static func isPartial(_ snapshot: ProjectSnapshot) -> Bool {
+        if snapshot.canvas.burnInSubtitles, snapshot.subtitles.count > captionLimit { return true }
+        return snapshot.textClips.contains { !$0.isSticker && !$0.isMosaic && (!$0.keyframes.isEmpty || abs($0.rotation) > 0.5) }
+    }
     static let textLimit = 12
     static let captionLimit = 400
 
@@ -215,8 +223,13 @@ struct SafeAreaCheckView: View {
             Section {
                 if let rows {
                     if rows.isEmpty {
-                        Label("重なりそうな字幕や文字は見つかりませんでした", systemImage: "checkmark.circle.fill")
-                            .foregroundStyle(.green)
+                        if SafeAreaCheck.isPartial(snapshot) {
+                            Label("確かめた範囲では見つかりませんでした。動く文字や回した文字は目で確認してください", systemImage: "eye")
+                                .foregroundStyle(.yellow)
+                        } else {
+                            Label("重なりそうな字幕や文字は見つかりませんでした", systemImage: "checkmark.circle.fill")
+                                .foregroundStyle(.green)
+                        }
                     }
                     ForEach(rows) { row in
                         Button {

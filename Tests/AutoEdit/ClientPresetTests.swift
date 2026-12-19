@@ -66,14 +66,32 @@ final class ClientPresetTests: XCTestCase {
         XCTAssertEqual(list[1].name, "別の会社")
     }
 
-    func testEmptyNameIsNotSavedAndListIsCapped() {
+    func testEmptyNameIsNotSavedAndAFullListNeverDropsOldOnes() {
         XCTAssertTrue(ClientPresets.saved([], adding: ClientPreset(name: " ", brief: brief())).isEmpty)
         var list: [ClientPreset] = []
         for i in 0..<(ClientPresets.limit + 5) {
             list = ClientPresets.saved(list, adding: ClientPreset(name: "会社\(i)", brief: brief()))
         }
         XCTAssertEqual(list.count, ClientPresets.limit)
-        XCTAssertEqual(list.first?.name, "会社\(ClientPresets.limit + 4)")
+        XCTAssertEqual(list.first?.name, "会社\(ClientPresets.limit - 1)")
+        XCTAssertEqual(list.last?.name, "会社0")
+        XCTAssertTrue(ClientPresets.isFull(list, name: "新しい会社"))
+        // いっぱいでも、同じ名前の上書きはできる
+        XCTAssertFalse(ClientPresets.isFull(list, name: "会社0"))
+        var changed = brief()
+        changed.maxSeconds = 15
+        let updated = ClientPresets.saved(list, adding: ClientPreset(name: "会社0", brief: changed))
+        XCTAssertEqual(updated.count, ClientPresets.limit)
+        XCTAssertEqual(updated.first?.maxSeconds, 15)
+    }
+
+    func testUnreadableFileIsNotTreatedAsEmpty() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("client-presets-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let file = dir.appendingPathComponent("list.json")
+        try Data("こわれた".utf8).write(to: file)
+        XCTAssertNil(ClientPresets.read(from: file))
     }
 
     func testNothingToSaveForAnEmptyBrief() {
@@ -88,7 +106,7 @@ final class ClientPresetTests: XCTestCase {
         let file = FileManager.default.temporaryDirectory
             .appendingPathComponent("client-presets-\(UUID().uuidString)").appendingPathComponent("list.json")
         defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
-        XCTAssertTrue(ClientPresets.read(from: file).isEmpty)
+        XCTAssertEqual(ClientPresets.read(from: file), [])
         let list = [ClientPreset(name: "ABC社", brief: brief())]
         XCTAssertTrue(ClientPresets.write(list, to: file))
         XCTAssertEqual(ClientPresets.read(from: file), list)
