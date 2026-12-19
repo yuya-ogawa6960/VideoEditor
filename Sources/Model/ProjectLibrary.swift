@@ -272,6 +272,7 @@ final class ProjectLibrary {
     /// 一覧から外し、保存フォルダも削除する(素材ファイルは消さない)
     func delete(id: UUID) {
         projects.removeAll { $0.id == id }
+        CaptionTermCleanup.project(id, remaining: projects.map(\.id))
         ProjectStore.delete(projectID: id)
         writeNow()
     }

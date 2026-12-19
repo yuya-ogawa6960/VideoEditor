@@ -481,5 +481,6 @@ enum VideoPatternHistory {
     ) {
         defaults.removeObject(forKey: key(patternID))
         PatternChoice.remove(patternID,defaults:defaults)
+        CaptionTermCleanup.pattern(patternID, defaults: defaults)
     }
 }

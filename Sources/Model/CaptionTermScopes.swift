@@ -109,3 +109,23 @@ struct CaptionScopePicker: View {
         selected = .job(id)
     }
 }
+
+enum CaptionTermCleanup {
+    static func project(_ id: UUID, remaining: [UUID], defaults: UserDefaults = .standard) {
+        let binding = CaptionScopes(project: id).bindingKey
+        let shared = defaults.string(forKey: binding).flatMap { UUID(uuidString: $0) }
+        defaults.removeObject(forKey: binding)
+        if let key = CaptionTermScope.project(id).key { defaults.removeObject(forKey: key) }
+        for owner in Set([id, shared ?? id]) {
+            guard !remaining.contains(owner), !remaining.contains(where: {
+                defaults.string(forKey: CaptionScopes(project: $0).bindingKey) == owner.uuidString
+            }) else { continue }
+            if let key = CaptionTermScope.job(owner).key { defaults.removeObject(forKey: key) }
+        }
+    }
+
+    static func pattern(_ id: UUID, defaults: UserDefaults = .standard) {
+        if let key = CaptionTermScope.pattern(id).key { defaults.removeObject(forKey: key) }
+        defaults.removeObject(forKey: "vm.pace." + id.uuidString)
+    }
+}
