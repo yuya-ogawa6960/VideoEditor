@@ -13,13 +13,14 @@ enum JointScan {
         return b > 0.0025 && b > 25 * a
     }
 
-    static func scan(_ s: ProjectSnapshot) async throws -> (hits: [Hit], skipped: Int) {
+    static func scan(_ s: ProjectSnapshot, progress: @MainActor @Sendable (Int, [Hit], Int) -> Void) async throws -> (hits: [Hit], skipped: Int) {
         let layout = CompositionBuilder.timelineLayout(for: s)
         let words = s.subtitles.flatMap { $0.words }
         var hits = [Hit]()
         var skipped = 0
         for i in layout.indices.dropFirst() {
             try Task.checkCancellation()
+            if i == 1 || i % 5 == 0 { await progress(i - 1, hits, skipped) }
             let time = layout[i].start
             let a = s.clips[i-1], b = s.clips[i]
             guard layout[i-1].end <= time + 0.001 else { skipped += 1; continue }
@@ -55,6 +56,7 @@ struct JointReview: View {
     @Environment(\.dismiss) private var dismiss
     @State private var hits: [JointScan.Hit] = []
     @State private var skipped = 0
+    @State private var checked = 0
     @State private var loading = true
     @State private var playback: Task<Void,Never>?
     @State private var current: Int?
@@ -63,9 +65,13 @@ struct JointReview: View {
     var body: some View {
         NavigationStack {
             List {
-                VideoPlayer(player: controller.player).frame(height: 190).allowsHitTesting(false)
+
                 Text("字幕の単語時刻と素材の音量から候補を探します。自動で修正はしません。")
-                if loading { ProgressView() }
+                if loading {
+                    ProgressView(value: Double(checked), total: Double(max(1, snapshot.clips.count - 1))) {
+                        Text("確認済み：\(checked) / \(max(0, snapshot.clips.count - 1))か所")
+                    }
+                }
                 else if hits.isEmpty { Text("確認候補はありません。") }
                 if skipped > 0 { Text("判定できなかったつなぎ目：\(skipped)か所") }
                 if !hits.isEmpty {
@@ -89,7 +95,14 @@ struct JointReview: View {
             .toolbar { Button("閉じる") { dismiss() } }
             .task {
                 initial = controller.currentTime
-                if let result = try? await JointScan.scan(snapshot), !Task.isCancelled {
+                controller.stopLoop()
+                let scan = try? await JointScan.scan(snapshot) { count, found, unavailable in
+                    guard !Task.isCancelled else { return }
+                    checked = count
+                    hits = found
+                    skipped = unavailable
+                }
+                if let result = scan, !Task.isCancelled {
                     hits = result.hits
                     skipped = result.skipped
                 }
@@ -97,6 +110,9 @@ struct JointReview: View {
             }
             .onDisappear { stop(); if let initial { controller.seek(to: initial) } }
         }
+        .presentationDetents([.fraction(0.38), .medium])
+        .presentationCompactAdaptation(.none)
+        .presentationDragIndicator(.visible)
     }
 
     private func stop() {
@@ -114,15 +130,13 @@ struct JointReview: View {
                 current = hit.id
                 let start = max(0,hit.time - 1.2)
                 controller.pause()
-                let ok = await controller.player.seek(to: CMTime(seconds: start, preferredTimescale: 600),
-                                                      toleranceBefore: .zero, toleranceAfter: .zero)
+                controller.seek(to: start)
                 guard !Task.isCancelled else { return }
-                if !ok { break }
                 controller.play()
                 for _ in 0..<100 {
                     try? await Task.sleep(nanoseconds: 40_000_000)
                     guard !Task.isCancelled else { return }
-                    if controller.player.currentTime().seconds >= hit.time + 1.2 || !controller.isPlaying { break }
+                    if controller.currentTime >= hit.time + 1.2 || !controller.isPlaying { break }
                 }
                 controller.pause()
             }
