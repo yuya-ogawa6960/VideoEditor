@@ -17,7 +17,14 @@ enum JobRules {
         }
     }
 
+    /// 日本語で読めなかった行は、英語の書き方(JobRulesEnglish)でも読んでみる
     static func parse(_ raw:String,revision:Bool) -> JobRule {
+        let japanese = parseJapanese(raw,revision:revision)
+        if japanese != .manual { return japanese }
+        return JobRulesEnglish.parse(raw,revision:revision) ?? .manual
+    }
+
+    static func parseJapanese(_ raw:String,revision:Bool) -> JobRule {
         let s = raw.trimmingCharacters(in:.whitespacesAndNewlines)
             .replacingOccurrences(of:"^[①②③④⑤⑥⑦⑧⑨⑩・]\\s*",with:"",options:.regularExpression)
             .replacingOccurrences(of:"[。.]$",with:"",options:.regularExpression)
@@ -126,7 +133,8 @@ enum JobRules {
                     var counts = brief.minMentions ?? [:]
                     counts[word] = count
                     brief.minMentions = counts
-                } else if line.range(of: "」(?:は|を)?(?:必ず)?1回以上", options: .regularExpression) != nil {
+                } else if line.range(of: "」(?:は|を)?(?:必ず)?1回以上", options: .regularExpression) != nil
+                            || JobRulesEnglish.saysOnce(line) {
                     brief.minMentions?.removeValue(forKey: word)
                     if brief.minMentions?.isEmpty == true { brief.minMentions = nil }
                 }

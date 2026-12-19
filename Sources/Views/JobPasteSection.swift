@@ -52,8 +52,8 @@ struct JobPasteSection: View {
             NavigationStack {
                 Form {
                     Section {
-                        if Locale.current.language.languageCode?.identifier != "ja" {
-                            Text("日本語で書かれた依頼文だけ自動で読み取れます。")
+                        if !["ja", "en"].contains(Locale.current.language.languageCode?.identifier ?? "") {
+                            Text("日本語か英語で書かれた依頼文を自動で読み取れます。")
                                 .font(.footnote)
                         }
                         TextEditor(text:$input).frame(minHeight:110)
@@ -74,9 +74,9 @@ struct JobPasteSection: View {
                         Text("1行に1件、60行・合計6000文字まで")
                     } footer: {
                         if revision {
-                            Text("例 12秒の「安い」を「お手頃」に変更／「旧名」を「新名」に統一／BGMを20%に変更／冒頭にPRを5秒／20秒を確認。時刻は現在の作品が基準です。依頼文は作品に保存され、作品ファイルを共有すると含まれます。")
+                            Text("例 12秒の「安い」を「お手頃」に変更／「旧名」を「新名」に統一／BGMを20%に変更／冒頭にPRを5秒／20秒を確認。英語の書き方でも読み取れます。時刻は現在の作品が基準です。依頼文は作品に保存され、作品ファイルを共有すると含まれます。")
                         } else {
-                            Text("例 60秒以内／「商品名」は必ず2回以上入れてください／「絶対」は禁止／冒頭にPRを3秒。条件は作品に保存されます。")
+                            Text("例 60秒以内／「商品名」は必ず2回以上入れてください／「絶対」は禁止／冒頭にPRを3秒。英語の書き方でも読み取れます。条件は作品に保存されます。")
                         }
                     }
                     if let base {
