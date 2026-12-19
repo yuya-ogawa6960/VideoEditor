@@ -1228,6 +1228,9 @@ struct ExportView: View {
                 // 完成した動画を大きく見せる(音声だけのときはロボットのバンザイ)
                 if let url = exporter.lastOutputURL, lastOutputIsVideo {
                     FinishedVideoPreview(url: url)
+                    if isFinishedWithOutput, let source = exporter.resultSource {
+                        VM2QualityButton(urls: exporter.lastRunOutputURLs.isEmpty ? [url] : exporter.lastRunOutputURLs, snapshot: source.snapshot)
+                    }
                 } else {
                     RobotWorkshop(clip: .exportComplete)
                 }
