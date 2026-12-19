@@ -432,6 +432,16 @@ struct VideoPatternListView: View {
                 .font(.caption)
                 .foregroundStyle(.secondary)
 
+            NavigationLink {
+                PatternChoiceView(item:item)
+            } label: {
+                let changes = PatternChoice.read(item.id).suggestion(VideoPatternHistory.records(for:item.id))
+                Label(changes.fields.isEmpty ? String(localized:"私の編集の好み") :
+                    String(localized:"いつもの編集を更新しますか？"),systemImage:"slider.horizontal.3")
+                    .font(.subheadline)
+            }
+                .buttonStyle(.borderless)
+
             if let onChoose {
                 Button {
                     guard let current = store.item(id: item.id) else {

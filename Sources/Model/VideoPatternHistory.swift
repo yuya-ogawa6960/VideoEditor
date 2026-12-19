@@ -50,6 +50,7 @@ enum VideoPatternRules {
         vertical: Bool
     ) -> AutoEditSettings {
         var value = pattern.settingsForNewMaterial()
+        PatternChoice.read(pattern.id).accepted.apply(&value)
 
         if value.automaticLength {
             value.targetDuration = AutoEditSettings.automaticTarget(
@@ -78,6 +79,7 @@ enum VideoPatternRules {
 
         var output = source
         pattern.prepareNewMaterial(&output)
+        PatternChoice.read(pattern.id).accepted.design(&output)
         return output
     }
 
@@ -92,6 +94,11 @@ enum VideoPatternRules {
 
         // 字幕だけを読み取った型では、色・BGM の設定を上書きしない。
         if pattern.captionOnly == true {
+            if !settings.applyLook { pattern.applyReferenceTone(&output) }
+            if let v = pattern.referenceMusic, v > 0,
+            settings.wantsMusic != false, output.audio.bgmURL != nil {
+                output.audio.bgmVolume = v
+            }
             return output
         }
 
@@ -418,6 +425,7 @@ enum VideoPatternHistory {
             return
         }
 
+        guard PatternChoice.read(item.patternID,defaults:defaults).enabled else { return }
         let old = records(for: item.patternID, defaults: defaults)
         let next = VideoPatternHistoryRules.replacing(old, with: item)
 
@@ -433,5 +441,6 @@ enum VideoPatternHistory {
         defaults: UserDefaults = .standard
     ) {
         defaults.removeObject(forKey: key(patternID))
+        PatternChoice.remove(patternID,defaults:defaults)
     }
 }

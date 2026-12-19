@@ -981,7 +981,8 @@ struct ExportView: View {
     private var sponsorSection: some View {
         Section {
             NavigationLink {
-                SponsorCheckView(project: project, history: history, onJump: jumpToTime, isEmbedded: true)
+                SponsorCheckView(project: project, history: history, onJump: jumpToTime, isEmbedded: true,
+                    deliveryProjectID: projectID)
             } label: {
                 SponsorSummaryRow(project: project, showsChevron: false)
                     .frame(minHeight: 44, alignment: .leading)
@@ -1031,6 +1032,10 @@ struct ExportView: View {
                 let outputs = exporter.lastRunOutputURLs
                 if lastOutputIsVideo {
                     SaveVideoPatternButton(project: project)
+                    if let id = projectID, let source = exporter.resultSource,
+                    source.projectID == id, source.snapshot.sponsorBrief != nil {
+                        JobDeliveryButton(id:id,source:source.snapshot,url:url)
+                    }
                 }
                 if outputs.count > 1 {
                     ShareLink(items: outputs) {

@@ -21,6 +21,20 @@ struct VideoPattern: Codable, Identifiable {
     // 写真アプリの完成動画から字幕だけを読み取った型。
     // 以前に保存した型との互換性のため Optional。
     var captionOnly: Bool? = nil
+    var referencePace: String? = nil
+    var referenceMusic: Float? = nil
+    var referenceTone: [Double]? = nil
+
+    var customTone: Bool { referenceTone?.count == 3 }
+
+    func applyReferenceTone(_ s: inout ProjectSnapshot) {
+        guard let v = referenceTone, v.count == 3 else { return }
+        for i in s.clips.indices {
+            s.clips[i].filter.adjustments.brightness = v[0]
+            s.clips[i].filter.adjustments.temperature = v[1]
+            s.clips[i].filter.adjustments.saturation = v[2]
+        }
+    }
 
     // MARK: BGM
 
@@ -184,6 +198,7 @@ struct VideoPattern: Codable, Identifiable {
         s.subtitleStyle = subtitle.value
         s.subtitleStyle.displayMode = mode
 
+        applyReferenceTone(&s)
         if captionOnly != true {
             color.apply(to: &s)
             s.audio.bgmVolume = music.volume
@@ -197,8 +212,11 @@ struct VideoPattern: Codable, Identifiable {
 
         if captionOnly == true {
             // 読み取っていない色や音楽は、新しい素材に合わせる。
-            value.wantsMusic = nil
-            value.applyLook = true
+            value.wantsMusic = referenceMusic.map { $0 > 0 }
+            value.applyLook = !customTone
+            if let pace = referencePace.flatMap({ AutoEditPace(rawValue:$0) }) {
+                value.pace = pace
+            }
         } else {
             // 型の色を使う。おまかせ編集による二重の色変更を防ぐ。
             value.applyLook = false

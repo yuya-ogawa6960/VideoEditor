@@ -60,6 +60,7 @@ struct ReferenceCaptionAnalysis {
     let duration: Double
     let candidate: ReferenceCaptionResult?
     let analyzedFrames: Int
+    var rhythm: ReferenceRhythm? = nil
 
     var aspect: CanvasAspect {
         ReferenceCaptionRules.aspect(
@@ -322,7 +323,7 @@ actor ReferenceCaptionReader {
             }
 
             await progress(
-                Double(index + 1) / Double(times.count) * 0.94
+                Double(index + 1) / Double(times.count) * 0.50
             )
         }
 
@@ -354,6 +355,10 @@ actor ReferenceCaptionReader {
 
         try Task.checkCancellation()
 
+        let rhythm = try await ReferenceRhythmReader().analyze(file,duration:duration) { fraction in
+            progress(0.50 + fraction * 0.50)
+        }
+        try Task.checkCancellation()
         await progress(1)
 
         return ReferenceCaptionAnalysis(
@@ -362,7 +367,8 @@ actor ReferenceCaptionReader {
             height: Double(picture.image.height),
             duration: duration,
             candidate: candidate,
-            analyzedFrames: recognized
+            analyzedFrames: recognized,
+            rhythm: rhythm
         )
     }
 

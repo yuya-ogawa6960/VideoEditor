@@ -334,7 +334,7 @@ struct VideoPatternStartBar: View {
                     .lineLimit(1)
 
                 Text(pattern.captionOnly == true
-                        ? String(localized: "保存した字幕の見た目を使います")
+                            ? String(localized: "お手本から保存した設定を使います")
                         : String(localized: "字幕の見た目・色・BGMの設定を使います"))
                     .font(.caption2)
                     .foregroundStyle(.secondary)

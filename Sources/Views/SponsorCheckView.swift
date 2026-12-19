@@ -54,6 +54,7 @@ struct SponsorCheckView: View {
     var onJump: ((Double) -> Void)? = nil
     /// 書き出し画面のように、もう画面の中にいるとき(「完了」と題の枠を付けない)
     var isEmbedded = false
+    var deliveryProjectID: UUID? = nil
 
     @Environment(\.dismiss) private var dismiss
     @State private var mustText = ""
@@ -80,8 +81,19 @@ struct SponsorCheckView: View {
 
     private var form: some View {
         Form {
+            JobPasteSection(project:project,history:history,onJump:onJump) { b in
+                mustText = b.mustSay.joined(separator:"\n")
+                avoidText = b.avoid.joined(separator:"\n")
+                minText = b.minSeconds.map { String(Int($0)) } ?? ""
+                maxText = b.maxSeconds.map { String(Int($0)) } ?? ""
+            }
             if let brief = project.sponsorBrief {
                 resultSection(SponsorCheck.run(brief, snapshot: project.snapshot()))
+                if let id = deliveryProjectID {
+                    NavigationLink("保存した初稿・修正版") {
+                        JobArchiveView(id:id)
+                    }
+                }
             }
             Section {
                 TextField("企業・商品の名前(メモ)", text: briefBinding(\.name))

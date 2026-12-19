@@ -36,6 +36,10 @@ struct SponsorBrief: Codable, Equatable {
     var avoid: [String] = []
     /// PR の表示がいるか
     var needsPRLabel = true
+    var workNotes: [String]? = nil
+    var minMentions: [String:Int]? = nil
+    var openingPR: Double? = nil
+    var changesMade: [String]? = nil
 
     /// 1 行に 1 つの文章 → 言葉の一覧(「、」「,」でも分ける)
     static func words(from text: String) -> [String] {
@@ -156,6 +160,7 @@ enum SponsorCheck {
                                               time: longest?.start))
             }
         }
+        items += JobRules.extra(brief,snapshot)
         return items
     }
 

@@ -52,6 +52,9 @@ struct ReferenceCaptionView: View {
 
     @State private var style = SubtitleStyle.starter
     @State private var aspect = CanvasAspect.original
+    @State private var useTone = false
+    @State private var usePace = true
+    @State private var musicLevel: Float = -1
     @State private var name = ""
 
     @State private var busy = false
@@ -193,7 +196,8 @@ struct ReferenceCaptionView: View {
             } else {
                 ProgressView(value: progress)
 
-                Text("字幕の位置と色を調べています")
+                Text(progress < 0.5 ? String(localized:"字幕の位置と色を調べています") :
+                    String(localized:"場面の切り替わり・色合い・音量を調べています"))
 
                 Text("\(Int((progress * 100).rounded()))%")
                     .monospacedDigit()
@@ -370,9 +374,32 @@ struct ReferenceCaptionView: View {
             }
         }
 
-        Text("今回は字幕の見た目と画面の比率を保存します。色味やBGMは新しい素材に合わせます。")
-            .font(.caption)
-            .foregroundStyle(.secondary)
+        if let r = result.rhythm {
+            Text("冒頭から約 \(Int(ceil(r.seconds))) 秒を分析").font(.headline)
+            if let first = r.cuts.first {
+                Text("最初の大きな画面変化は約 \(String(format:"%.1f",first)) 秒後")
+            }
+            if let interval = r.interval, let pace = r.pace {
+                let title = pace == .fast ? String(localized:"速め") :
+                (pace == .slow ? String(localized:"ゆったり") : String(localized:"標準"))
+                Toggle("テンポを使う（\(title)・約 \(String(format:"%.1f",interval)) 秒間隔）",isOn:$usePace)
+            } else {
+                Text("カットの間隔は判断できませんでした")
+            }
+            Toggle("お手本の明るさ・色合いを弱めに反映",isOn:$useTone)
+            if let db = r.rmsDB {
+                Text("音声全体の平均レベル \(Int(db.rounded())) dBFS（RMS）")
+            }
+            Text("画面の動きもカットに含まれることがあります。曲と声の元の音量は分からないため、音楽は選んでください。")
+                .font(.caption)
+        }
+        Picker("新しい動画のBGM",selection:$musicLevel) {
+            Text("おまかせ").tag(Float(-1))
+            Text("なし").tag(Float(0))
+            Text("小さめ（15%）").tag(Float(0.15))
+            Text("標準（30%）").tag(Float(0.30))
+            Text("大きめ（50%）").tag(Float(0.50))
+        }
 
         Button {
             save()
@@ -410,6 +437,9 @@ struct ReferenceCaptionView: View {
         busy = true
         loadingMovie = true
         analysis = nil
+        useTone = false
+        usePace = true
+        musicLevel = -1
 
         Analytics.shared.track("style_import_start")
 
@@ -540,11 +570,12 @@ struct ReferenceCaptionView: View {
 
         saving = true
 
-        let item = ReferenceCaptionRules.makePattern(
-            name: valid,
-            style: style,
-            aspect: aspect
-        )
+        var item = ReferenceCaptionRules.makePattern(name:valid,style:style,aspect:aspect)
+        if let r = analysis?.rhythm {
+            if useTone { item.referenceTone = [r.brightness,r.warmth,r.saturation] }
+            if usePace { item.referencePace = r.pace?.rawValue }
+        }
+        item.referenceMusic = musicLevel >= 0 ? musicLevel : nil
 
         do {
             try store.add(item, tier: tier)

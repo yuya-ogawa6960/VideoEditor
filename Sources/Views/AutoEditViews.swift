@@ -2357,11 +2357,14 @@ struct AutoEditSheetView: View {
             let mergedCopy = EditMusic.hasMusic(original)
                 ? EditMusic.copyTracks(from: original, into: builtCopy)
                 : builtCopy
-            let completedSnapshot = VideoPatternRules.finished(
+            var completedSnapshot = VideoPatternRules.finished(
                 mergedCopy,
                 pattern: appliedPattern,
                 settings: chosenSettings
             )
+            if let appliedPattern, chosenSettings.wantsMusic != false {
+                PatternChoice.read(appliedPattern.id).accepted.sound(&completedSnapshot)
+            }
             let completedDuration = CompositionBuilder.totalDuration(
                 for: completedSnapshot
             )
