@@ -496,6 +496,9 @@ struct AutoEditSheetView: View {
             onReport: { showsReport = true },
             onBuild: build
         )
+            .safeAreaInset(edge: .top, spacing: 0) {
+                PatternOfferCard(pattern: followUp == nil ? activeVideoPattern : nil) { $0.apply(&settings); lengthIsExplicit = !settings.automaticLength }
+            }
             .disabled(isConfirming || analysis.isRunning)
     }
 
@@ -2395,6 +2398,7 @@ struct AutoEditSheetView: View {
             }
             if let summary = plan.summaryText { notes.append(summary) }
             if let musicNote { notes.append(musicNote) }
+            if let appliedPattern, let line = PatternChoice.appliedNote(PatternChoice.read(appliedPattern.id).accepted) { notes.append(line) }
 
             if !aiCut {
                 requests = AutoEditFreeVerification.evaluate(

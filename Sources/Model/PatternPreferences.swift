@@ -252,3 +252,65 @@ struct PatternChoice: Codable {
         return filtered
     }
 }
+
+// MARK: - おまかせ編集の確認画面で出す提案
+//
+// 1 回に出すのは 2 項目まで。残りは「私の編集の好み」の画面に出る。
+// カットや長さなど、毎回の手直しが大きい項目を先に出す。
+
+extension PatternChoice {
+    static let offerOrder: [PatternPreferences.Field] = [
+        .silence, .retakes, .length, .pace, .music, .volume, .size, .position, .design
+    ]
+
+    static func shortOffer(
+        _ suggestion: PatternPreferences,
+        limit: Int = 2
+    ) -> [PatternPreferences.Field] {
+        let available = Set(suggestion.fields)
+        return Array(offerOrder.filter { available.contains($0) }.prefix(max(0, limit)))
+    }
+
+    /// 提案への答えを記録する。採用したら、その項目だけを返す(今回の設定にすぐ反映するため)。
+    @discardableResult
+    mutating func answer(
+        _ suggestion: PatternPreferences,
+        fields: [PatternPreferences.Field],
+        accept: Bool,
+        history: [VideoPatternChange],
+        now: Date = Date()
+    ) -> PatternPreferences {
+        let chosen = Set(fields)
+        var taken = PatternPreferences()
+        guard !chosen.isEmpty else { return taken }
+
+        feedback(chosen, accept: accept, now: now)
+
+        if accept {
+            accepted.accept(suggestion, fields: chosen)
+            taken.accept(suggestion, fields: chosen)
+        }
+
+        // 見送ったとき、または出せる提案が残っていないときは、
+        // 新しい作品がたまるまで同じ提案を出さない。
+        let rest = Set(suggestion.fields).subtracting(chosen)
+        if !accept || rest.isEmpty {
+            seen = history.prefix(5).map(\.projectID)
+        }
+
+        return taken
+    }
+
+    /// 採用済みの好みを、完成後のお知らせ 1 行にする。無ければ nil。
+    static func appliedNote(_ accepted: PatternPreferences, limit: Int = 3) -> String? {
+        let labels = accepted.fields.map { accepted.label($0) }
+        guard !labels.isEmpty else { return nil }
+
+        let shown = labels.prefix(max(1, limit)).joined(separator: String(localized: "、"))
+        let rest = labels.count - min(labels.count, max(1, limit))
+
+        return rest > 0
+            ? String(localized: "あなたの好みを反映しました: \(shown) ほか \(rest) 件")
+            : String(localized: "あなたの好みを反映しました: \(shown)")
+    }
+}
