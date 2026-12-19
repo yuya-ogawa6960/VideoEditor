@@ -685,6 +685,12 @@ struct EditorTextStylePanel: View {
     private var textTab: some View {
         VStack(alignment: .leading, spacing: 14) {
             textField(title: String(localized: "テキスト"))
+            VM2TelopMenu(current: text) { next in
+                guard next.id == text.id, next != text else { return }
+                if let project { history?.record(project) }
+                restoredBody = next.text == text.text ? nil : next.text
+                text = next
+            }
 
             VStack(alignment: .leading, spacing: 6) {
                 EditorSectionTitle(title: String(localized: "デザイン"))
