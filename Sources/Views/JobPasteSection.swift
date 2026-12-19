@@ -21,6 +21,7 @@ struct JobPasteSection: View {
                 Button("修正依頼を貼り付ける") { begin(true) }
             }
             if !note.isEmpty { Text(note).font(.footnote) }
+            ClientPresetRows(project: project, history: history, synced: synced)
             if let brief = project.sponsorBrief {
                 if brief.openingPR != nil {
                     Button("冒頭の秒数指定を外す") {
