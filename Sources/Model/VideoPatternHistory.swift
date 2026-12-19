@@ -79,7 +79,14 @@ enum VideoPatternRules {
 
         var output = source
         pattern.prepareNewMaterial(&output)
-        PatternChoice.read(pattern.id).accepted.design(&output)
+        let accepted = PatternChoice.read(pattern.id).accepted
+        accepted.design(&output)
+
+        // いつもの曲。曲がすでにある作品と、BGM を付けない好みを採用した型では入れない。
+        if pattern.captionOnly != true, pattern.music.enabled,
+           accepted.music != false, let song = pattern.song {
+            VideoPatternMusic.apply(song, to: &output)
+        }
         return output
     }
 
@@ -91,6 +98,11 @@ enum VideoPatternRules {
         guard let pattern else { return source }
 
         var output = source
+
+        // 今回は BGM なしと指定されたら、型が入れた曲を外す。
+        if settings.wantsMusic == false, let song = pattern.song {
+            VideoPatternMusic.strip(song, from: &output)
+        }
 
         // 字幕だけを読み取った型では、色・BGM の設定を上書きしない。
         if pattern.captionOnly == true {

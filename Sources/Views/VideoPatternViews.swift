@@ -56,6 +56,7 @@ struct VideoPatternSaveSheet: View {
     @State private var saving = false
     @State private var showPlans = false
     @State private var message: String?
+    @State private var keepSong = true
 
     private var store: VideoPatternStore {
         VideoPatternStore.shared
@@ -99,6 +100,19 @@ struct VideoPatternSaveSheet: View {
                     if music.enabled {
                         LabeledContent("BGM") {
                             Text("あり・音量 \(Int((music.volume * 100).rounded()))%")
+                        }
+
+                        if snapshot.audio.bgmURL != nil {
+                            Toggle(isOn: $keepSong) {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("この曲をいつもの曲にする")
+                                    if let title = snapshot.audio.bgmName {
+                                        Text(BGMTrack.displayName(forStoredName: title))
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                }
+                            }
                         }
                     } else {
                         LabeledContent("BGM") {
@@ -158,7 +172,7 @@ struct VideoPatternSaveSheet: View {
                         )
                     }
                 } footer: {
-                    Text("動画や曲そのもの、依頼文、案件条件は保存しません。")
+                    Text("動画そのもの、依頼文、案件条件は保存しません。曲は「この曲をいつもの曲にする」をオンにしたときだけ、次の動画でも使えるように保存します。")
                 }
 
                 if store.unavailable {
@@ -249,20 +263,33 @@ struct VideoPatternSaveSheet: View {
 
         saving = true
 
-        let item = VideoPattern(
+        var item = VideoPattern(
             source: snapshot,
             name: validName,
             selected: selected
         )
 
+        if keepSong, item.music.enabled {
+            item.song = VideoPatternMusic.capture(
+                from: snapshot,
+                patternID: item.id
+            )
+        }
+
         do {
-            try store.add(item, tier: tier)
+            do {
+                try store.add(item, tier: tier)
+            } catch {
+                // 型を保存できなかったら、コピーした曲も残さない。
+                if let song = item.song { VideoPatternMusic.remove(song) }
+                throw error
+            }
 
             // 保存に成功したときだけ送る。
             // 型の名前・作品名・字幕・マイスタイル名は送らない。
             Analytics.shared.track(
                 "style_save",
-                ["source": source.rawValue]
+                ["source": source.rawValue, "song": item.song == nil ? "0" : "1"]
             )
 
             onSaved(item)
@@ -418,6 +445,8 @@ struct VideoPatternListView: View {
 
                 if item.captionOnly == true {
                     Label("字幕の見た目", systemImage: "captions.bubble")
+                } else if item.song != nil {
+                    Label("いつもの曲あり", systemImage: "music.note")
                 } else if item.music.enabled {
                     Label("BGMあり", systemImage: "music.note")
                 } else {

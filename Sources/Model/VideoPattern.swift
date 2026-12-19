@@ -25,6 +25,9 @@ struct VideoPattern: Codable, Identifiable {
     var referenceMusic: Float? = nil
     var referenceTone: [Double]? = nil
 
+    // いつもの曲(型専用の置き場所にコピー済み)。以前の型との互換性のため Optional。
+    var song: VideoPatternSong? = nil
+
     var customTone: Bool { referenceTone?.count == 3 }
 
     func applyReferenceTone(_ s: inout ProjectSnapshot) {
@@ -386,11 +389,12 @@ final class VideoPatternStore {
     }
 
     func remove(_ id: UUID) throws {
-        guard items.contains(where: { $0.id == id }) else {
+        guard let removed = items.first(where: { $0.id == id }) else {
             throw Failure.missing
         }
 
         try commit(items.filter { $0.id != id })
+        if let song = removed.song { VideoPatternMusic.remove(song) }
         VideoPatternHistory.remove(patternID: id)
     }
 }
