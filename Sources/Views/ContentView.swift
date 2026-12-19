@@ -521,11 +521,6 @@ struct ContentView: View {
         }
         #endif
         // 文字起こしで編集(開くときに履歴を記録し、何も消さずに閉じたらその記録を捨てる)
-        .sheet(isPresented: $showPacePreview) {
-            PacePreview(snapshot: project.snapshot(), only: silenceCutClipID) { pace in
-                startSilenceCut(pace: pace, onlyClip: silenceCutClipID)
-            }
-        }
         .sheet(isPresented: $showTranscriptEdit, onDismiss: { history.discardLastIfUnchanged(project) }) {
             TranscriptEditView(project: project, player: player,
                                onlyCueIDs: transcriptEditClipID.map { id in Set(project.subtitles(inClip: id).map { $0.id }) },
@@ -533,6 +528,11 @@ struct ContentView: View {
                                onFinished: { count, seconds in
                                    showToast(String(localized: "文字起こしで \(count) か所・\(String(format: "%.1f", seconds)) 秒を削除しました"), undo: true)
                                })
+        }
+        .sheet(isPresented: $showPacePreview) {
+            PacePreview(snapshot: project.snapshot(), only: silenceCutClipID) { pace in
+                startSilenceCut(pace: pace, onlyClip: silenceCutClipID)
+            }
         }
         .onChange(of: activeSheet) { previous, sheet in
             // 「スライドショーにする」で外した写真は、スライドショーを作らずに閉じたら元どおり戻す
@@ -2357,12 +2357,12 @@ struct ContentView: View {
         .confirmationDialog(silenceCutClipID == nil ? String(localized: "無音カット") : String(localized: "このクリップの無音カット"),
                             isPresented: $showSilenceCutConfirm,
                             titleVisibility: .visible) {
-            Button("切り方を試す") { player.pause(); showPacePreview = true }
             ForEach(SilenceCutPace.allCases) { pace in
                 Button(pace.title) {
                     startSilenceCut(pace: pace, onlyClip: silenceCutClipID)
                 }
             }
+            Button("切り方を試す") { player.pause(); showPacePreview = true }
             Button("キャンセル", role: .cancel) {}
         } message: {
             // 長い動画は数百のクリップに分かれ、プレビューの作り直しや書き出しの準備に時間がかかるので先に知らせる

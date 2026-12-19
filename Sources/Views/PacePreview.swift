@@ -71,19 +71,24 @@ struct PacePreview: View {
             let cuts = PaceSample.ranges(kept, start: clip.startTime, end: clip.endTime)
             let asset = AVURLAsset(url: clip.url)
             let movie = AVMutableComposition()
+            guard let source = try await asset.loadTracks(withMediaType: .video).first,
+                  let sound = try await asset.loadTracks(withMediaType: .audio).first,
+                  let video = movie.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid),
+                  let audio = movie.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid)
+            else { throw CocoaError(.fileReadCorruptFile) }
+            video.preferredTransform = try await source.load(.preferredTransform)
+            var cursor = CMTime.zero
             for cut in cuts {
                 try Task.checkCancellation()
                 let range = CMTimeRange(start: CMTime(seconds: cut.lowerBound, preferredTimescale: 60000),
                                         end: CMTime(seconds: cut.upperBound, preferredTimescale: 60000))
-                try await movie.insertTimeRange(range, of: asset, at: movie.duration)
-            }
-            if let source = try await asset.loadTracks(withMediaType: .video).first,
-               let target = movie.tracks(withMediaType: .video).first {
-                target.preferredTransform = try await source.load(.preferredTransform)
+                try video.insertTimeRange(range, of: source, at: cursor)
+                try audio.insertTimeRange(range, of: sound, at: cursor)
+                cursor = CMTimeAdd(cursor, range.duration)
             }
             guard !Task.isCancelled, active, selected == pace else { return }
-            guard movie.duration.seconds > 0 else { failed = true; return }
-            seconds = String(format: "%.1f s → %.1f s", clip.endTime - clip.startTime, movie.duration.seconds)
+            guard cursor.seconds > 0 else { failed = true; return }
+            seconds = String(format: "%.1f s → %.1f s", clip.endTime - clip.startTime, cursor.seconds)
             preview.replaceCurrentItem(with: AVPlayerItem(asset: movie))
             ready = selected
             preview.play()
