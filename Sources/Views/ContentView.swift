@@ -142,6 +142,7 @@ struct ContentView: View {
     @State private var audioDelete: DetachedDelete?
     /// 無音カットのテンポを選ぶ
     @State private var showSilenceCutConfirm = false
+    @State private var showPacePreview = false
     /// 無音カットをかけるクリップ(nil なら全クリップ)。確認を出すときに決める
     @State private var silenceCutClipID: UUID?
     @State private var showPunchInDialog = false
@@ -520,6 +521,11 @@ struct ContentView: View {
         }
         #endif
         // 文字起こしで編集(開くときに履歴を記録し、何も消さずに閉じたらその記録を捨てる)
+        .sheet(isPresented: $showPacePreview) {
+            PacePreview(snapshot: project.snapshot(), only: silenceCutClipID) { pace in
+                startSilenceCut(pace: pace, onlyClip: silenceCutClipID)
+            }
+        }
         .sheet(isPresented: $showTranscriptEdit, onDismiss: { history.discardLastIfUnchanged(project) }) {
             TranscriptEditView(project: project, player: player,
                                onlyCueIDs: transcriptEditClipID.map { id in Set(project.subtitles(inClip: id).map { $0.id }) },
@@ -2351,6 +2357,7 @@ struct ContentView: View {
         .confirmationDialog(silenceCutClipID == nil ? String(localized: "無音カット") : String(localized: "このクリップの無音カット"),
                             isPresented: $showSilenceCutConfirm,
                             titleVisibility: .visible) {
+            Button("切り方を試す") { player.pause(); showPacePreview = true }
             ForEach(SilenceCutPace.allCases) { pace in
                 Button(pace.title) {
                     startSilenceCut(pace: pace, onlyClip: silenceCutClipID)
