@@ -375,10 +375,14 @@ struct ExportView: View {
                 if project.sponsorBrief != nil {
                     sponsorSection
                     RevisionRecheckSection(project: project)
+                        .listRowBackground(exportRowBackground)
+                    ReviewCopySection(number: reviewCopyNumber, disabled: !canStart) { startReviewCopy() }
+                        .listRowBackground(exportRowBackground)
                 }
                 VideoPatternExportRow(project: project, cap: plans.terms.maxResolution) {
                     ExportManualResolution.set(projectID, manual: true)
                 }
+                    .listRowBackground(exportRowBackground)
                 presetSection
                 frameRateHintSection
                 advancedToggleSection
@@ -1365,6 +1369,27 @@ struct ExportView: View {
             guard !BackgroundWorkNote.canContinueInBackground || BackgroundWorkNote.continues(.export) else { return }
             AdsManager.shared.showInterstitial(.exportStart)
         }
+    }
+
+    /// 次に保存する稿の番号(まだ何も保存していなければ第 1 稿)
+    private var reviewCopyNumber: Int {
+        guard let id = projectID, let rows = try? JobArchive.read(id) else { return 1 }
+        return JobSummary.next(rows)
+    }
+
+    /// 企業確認用の動画(稿の番号と時刻入り)を書き出す。作品は変えない(ReviewCopy.swift)。
+    /// 納品の記録には使わないので、書き出しの出どころ(source)は渡さない
+    private func startReviewCopy() {
+        recomputeEstimate()
+        guard canStart else { return }
+        guard let copy = ReviewCopy.snapshot(project.snapshot(), number: reviewCopyNumber) else { return }
+        planBlockFromPack = false
+        if let block = plans.exportBlock(resolution: copy.canvas.resolution, duration: timelineDuration) {
+            planBlock = block
+            return
+        }
+        exporter.start(snapshot: copy, saveToPhotos: saveToPhotos, source: nil)
+        Analytics.shared.track("review_copy_export")
     }
 
     private func saveToPhotosLibrary() {
