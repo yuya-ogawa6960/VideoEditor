@@ -192,7 +192,7 @@ struct AutoEditSheetView: View {
         return settings.targetDuration <= 0 ? .all : .custom
     }
 
-    /// 「長さを決める」でひと押しで入れられる長さ(細かくは分と秒で決める)
+    /// 「長さ調整」でひと押しで入れられる長さ(細かくは分と秒で決める)
     private let quickLengths: [Double] = [15, 30, 60, 180, 300, 600]
 
     private var automaticTarget: Double {
@@ -987,7 +987,7 @@ struct AutoEditSheetView: View {
             // 3 つとも横に流さずに見えるようにする(前は「自由に決める」が右端に隠れていた)
             Picker("長さ", selection: lengthModeBinding) {
                 Text("おまかせ").tag(LengthMode.automatic)
-                Text("長さを決める").tag(LengthMode.custom)
+                Text("長さ調整").tag(LengthMode.custom)
                 if onlyClipID == nil { Text("全部使う").tag(LengthMode.all) }
             }
             .pickerStyle(.segmented)
@@ -2648,7 +2648,9 @@ struct AutoEditSheetView: View {
             meter.completed = true
             onApplied(notes.isEmpty ? nil : notes.joined(separator: "\n"))
         } onError: { error in
-            errorText = String(localized: "もう一度「これで作る」を押してください。続くときは、長さを変えるかクリップを減らしてお試しください。\n\n詳細: ") + error.localizedDescription
+            let action = talk.isFollowUp ? String(localized: "これで作り直す") : String(localized: "これで作る")
+            let guidance = String(localized: "もう一度「\(action)」を押してください。続くときは、長さを変えるかクリップを減らしてお試しください。")
+            errorText = guidance + "\n\n" + error.localizedDescription
         }
     }
 

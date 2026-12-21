@@ -431,11 +431,11 @@ struct AutoEditReportView: View {
 
     private func quickEditSection(_ source: QuickSource) -> some View {
         return VStack(alignment: .leading, spacing: 12) {
-            Text("今の動画を調整する")
+            Text("長さ調整とテンポの変更")
                 .font(.headline)
                 .foregroundStyle(.white)
 
-            Text("0ポイント。手で直した内容を残します。")
+            Text("無料。手で直した内容を残します。")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
 
