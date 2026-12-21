@@ -29,8 +29,8 @@ struct CaptionTermReplacement: Identifiable, Equatable {
 
     /// まとめて直し、用語として登録して次の文字起こしからも自動で直す
     var rememberTitle: String {
-        to.isEmpty ? String(localized: "すべて消して、次からも自動で消す")
-                   : String(localized: "すべて変えて、次からも自動で直す")
+        to.isEmpty ? String(localized: "すべて消して、すべてのプロジェクトの用語に登録")
+                   : String(localized: "すべて変えて、すべてのプロジェクトの用語に登録")
     }
 }
 

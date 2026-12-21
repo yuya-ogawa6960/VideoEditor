@@ -14,6 +14,23 @@ import UIKit
 // シートで出すときは `TranscriptionSettingsSheet()`(NavigationStack + 完了ボタン付き)。
 // =====================================================================
 
+// 入力形式だけを端末上で確認する。実際の認証や課金方法の切り替えは行わない。
+enum UX1TranscriptionKey {
+    static func normalized(_ value: String) -> String? {
+        let key = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard key.hasPrefix("sk-"), key.count > 3,
+              key.unicodeScalars.allSatisfy({ $0.value > 32 && $0.value < 127 }) else { return nil }
+        return key
+    }
+
+    static func savedMessage(usesPoints: Bool) -> String {
+        if usesPoints {
+            return String(localized: "今は「ポイントで使う」設定です。自分のキーを使うには「アカウントとポイント」→「クラウド AI の使い方」で切り替えてください。キーの有効性は未確認です。")
+        }
+        return String(localized: "この端末にキーを保存しました。キーの有効性は未確認です。")
+    }
+}
+
 struct TranscriptionSettingsView: View {
     @State private var settings = AppSettings.shared
     @State private var account = AccountService.shared
@@ -41,6 +58,8 @@ struct TranscriptionSettingsView: View {
 
     // 前回の文字起こし結果
     @State private var cachedTranscriptCount: Int = 0
+    @State private var showsCacheDeleteConfirmation = false
+    @State private var cacheDeleteNotice: String?
     // 用語の登録
     @State private var termCount: Int = 0
     /// 設定アプリから戻ったときに Apple Intelligence が使えるかを見直すきっかけ
@@ -180,8 +199,7 @@ struct TranscriptionSettingsView: View {
     private var transcriptCacheSection: some View {
         Section {
             Button(role: .destructive) {
-                TranscriptCache.shared.removeAll()
-                cachedTranscriptCount = 0
+                showsCacheDeleteConfirmation = true
             } label: {
                 HStack {
                     Text("前回の文字起こし結果を消す")
@@ -192,6 +210,22 @@ struct TranscriptionSettingsView: View {
                 }
             }
             .disabled(cachedTranscriptCount == 0)
+            .confirmationDialog("前回の文字起こし結果を消しますか？",
+                                isPresented: $showsCacheDeleteConfirmation, titleVisibility: .visible) {
+                Button("消す", role: .destructive) {
+                    TranscriptCache.shared.removeAll()
+                    cachedTranscriptCount = TranscriptCache.shared.storedCount
+                    cacheDeleteNotice = cachedTranscriptCount == 0
+                        ? String(localized: "前回の文字起こし結果を消しました。")
+                        : String(localized: "消せなかった結果があります。もう一度お試しください。")
+                }
+                Button("キャンセル", role: .cancel) {}
+            } message: {
+                Text("次に同じ動画を文字起こしすると、最初からやり直します。クラウドAIでは再び音声を送信し、ポイントがもう一度かかります。自分のキーを使う場合は OpenAI から再び料金が請求されます。")
+            }
+            if let cacheDeleteNotice {
+                Text(cacheDeleteNotice).font(.footnote)
+            }
         } footer: {
             Text("同じクリップは前回の結果を使い、音声を送り直しません。")
         }
@@ -340,13 +374,22 @@ struct TranscriptionSettingsView: View {
     /// 自分の OpenAI キー(入力・変更・削除・取得のリンク)
     @ViewBuilder
     private var ownKeyRows: some View {
+        if usesPoints {
+            Text("今はポイントで使っています。キーを保存しても自動では切り替わりません。")
+                .font(.footnote)
+                .foregroundStyle(.orange)
+        }
         if settings.hasOpenAIKey, !isEditingKey {
             HStack {
                 Text("API キー")
                 Spacer()
-                Text(settings.openAIKeyHint)
-                    .font(.system(.body, design: .monospaced))
-                    .foregroundStyle(.secondary)
+                if UX1TranscriptionKey.normalized(settings.openAIKey) != nil {
+                    Text(settings.openAIKeyHint)
+                        .font(.system(.body, design: .monospaced))
+                        .foregroundStyle(.secondary)
+                } else {
+                    Text("キーの形式を確認してください").foregroundStyle(.orange)
+                }
             }
             Button("キーを変更") {
                 keyDraft = ""
@@ -361,9 +404,13 @@ struct TranscriptionSettingsView: View {
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                 Button("貼り付け") {
-                    if let pasted = UIPasteboard.general.string {
-                        keyDraft = pasted.trimmingCharacters(in: .whitespacesAndNewlines)
+                    let pasted = UIPasteboard.general.string?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                    guard !pasted.isEmpty else {
+                        showAlert(title: String(localized: "貼り付けできません"),
+                                  message: String(localized: "コピーしたキーがありません。"))
+                        return
                     }
+                    keyDraft = pasted
                 }
                 .buttonStyle(.borderless)
             }
@@ -512,17 +559,16 @@ struct TranscriptionSettingsView: View {
     }
 
     private func saveKey() {
-        let trimmed = keyDraft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
-        settings.openAIKey = trimmed
+        guard let key = UX1TranscriptionKey.normalized(keyDraft) else {
+            showAlert(title: String(localized: "キーを確認してください"),
+                      message: String(localized: "「sk-」で始まる OpenAI の API キーをコピーし直して、もう一度貼り付けてください。"))
+            return
+        }
+        settings.openAIKey = key
         keyDraft = ""
         isEditingKey = false
-        if trimmed.hasPrefix("sk-") {
-            showAlert(title: String(localized: "保存しました"), message: String(localized: "API キーをこの端末の Keychain に保存しました。"))
-        } else {
-            showAlert(title: String(localized: "保存しました"),
-                      message: String(localized: "OpenAI の API キーは通常「sk-」で始まります。キーが正しいか確認してください。"))
-        }
+        showAlert(title: String(localized: "保存しました"),
+                  message: UX1TranscriptionKey.savedMessage(usesPoints: usesPoints))
     }
 
     private func showAlert(title: String, message: String) {

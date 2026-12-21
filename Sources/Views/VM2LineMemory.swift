@@ -3,6 +3,27 @@ import SwiftUI
 struct VM2LineMemory: Codable {
     static let key = "vm.w2.line.samples"
     static let enabled = "vm.w2.line.enabled"
+    // 一覧の入力中は本文をメモリ内だけに保ち、確定した改行だけを既存の学習処理に渡す。
+    struct InlineEdit {
+        let id: UUID
+        let before: String
+        let after: String
+
+        init(previous: InlineEdit?, cue: SubtitleCue, after: String) {
+            id = cue.id
+            if let previous, previous.matches(cue) {
+                before = previous.before
+            } else {
+                before = cue.text
+            }
+            self.after = after
+        }
+
+        func matches(_ cue: SubtitleCue) -> Bool {
+            cue.id == id && cue.text == after
+        }
+    }
+
     struct Sample: Codable {
         let id: UUID
         let width: Int
@@ -73,10 +94,11 @@ struct VM2LineControls: View {
         Toggle("改行の好みを覚える", isOn: $enabled)
         if enabled {
             if let width = VM2LineMemory.read(data).width {
-                Text("次の自動字幕は1行約\(width)文字").font(.caption)
+                Text("次の自動字幕は、一覧で1行約\(width)文字にします。").font(.caption)
             } else {
-                Text("字幕を3つ以上手で改行すると、次の自動字幕に反映します。").font(.caption)
+                Text("一覧か詳細で、本文を変えずに字幕を2行に分けてください。1行目が4〜40文字で、同じくらいの長さの改行が3件以上そろうと学習します。").font(.caption)
             }
+            Text("動画では画面に合わせて折り返すため、一覧と改行位置が異なることがあります。").font(.caption)
             Button("改行の記録を消す") { data = Data() }.disabled(data.isEmpty)
         }
     }

@@ -108,7 +108,7 @@ struct AutoEditKeepPickerView: View {
                     Text("チェックは、場面の一部だけを選んだ場合にも付きます")
                         .font(.caption)
                     if !sponsorKeeps.isEmpty {
-                        Label("案件条件で残る部分は「すべて外す」でも残ります", systemImage: "lock.fill")
+                        Label("案件の約束で残る部分は「すべて外す」でも残ります", systemImage: "lock.fill")
                             .font(.caption)
                     }
                     ForEach(clipIndices, id: \.self) { index in
@@ -221,7 +221,7 @@ struct AutoEditKeepPickerView: View {
         .buttonStyle(.plain)
         .accessibilityLabel(Text(verbatim: "\(SponsorCheck.clock(scene.start)) \(scene.text)"))
             .accessibilityAddTraits(selected ? .isSelected : [])
-            .accessibilityValue(locked ? Text("案件条件で自動選択") : Text(""))
+            .accessibilityValue(locked ? Text("案件の約束で自動選択") : Text(""))
     }
 
     private func isSelected(_ scene: AutoEditScene) -> Bool {
@@ -263,6 +263,7 @@ struct AutoEditReportView: View {
     @State private var quickOperationID = UUID()
     @AppStorage(VM3Keep.key) private var protectWork = true
     @State private var followUp = ""
+    @FocusState private var followUpFocused: Bool
     /// 最後に戻した場面の一言
     @State private var restoredNote: String?
     @State private var showsSponsor = false
@@ -283,9 +284,10 @@ struct AutoEditReportView: View {
                         }.disabled(quickChange != nil)
                         FirstMovieResult(report: report, snapshot: project.snapshot())
                         if report.recipe != nil {
-                            quickEditSection
+                            let source = quickSource
+                            quickEditSection(source)
                             if let onFollowUp {
-                                followUpSection(onFollowUp)
+                                followUpSection(onFollowUp, source: source)
                             }
                         }
                         if !report.requests.isEmpty { requestsSection(report) }
@@ -303,17 +305,19 @@ struct AutoEditReportView: View {
             .safeAreaInset(edge: .bottom) {
                 VStack(spacing: 0) {
                     if let restoredNote { restoredBar(restoredNote) }
-                    Button {
-                        if let onEdit { onEdit() } else { dismiss() }
-                    } label: {
-                        Text("これで編集へ")
-                            .font(.headline)
-                            .frame(maxWidth: .infinity, minHeight: 50)
+                    if !followUpFocused {
+                        Button {
+                            if let onEdit { onEdit() } else { dismiss() }
+                        } label: {
+                            Text("これで編集へ")
+                                .font(.headline)
+                                .frame(maxWidth: .infinity, minHeight: 50)
+                        }
+                        .buttonStyle(BrandProminentButtonStyle())
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 8)
+                        .background(.bar)
                     }
-                    .buttonStyle(BrandProminentButtonStyle())
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 8)
-                    .background(.bar)
                 }
             }
             .navigationTitle("できあがり")
@@ -366,6 +370,7 @@ struct AutoEditReportView: View {
         let expected = cutVideosToLoad
         defer { if !Task.isCancelled { finishedLoading = true } }
         guard let report, !expected.isEmpty else { return }
+        finishedLoading = false
         _ = await PhotoMediaResolver.prepareDetailed(references: Array(expected.keys), expectedDurations: expected)
         guard !Task.isCancelled,
         let fresh = await ProjectStore.reloaded(report),
@@ -403,17 +408,51 @@ struct AutoEditReportView: View {
             .frame(maxWidth: .infinity)
     }
 
-    private var quickEditSection: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("今の動画を調整する")
+    enum QuickSource: Equatable {
+        case ready, loading, missing
+
+        static func status(pending: Bool, finished: Bool, missing: Bool) -> QuickSource {
+            if pending { return finished ? .missing : .loading }
+            return missing ? .missing : .ready
+        }
+
+        func blocks(_ change: AutoEditTalk.QuickChange) -> Bool {
+            self != .ready && change.addsFootage
+        }
+    }
+
+    private var quickSource: QuickSource {
+        let pending = !cutVideosToLoad.isEmpty
+        let missing = !pending && (report?.original.first?.clips.contains(where: {
+            ProjectStore.isMissingMedia($0)
+        }) ?? true)
+        return QuickSource.status(pending: pending, finished: finishedLoading, missing: missing)
+    }
+
+    private func quickEditSection(_ source: QuickSource) -> some View {
+        return VStack(alignment: .leading, spacing: 12) {
+            Text("長さ調整とテンポの変更")
                 .font(.headline)
                 .foregroundStyle(.white)
 
-            Text("0ポイント。手で直した内容を残します。")
+            Text("無料。手で直した内容を残します。")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
 
-            quickEditButtons
+            quickEditButtons(source)
+
+            if source == .loading {
+                ProgressView("元の動画を読み込んでいます…")
+                    .font(.caption)
+                Text("読み込みが終わると「もう少し長く」「ゆったり」を選べます。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            } else if source == .missing {
+                Text("元の動画が見つからないため「もう少し長く」「ゆったり」は使えません。元の動画を確認して、この画面を開き直してください。")
+                    .font(.caption)
+                    .foregroundStyle(.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
 
             if let change = quickChange {
                 quickEditProgress(change)
@@ -437,7 +476,7 @@ struct AutoEditReportView: View {
         )
     }
 
-    private var quickEditButtons: some View {
+    private func quickEditButtons(_ source: QuickSource) -> some View {
         EditorChipFlow {
             ForEach(AutoEditTalk.QuickChange.allCases) { change in
                 EditorChip(
@@ -446,7 +485,7 @@ struct AutoEditReportView: View {
                 ) {
                     startQuickEdit(change)
                 }
-                    .disabled(quickChange != nil)
+                    .disabled(quickChange != nil || source.blocks(change))
             }
         }
     }
@@ -486,22 +525,7 @@ struct AutoEditReportView: View {
             return
         }
 
-        if change == .longer || change == .slower {
-            if !cutVideosToLoad.isEmpty {
-                quickMessage = finishedLoading
-                    ? String(localized: "元の動画の一部が見つからないため、場面を戻せません。")
-                    : String(localized: "元の動画を読み込んでいます…")
-                return
-            }
-
-            if let original = report.original.first,
-            original.clips.contains(where: {
-                    ProjectStore.isMissingMedia($0)
-                }) {
-                quickMessage = String(localized: "元の動画の一部が見つからないため、場面を戻せません。")
-                return
-            }
-        }
+        guard !quickSource.blocks(change) else { return }
 
         player.pause()
         quickMessage = nil
@@ -552,7 +576,7 @@ struct AutoEditReportView: View {
                     project: project,
                     history: history
                 ) else {
-                    quickMessage = String(localized: "調整中に作品が変更されたため、調整を中止しました。")
+                    quickMessage = String(localized: "調整中にプロジェクトが変更されたため、調整を中止しました。")
                     return
                 }
 
@@ -571,41 +595,25 @@ struct AutoEditReportView: View {
                     return
                 }
 
-                quickMessage = String(localized: "動画を調整できませんでした。今の作品は変更していません。")
+                quickMessage = String(localized: "動画を調整できませんでした。今のプロジェクトは変更していません。")
             }
         }
     }
 
     /// 文で新しい希望を頼んだ場合だけ、作り直しへ進む。
-    private func followUpSection(_ send: @escaping (AutoEditFollowUp) -> Void) -> some View {
-        let missing = report?.original.first?.clips.contains(where: {
-                ProjectStore.isMissingMedia($0)
-            }) ?? true
-
-        let isBlocked = !cutVideosToLoad.isEmpty || quickChange != nil || missing
-        let status: String
-
-        if quickChange != nil {
-            status = String(localized: "調整が終わるまでお待ちください。")
-        } else if missing && cutVideosToLoad.isEmpty {
-            status = String(localized: "元の動画の一部が見つからないため、作り直せません。")
-        } else if !cutVideosToLoad.isEmpty {
-            status = finishedLoading
-                ? String(localized: "元の動画の一部が見つからないため、作り直せません。")
-                : String(localized: "元の動画を読み込んでいます…")
-        } else {
-            status = protectWork ? String(localized: "今の作品から作り直し、手直しした字幕・文字とカットの境界を守ります。比較記録がない作品はすべて保護します。削った場面は戻りません。保護中はかんたん自動だけを使います。") : String(localized: "元の動画から作り直すと、直した字幕や追加した文字などは消えます。作成前に料金を確認し、ホームに編集の控えを残します。素材は共有するため削除しないでください。")
-        }
-
+    private func followUpSection(_ send: @escaping (AutoEditFollowUp) -> Void, source: QuickSource) -> some View {
+        let isBlocked = source != .ready || quickChange != nil
         let text = followUp.trimmingCharacters(in: .whitespacesAndNewlines)
 
         return VStack(alignment: .leading, spacing: 10) {
-            Toggle("手直しを守る", isOn: $protectWork)
             Text("新しい希望を書いて作り直す")
                 .font(.headline)
                 .foregroundStyle(.white)
+            Toggle("手直しを守る", isOn: $protectWork)
+            followUpExplanation(source)
             HStack(spacing: 8) {
                 TextField("ほかの直しを書く", text: $followUp)
+                    .focused($followUpFocused)
                     .submitLabel(.send)
                     .onSubmit { if !text.isEmpty, !isBlocked { send(AutoEditFollowUp(text: text)) } }
                     .padding(.horizontal, 12)
@@ -616,19 +624,40 @@ struct AutoEditReportView: View {
                 } label: {
                     Image(systemName: "arrow.up.circle.fill")
                         .font(.title)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
                 }
                 .disabled(text.isEmpty)
                 .accessibilityLabel(Text("直しを送る"))
             }
-            Text(status)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(BrandStyle.surface, in: RoundedRectangle(cornerRadius: BrandStyle.Radius.card, style: .continuous))
         .disabled(isBlocked)
+    }
+
+    private func followUpExplanation(_ source: QuickSource) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            if quickChange != nil {
+                Text("調整が終わるまでお待ちください。")
+            } else if source == .loading {
+                Text("元の動画を読み込んでいます…")
+            } else if source == .missing {
+                Text("元の動画の一部が見つからないため、作り直せません。")
+            } else if protectWork {
+                Text("今の編集をもとに、直した字幕・テロップ・カット位置を守ります。削った場面は戻りません。")
+                if report?.recipe?.manualBaseline == nil {
+                    Text("このプロジェクトでは手直しを判別できないため、すべての字幕・テロップ・カット位置を守ります。")
+                }
+                Text("かんたん自動（無料）で作ります。「AI が中身を見る」は使えません。")
+            } else {
+                Text("元の動画から作り直すと、直した字幕や追加したテロップは消えます。ポイントを使う場合は作成前に確認し、ホームに控えを残します。控えにも使うので、元の素材は削除しないでください。")
+            }
+        }
+        .font(.subheadline)
+        .foregroundStyle(.secondary)
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     private func summaryCard(_ report: AutoEditReport) -> some View {
@@ -811,7 +840,7 @@ struct AutoEditReportView: View {
         draft.restore(before)
 
         guard let time = draft.restoreCutScene(item.scene, from: current) else {
-            quickMessage = String(localized: "この場面を戻せませんでした。今の作品は変更していません。")
+            quickMessage = String(localized: "この場面を戻せませんでした。今のプロジェクトは変更していません。")
             return
         }
 

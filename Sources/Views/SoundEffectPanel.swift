@@ -65,6 +65,13 @@ struct EditorSoundEffectsPanel: View {
     @AppStorage("vm.w2.fx.banks") private var banks = Data()
     @State private var selectedBank: UUID?
     @State private var managingBanks = false
+    @State private var recent: RecentInsertion?
+    private struct RecentInsertion {
+        let soundID: String
+        let clipID: UUID
+        let start: Double
+        let uptime: Double
+    }
     private var activeBank: VM2SoundBank? {
         VM2SoundBank.read(banks).first { $0.id == selectedBank }
     }
@@ -72,6 +79,7 @@ struct EditorSoundEffectsPanel: View {
     @State private var resultText: String?
     @State private var errorText: String?
     private struct Overflow {
+        let soundID: String
         let clip: NarrationClip
         let name: String
         let choices: [EffectSpot]
@@ -121,7 +129,8 @@ struct EditorSoundEffectsPanel: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        let favorites = VM2SoundBank.read(banks)
+        return VStack(alignment: .leading, spacing: 10) {
             VM2SoundBar(data: $banks, selected: $selectedBank)
                 .onChange(of: selectedBank) { _, _ in preview.stop(); query = "" }
                 .sheet(isPresented: $managingBanks) {
@@ -162,12 +171,12 @@ struct EditorSoundEffectsPanel: View {
             }
             ScrollView {
                 VStack(spacing: 6) {
-                    if let activeBank, activeBank.items.isEmpty { Text("一覧の星から効果音を登録できます。") }
+                    if let activeBank, activeBank.items.isEmpty { Text("一覧で効果音の星を押すと、お気に入りに登録できます。") }
                     ForEach(items) { item in
-                        row(item)
+                        row(item, favorites: favorites)
                     }
                     if items.isEmpty && !trimmedQuery.isEmpty {
-                        Text("合う効果音はありません")
+                        Text("合う効果音はありません。別の言葉にするか、上の分類から選んでください。")
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                             .frame(maxWidth: .infinity, minHeight: 48)
@@ -221,9 +230,15 @@ struct EditorSoundEffectsPanel: View {
         } message: { request in
             Text("\(request.clip.name)・長さ \(MediaTimeText.precise(request.clip.duration))")
         }
-            .onDisappear {
+        .onDisappear {
             preview.stop()
             overflow = nil
+            recent = nil
+        }
+        .task(id: recent?.clipID) {
+            guard let inserted = recent?.clipID else { return }
+            try? await Task.sleep(nanoseconds: 900_000_000)
+            if !Task.isCancelled && recent?.clipID == inserted { recent = nil }
         }
         .onChange(of: browse) {
             preview.stop()
@@ -250,7 +265,7 @@ struct EditorSoundEffectsPanel: View {
                 } label: {
                     Image(systemName: "xmark.circle.fill")
                         .foregroundStyle(.secondary)
-                        .frame(width: 32, height: 32)
+                        .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -258,7 +273,7 @@ struct EditorSoundEffectsPanel: View {
             }
         }
         .padding(.horizontal, 10)
-        .frame(minHeight: 40)
+        .frame(minHeight: 44)
         .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
     }
 
@@ -270,9 +285,42 @@ struct EditorSoundEffectsPanel: View {
         }
     }
 
-    private func row(_ item: SoundEffectItem) -> some View {
+    @ViewBuilder
+    private func favoriteButton(_ item: SoundEffectItem, favorites: [VM2SoundBank]) -> some View {
+        let starred = favorites.contains { $0.ids.contains(item.id) }
+        let icon = Image(systemName: starred ? "star.fill" : "star")
+            .frame(width: 44, height: 44)
+            .contentShape(Rectangle())
+        if favorites.count < 2 {
+            Button {
+                let updated = VM2SoundBank.quickToggle(banks, sound: item.id)
+                if updated == banks {
+                    errorText = String(localized: "お気に入りを保存できませんでした。アプリを開き直してください。")
+                } else {
+                    banks = updated
+                    errorText = nil
+                }
+            } label: { icon }
+            .buttonStyle(.plain)
+            .accessibilityLabel(starred ? Text("お気に入りから外す") : Text("お気に入りに登録"))
+        } else {
+            Menu {
+                ForEach(favorites) { bank in
+                    Button {
+                        banks = VM2SoundBank.toggled(banks, bank: bank.id, sound: item.id)
+                    } label: {
+                        Label(bank.name, systemImage: bank.ids.contains(item.id) ? "checkmark" : "plus")
+                    }
+                }
+                Button("お気に入りを管理") { managingBanks = true }
+            } label: { icon }
+            .accessibilityLabel("お気に入りを選ぶ")
+        }
+    }
+
+    private func row(_ item: SoundEffectItem, favorites: [VM2SoundBank]) -> some View {
         let isPlaying = preview.playingID == item.id
-        return HStack(spacing: 8) {
+        return HStack(spacing: 4) {
             Button {
                 togglePreview(item)
             } label: {
@@ -284,19 +332,7 @@ struct EditorSoundEffectsPanel: View {
             .buttonStyle(.plain)
             .accessibilityLabel(isPlaying ? Text("試聴を止める") : Text("試聴"))
 
-            Menu {
-                ForEach(VM2SoundBank.read(banks)) { bank in
-                    Button {
-                        banks = VM2SoundBank.toggled(banks, bank: bank.id, sound: item.id)
-                    } label: {
-                        Label(bank.name, systemImage: bank.ids.contains(item.id) ? "checkmark" : "plus")
-                    }
-                }
-                Button("セットを管理") { managingBanks = true }
-            } label: {
-                Image(systemName: VM2SoundBank.read(banks).contains(where: { $0.ids.contains(item.id) }) ? "star.fill" : "star")
-                    .frame(width: 32, height: 40)
-            }.accessibilityLabel("定番の効果音")
+            favoriteButton(item, favorites: favorites)
             Text(item.name)
                 .font(.subheadline)
                 .lineLimit(1)
@@ -304,8 +340,14 @@ struct EditorSoundEffectsPanel: View {
             Button {
                 add(item)
             } label: {
-                Label("追加", systemImage: "plus")
-                    .font(.subheadline.weight(.semibold))
+                Group {
+                    if recent?.soundID == item.id {
+                        Label("追加済み", systemImage: "checkmark")
+                    } else {
+                        Label("追加", systemImage: "plus")
+                    }
+                }
+                .font(.subheadline.weight(.semibold))
             }
             .buttonStyle(.bordered)
         }
@@ -347,7 +389,7 @@ struct EditorSoundEffectsPanel: View {
         var clip = NarrationClip(url: url, name: String(localized: "効果音: ") + item.name,
             start: start, duration: duration)
         clip.soundRecipeID = item.recipeID
-        let request = Overflow(clip: clip, name: item.name, choices: choices,
+        let request = Overflow(soundID: item.id, clip: clip, name: item.name, choices: choices,
             total: total, version: project.restoreCount)
         if first.start == start, first.duration == duration {
             insert(request, first)
@@ -357,11 +399,23 @@ struct EditorSoundEffectsPanel: View {
         }
     }
 
+    // 同じ音を同じ位置で連打したときだけ抑止する。重ねたい場合は少し待てば追加可能。
+    nonisolated static func isRapidRepeat(elapsed: Double, lastStart: Double, start: Double) -> Bool {
+        elapsed >= 0 && elapsed < 0.9 && abs(start - lastStart) < 0.05
+    }
+
     private func insert(_ request: Overflow, _ spot: EffectSpot) {
         guard request.version == project.restoreCount,
         request.total == CompositionBuilder.playbackDuration(for: project.snapshot()),
         !project.narration.contains(where: { $0.id == request.clip.id }) else {
-            errorText = String(localized: "作品が変わったため、効果音を追加しませんでした")
+            errorText = String(localized: "プロジェクトが変わったため、効果音を追加しませんでした。追加する位置を選び直してください。")
+            return
+        }
+        let now = ProcessInfo.processInfo.systemUptime
+        if let recent, recent.soundID == request.soundID,
+           Self.isRapidRepeat(elapsed: now - recent.uptime, lastStart: recent.start, start: spot.start),
+           project.narration.contains(where: { $0.id == recent.clipID && $0.start == recent.start }) {
+            resultText = String(localized: "この位置に追加済みです。重ねるには少し待ってからもう一度押してください。")
             return
         }
         var clip = request.clip
@@ -371,6 +425,7 @@ struct EditorSoundEffectsPanel: View {
         history.record(project)
         project.narration.append(clip)
         project.sortNarration()
+        recent = RecentInsertion(soundID: request.soundID, clipID: clip.id, start: spot.start, uptime: now)
         resultText = String(localized: "\(MediaTimeText.precise(clip.start)) に「\(request.name)」を追加しました。")
     }
 }

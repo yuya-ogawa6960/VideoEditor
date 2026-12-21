@@ -3,7 +3,7 @@ import Observation
 
 // =====================================================================
 // 文字起こしで編集(Descript 風の文字ベース編集)。
-// キャプションの文を読みながら単語や行をタップして選び、「削除」でその時間の映像を詰める。
+// キャプションの文を読みながら単語や行をタップして選び、「カット」でその時間の映像を詰める。
 // 字幕の文・単語も合わせて消す。消した所は取り消し線で残す(この画面を閉じるまで)。
 // 計算は Engine/TranscriptEditor.swift。ContentView からシートで開く
 // =====================================================================
@@ -108,7 +108,7 @@ struct TranscriptEditView: View {
     private var transcript: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 14) {
-                Text("単語をタップして選び、別の単語をタップすると範囲になります。左の○で行ごと選べます。長押しでその場所から再生します。")
+                Text("選んだ言葉と一緒に、その部分の映像と声もカットされます。単語をタップして選び、別の単語をタップすると範囲になります。左の○で行ごと選べます。長押しでその場所から再生します。")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                     .padding(.bottom, 4)
@@ -195,14 +195,15 @@ struct TranscriptEditView: View {
                 Text(selectionSummary)
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
-                    .lineLimit(1)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
                 Spacer()
                 Button("選択を解除") { clearSelection() }
                     .disabled(selected.isEmpty)
                 Button(role: .destructive) {
                     deleteSelection()
                 } label: {
-                    Label("削除", systemImage: "trash")
+                    Label("カット", systemImage: "scissors")
                 }
                 .buttonStyle(.borderedProminent)
                 .tint(.red)
@@ -217,7 +218,7 @@ struct TranscriptEditView: View {
     private var selectionSummary: String {
         guard !selected.isEmpty else { return String(localized: "単語や行をタップして選びます") }
         let seconds = TranscriptEditor.totalDuration(TranscriptEditor.ranges(for: selected, in: lines))
-        return String(localized: "\(String(format: "%.1f", seconds)) 秒を選択中")
+        return String(localized: "\(String(format: "%.1f", seconds)) 秒をカットします")
     }
 
     /// まだ消していない言いよどみの数
@@ -318,7 +319,7 @@ struct TranscriptEditView: View {
         }
         let blocked = chosen.count - items.count
         guard !items.isEmpty else {
-            showNotice(String(localized: "選んだ言葉は、クリップのつなぎ目の効果か逆再生に重なっているので削除できません。効果を外してからお試しください。"))
+            showNotice(String(localized: "選んだ言葉は、クリップのつなぎ目の効果か逆再生に重なっているのでカットできません。つなぎ目の効果か逆再生を解除してからお試しください。"))
             return
         }
         let removing = Set(items.map { $0.id })
@@ -342,7 +343,7 @@ struct TranscriptEditView: View {
         selected = []
         anchor = nil
         EditorHaptics.success()
-        var notes = [String(localized: "\(ranges.count) か所・\(String(format: "%.1f", removed)) 秒を削除しました")]
+        var notes = [String(localized: "\(ranges.count) か所・\(String(format: "%.1f", removed)) 秒をカットしました")]
         if blocked > 0 {
             notes.append(String(localized: "\(blocked) 個の言葉は、つなぎ目の効果か逆再生に重なっているので残しました"))
         }
@@ -416,7 +417,7 @@ private struct TranscriptLineRow: View {
 
             if line.hasWordTimings {
                 // 日本語の単語どうしは詰めて並べる(1 文字ずつ隙間が空いて読みにくかった)。それ以外の言葉の間は空ける
-                TranscriptFlowLayout(spacingX: 0, spacingY: 6) {
+                TranscriptFlowLayout(spacingX: 0, spacingY: 0) {
                     ForEach(Array(line.items.enumerated()), id: \.element.id) { index, item in
                         let next: TranscriptEditor.Item? = index + 1 < line.items.count ? line.items[index + 1] : nil
                         TranscriptWordChip(item: item, isSelected: selected.contains(item.id),
@@ -477,7 +478,7 @@ private struct TranscriptWordChip: View {
             .underline(item.isSuspicious && !item.isDeleted, pattern: .dot, color: .orange)
             .foregroundStyle(item.isDeleted ? Color.secondary.opacity(0.6) : (isSelected ? Color.white : Color.primary))
             .padding(.horizontal, 1)
-            .padding(.vertical, 2)
+            .padding(.vertical, 5)
             .background(isSelected ? Color.accentColor.opacity(0.85) : Color.clear,
                         in: RoundedRectangle(cornerRadius: 4))
             .contentShape(Rectangle())

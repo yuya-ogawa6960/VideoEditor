@@ -564,7 +564,18 @@ final class CloudTranscriber: @unchecked Sendable {
             message = String(localized: "\(total) 個のうち \(done) 個まで文字起こしして止めました。できた分の字幕は残します。ポイントを増やしてもう一度作ると、途中だったクリップから作り直します。")
         }
         let alert = UIAlertController(title: title, message: message, preferredStyle: .alert)
-        alert.addAction(UIAlertAction(title: String(localized: "OK"), style: .default))
+        if reason == nil {
+            alert.addAction(UIAlertAction(title: String(localized: "ポイントを増やす"), style: .default) { [weak presenter] _ in
+                // このアラートの終了を待つ。別の画面が既に開いた場合は重ねない。
+                Task { @MainActor [weak presenter] in
+                    guard let presenter else { return }
+                    try? await Task.sleep(nanoseconds: 500_000_000)
+                    guard presenter.viewIfLoaded?.window != nil, presenter.presentedViewController == nil else { return }
+                    AccountPointsPresenter.present()
+                }
+            })
+        }
+        alert.addAction(UIAlertAction(title: String(localized: "OK"), style: .cancel))
         presenter.present(alert, animated: true)
     }
 

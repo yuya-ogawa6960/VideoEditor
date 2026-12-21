@@ -17,6 +17,9 @@ enum VM3Retake {
         if recent.filter({ $0.restored }).count >= 2 { return -1 }
         return recent.count >= 3 && recent.allSatisfy({ !$0.restored }) ? 1 : 0
     }
+    static func showsAcknowledgement(reportID: UUID, votedID: UUID?, vote: Vote?) -> Bool {
+        votedID == reportID && vote?.id == reportID && vote?.restored == false
+    }
     static func record(_ report: AutoEditReport, restored: Bool) {
         guard let speaker = report.recipe?.retakeSpeaker, speaker > 0 else { return }
         var list = votes(speaker)
@@ -38,34 +41,61 @@ enum VM3Retake {
 struct VM3SpeakerPicker: View {
     @AppStorage(VM3Retake.key) var speaker = 0
     @State private var revision = 0
+    @State private var confirmingReset = false
     var body: some View {
-        VStack {
+        VStack(alignment: .leading, spacing: 8) {
             Picker("話す人", selection: $speaker) {
                 Text("学習しない").tag(0)
                 ForEach(1...8, id: \.self) { i in Text("話す人 \(i)").tag(i) }
             }
+            Text("同じ人には同じ番号を選んでください。言い直しの切り方の好みを人ごとに覚えます。")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
             if speaker > 0 {
                 let level = VM3Retake.level(VM3Retake.votes(speaker))
-                Text(level < 0 ? String(localized: "控えめ") : level > 0 ? String(localized: "強め") : String(localized: "標準")).id(revision)
-                Button("この人の学習を消す") {
-                    UserDefaults.standard.removeObject(forKey: VM3Retake.path(speaker))
-                    revision += 1
+                let strength = level < 0 ? String(localized: "控えめ") : level > 0 ? String(localized: "強め") : String(localized: "標準")
+                Text("言い直しを切る強さ：\(strength)").id(revision)
+                Button("この人の学習を消す", role: .destructive) {
+                    confirmingReset = true
+                }
+                .confirmationDialog("話す人 \(speaker) の学習を消しますか？", isPresented: $confirmingReset, titleVisibility: .visible) {
+                    Button("この人の学習を消す", role: .destructive) {
+                        UserDefaults.standard.removeObject(forKey: VM3Retake.path(speaker))
+                        revision += 1
+                    }
+                    Button("キャンセル", role: .cancel) {}
+                }
+                if revision > 0 && VM3Retake.votes(speaker).isEmpty {
+                    Text("学習を消しました。").font(.caption)
                 }
             }
         }
+        .onChange(of: speaker) { _, _ in revision = 0 }
     }
 }
 
 struct VM3RetakeVote: View {
     let report: AutoEditReport
     let speaker: Int
-    @State private var voted = false
+    @State private var votedID: UUID?
     var body: some View {
-        if !voted && !VM3Retake.votes(speaker).contains(where: { $0.id == report.id }) {
-            Button("話す人 \(speaker)：言い直しのカットはこれでよい") {
+        let vote = VM3Retake.votes(speaker).first { $0.id == report.id }
+        if VM3Retake.showsAcknowledgement(reportID: report.id, votedID: votedID, vote: vote) {
+            Label("覚えました。次回から言い直しの切り方の参考にします。", systemImage: "checkmark.circle")
+                .font(.subheadline)
+        } else if vote == nil {
+            Button {
                 VM3Retake.record(report, restored: false)
-                voted = true
+                votedID = report.id
+            } label: {
+                Text("話す人 \(speaker)：この切り方を覚える")
+                    .frame(minHeight: 44)
             }
+            .buttonStyle(.bordered)
+            Text("言い直しのカットがちょうどよければ押してください。次回からの参考にします。")
+                .font(.caption)
+                .foregroundStyle(.secondary)
         }
     }
 }

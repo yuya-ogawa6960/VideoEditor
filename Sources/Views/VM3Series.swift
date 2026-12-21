@@ -5,10 +5,14 @@ struct VM3SeriesButton: View {
     @State private var pattern: VideoPattern?
     var body: some View {
         if !VideoPatternStore.shared.items.isEmpty {
-            Menu("シリーズをまとめて作る") {
+            Menu {
                 ForEach(VideoPatternStore.shared.items) { item in
                     Button { pattern = item } label: { Text(verbatim: item.name) }
                 }
+            } label: {
+                Label("シリーズをまとめて作る", systemImage: "square.stack.3d.up")
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .background(BrandStyle.surface, in: RoundedRectangle(cornerRadius: BrandStyle.Radius.card))
             }
             .sheet(item: $pattern) { VM3Series(pattern: $0) }
         }
@@ -26,8 +30,14 @@ struct VM3Series: View {
     @State private var recognizing = false
     @State private var saved = 0
     @State private var failed = [Int]()
+    @State private var writeFailures = Set<Int>()
     @State private var current = 0
     @Environment(\.dismiss) private var dismiss
+
+    static func saveFailed(_ error: Error) -> Bool {
+        guard let error = error as? CocoaError else { return false }
+        return [.fileWriteOutOfSpace, .fileWriteNoPermission, .fileWriteUnknown].contains(error.code)
+    }
 
     static func name(_ pattern: String, index: Int) -> String {
         pattern + " " + String(format: "%02d", index + 1)
@@ -37,7 +47,7 @@ struct VM3Series: View {
         NavigationStack {
             Form {
                 Text(verbatim: pattern.name)
-                Text("動画1本につき1作品を端末内で作ります。作成済みの作品は中止しても残ります。")
+                Text("動画1本につき1つのプロジェクトを端末内で作ります。途中で中止しても作成済みのプロジェクトは残ります。")
                 VM4SeriesSettings(enabled: $captions, language: $language).disabled(job != nil)
                 if job == nil {
                     PhotosPicker(selection: $picks, maxSelectionCount: 0, selectionBehavior: .ordered, matching: .videos) {
@@ -47,6 +57,7 @@ struct VM3Series: View {
                         let queue = picks
                         saved = 0
                         failed = []
+                        writeFailures = []
                         incomplete = []
                         job = Task { @MainActor in
                             defer { job = nil; picks = [] }
@@ -59,6 +70,7 @@ struct VM3Series: View {
                                 } catch {
                                     if Task.isCancelled { break }
                                     failed.append(i + 1)
+                                    if Self.saveFailed(error) { writeFailures.insert(i + 1) }
                                 }
                             }
                         }
@@ -73,12 +85,20 @@ struct VM3Series: View {
                     }
                     Button("中止") { job?.cancel(); speech.cancel() }
                 }
-                Text("保存済み：\(saved)本")
+                if job != nil {
+                    Text("保存済み：\(saved)本")
+                } else if saved > 0 {
+                    Text("\(saved)本できました。閉じるとプロジェクトの一覧に表示されます。")
+                }
                 ForEach(incomplete, id: \.self) { number in
-                    Text("\(number)本目は字幕がないか、一部不足しています。作品を開いて確認してください。")
+                    Text("\(number)本目は字幕がないか、一部不足しています。プロジェクトを開いて確認してください。")
                 }
                 ForEach(failed, id: \.self) { number in
-                    Text("\(number)本目を作成できませんでした。")
+                    if writeFailures.contains(number) {
+                        Text("\(number)本目を保存できませんでした。空き容量を確認して、この動画を選び直してください。")
+                    } else {
+                        Text("\(number)本目を作成できませんでした。写真アプリで再生できるか確認して、この動画を選び直してください。")
+                    }
                 }
             }
             .navigationTitle("シリーズをまとめて作る")
@@ -126,6 +146,7 @@ struct VM3Series: View {
         let plan = try await TalkCleanup.plan(snapshot: built, subtitles: built.subtitles, options: options)
         if !plan.isEmpty { TalkCleanup.apply(plan, to: work) }
         var result = VideoPatternRules.finished(work.snapshot(), pattern: pattern, settings: settings)
+        PatternChoice.read(pattern.id).accepted.applyPreferredVolume(to: &result, settings: settings)
         if captions && !result.subtitles.isEmpty {
             result.canvas.burnInSubtitles = true
             result.subtitleStyle.displayMode = EditorProject().snapshot().subtitleStyle.displayMode
