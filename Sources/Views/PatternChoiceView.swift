@@ -80,7 +80,7 @@ struct PatternChoiceView: View {
             .confirmationDialog("採用した設定とこの型の記録を消しますか？",isPresented:$confirmReset,titleVisibility:.visible) {
             Button("初期化",role:.destructive) {
                 let enabled = state.enabled
-                VideoPatternHistory.remove(patternID:item.id)
+                VideoPatternHistory.remove(patternID:item.id, keepTerms: true)
                 PatternChoice(enabled:enabled).save(item.id)
                 result = nil
                 refresh()
@@ -107,7 +107,11 @@ struct PatternChoiceView: View {
         }
         if accept { state.accepted.accept(offer,fields:selection) }
         Analytics.shared.track(accept ? "preference_accept" : "preference_reject")
-        state.seen = VideoPatternHistory.records(for:item.id).prefix(5).map(\.projectID)
+        // 「今は変更しない」だけ、全部の提案を新しい動画がたまるまで休ませる。
+        // 採用・停止は選んだ項目だけに効く(採用済みと停止中は提案から外れるので、選ばなかった提案は残る)
+        if !accept && !stop {
+            state.seen = VideoPatternHistory.records(for:item.id).prefix(5).map(\.projectID)
+        }
         state.save(item.id)
         if accept {
             result = String(localized: "次からこの型に反映します。")

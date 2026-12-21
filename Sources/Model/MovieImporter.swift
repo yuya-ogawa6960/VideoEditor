@@ -58,7 +58,7 @@ enum MovieImporterError: LocalizedError {
         case .networkUnavailable:
             return String(localized: "iCloud から動画をダウンロードできませんでした。インターネットに接続してから、もう一度お試しください。")
         case .exportFailed(let detail):
-            return String(localized: "動画の変換に失敗しました(\(detail))。")
+            return String(localized: "動画の変換に失敗しました(\(detail))。もう一度お試しください。続くときは、写真アプリでこの動画を複製し、複製したほうを選んでください。")
         }
     }
 

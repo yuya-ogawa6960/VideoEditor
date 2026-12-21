@@ -751,6 +751,7 @@ struct ContentView: View {
                     },
                     onCancel: {
                         patternPending = nil
+                        showToast(String(localized: "型を使わずに編集します"), style: .info)
                     }
                 )
             }
@@ -1701,8 +1702,23 @@ struct ContentView: View {
         return { tapped in handlePreviewDelete(tapped) }
     }
 
+    /// 字幕のデザインパネルの「全部を全体のデザインにそろえる」。履歴に残してからそろえ、トーストで元に戻せるようにする
+    private func alignAllCaptionsWithUndo() {
+        history.record(project)
+        let n = project.alignAllSubtitlesToGlobalStyle()
+        showToast(String(localized: "\(n) 件を全体のデザインにそろえました"), undo: true)
+    }
+
     /// 枠の「×」で消す(ツールバーの「削除」と同じ。トーストの「元に戻す」で戻せる)
     private func handlePreviewDelete(_ tapped: EditorSelection) {
+        if activePanel == nil, case .overlay(let overlayID) = tapped,
+           project.overlays.contains(where: { $0.id == overlayID }) {
+            history.record(project)
+            selection = nil
+            project.removeOverlay(id: overlayID)
+            showToast(String(localized: "削除しました"), undo: true)
+            return
+        }
         guard activePanel == nil, case .text(let textID) = tapped,
               project.textClips.contains(where: { $0.id == textID }) else { return }
         history.record(project)
@@ -1900,7 +1916,8 @@ struct ContentView: View {
                      onOpenMulticam: openMulticamFromTimeline,
                      onOpenLowerThird: { itemID in openLowerThird(itemID) },
                      maxHeight: maxTimelineHeight,
-                     followsPanelSelection: activePanel != nil)
+                     followsPanelSelection: activePanel != nil,
+                     onNotice: { text, undo in showToast(text, undo: undo) })
             // クリップを動かしている間は高さを変えない(終わったら新しい高さへ)
             .frame(height: frozenTimelineHeight ?? TimelineView.preferredHeight(for: project, maxHeight: maxTimelineHeight))
             // 右側(iPhone Duo のたて持ちで時刻などが出る列)の下までタイムラインを伸ばす
@@ -2706,12 +2723,12 @@ struct ContentView: View {
             }
         case .subtitleStyle(let cueID):
             if project.subtitles.contains(where: { $0.id == cueID }) {
-                EditorSubtitleStylePanel(project: project, cueID: cueID)
+                EditorSubtitleStylePanel(project: project, cueID: cueID, onResetAll: alignAllCaptionsWithUndo)
             } else {
                 EditorMissingPanelContent()
             }
         case .captionTemplate:
-            EditorSubtitleStylePanel(project: project)
+            EditorSubtitleStylePanel(project: project, onResetAll: alignAllCaptionsWithUndo)
         case .aspect:
             EditorAspectPanel(project: project)
         case .bgmVolume:
@@ -2792,7 +2809,8 @@ struct ContentView: View {
                 EditorAudioEffectsPanel(url: FXPlan.source(clip.wrappedValue), itemID: clipID,
                                         name: clip.wrappedValue.name,
                                         effects: clip.audio.effects,
-                                        project: project)
+                                        project: project,
+                                        onBackgroundError: { text in showToast(text, style: .warning) })
             } else {
                 EditorMissingPanelContent()
             }
@@ -2947,7 +2965,8 @@ struct ContentView: View {
                 EditorAudioEffectsPanel(url: narration.wrappedValue.url, itemID: narrationID,
                                         name: narration.wrappedValue.name,
                                         effects: narration.effects,
-                                        project: project)
+                                        project: project,
+                                        onBackgroundError: { text in showToast(text, style: .warning) })
             } else {
                 EditorMissingPanelContent()
             }
@@ -7249,10 +7268,17 @@ struct ContentView: View {
         var removedRanges: [(from: Double, to: Double)] = []
         var removedCount = 0
         var removedOutputSeconds = 0.0
+        // 無音は見つかったが、ナレーション・効果音やトランジションの重なりを守るために詰めなかったか(「見つからない」と区別して知らせる)
+        var protectedSilence = false
         for (index, clip) in project.clips.enumerated() {
             guard var ranges = kept[clip.id], !ranges.isEmpty, index < oldLayout.count else {
                 newClips.append(clip)
                 continue
+            }
+            if ranges.count > 1
+                || (ranges.first.map { $0.start > clip.startTime + tolerance } ?? false)
+                || (ranges.last.map { $0.end < clip.endTime - tolerance } ?? false) {
+                protectedSilence = true
             }
             // ナレーション・効果音・分けた音声が鳴っている所は詰めない(詰めるとナレーションの終わりが切れ、話の間の効果音が消えていた)
             ranges += project.narrationSourceRanges(in: clip, placementStart: oldLayout[index].start)
@@ -7312,7 +7338,9 @@ struct ContentView: View {
         }
 
         guard removedCount > 0 else {
-            if failures.isEmpty {
+            if failures.isEmpty && protectedSilence {
+                showToast(String(localized: "無音はありましたが、ナレーション・効果音・切り替え効果と重なる所なので詰めませんでした"), style: .info)
+            } else if failures.isEmpty {
                 showToast(String(localized: "無音部分は見つかりませんでした"), style: .info)
             } else {
                 alertMessage = String(localized: "無音部分は見つかりませんでした。\n解析できなかったクリップ:\n") + failures.joined(separator: "\n")
@@ -8100,6 +8128,8 @@ struct ContentView: View {
             alertMessage = String(localized: "音声は動画・写真のあとに入れられます。先に動画か写真を追加してから、もう一度「ファイル」で音声を選んでください。")
             return
         }
+        // 入れる位置は、読み込みを始めたときの再生位置で決める(読み込み中に再生位置を動かしても変わらない)
+        let insertAt: Double = player.currentTime
         // 読み込み中の表示と「キャンセル」を出す(前は何も出ず、大きな音声のコピー中は画面が固まって見えた)
         isImporting = true
         importTotal = urls.count
@@ -8147,7 +8177,7 @@ struct ContentView: View {
             return
         }
         if !files.isEmpty {
-            let starts: [Double] = AudioFileImport.starts(from: player.currentTime, durations: files.map { $0.duration })
+            let starts: [Double] = AudioFileImport.starts(from: insertAt, durations: files.map { $0.duration })
             history.record(project)
             var firstID: UUID?
             for (file, start) in zip(files, starts) {
@@ -8489,6 +8519,10 @@ struct ContentView: View {
     /// 落とした項目を一時フォルダにコピーしてから取り込む(コピーの間も「読み込み中」を出す)
     private func beginDropImport(_ providers: [NSItemProvider], then importFiles: @escaping @MainActor ([URL]) async -> Void) {
         EditorHaptics.tap()
+        // 音声ファイルはドロップでは受け取らない(動画・写真だけ)。入れ方を知らせる
+        if MediaDrop.containsAudio(providers) {
+            showToast(String(localized: "音声は「追加」→「ファイル」から入れてください"), style: .info)
+        }
         importSourceOverride = "drop"
         isImporting = true
         importTotal = providers.count

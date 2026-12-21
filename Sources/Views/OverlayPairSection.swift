@@ -375,7 +375,7 @@ struct OverlayPairSection: View {
         }
         let clip = project.clips[reference.index]
         guard !clip.isStill, !clip.speedCurve.enabled, !(clip.isReversed && clip.reversedURL != nil) else {
-            note = String(localized: "写真・速度カーブ・逆再生のクリップとは、音声で合わせられません。")
+            note = String(localized: "写真・タイムリマップ・逆再生のクリップとは、音声で合わせられません。")
             return
         }
         isSyncing = true

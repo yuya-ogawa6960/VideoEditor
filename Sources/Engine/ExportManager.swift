@@ -343,6 +343,23 @@ final class ExportManager {
             await MainActor.run { self.photoSaveFailedURLs.removeAll { $0 == url } }
         }
         await MainActor.run {
+            // 縦横同時で 1 本だけ保存したとき(TikTok に送る分)は、残りの 1 本をまだ保存していない扱いにする
+            // (全体を保存済みにすると、もう 1 本の保存ボタンが消えてしまう)
+            var unsaved: [URL] = []
+            if onlyLast && !self.savedToPhotos {
+                let savedPaths = Set(urls.map { $0.standardizedFileURL.path })
+                unsaved = self.lastRunOutputURLs.filter {
+                    !savedPaths.contains($0.standardizedFileURL.path) &&
+                    self.photoAssetIdentifier(for: $0) == nil &&
+                    FileManager.default.fileExists(atPath: $0.path)
+                }
+            }
+            if !unsaved.isEmpty {
+                self.photoSaveFailedURLs = unsaved
+                self.photoSaveError = nil
+                self.photoSaveNeedsPermission = false
+                return
+            }
             self.photoSaveFailedURLs = []
             self.savedToPhotos = true
             self.photoSaveError = nil

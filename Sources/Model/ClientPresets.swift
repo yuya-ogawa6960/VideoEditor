@@ -155,7 +155,7 @@ struct ClientPresetRows: View {
     var body: some View {
         Group {
             if ClientPresets.canSave(project.sponsorBrief), !unreadable {
-                Button("この条件を企業の設定として保存") {
+                Button("この約束を企業の設定として保存") {
                     name = project.sponsorBrief?.name ?? ""
                     asking = true
                 }

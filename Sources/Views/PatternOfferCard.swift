@@ -22,7 +22,7 @@ struct PatternOfferCard: View {
             if pattern != nil, let answered {
                 Label(
                     answered
-                        ? String(localized: "次からこの型に反映します。「私の編集の好み」でいつでも戻せます。")
+                        ? String(localized: "今回から反映しました。次からもこの型に使います。「私の編集の好み」でいつでも戻せます。")
                         : String(localized: "今回は変更しません。"),
                     systemImage: answered ? "checkmark.circle.fill" : "minus.circle"
                 )
@@ -45,7 +45,7 @@ struct PatternOfferCard: View {
                             .font(.subheadline)
                     }
 
-                    Text("同じ手直しが3作品以上で続いています。次から最初からこうしますか？")
+                    Text("同じ手直しが3つ以上のプロジェクトで続いています。今回からこうしますか？")
                         .font(.caption)
                         .foregroundStyle(.secondary)
 
@@ -53,7 +53,7 @@ struct PatternOfferCard: View {
                         Button {
                             decide(true)
                         } label: {
-                            Text("次から反映する")
+                            Text("今回から反映する")
                                 .frame(maxWidth: .infinity, minHeight: 36)
                         }
                             .buttonStyle(.borderedProminent)

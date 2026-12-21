@@ -35,7 +35,12 @@ enum RevisionRecheck {
         guard let brief = snapshot.sponsorBrief else { return [] }
         var result: [Row] = []
 
-        for line in unique(brief.changesMade ?? []) {
+        // BGM の音量・BGM なしの依頼は、最後のものだけを確かめる
+        // (20% のあとに 30% と頼んだとき、古い 20% の依頼まで「依頼と違う」にしない)
+        let made = unique(brief.changesMade ?? [])
+        let lastMusic = made.lastIndex { isMusicLine($0) }
+        for (index, line) in made.enumerated() {
+            if let lastMusic, index != lastMusic, isMusicLine(line) { continue }
             var row = check(line, snapshot: snapshot)
             row.id = result.count
             result.append(row)
@@ -65,6 +70,14 @@ enum RevisionRecheck {
     static func pending(_ old: [String]?, adding lines: [String]) -> [String]? {
         let merged = unique((old ?? []) + lines.filter { !$0.isEmpty })
         return merged.isEmpty ? nil : Array(merged.suffix(40))
+    }
+
+    /// BGM の音量か BGM なしの依頼か
+    private static func isMusicLine(_ line: String) -> Bool {
+        switch JobRules.parse(line, revision: true) {
+        case .volume, .noMusic: return true
+        default: return false
+        }
     }
 
     private static func unique(_ lines: [String]) -> [String] {

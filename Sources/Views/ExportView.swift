@@ -313,6 +313,10 @@ struct ExportView: View {
                 finishPackVideos()
             }
         }
+        .onChange(of: exporter.isSavingToPhotos) { _, saving in
+            // 写真への保存が始まったら、もう止められないので「止めますか?」を閉じる
+            if saving { confirmCancelExport = false }
+        }
     }
 
     private var planBlockTitle: String {
@@ -349,7 +353,7 @@ struct ExportView: View {
         // 100% のあと写真に保存している間は、止まって見えないようにカードの題でそう伝える(残り時間・状態の行は出さない)
         let savingToPhotos = exporter.isSavingToPhotos
         let detail = savingToPhotos
-            ? ""
+            ? String(localized: "写真への保存は途中で止められません。終わるまでお待ちください。")
             : [remaining, exporter.statusText].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "\n")
         // 写真に保存している間はもう止められないので、「キャンセル」を出さない
         let cancelAction: (() -> Void)? = savingToPhotos ? nil : { confirmCancelExport = true }
@@ -676,7 +680,7 @@ struct ExportView: View {
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                             } else {
-                                Text("\(fps)fps で書き出す")
+                                Text("\(fps)fps に変更")
                                     .font(.subheadline.weight(.semibold))
                                     .foregroundStyle(Color.primary)
                                 Text("素材は \(fps)fps です。いまの設定は \(project.canvas.frameRate)fps です。")

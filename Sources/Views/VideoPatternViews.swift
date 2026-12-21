@@ -311,6 +311,12 @@ struct VideoPatternSaveSheet: View {
                 from: snapshot,
                 patternID: item.id
             )
+            // 曲があるのにコピーできなかったら、曲なしの型として黙って保存しない
+            if item.song == nil, snapshot.audio.bgmURL != nil {
+                saving = false
+                message = String(localized: "いつもの曲を保存できませんでした。曲を選び直すか、「この曲をいつもの曲にする」をオフにしてから保存してください。")
+                return
+            }
         }
 
         do {

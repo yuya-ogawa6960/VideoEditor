@@ -126,6 +126,22 @@ struct PatternPreferences: Codable, Equatable {
         }
     }
 
+    /// この項目が、もう同じ値で入っているか(採用済みと同じ提案を何度も出さないため)
+    func holds(_ value: Self, field: Field) -> Bool {
+        switch field {
+            case .size: return size != nil && size == value.size
+            case .position: return position != nil && position == value.position && x == value.x && y == value.y
+            case .design: return color != nil && color == value.color &&
+                background == value.background && template == value.template
+            case .volume: return volume != nil && volume == value.volume
+            case .music: return music != nil && music == value.music
+            case .pace: return pace != nil && pace == value.pace
+            case .length: return length != nil && length == value.length
+            case .silence: return keepSilence == true && value.keepSilence == true
+            case .retakes: return keepRetakes == true && value.keepRetakes == true
+        }
+    }
+
     func apply(_ s: inout AutoEditSettings) {
         if let music { s.wantsMusic = music }
         if let pace, let value = AutoEditPace(rawValue:pace) { s.pace = value }
@@ -167,6 +183,8 @@ struct PatternChoice: Codable {
         var stopped = false
         var reversals = 0
         var lastProject: UUID?
+        /// lastProject を数える前の reversals(同じプロジェクトを書き出し直したとき、最新の結果で数え直すため)
+        var priorReversals: Int?
     }
 
     mutating func feedback(_ fields: Set<PatternPreferences.Field>, accept: Bool,
@@ -199,7 +217,11 @@ struct PatternChoice: Codable {
         var map = pauses ?? [:]
         for f in accepted.fields {
             var p = map[f.rawValue] ?? Pause()
-            guard p.lastProject != item.projectID else { continue }
+            if p.lastProject == item.projectID {
+                // 同じプロジェクトの書き出し直し: 前回の数え分を取り消して、最新の結果で数え直す
+                guard let prior = p.priorReversals else { continue }
+                p.reversals = prior
+            }
             let matched: Bool
             switch f {
             case .size: matched = accepted.size == start.subtitleSize
@@ -215,7 +237,8 @@ struct PatternChoice: Codable {
             }
             guard matched, let key = keys[f] else { continue }
             p.lastProject = item.projectID
-            p.reversals = item.changedFields.contains(key) ? p.reversals + 1 : 0
+            p.priorReversals = p.reversals
+            p.reversals =item.changedFields.contains(key) ? p.reversals + 1 : 0
             if p.reversals >= 2 {
                 accepted.accept(PatternPreferences(), fields: [f])
                 p.stopped = true
@@ -248,7 +271,11 @@ struct PatternChoice: Codable {
         }
         let proposal = PatternPreferences.proposed(latest)
         var filtered = PatternPreferences()
-        filtered.accept(proposal, fields: Set(proposal.fields.filter { allows($0, now: Date()) }))
+        // 停止中の項目と、もう同じ値で採用した項目は出さない
+        let now = Date()
+        filtered.accept(proposal, fields: Set(proposal.fields.filter {
+            allows($0, now: now) && !accepted.holds(proposal, field: $0)
+        }))
         return filtered
     }
 }

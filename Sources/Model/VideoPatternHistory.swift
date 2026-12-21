@@ -468,7 +468,9 @@ enum VideoPatternHistory {
             return
         }
 
-        if !old.contains(where: { $0.projectID == item.projectID }) {
+        // 新しいプロジェクト、または最後に記録したプロジェクトの書き出し直し(最新の結果で数え直す)
+        if !old.contains(where: { $0.projectID == item.projectID }) ||
+            old.first?.projectID == item.projectID {
             choice.observe(item)
             choice.save(item.patternID, defaults: defaults)
         }
@@ -477,10 +479,14 @@ enum VideoPatternHistory {
 
     static func remove(
         patternID: UUID,
-        defaults: UserDefaults = .standard
+        defaults: UserDefaults = .standard,
+        keepTerms: Bool = false
     ) {
         defaults.removeObject(forKey: key(patternID))
         PatternChoice.remove(patternID,defaults:defaults)
-        CaptionTermCleanup.pattern(patternID, defaults: defaults)
+        // 用語の辞書を消すのは型そのものを消すときだけ(「好みを初期化」では残す)
+        if !keepTerms {
+            CaptionTermCleanup.pattern(patternID, defaults: defaults)
+        }
     }
 }

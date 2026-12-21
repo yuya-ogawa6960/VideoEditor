@@ -123,7 +123,7 @@ struct VideoPatternUpdateSheet: View {
                 selection = Set(items)
             }
                 .alert(
-                "編集の型",
+                "いつもの型",
                 isPresented: Binding(
                     get: { message != nil },
                     set: { value in
@@ -179,7 +179,7 @@ struct VideoPatternUpdateSheet: View {
         } catch VideoPatternUpdater.Failure.song {
             message = String(localized: "曲を保存できませんでした。端末の空き容量を確認してください。")
         } catch {
-            message = String(localized: "編集の型を保存できませんでした。端末の空き容量を確認してください。")
+            message = String(localized: "いつもの型を保存できませんでした。端末の空き容量を確認してください。")
         }
     }
 }

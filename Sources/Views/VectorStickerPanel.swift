@@ -15,9 +15,11 @@ struct VectorStickerPreview: View {
     var text: String? = nil
     /// false なら止まった見本(描き終わったところ)
     var animated: Bool = true
+    /// 「視差効果を減らす」がオンなら動かさず、止まった見本を出す
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        if animated {
+        if animated && !reduceMotion {
             // プロジェクトに TimelineView(タイムライン画面)があるので SwiftUI のものを明示する
             SwiftUI.TimelineView(.animation(minimumInterval: 1.0 / 30)) { context in
                 canvas(time: context.date.timeIntervalSinceReferenceDate)

@@ -250,6 +250,11 @@ struct BGMLibrarySection: View {
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(BrandStyle.coral)
             } else {
+                if project.narration.contains(where: { $0.isMusic && $0.name == track.name }) {
+                    Text("追加済み")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
                 Button {
                     use(track)
                 } label: {
