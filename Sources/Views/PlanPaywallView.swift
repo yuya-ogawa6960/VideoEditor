@@ -32,10 +32,18 @@ struct PlanPaywallView: View {
         feature?.rawValue ?? entry.rawValue
     }
 
+    /// 購入ボタンに並べる商品。Pro だけの機能(マルチカメラ)から開いたときは Pro だけにする
+    /// (Standard を買っても、その機能は使えないため)
+    private var storeProductIDs: [String] {
+        let ids: [String] = yearly && !offers.isEmpty ? offers.map(\.id) : PlanStore.monthIDs
+        guard feature?.requiredTier == .pro else { return ids }
+        let proOnly: [String] = ids.filter { PlanStore.tier(forProductID: $0) == .pro }
+        return proOnly.isEmpty ? ids : proOnly
+    }
+
     var body: some View {
         NavigationStack {
-            SubscriptionStoreView(productIDs: yearly && !offers.isEmpty
-                    ? offers.map(\.id) : PlanStore.monthIDs) {
+            SubscriptionStoreView(productIDs: storeProductIDs) {
                 if offers.isEmpty {
                     PlanMarketingHeader(feature: feature)
                 } else {
@@ -104,8 +112,12 @@ struct PlanPaywallView: View {
                     Button("閉じる") { dismiss() }
                 }
                 ToolbarItem(placement: .primaryAction) {
-                    Button("購入を復元") { restore() }
-                        .disabled(isRestoring)
+                    // 復元の途中は、動いていることがわかるようにぐるぐるを出す
+                    if isRestoring {
+                        ProgressView()
+                    } else {
+                        Button("購入を復元") { restore() }
+                    }
                 }
             }
             .alert("購入の復元", isPresented: $showRestoreResult) {
@@ -126,12 +138,19 @@ struct PlanPaywallView: View {
         guard !isRestoring else { return }
         isRestoring = true
         Task { @MainActor in
-            let tier = await PlanStore.shared.restorePurchases()
+            let outcome = await PlanStore.shared.restorePurchasesReportingFailure()
+            let tier: PlanTier = outcome.tier
             isRestoring = false
             restoredPaid = tier != .free
-            restoreMessage = tier == .free
-                ? String(localized: "復元できる購入が見つかりませんでした。購入したときと同じ Apple アカウントを使っているか確かめてください。")
-                : String(localized: "\(tier.displayName) を復元しました。有料の機能をすぐに使えます。")
+            // Apple のサインインを自分でやめたときは、何も出さない(「見つかりませんでした」と出すと、買ったものが消えたように見える)
+            if tier == .free && outcome.cancelled { return }
+            if tier != .free {
+                restoreMessage = String(localized: "\(tier.displayName) を復元しました。有料の機能をすぐに使えます。")
+            } else if outcome.failed {
+                restoreMessage = String(localized: "App Store につながりませんでした。通信を確かめて、もう一度お試しください。")
+            } else {
+                restoreMessage = String(localized: "復元できる購入が見つかりませんでした。購入したときと同じ Apple アカウントを使っているか確かめてください。")
+            }
             showRestoreResult = true
         }
     }
@@ -197,21 +216,36 @@ enum PlanTrial {
         let cost = PlanFeature.trialPoints
         let plan = feature.requiredTier.displayName
         let canSpend = account.isSignedIn && account.isAvailable
+        // 残りが足りないとわかっているとき(「○pt で使う」を出さず、ポイントを増やす画面へ案内する)
+        let known: Int? = canSpend ? account.points : nil
+        let lacksPoints: Bool = (known ?? cost) < cost
         let message: String
         if !canSpend {
             message = String(localized: "サインインすると 1 回 \(cost)pt で使えます(「アカウントとポイント」から)。\(plan) なら何回でも使えます。")
+        } else if let have = account.points, have < cost {
+            let missing: Int = cost - have
+            message = String(localized: "1 回 \(cost)pt で使えますが、あと \(missing)pt 足りません(いま \(have)pt)。毎日のボーナスや広告で増やせます。\(plan) なら何回でも使えます。")
         } else if let have = account.points {
             message = String(localized: "1 回 \(cost)pt で使えます(いま \(have)pt)。\(plan) なら何回でも使えます。")
         } else {
             message = String(localized: "1 回 \(cost)pt で使えます。\(plan) なら何回でも使えます。")
         }
         // 結果を使わなかったときは返すことを、払う前に伝える
-        let fullMessage = canSpend
+        let fullMessage = canSpend && !lacksPoints
             ? message + "\n" + String(localized: "結果を使わなかったとき(見つからない・キャンセル・失敗)は、ポイントを戻します。")
             : message
         let alert = UIAlertController(title: String(localized: "「\(feature.displayName)」は \(plan) の機能です"),
                                       message: fullMessage, preferredStyle: .alert)
-        if canSpend {
+        if canSpend && lacksPoints {
+            // 足りない: 「アカウントとポイント」を開き、閉じたらこの確認に戻る(増えていれば「○pt で使う」が出る)
+            let earn = UIAlertAction(title: String(localized: "ポイントを増やす"), style: .default) { _ in
+                Task { @MainActor in
+                    AccountPointsPresenter.present(onSignedIn: { offer(feature, run: run) })
+                }
+            }
+            alert.addAction(earn)
+            alert.preferredAction = earn
+        } else if canSpend {
             let use = UIAlertAction(title: String(localized: "\(cost)pt で使う"), style: .default) { _ in
                 Task { @MainActor in
                     guard !isSpending else { return }
@@ -302,6 +336,14 @@ enum PlanTrial {
         guard let presenter = AdsManager.presentingViewController() else { return }
         let alert = UIAlertController(title: String(localized: "ポイントで使えませんでした"),
                                       message: error.localizedDescription, preferredStyle: .alert)
+        // ポイントが足りないときは、増やす画面(毎日のボーナス・広告)へ行けるようにする
+        if CloudAIGateway.recovery(for: error) == .points {
+            let earn = UIAlertAction(title: String(localized: "ポイントを増やす"), style: .default) { _ in
+                Task { @MainActor in AccountPointsPresenter.present() }
+            }
+            alert.addAction(earn)
+            alert.preferredAction = earn
+        }
         alert.addAction(UIAlertAction(title: String(localized: "プランを見る"), style: .default) { _ in
             Task { @MainActor in PlanPaywall.present(for: feature) }
         })
@@ -323,11 +365,16 @@ private struct PlanMarketingHeader: View {
                 if let feature {
                     Text("「\(feature.displayName)」は \(feature.requiredTier.displayName) で使えます")
                         .font(.title3.weight(.bold))
+                    if feature.requiredTier == .pro {
+                        Text("この機能は Standard では使えません。")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(.orange)
+                    }
                 } else {
                     Text("もっと自由に、もっときれいに")
                         .font(.title2.weight(.bold))
                 }
-                Text("Standard で有料の機能がすべて使えます。Pro はさらに 4K・長さの制限なし・マルチカメラと、毎月のポイントが多くなります。")
+                Text("Standard で王冠の付いた機能が使えます。Pro はさらに 4K・長さの制限なし・マルチカメラが使え、毎月のポイントも多くなります。")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
             }

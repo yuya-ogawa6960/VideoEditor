@@ -302,11 +302,25 @@ final class PlanStore {
     /// (前は復元しても読み直さず、アプリを開き直すまで有料の機能が使えないことがあった)
     /// サーバーへの送信(毎月のポイント)は待たない。見つかったプランを返す
     func restorePurchases() async -> PlanTier {
+        await restorePurchasesReportingFailure().tier
+    }
+
+    /// restorePurchases と同じ。App Store に聞けなかったか(failed)、利用者が Apple のサインインをやめたか(cancelled)も返す
+    /// (見つからなかったのか、つながらなかっただけなのかを画面で言い分けるため)
+    func restorePurchasesReportingFailure() async -> (tier: PlanTier, failed: Bool, cancelled: Bool) {
+        var failed = false
+        var cancelled = false
         // 利用者がやめた・通信できないときも、いまわかっている購入は読み直す
-        try? await AppStore.sync()
+        do {
+            try await AppStore.sync()
+        } catch StoreKitError.userCancelled {
+            cancelled = true
+        } catch {
+            failed = true
+        }
         let signed = await loadEntitlements()
         Task { await self.syncWithServer(signed) }
-        return tier
+        return (tier: tier, failed: failed, cancelled: cancelled)
     }
 
     /// いま有効な購入(StoreKit)からプラン・期限を決める。返すのはサーバーに送る購入の記録(JWS)

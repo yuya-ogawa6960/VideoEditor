@@ -67,7 +67,10 @@ struct EditorRetouchPanel: View {
             }
 
             HStack {
-                Text("顔は自動で探します。再生しながら動かして確かめられます")
+                // 顔・メイクは、顔が見つからないコマでは何も変わらない(壊れていると思われていた)。体型は上に専用の説明がある
+                Text(group == .body
+                     ? String(localized: "顔は自動で探します。再生しながら動かして確かめられます")
+                     : String(localized: "顔が正面から写っている場面で効きます。変わらないときは、顔が見える所まで再生位置を動かしてください"))
                     .font(.caption2)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -106,8 +109,8 @@ struct EditorRetouchPanel: View {
 
     /// リップの色(候補 + 自由に選ぶ)
     private var lipColors: some View {
-        HStack(spacing: 10) {
-            ForEach(ClipRetouch.lipPresets, id: \.self) { hex in
+        HStack(spacing: 0) {
+            ForEach(Array(ClipRetouch.lipPresets.enumerated()), id: \.element) { index, hex in
                 let selected = clip.retouch.lipColorHex.uppercased() == hex.uppercased()
                 Button {
                     EditorHaptics.tap()
@@ -120,15 +123,17 @@ struct EditorRetouchPanel: View {
                         .fill(EditorColorHex.color(hex))
                         .frame(width: 24, height: 24)
                         .overlay(Circle().stroke(Color.white, lineWidth: selected ? 2 : 0))
-                        .padding(4)
+                        .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel(Text("リップの色"))
+                .accessibilityLabel(Text("リップの色 \(index + 1)"))
+                .accessibilityAddTraits(selected ? .isSelected : [])
             }
             ColorPicker("", selection: EditorColorHex.binding(lipColorBinding), supportsOpacity: false)
                 .labelsHidden()
                 .frame(width: 32)
+                .padding(.leading, 6)
             Spacer(minLength: 0)
         }
     }

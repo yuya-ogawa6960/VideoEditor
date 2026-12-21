@@ -904,7 +904,10 @@ enum ProjectStore {
     }
 
     /// アプリのカメラの撮影(「カメラ yyyy-MM-dd HH.mm.ss.mov」)か Osmo の録画(「Osmo ….mp4」)のファイル名か
-    /// (取り込むときに付く先頭の "UUID_" は、いくつ付いていても外して見る)
+    /// (取り込むときに付く先頭の "UUID_" は、いくつ付いていても外して見る)。
+    /// 撮影の名前の先頭は端末の言語で付く(CameraRecorder.startRecording の String(localized: "カメラ"))ので、
+    /// 出している言語ぜんぶ(日本語・英語・スペイン語・ポルトガル語)と、いまの言語の名前を見る。
+    /// 言語を変える前に撮ったものも見つかるように、いまの言語だけにはしない
     static func isInAppCameraTakeName(_ name: String) -> Bool {
         guard !PhotoMediaResolver.isReference(name) else { return false }
         var base = name
@@ -912,7 +915,11 @@ enum ProjectStore {
               base[base.index(base.startIndex, offsetBy: 36)] == "_" {
             base = String(base.dropFirst(37))
         }
-        return base.hasPrefix("カメラ ") || base.hasPrefix("Osmo ")
+        let prefixes: [String] = ["カメラ ", "Camera ", "Cámara ", "Câmera ",
+                                  String(localized: "カメラ") + " ", "Osmo "]
+        // 文字の合成のしかた(é を 1 文字で持つか 2 文字で持つか)が違っても同じ名前として見る
+        let normalized = base.precomposedStringWithCanonicalMapping
+        return prefixes.contains { normalized.hasPrefix($0.precomposedStringWithCanonicalMapping) }
     }
 
     /// プロジェクトを消すと一緒に消える、アプリで録音・作成した音声(ナレーション・効果音など)があるか(削除の確認で伝える)。

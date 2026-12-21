@@ -49,14 +49,13 @@ fileprivate enum ExportViewPreset: String, CaseIterable, Identifiable {
         var c = canvas
         c.resolution = resolution.capped(at: cap)
         c.quality = quality
-        c.frameRate = frameRate
         c.bitrateMbps = nil
         return c
     }
 
     func matches(_ canvas: CanvasSettings, cap: ResolutionCap) -> Bool {
         canvas.resolution == resolution.capped(at: cap) && canvas.quality == quality
-            && canvas.frameRate == frameRate && canvas.bitrateMbps == nil
+            && canvas.bitrateMbps == nil
     }
 }
 
@@ -150,7 +149,7 @@ struct ExportView: View {
     @State private var estimate: StorageEstimate?
     /// 書き出し中に作っている映像(コンポジタが流すコマ)
     @State private var peek = AnalysisPeek.shared
-    @State private var saveToPhotos: Bool = true
+    @AppStorage("exportSaveToPhotos") private var saveToPhotos: Bool = true
     @State private var isSavingToPhotos: Bool = false
     /// 「TikTok に投稿」で写真への保存・TikTok を開いている途中
     @State private var isPostingToTikTok: Bool = false
@@ -186,7 +185,14 @@ struct ExportView: View {
         }
         let issues = SponsorCheck.run(brief, snapshot: live).filter { $0.status != .pass }
         guard !issues.isEmpty else { return false }
-        deliveryText = issues.map { $0.title + "\n" + $0.detail }.joined(separator: "\n\n")
+        // 長くなりすぎないように 3 件まで。どこで直すかも書く
+        var text = issues.prefix(3).map { $0.title + "\n" + $0.detail }.joined(separator: "\n\n")
+        let rest: Int = issues.count - 3
+        if rest > 0 {
+            text += "\n\n" + String(localized: "ほか \(rest) 件")
+        }
+        text += "\n\n" + String(localized: "直すときは「戻る」を押して、上の「案件チェック」を開いてください。")
+        deliveryText = text
         deliveryPack = pack
         deliverySource = live
         reviewDelivery = true
@@ -201,6 +207,8 @@ struct ExportView: View {
     @State private var gifMarkerID: UUID?
     @State private var gifStartText: String = "0"
     @State private var gifEndText: String = ""
+    /// GIF の開始・終了の欄を打っているか(数字キーボードに「完了」を出して閉じられるようにする)
+    @FocusState private var gifFieldFocused: Bool
     @State private var gifFPS: Int = 12
     @State private var gifMaxWidth: Int = 480
     @State private var gifProgress: Double = 0
@@ -283,8 +291,8 @@ struct ExportView: View {
             PlanPaywallView()
         }
         // 書き出し中のカードの「キャンセル」は、編集画面のバナーの ■ と同じく確認してから止める
-            .alert("案件条件に要確認の項目があります", isPresented: $reviewDelivery) {
-            Button("確認して書き出す") {
+            .alert("案件の約束に要確認の項目があります", isPresented: $reviewDelivery) {
+            Button("このまま書き出す") {
                 deliveryAccepted = true
                 if deliveryPack { makePack() } else { startExport() }
                 deliveryAccepted = false
@@ -343,6 +351,8 @@ struct ExportView: View {
         let detail = savingToPhotos
             ? ""
             : [remaining, exporter.statusText].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "\n")
+        // 写真に保存している間はもう止められないので、「キャンセル」を出さない
+        let cancelAction: (() -> Void)? = savingToPhotos ? nil : { confirmCancelExport = true }
         return ZStack {
             Color.black.opacity(0.55)
                 .ignoresSafeArea()
@@ -361,7 +371,7 @@ struct ExportView: View {
                                                                  systemImage: "chevron.down",
                                                                  footnote: String(localized: "書き出しは続きます。進み具合は編集画面の上に出ます。"),
                                                                  action: { dismiss() }),
-                              onCancel: { confirmCancelExport = true })
+                              onCancel: cancelAction)
             }
         }
     }
@@ -381,7 +391,7 @@ struct ExportView: View {
             ExportManualResolution.set(projectID, manual: true)
         }
             .listRowBackground(exportRowBackground)
-        SafeAreaCheckRow(project: project, onJump: jumpToTime)
+        SafeAreaCheckRow(project: project, history: history, onJump: jumpToTime)
             .listRowBackground(exportRowBackground)
     }
 
@@ -406,6 +416,7 @@ struct ExportView: View {
                 historySection
             }
             .scrollContentBackground(.hidden)
+            .scrollDismissesKeyboard(.interactively)
             .background(exportFormBackground)
             .safeAreaInset(edge: .bottom) {
                 // 書き出し画面にはバナー広告を出さない(いちばん押される「書き出す」ボタンのすぐ下になり、
@@ -419,6 +430,10 @@ struct ExportView: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("閉じる") { dismiss() }
+                }
+                ToolbarItemGroup(placement: .keyboard) {
+                    Spacer()
+                    Button("完了") { gifFieldFocused = false }
                 }
             }
             .sheet(isPresented: $showExportFiles, onDismiss: { recomputeEstimate() }) {
@@ -639,22 +654,35 @@ struct ExportView: View {
     /// 勝手には変えない(いまあるプロジェクトの書き出しが変わらないように)。詳細設定で 30 以外を選んだあとは出さない
     @ViewBuilder
     private var frameRateHintSection: some View {
-        if let fps = suggestedFrameRate, project.canvas.frameRate == CanvasSettings().frameRate, !project.isEmpty {
+        let baseRate: Int = CanvasSettings().frameRate
+        if let fps = suggestedFrameRate, !project.isEmpty,
+           project.canvas.frameRate == baseRate || project.canvas.frameRate == fps {
+            // 合わせたあとも行は消さない(チェック付きで残し、もう一度押すと元に戻す)
+            let matched: Bool = project.canvas.frameRate == fps && fps != baseRate
             Section {
                 Button {
                     EditorHaptics.tap()
-                    project.canvas.frameRate = fps
+                    project.canvas.frameRate = matched ? baseRate : fps
                 } label: {
                     HStack(spacing: 10) {
-                        Image(systemName: "speedometer")
-                            .foregroundStyle(Color.accentColor)
+                        Image(systemName: matched ? "checkmark.circle.fill" : "speedometer")
+                            .foregroundStyle(matched ? Color.green : Color.accentColor)
                         VStack(alignment: .leading, spacing: 2) {
-                            Text("\(fps)fps で書き出す")
-                                .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(Color.primary)
-                            Text("素材は \(fps)fps です。いまの設定は \(project.canvas.frameRate)fps です。")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
+                            if matched {
+                                Text("\(fps)fps で書き出します")
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(Color.primary)
+                                Text("素材と同じです。もう一度押すと \(baseRate)fps に戻します。")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            } else {
+                                Text("\(fps)fps で書き出す")
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(Color.primary)
+                                Text("素材は \(fps)fps です。いまの設定は \(project.canvas.frameRate)fps です。")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
                         }
                         Spacer()
                     }
@@ -1264,6 +1292,12 @@ struct ExportView: View {
                         .font(.headline)
                         .foregroundStyle(Color.green)
                 }
+                if exporter.stoppedAfterFirstJob {
+                    Text("1 本目だけできました。2 本目は止まったので作られていません。もう一度書き出してください。")
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                        .multilineTextAlignment(.center)
+                }
                 if exporter.lastRunOutputURLs.count > 1 {
                     Text("\(exporter.lastRunOutputURLs.count) 本の動画ができました。下の「共有」でまとめて送れます。")
                         .font(.caption)
@@ -1285,7 +1319,7 @@ struct ExportView: View {
             VStack(alignment: .leading, spacing: 6) {
                 Label("書き出せませんでした", systemImage: "exclamationmark.triangle.fill")
                     .foregroundStyle(Color.red)
-                if exporter.failureKind == .unreadableMedia {
+                if exporter.failureKind == .unreadableMedia || exporter.failureKind == .leftApp {
                     // 読めない素材: 文に素材の名前と直し方が入っているので、それだけを出す
                     // (前は上に「もう一度「書き出す」を押してください」が出て、押し直しても同じ所で止まっていた)
                     Text(message)
@@ -1304,7 +1338,8 @@ struct ExportView: View {
             }
             .padding(.vertical, 4)
         case .cancelled:
-            Text("止めました")
+            // 自分で止めたのか、ロック中に止まったのかを伝える(ExportManager.finishCancelled が入れた文)
+            Text(exporter.statusText)
                 .foregroundStyle(.secondary)
         default:
             EmptyView()
@@ -1360,7 +1395,7 @@ struct ExportView: View {
         case .noClips:
             return String(localized: "編集画面で動画を追加してから書き出してください。")
         // .unreadableMedia は、結果の画面が理由の文だけを出すのでここは使わない(resultView)
-        case .hdr, .other, .unreadableMedia:
+        case .hdr, .other, .unreadableMedia, .leftApp:
             return String(localized: "もう一度「書き出す」を押してください。続くときは、解像度や画質を下げるか、アプリを開き直してからお試しください。")
         }
     }
@@ -1866,6 +1901,7 @@ struct ExportView: View {
                 Spacer()
                 TextField("0", text: $gifStartText)
                     .keyboardType(.decimalPad)
+                    .focused($gifFieldFocused)
                     .multilineTextAlignment(.trailing)
                     .frame(width: 110)
             }
@@ -1874,6 +1910,7 @@ struct ExportView: View {
                 Spacer()
                 TextField(exportSecondsText(timelineDuration), text: $gifEndText)
                     .keyboardType(.decimalPad)
+                    .focused($gifFieldFocused)
                     .multilineTextAlignment(.trailing)
                     .frame(width: 110)
             }

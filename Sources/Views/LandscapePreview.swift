@@ -158,6 +158,7 @@ struct LandscapePreviewView: View {
                                 .font(.system(size: 22))
                                 .foregroundStyle(.white)
                                 .frame(width: 44, height: 44)
+                                .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel(playing ? String(localized: "一時停止") : String(localized: "再生"))

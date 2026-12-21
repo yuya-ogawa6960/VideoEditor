@@ -20,11 +20,11 @@ struct VideoPatternHomeButton: View {
                     .foregroundStyle(.cyan)
 
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("いつもの動画から作る")
+                    Text("いつもの型で作る")
                         .font(.headline)
                         .foregroundStyle(.white)
 
-                    Text("前の作品の字幕・色・音楽の設定を使えます")
+                    Text("前のプロジェクトの字幕・色・音楽の設定を使えます")
                         .font(.caption)
                         .foregroundStyle(.white.opacity(0.72))
                         .multilineTextAlignment(.leading)
@@ -51,7 +51,7 @@ struct VideoPatternHomeButton: View {
             }
         }
             .alert(
-            "いつもの動画から作る",
+            "いつもの型で作る",
             isPresented: Binding(
                 get: { errorMessage != nil },
                 set: { if !$0 { errorMessage = nil } }
@@ -89,7 +89,7 @@ struct VideoPatternHomeButton: View {
         // まだ素材のない新規プロジェクトだけを初期化する。
         guard ProjectStore.saveNow(initial, projectID: meta.id) else {
             library.delete(id: meta.id)
-            errorMessage = String(localized: "新しい作品を保存できませんでした。空き容量を確認してください。")
+            errorMessage = String(localized: "新しいプロジェクトを保存できませんでした。空き容量を確認してください。")
             return
         }
 
@@ -125,7 +125,7 @@ struct VideoPatternHomeSheet: View {
                     showProjects = true
                 } label: {
                     Label(
-                        "Video Mania で作った作品から選ぶ",
+                        "Video Mania で作ったプロジェクトから選ぶ",
                         systemImage: "film.stack"
                     )
                         .frame(maxWidth: .infinity, minHeight: 42)
@@ -139,7 +139,7 @@ struct VideoPatternHomeSheet: View {
 
                 VideoPatternListView(onChoose: onChoose)
             }
-                .navigationTitle("いつもの動画から作る")
+                .navigationTitle("いつもの型で作る")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -193,9 +193,9 @@ struct VideoPatternProjectPicker: View {
             List {
                 if projects.isEmpty {
                     ContentUnavailableView(
-                        "選べる作品がありません",
+                        "選べるプロジェクトがありません",
                         systemImage: "film",
-                        description: Text("動画を入れた作品を保存すると、ここに表示されます。")
+                        description: Text("動画を入れたプロジェクトを保存すると、ここに表示されます。")
                     )
                 } else {
                     Section {
@@ -227,11 +227,11 @@ struct VideoPatternProjectPicker: View {
                                 .disabled(reading)
                         }
                     } footer: {
-                        Text("元の作品は変更しません。編集の設定だけを読み取ります。")
+                        Text("元のプロジェクトは変更しません。編集の設定だけを読み取ります。")
                     }
                 }
             }
-                .navigationTitle("お手本の作品")
+                .navigationTitle("お手本のプロジェクト")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -268,7 +268,7 @@ struct VideoPatternProjectPicker: View {
                 }
             }
                 .alert(
-                "作品の読み込み",
+                "プロジェクトの読み込み",
                 isPresented: Binding(
                     get: { message != nil },
                     set: { if !$0 { message = nil } }
@@ -306,7 +306,7 @@ struct VideoPatternProjectPicker: View {
                 fromProjectFileData: data
             ),
             !snapshot.clips.isEmpty else {
-                message = String(localized: "この作品の設定を読み込めませんでした。元の作品を開いて確認してください。")
+                message = String(localized: "このプロジェクトの設定を読み込めませんでした。元のプロジェクトを開いて確認してください。")
                 return
             }
 
@@ -323,6 +323,14 @@ struct VideoPatternStartBar: View {
     let onStart: () -> Void
     let onCancel: () -> Void
 
+    /// 名前の下の 1 行。まだ押せない間(動画の読み込み中・ほかの処理の途中)は、その理由を出す
+    private var caption: String {
+        if !enabled { return String(localized: "読み込みや処理が終わると押せます") }
+        return pattern.captionOnly == true
+            ? String(localized: "お手本から保存した設定を使います")
+            : String(localized: "字幕の見た目・色・BGMの設定を使います")
+    }
+
     var body: some View {
         HStack(spacing: 10) {
             Image(systemName: "square.stack.3d.up")
@@ -333,9 +341,7 @@ struct VideoPatternStartBar: View {
                     .font(.subheadline.weight(.semibold))
                     .lineLimit(1)
 
-                Text(pattern.captionOnly == true
-                            ? String(localized: "お手本から保存した設定を使います")
-                        : String(localized: "字幕の見た目・色・BGMの設定を使います"))
+                Text(caption)
                     .font(.caption2)
                     .foregroundStyle(.secondary)
                     .lineLimit(2)
@@ -354,7 +360,8 @@ struct VideoPatternStartBar: View {
                 onCancel()
             } label: {
                 Image(systemName: "xmark")
-                    .frame(width: 32, height: 36)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
             }
                 .buttonStyle(.plain)
                 .accessibilityLabel("型を使わずに編集する")

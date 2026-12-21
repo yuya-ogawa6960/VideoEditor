@@ -62,6 +62,7 @@ struct SponsorCheckView: View {
     @State private var minText = ""
     @State private var maxText = ""
     @State private var loaded = false
+    @State private var confirmStop = false
 
     var body: some View {
         if isEmbedded {
@@ -148,11 +149,7 @@ struct SponsorCheckView: View {
             if project.sponsorBrief != nil {
                 Section {
                     Button("案件チェックをやめる", role: .destructive) {
-                        mustText = ""
-                        avoidText = ""
-                        minText = ""
-                        maxText = ""
-                        project.sponsorBrief = nil
+                        confirmStop = true
                     }
                 } footer: {
                     Text("字幕と画面の文字から確かめます。法律や投稿先の決まりを満たすことを保証するものではありません。投稿するときは、投稿先の「タイアップ投稿」などの設定も確かめてください。")
@@ -162,6 +159,18 @@ struct SponsorCheckView: View {
         .navigationTitle("案件チェック")
         .navigationBarTitleDisplayMode(.inline)
         .scrollDismissesKeyboard(.interactively)
+        .confirmationDialog("案件チェックをやめますか?", isPresented: $confirmStop, titleVisibility: .visible) {
+            Button("やめる", role: .destructive) {
+                mustText = ""
+                avoidText = ""
+                minText = ""
+                maxText = ""
+                project.sponsorBrief = nil
+            }
+            Button("キャンセル", role: .cancel) {}
+        } message: {
+            Text("書いた約束と修正依頼の記録がこのプロジェクトから消えます。")
+        }
         .onAppear(perform: load)
         .onDisappear { history?.discardLastIfUnchanged(project) }
             .onChange(of: mustText) { _, text in

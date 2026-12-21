@@ -167,6 +167,7 @@ final class PlayerController {
                 if Task.isCancelled { return }
                 guard let self, self.generation == currentGeneration else { return }
                 self.isRebuilding = false
+                self.playWhenReady = false
                 self.errorMessage = String(localized: "プレビューを作成できませんでした: \(error.localizedDescription)")
             }
         }
@@ -184,6 +185,7 @@ final class PlayerController {
         // 作成中の結果も捨てる
         generation += 1
         isRebuilding = false
+        playWhenReady = false
         // 終わったときに必ず作り直す(止めた作り直しの内容はまだ入っていない)
         lastSnapshot = nil
         pendingSnapshot = latest
@@ -208,11 +210,17 @@ final class PlayerController {
         errorMessage = nil
         scrubTarget = nil
         currentItemFailed = false
+        playWhenReady = false
     }
+
+    /// 再生できなくなった項目を作り直している間に再生ボタンが押された(できあがったら、そのまま再生を始める)
+    private var playWhenReady = false
 
     private func install(_ built: BuiltComposition) {
         let resumeTime = scrubTarget ?? currentTime
-        let shouldPlay = isPlaying
+        let resumesAfterRecovery = playWhenReady
+        playWhenReady = false
+        let shouldPlay = isPlaying || resumesAfterRecovery
         if built.angleInsertFailures > 0 && !reportedAngleInsertFailure {
             reportedAngleInsertFailure = true
             Analytics.shared.track("multicam_angle_dropped", ["count": String(min(built.angleInsertFailures, 99))])
@@ -265,6 +273,10 @@ final class PlayerController {
             }
         }
         if shouldPlay {
+            if resumesAfterRecovery {
+                // マナーモードでも音が出るカテゴリで再生する(play() と同じ)
+                AudioSessionSetup.ensurePlayback()
+            }
             player.play()
             isPlaying = true
         }
@@ -294,6 +306,7 @@ final class PlayerController {
     /// 1 回だけ自動で作り直し、作り直したものも失敗したらエラーを表示する
     private func handleItemFailure(_ item: AVPlayerItem, error: Error?) {
         guard item === player.currentItem else { return }
+        playWhenReady = false
         currentItemFailed = true
         player.pause()
         isPlaying = false
@@ -308,9 +321,9 @@ final class PlayerController {
             return
         }
         if let error {
-            errorMessage = String(localized: "プレビューを再生できませんでした: \(error.localizedDescription)")
+            errorMessage = String(localized: "プレビューを再生できませんでした。もう一度 ▶ を押してください(\(error.localizedDescription))")
         } else {
-            errorMessage = String(localized: "プレビューを再生できませんでした")
+            errorMessage = String(localized: "プレビューを再生できませんでした。もう一度 ▶ を押してください")
         }
     }
 
@@ -396,8 +409,12 @@ final class PlayerController {
 
     func play() {
         guard player.currentItem != nil else { return }
-        // 再生できなくなった項目のままなら作り直す(できあがったら、もう一度再生を押せば再生できる)
-        if recoverIfFailed() { return }
+        // 再生できなくなった項目のままなら作り直す。できあがったら、そのまま再生を始める(install)。
+        // 作り直しが始まらなかったとき(操作中で後回し・中身が空)は覚えない
+        if recoverIfFailed() {
+            playWhenReady = isRebuilding
+            return
+        }
         // マナーモードでも音が出るカテゴリで再生する
         AudioSessionSetup.ensurePlayback()
         scrubTarget = nil
@@ -410,6 +427,7 @@ final class PlayerController {
     }
 
     func pause() {
+        playWhenReady = false
         cancelScrubAudio()
         player.pause()
         isPlaying = false

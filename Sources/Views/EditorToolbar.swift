@@ -288,6 +288,14 @@ struct EditorToolbar: View {
                 VStack(spacing: 3) {
                     Image(systemName: "square.grid.2x2.fill")
                         .font(.system(size: 18))
+                        // メニューが開く印(ほかの項目の moreMark と同じ見た目)
+                        .overlay(alignment: .trailing) {
+                            Image(systemName: "chevron.down")
+                                .font(.system(size: 8, weight: .heavy))
+                                .foregroundStyle(Color.white.opacity(0.6))
+                                .offset(x: 10)
+                                .accessibilityHidden(true)
+                        }
                     Text("BGM・効果音")
                     Text("字幕・おまかせ")
                 }
@@ -387,6 +395,9 @@ struct EditorToolbar: View {
 
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 2) {
+                    // 「BGM・効果音/字幕・おまかせ」は右に固定せず、列の先頭でほかの項目と一緒にスクロールする
+                    // (固定していた 72pt の分、幅の狭い iPhone で主な項目が 3〜4 個しか見えなかった)
+                    shortcutMenu
                     ForEach(scrolledItems) { item in
                         cell(item)
                     }
@@ -433,7 +444,6 @@ struct EditorToolbar: View {
                 rowScrolledFromStart = false
             }
 
-            shortcutMenu
             if !pinnedItems.isEmpty {
                 Rectangle()
                     .fill(Color.white.opacity(0.2))
@@ -892,8 +902,11 @@ struct EditorToastView: View {
             Text(toast.message)
                 .font(.subheadline)
                 .foregroundStyle(.white)
-                .lineLimit(toast.message.contains("\n") ? nil : 2)
+                // 長い文言・エラーの理由が「…」で切れないよう 4 行まで出す
+                .lineLimit(toast.message.contains("\n") ? nil : 4)
                 .fixedSize(horizontal: false, vertical: true)
+                // 「元に戻す」付きは上下の余白が 0 なので、2 行以上のときに文字が端に付かないようにする
+                .padding(.vertical, toast.canUndo ? 8 : 0)
             if toast.canUndo {
                 Button {
                     EditorHaptics.tap()
@@ -913,9 +926,10 @@ struct EditorToastView: View {
         .padding(.vertical, toast.canUndo ? 0 : 12)
         .background {
             // 動画の上に出るので、黒で下地を作ってから面の色を重ねる
-            Capsule()
+            // 1 行のときはカプセルと同じ形、3〜4 行になっても角が丸くなりすぎない
+            RoundedRectangle(cornerRadius: 22, style: .continuous)
                 .fill(Color.black.opacity(0.92))
-                .overlay(Capsule().fill(BrandStyle.surfaceStrong))
+                .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(BrandStyle.surfaceStrong))
         }
         .shadow(color: Color.black.opacity(0.4), radius: 8, y: 2)
         .padding(.horizontal, 16)

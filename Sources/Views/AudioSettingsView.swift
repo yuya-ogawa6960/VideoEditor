@@ -25,6 +25,8 @@ struct AudioSettingsView: View {
     @State private var pickedSong: PickedSong?
     /// 「もう 1 曲として追加」したあとのお知らせ
     @State private var addedNote: String?
+    /// 同じお知らせを画面の下にも少しの間だけ出す(曲の一覧を下までスクロールしていると、上の BGM の欄のお知らせは見えない)
+    @State private var addedBar: String?
     @State private var pendingExtra: PickedSong?
     @State private var extraStart = 0.0
     @State private var extraSeconds = 0.0
@@ -60,7 +62,11 @@ struct AudioSettingsView: View {
             }
                 .disabled(pendingExtra != nil)
                 .safeAreaInset(edge: .bottom) {
-                if let song = pendingExtra { positionExtra(song) }
+                if let song = pendingExtra {
+                    positionExtra(song)
+                } else if let addedBar {
+                    addedBarView(addedBar)
+                }
             }
             // BGM がもうあるときは、入れ替えるか・もう 1 曲として足すかを聞く
             .confirmationDialog("この曲をどうしますか?",
@@ -68,7 +74,7 @@ struct AudioSettingsView: View {
                                                      set: { if !$0 { dialogClosed() } }),
                                 titleVisibility: .visible,
                                 presenting: pickedSong) { song in
-                Button("もう 1 曲として追加(再生位置から)") { addAsExtraSong(song) }
+                Button(addExtraTitle) { addAsExtraSong(song) }
                 Button("今の BGM と入れ替える") { useAsBGM(song) }
                 Button("キャンセル", role: .cancel) { discard(song) }
             }
@@ -102,6 +108,41 @@ struct AudioSettingsView: View {
         }
     }
 
+    /// 「もう 1 曲として追加」のボタン名。シートの中では再生位置が見えないので、何秒から入るかを書く
+    private var addExtraTitle: String {
+        let time = MediaTimeText.precise(max(0, playhead))
+        return String(localized: "もう 1 曲として追加(\(time) から)")
+    }
+
+    /// 追加できたお知らせ(画面の下。数秒で消える)
+    private func addedBarView(_ text: String) -> some View {
+        Label(text, systemImage: "checkmark.circle.fill")
+            .font(.callout)
+            .foregroundStyle(.green)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(.bar)
+    }
+
+    /// time に置けないとき、置ける位置を 0.5 秒きざみで探す(先に後ろへ、無ければ前へ)。見つからなければ time のまま
+    private func firstUsableStart(near time: Double) -> Double {
+        let s = project.snapshot()
+        let total = CompositionBuilder.playbackDuration(for: s)
+        guard total.isFinite, total > 0, time.isFinite else { return time }
+        var t = time + 0.5
+        while t < total {
+            if SongSpot.find(s, at: t, seconds: extraSeconds, total: total) != nil { return t }
+            t += 0.5
+        }
+        t = time - 0.5
+        while t >= 0 {
+            if SongSpot.find(s, at: t, seconds: extraSeconds, total: total) != nil { return t }
+            t -= 0.5
+        }
+        return time
+    }
+
     private func cancelExtra() {
         guard let song = pendingExtra else { return }
         pendingExtra = nil
@@ -120,27 +161,48 @@ struct AudioSettingsView: View {
         return VStack(spacing: 8) {
             Text(BGMTrack.displayName(forStoredName: song.name)).lineLimit(1)
             if extraSeconds > 0 {
-                Text("開始位置を選び直してください")
+                if plan == nil {
+                    Text("この位置には置けません。2 曲目を始める位置をスライダーで選んでください")
+                        .font(.subheadline)
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                } else {
+                    Text("ここから 2 曲目が始まります")
+                        .font(.subheadline)
+                }
                 HStack {
                     Button { extraStart = max(0, (extraStart * 10 - 1).rounded() / 10) } label: {
                         Image(systemName: "minus.circle")
+                            .font(.title2)
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
                     }
+                    .accessibilityLabel("0.1 秒もどす")
                     Slider(value: $extraStart, in: 0...max(0.01, total))
+                        .accessibilityLabel("開始位置")
+                        .accessibilityValue(MediaTimeText.precise(extraStart))
                     Button { extraStart = min(total, (extraStart * 10 + 1).rounded() / 10) } label: {
                         Image(systemName: "plus.circle")
+                            .font(.title2)
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
                     }
+                    .accessibilityLabel("0.1 秒すすめる")
                 }
                 Text(MediaTimeText.precise(extraStart)).monospacedDigit()
                 if plan == nil {
                     Text("動画の終わりや、ほかの曲の始まりから離してください")
-                        .font(.caption)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             } else {
                 ProgressView("読み込み中…")
             }
             HStack {
                 Button("キャンセル", role: .cancel) { cancelExtra() }
-                Button("入れ替える") {
+                Button("今の BGM と入れ替える") {
                     guard extraVersion == project.restoreCount, pendingExtra?.id == song.id else {
                         cancelExtra()
                         return
@@ -153,6 +215,9 @@ struct AudioSettingsView: View {
                     .buttonStyle(.borderedProminent)
                     .disabled(plan == nil)
             }
+            // ボタンが 3 つ並ぶので、狭い画面では文字を少し縮めて 1 行に収める
+            .lineLimit(1)
+            .minimumScaleFactor(0.7)
         }
             .padding(12)
             .frame(maxWidth: .infinity)
@@ -180,7 +245,7 @@ struct AudioSettingsView: View {
                 Button {
                     isImporterPresented = true
                 } label: {
-                    Label("別の曲を選ぶ(入れ替え・追加)", systemImage: "plus.circle")
+                    Label("ファイルから別の曲を選ぶ(入れ替え・追加)", systemImage: "plus.circle")
                 }
                 .disabled(isImporting)
             } else {
@@ -191,7 +256,7 @@ struct AudioSettingsView: View {
                     HStack(spacing: 10) {
                         Image(systemName: "music.note.list")
                             .font(.system(size: 20, weight: .semibold))
-                        Text("曲を選ぶ")
+                        Text("ファイルから曲を選ぶ")
                             .font(.system(size: 17, weight: .semibold))
                     }
                     .foregroundStyle(.white)
@@ -244,6 +309,9 @@ struct AudioSettingsView: View {
                 if project.audio.bgmURL != nil {
                     Text("動画の一部だけに流すときは、タイムラインで BGM を選んで「ここから流す」「ここで止める」を押します")
                     Text("2 曲目を入れるときは、もう一度曲を選んで「もう 1 曲として追加」を押します")
+                } else {
+                    // 上のボタンは「ファイル」しか開かない。曲のファイルを持っていない人に、すぐ使える曲の場所を知らせる
+                    Text("すぐ使える曲は、下の「用意された曲」から選べます")
                 }
                 Text("Apple Music の曲は使えません")
             }
@@ -290,6 +358,7 @@ struct AudioSettingsView: View {
     /// 曲を選んだ: BGM がまだ無ければそのまま BGM に、あれば入れ替えるか・足すかを聞く
     private func pick(url: URL, name: String) {
         addedNote = nil
+        addedBar = nil
         let song = PickedSong(url: url, name: name)
         if project.audio.bgmURL == nil {
             useAsBGM(song)
@@ -351,11 +420,16 @@ struct AudioSettingsView: View {
             let seconds = loaded.map { CMTimeGetSeconds($0) } ?? 0
             guard seconds.isFinite, seconds > 0.2 else {
                 cancelExtra()
-                errorMessage = String(localized: "この形式の音声は BGM に使えません。MP3・M4A・WAV などの曲を選んでください。")
+                errorMessage = String(localized: "このファイルは BGM に使えません。保護された曲(Apple Music や購入した曲)、壊れたファイル、0.5 秒より短い音は使えません。別のファイルか、下の「用意された曲」を選んでください。")
                 return
             }
             extraSeconds = seconds
-            if spot(extraStart) != nil { commitExtra(song) }
+            if spot(extraStart) != nil {
+                commitExtra(song)
+            } else {
+                // 再生位置に置けないときは、置ける位置から選び始められるようにする(前は理由も無く「選び直してください」と出ていた)
+                extraStart = firstUsableStart(near: extraStart)
+            }
         }
     }
 
@@ -391,6 +465,13 @@ struct AudioSettingsView: View {
             addedNote = endedPrevious
                 ? String(localized: "\(time) から「\(name)」を追加しました。前の曲はそこで終わります(重ねたいときは、タイムラインで前の曲のバーを伸ばします)")
                 : String(localized: "\(time) から「\(name)」を追加しました")
+            // 同じお知らせを画面の下にも 6 秒だけ出す
+            let note = addedNote
+            addedBar = note
+            Task { @MainActor in
+                try? await Task.sleep(for: .seconds(6))
+                if addedBar == note { addedBar = nil }
+            }
         }
     }
 
@@ -482,6 +563,13 @@ struct AudioSettingsView: View {
             }
         } header: {
             Text("音量")
+        } footer: {
+            // 「BGM音量」が動かせない理由と、追加した曲には効かないことを、スライダーのすぐ下で伝える
+            if !musicClips.isEmpty {
+                Text("「BGM音量」は 1 曲目だけに効きます。追加した曲の音量は、タイムラインで曲を選んで変えます")
+            } else if project.audio.bgmURL == nil {
+                Text("曲を選ぶと BGM の音量を変えられます")
+            }
         }
     }
 
@@ -494,7 +582,7 @@ struct AudioSettingsView: View {
     private func handleImport(_ result: Result<[URL], Error>) {
         switch result {
         case .failure(let error):
-            errorMessage = String(localized: "もう一度「曲を選ぶ」から選び直してください。\n\n詳細: ") + error.localizedDescription
+            errorMessage = String(localized: "もう一度、曲を選び直してください。\n\n詳細: ") + error.localizedDescription
         case .success(let urls):
             guard let url = urls.first else { return }
             isImporting = true
@@ -515,7 +603,7 @@ struct AudioSettingsView: View {
                         pick(url: localURL, name: name)
                     } else {
                         try? FileManager.default.removeItem(at: localURL)
-                        errorMessage = String(localized: "この形式の音声は BGM に使えません。MP3・M4A・WAV などの曲を選んでください。")
+                        errorMessage = String(localized: "このファイルは BGM に使えません。保護された曲(Apple Music や購入した曲)、壊れたファイル、0.5 秒より短い音は使えません。別のファイルか、下の「用意された曲」を選んでください。")
                     }
                 }
             } catch {

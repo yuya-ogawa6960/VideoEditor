@@ -65,6 +65,8 @@ enum SafeAreaCheck {
         var text: String
         /// 左上が原点の 0...1
         var rect: CGRect
+        /// 字幕全体の位置(字幕デザインのずれ)で一緒に動く字幕か。置き場所やデザインを 1 件ずつ決めた字幕は動かない
+        var movable = false
     }
 
     struct Row: Identifiable, Equatable {
@@ -127,6 +129,16 @@ enum SafeAreaCheck {
         return rows
     }
 
+    /// 下の範囲に重なっている字幕を、範囲のすぐ上まで上げるのに要る高さ(画面の高さに対する割合)。
+    /// 字幕全体の位置で動く字幕だけを数える。そういう字幕が重なっていなければ nil
+    static func liftNeeded(_ items: [Item], zones: Zones) -> Double? {
+        let hits = items.filter { $0.kind == .caption && $0.movable && areas($0.rect, zones: zones).contains(.bottom) }
+        guard let lowest = hits.map({ Double($0.rect.maxY) }).max() else { return nil }
+        let lift = lowest - (1 - zones.bottom) + 0.01
+        guard lift.isFinite, lift > 0 else { return nil }
+        return min(lift, 0.6)
+    }
+
     /// 字幕と画面の文字の置き場所を集める(字幕は書き出しに焼き込むときだけ)
     static func items(_ snapshot: ProjectSnapshot) async -> [Item] {
         let canvas = CompositionBuilder.renderSize(for: snapshot, purpose: .preview)
@@ -158,7 +170,8 @@ enum SafeAreaCheck {
             // CoreImage は左下が原点
             items.append(Item(kind: .caption, time: cue.start, text: cue.text,
                               rect: CGRect(x: extent.minX / canvas.width, y: 1 - extent.maxY / canvas.height,
-                                           width: extent.width / canvas.width, height: extent.height / canvas.height)))
+                                           width: extent.width / canvas.width, height: extent.height / canvas.height),
+                              movable: cue.placement == nil && cue.individualStyle == nil))
         }
         return items
     }
@@ -167,6 +180,8 @@ enum SafeAreaCheck {
 /// 書き出し画面の 1 行(縦長の動画のときだけ出す)
 struct SafeAreaCheckRow: View {
     let project: EditorProject
+    /// 編集画面の「元に戻す」(字幕を上げたときに入れる。無ければ入れない)
+    var history: EditorHistory? = nil
     let onJump: ((Double) -> Void)?
 
     var body: some View {
@@ -175,7 +190,7 @@ struct SafeAreaCheckRow: View {
            !snapshot.textClips.isEmpty || !snapshot.subtitles.isEmpty {
             Section {
                 NavigationLink {
-                    SafeAreaCheckView(snapshot: snapshot, onJump: onJump)
+                    SafeAreaCheckView(project: project, snapshot: snapshot, history: history, onJump: onJump)
                 } label: {
                     Label {
                         VStack(alignment: .leading, spacing: 3) {
@@ -196,11 +211,25 @@ struct SafeAreaCheckRow: View {
 }
 
 struct SafeAreaCheckView: View {
-    let snapshot: ProjectSnapshot
+    let project: EditorProject
+    let history: EditorHistory?
     let onJump: ((Double) -> Void)?
 
     @AppStorage("safeAreaPlatform") private var platformName = SafeAreaCheck.Platform.tiktok.rawValue
     @State private var items: [SafeAreaCheck.Item]?
+    /// いま確かめている中身(字幕を上げたら取り直す)
+    @State private var snapshot: ProjectSnapshot
+    /// 確かめ直すたびに増やす
+    @State private var run = 0
+    /// この画面で字幕を上げたか
+    @State private var lifted = false
+
+    init(project: EditorProject, snapshot: ProjectSnapshot, history: EditorHistory? = nil, onJump: ((Double) -> Void)?) {
+        self.project = project
+        self.history = history
+        self.onJump = onJump
+        _snapshot = State(initialValue: snapshot)
+    }
 
     private var platform: SafeAreaCheck.Platform {
         SafeAreaCheck.Platform(rawValue: platformName) ?? .tiktok
@@ -242,6 +271,7 @@ struct SafeAreaCheckView: View {
                             }
                         }
                     }
+                    captionFix(rows: rows, zones: zones)
                 } else {
                     ProgressView("確認中…")
                 }
@@ -253,13 +283,48 @@ struct SafeAreaCheckView: View {
         }
         .navigationTitle("SNS の安全エリア")
         .navigationBarTitleDisplayMode(.inline)
-        .task {
+        .task(id: run) {
             guard items == nil else { return }
             let found = await SafeAreaCheck.items(snapshot)
             guard !Task.isCancelled else { return }
             items = found
             Analytics.shared.track("safe_area_check")
         }
+    }
+
+    /// 字幕が下の範囲に重なっているときの直し方(字幕全体を上げるボタン。1 件ずつ決めた字幕にはその案内)
+    @ViewBuilder
+    private func captionFix(rows: [SafeAreaCheck.Row], zones: SafeAreaCheck.Zones) -> some View {
+        if rows.contains(where: { $0.id == "caption-\(SafeAreaCheck.Area.bottom)" }) {
+            if let lift = SafeAreaCheck.liftNeeded(items ?? [], zones: zones) {
+                Button {
+                    raiseCaptions(by: lift)
+                } label: {
+                    Label("字幕を重ならない高さへ上げる", systemImage: "arrow.up.to.line")
+                        .font(.subheadline.weight(.semibold))
+                        .frame(minHeight: 44, alignment: .leading)
+                }
+            } else {
+                Text("下に重なっている字幕は、1 件ずつ置き場所やデザインを決めてあります。編集画面で 1 件ずつ上へ動かしてください。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        if lifted {
+            Text("字幕全体を上へ動かしました。")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    /// 字幕全体の位置を上へずらして(上が負。SubtitleRenderer.shifted)、確かめ直す
+    private func raiseCaptions(by lift: Double) {
+        history?.record(project)
+        project.subtitleStyle.offsetY -= lift
+        snapshot = project.snapshot()
+        items = nil
+        lifted = true
+        run += 1
     }
 
     private var footer: String {

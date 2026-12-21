@@ -43,6 +43,10 @@ struct EditorMosaicPanel: View {
     var body: some View {
         let shown = shownValue
         VStack(alignment: .leading, spacing: 14) {
+            EditorFingerHint(text: String(localized: "プレビューをドラッグで移動、四隅の●で大きさ"))
+            // 手動のモザイクは 3 秒で消える。長さをここで変えられるようにする(前はタイムラインの帯の端を引くしかなく、どこにも書いていなかった)
+            durationRow
+
             Picker("かけ方", selection: style.kind) {
                 ForEach(MosaicKind.allCases) { kind in
                     Text(kind.displayName).tag(kind)
@@ -96,6 +100,33 @@ struct EditorMosaicPanel: View {
             }
             .font(.system(size: 14))
             .frame(minHeight: 44)
+        }
+    }
+
+    /// モザイクを出しておく長さ(秒)と「動画の終わりまで」
+    private var durationRow: some View {
+        let total = player?.duration ?? 0
+        let remaining = max(0, total - clip.start)
+        let upper = max(1, remaining, clip.duration)
+        return VStack(alignment: .leading, spacing: 4) {
+            EditorSliderRow(title: String(localized: "表示する時間"),
+                            value: $clip.duration,
+                            range: 0.2...upper,
+                            display: clipFXSeconds(clip.duration))
+            HStack(spacing: 8) {
+                Text("この時間が過ぎるとモザイクは消えます")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+                if remaining > 0.2 {
+                    EditorChip(title: String(localized: "動画の終わりまで"), isSelected: false) {
+                        clip.duration = remaining
+                    }
+                    .disabled(clip.duration >= remaining - 0.05)
+                    .opacity(clip.duration >= remaining - 0.05 ? 0.4 : 1)
+                }
+            }
         }
     }
 

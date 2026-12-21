@@ -176,6 +176,8 @@ struct ContentView: View {
 
     /// 手書き(新規作成中)の下書き
     @State private var draftStrokes: [DrawingStroke] = []
+    /// 手書きの「キャンセル」で、描いた線を捨てるかを確かめている
+    @State private var showsDiscardDrawingConfirm = false
     @State private var drawingColorHex = "#FF4D4D"
     @State private var drawingWidth: Double = 0.012
     /// 手書き中の拡大率と、拡大した絵のずれ(2 本指でつまむ・動かす。DrawingCanvasView)
@@ -478,7 +480,8 @@ struct ContentView: View {
             // ✓ 以外の閉じ方(ほかの部品を選ぶ・前後の字幕へ移るなど)でも、文字が空のテキスト・字幕は残さない。
             // 足す前の状態に戻っただけなら、足すときに記録した履歴も捨てる(↶ が空振りしないように)
             if let closed = oldValue, closed != newValue {
-                let removed: Bool = removeEmptyTextOrCaption(editedIn: closed, announce: false)
+                // 前からあったテキスト・字幕を空にして消したときは知らせる(足したばかりの空のものは何も出さない。✓ で閉じたときはここへ来る前に消してある)
+                let removed: Bool = removeEmptyTextOrCaption(editedIn: closed, announce: true, mentionsUnadded: false)
                 if newValue == nil {
                     if removed { history.discardLastIfUnchanged(project) }
                 } else if case .textEdit = closed, case .textEdit? = newValue {
@@ -875,14 +878,25 @@ struct ContentView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .animation(.easeInOut(duration: 0.22), value: activePanel == nil)
         .task(id: current.id) {
-            try? await Task.sleep(nanoseconds: 3_000_000_000)
+            try? await Task.sleep(nanoseconds: Self.toastNanoseconds(for: current))
             if Task.isCancelled { return }
+            // VoiceOver で読み上げている間は自動で消さない(次のお知らせか「元に戻す」で消える)
+            if UIAccessibility.isVoiceOverRunning { return }
             if toast?.id == current.id {
                 withAnimation(EditorToastView.hideAnimation) {
                     toast = nil
                 }
             }
         }
+    }
+
+    /// トーストを出しておく時間。ふつうは 3 秒、「元に戻す」つきは 5 秒。
+    /// 長い文は 20 文字を超えた分 20 文字ごとに 1 秒のばす(最長 8 秒。読み終わる前に消えないように)
+    private static func toastNanoseconds(for toast: EditorToast) -> UInt64 {
+        let base: Double = toast.canUndo ? 5 : 3
+        let extra: Double = Double(max(0, toast.message.count - 20)) / 20
+        let seconds: Double = min(8, base + extra)
+        return UInt64(seconds * 1_000_000_000)
     }
 
     /// 短いお知らせを出す(成功・注意は触覚つき)。undo が true なら「元に戻す」ボタンを出す
@@ -1005,6 +1019,12 @@ struct ContentView: View {
             // ↶ ↷ は親指の届く再生の行(パネルを開いている間はシークバー)にある
             Button {
                 EditorHaptics.tap()
+                // 空のプロジェクトでは開かない(見えないパネルが開き、あとで取り込んだクリップまで ✕ で消えるため)。
+                // 押しても何も起きないと壊れて見えるので、理由を出す
+                guard !project.isEmpty else {
+                    showToast(String(localized: "先に動画を追加してください"), style: .warning)
+                    return
+                }
                 player.pause()
                 isSearchingTools = true
             } label: {
@@ -1016,8 +1036,6 @@ struct ContentView: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            // 空のプロジェクトでは使えない(見えないパネルが開き、あとで取り込んだクリップまで ✕ で消えるため)
-            .disabled(project.isEmpty)
             .accessibilityLabel("機能を探す")
 
             Spacer()
@@ -1076,7 +1094,7 @@ struct ContentView: View {
                 // ツールバーの「追加」・タイムラインの「+」と同じ一覧を出す(カメラ・ファイルなども選べる)
                 requestMediaAdd(appendAtEnd: false)
             } label: {
-                Label("動画を追加", systemImage: "plus.circle.fill")
+                Label("動画・写真を追加", systemImage: "plus.circle.fill")
                     .font(.title2.bold())
                     .foregroundStyle(.white)
                     .padding(.horizontal, 32)
@@ -1137,13 +1155,14 @@ struct ContentView: View {
     /// 空の画面の取り込み元(端末にあるもの)
     @ViewBuilder
     private var emptyStateDeviceSources: some View {
-        emptyStateSourceButton(String(localized: "写真"), systemImage: "photo") {
+        // 名前は「何を追加しますか?」の一覧(mediaSourceEntries)と同じ言葉にする
+        emptyStateSourceButton(choosePhotosTitle, systemImage: "photo") {
             requestMediaAdd(appendAtEnd: false, kind: .photos)
         }
         emptyStateSourceButton(String(localized: "ファイル"), systemImage: "folder") {
             requestFileAdd(appendAtEnd: false)
         }
-        emptyStateSourceButton(String(localized: "カメラ"), systemImage: "camera") {
+        emptyStateSourceButton(String(localized: "カメラで撮る"), systemImage: "camera") {
             requestCameraAdd(appendAtEnd: false)
         }
     }
@@ -1152,13 +1171,13 @@ struct ContentView: View {
     @ViewBuilder
     private var emptyStateMadeSources: some View {
         // 空の画面には下のパネルが無いので、黒 3 秒をそのまま入れる(入ってから編集画面で色や長さを変えられる)
-        emptyStateSourceButton(String(localized: "カラー"), systemImage: "rectangle.fill") {
+        emptyStateSourceButton(String(localized: "カラーの画面"), systemImage: "rectangle.fill") {
             guard !isImporting, !isLoadingPhotoMedia else { return }
             history.record(project)
             importAppendsAtEnd = true
             insertColorScreen(hex: "#000000", seconds: 3)
         }
-        emptyStateSourceButton(String(localized: "方眼紙"), systemImage: "squareshape.split.3x3") {
+        emptyStateSourceButton(String(localized: "方眼紙の背景"), systemImage: "squareshape.split.3x3") {
             addGridPaperBackground()
         }
         if GoogleOAuth.isConfigured {
@@ -1215,6 +1234,8 @@ struct ContentView: View {
                     Button(String(localized: "動画を削除"), role: .destructive) {
                         discardKeptCameraTakes()
                     }
+                    // 動画は残したまま閉じる(次に一覧へ戻るときなどに、また聞く)
+                    Button(String(localized: "あとで"), role: .cancel) {}
                 } message: {
                     Text(keptCameraTakesMessage)
                 }
@@ -1236,7 +1257,7 @@ struct ContentView: View {
                 } message: {
                     Text(missingPhotoNotice ?? "")
                 }
-            // 長い動画の逆再生を作る前の確認(元の動画全体から作るため、時間と容量がかかる)
+            // 長い範囲の逆再生を作る前の確認(使っている範囲だけを作るが、1 分を超えると時間と容量がかかる。toggleReverse)
             Color.clear
                 .alert(String(localized: "逆再生の動画を作成しますか?"), isPresented: Binding(
                     get: { reverseConfirmClipID != nil },
@@ -1251,6 +1272,16 @@ struct ContentView: View {
                     Button(String(localized: "キャンセル"), role: .cancel) {}
                 } message: {
                     Text(reverseConfirmMessage)
+                }
+            // 手書きの「キャンセル」: 描いた線があるときは、捨てる前に確かめる
+            Color.clear
+                .alert(String(localized: "描いた線を捨てますか?"), isPresented: $showsDiscardDrawingConfirm) {
+                    Button(String(localized: "捨てる"), role: .destructive) {
+                        discardDrawing()
+                    }
+                    Button(String(localized: "描き続ける"), role: .cancel) {}
+                } message: {
+                    Text(String(localized: "捨てた線は元に戻せません。"))
                 }
             // 閉じるときの保存に失敗した: 閉じると編集が消えるので、閉じずにどうするか聞く
             Color.clear
@@ -1508,6 +1539,8 @@ struct ContentView: View {
         }
         Analytics.shared.trackUndo(source: "button")
         history.undo(project)
+        // 戻した変更が画面の外にあっても、押せたことが分かるように知らせる(触覚なし)
+        showToast(String(localized: "元に戻しました"), style: .info)
         // 戻した結果、パネルの相手(クリップ・テキスト・オーバーレイ)が無くなっていたら閉じる
         switch activePanel {
         case .clipKeyframes(let id)?:
@@ -1526,6 +1559,7 @@ struct ContentView: View {
         guard history.canRedo else { return }
         activePanel = nil
         history.redo(project)
+        showToast(String(localized: "やり直しました"), style: .info)
     }
 
     /// パネルで編集している部品の、タイムライン上の範囲(シークバーの色の帯)
@@ -2275,6 +2309,8 @@ struct ContentView: View {
     private func insertColorScreen(hex: String, seconds: Double) {
         let appendAtEnd = importAppendsAtEnd
         importAppendsAtEnd = false
+        // 空の画面から色を聞かずに入れた(入ったあとのお知らせで、何が入ったか・ほかの色の選び方を伝える)
+        let wasEmpty: Bool = project.clips.isEmpty
         let snapshot = project.snapshot()
         var size = CompositionBuilder.renderSize(for: snapshot, purpose: .export)
         if !(size.width >= 16 && size.height >= 16) { size = CGSize(width: 1920, height: 1080) }
@@ -2321,7 +2357,9 @@ struct ContentView: View {
             if let range = project.outputRange(ofClip: clip.id) {
                 player.seek(to: range.start + 0.02)
             }
-            showToast(String(localized: "カラーの画面を差し込みました"), undo: true)
+            showToast(wasEmpty
+                      ? String(localized: "黒い画面を3秒入れました。ほかの色は「追加」→「カラーの画面」で選べます")
+                      : String(localized: "カラーの画面を差し込みました"), undo: true)
         } catch {
             try? FileManager.default.removeItem(at: destination)
             alertMessage = String(localized: "カラーの画面を作れませんでした。\n\(error.localizedDescription)")
@@ -2561,7 +2599,7 @@ struct ContentView: View {
     private func closePanel(_ panel: EditorPanel) {
         Analytics.shared.noteAction(Self.analyticsName(of: panel))
         if panel == .drawingCanvas {
-            finishDrawing()
+            finishDrawing(announce: true)
         } else {
             // 無料プランの試用(画質補正・背景を消す)は、何か変えて閉じたときだけ確定する(何も変えなければポイントを返す)
             PlanTrial.settle(panel: panel, applied: panelSnapshot.map { project.snapshot() != $0 } ?? true)
@@ -2925,7 +2963,7 @@ struct ContentView: View {
             EditorDrawingToolsPanel(strokes: $draftStrokes,
                                     colorHex: $drawingColorHex,
                                     width: $drawingWidth,
-                                    onFinish: { finishDrawing() },
+                                    onFinish: { finishDrawing(announce: true) },
                                     onCancel: { cancelDrawing() })
         case .drawingStyle(let drawingID):
             if let drawing = project.drawingBinding(id: drawingID) {
@@ -3144,11 +3182,14 @@ struct ContentView: View {
     private var toolSearchSheet: some View {
         let isWholeEdit: Bool = selection == nil && !timeline.isMultiSelecting
         let wholeTitle = String(localized: "全体の編集")
+        // 上部バーの「書き出し」も探せるようにする(「保存」「共有」で探しても出るよう、場所の名前に入れる)
+        let exportEntries: [EditorToolSearchEntry] = searchExportEntries
         if isWholeEdit, let clipID = clipIDAtPlayhead {
             // 選ぶとそのクリップを選択してから実行する(runSearchedTool)
             let clipTitle = String(localized: "再生位置のクリップ")
-            return EditorToolSearchSheet(contextEntries: EditorToolSearchIndex.flatten(EditorToolItem.gatedByPlan(rootItems), isRoot: true,
-                                                                                       contextTitle: wholeTitle),
+            let wholeEntries: [EditorToolSearchEntry] = exportEntries
+                + EditorToolSearchIndex.flatten(EditorToolItem.gatedByPlan(rootItems), isRoot: true, contextTitle: wholeTitle)
+            return EditorToolSearchSheet(contextEntries: wholeEntries,
                                          contextTitle: wholeTitle,
                                          rootEntries: EditorToolSearchIndex.flatten(EditorToolItem.gatedByPlan(clipItems(clipID)), isRoot: false,
                                                                                     contextTitle: clipTitle, selectsClipID: clipID),
@@ -3156,15 +3197,35 @@ struct ContentView: View {
                                          onPick: { entry in runSearchedTool(entry) })
         }
         let contextTitle: String = toolbarModeTitle
-        let context: [EditorToolSearchEntry] = EditorToolSearchIndex.flatten(toolbarItems, isRoot: isWholeEdit,
+        var context: [EditorToolSearchEntry] = EditorToolSearchIndex.flatten(toolbarItems, isRoot: isWholeEdit,
                                                                              contextTitle: contextTitle)
-        let root: [EditorToolSearchEntry] = isWholeEdit
-            ? []
-            : EditorToolSearchIndex.flatten(EditorToolItem.gatedByPlan(rootItems), isRoot: true, contextTitle: wholeTitle)
+        var root: [EditorToolSearchEntry] = []
+        if isWholeEdit {
+            context = exportEntries + context
+        } else {
+            root = exportEntries
+                + EditorToolSearchIndex.flatten(EditorToolItem.gatedByPlan(rootItems), isRoot: true, contextTitle: wholeTitle)
+            // 字幕・テキスト・BGM などを選んでいるときも、再生位置のクリップの機能(速度・カラー・フィルターなど)を探せるようにする
+            // (選ぶとそのクリップを選択してから実行する。runSearchedTool)
+            var selectsClip = false
+            if case .clip? = selection { selectsClip = true }
+            if !timeline.isMultiSelecting, !selectsClip, let clipID = clipIDAtPlayhead {
+                root += EditorToolSearchIndex.flatten(EditorToolItem.gatedByPlan(clipItems(clipID)), isRoot: false,
+                                                      contextTitle: String(localized: "再生位置のクリップ"), selectsClipID: clipID)
+            }
+        }
         return EditorToolSearchSheet(contextEntries: context,
                                      contextTitle: contextTitle,
                                      rootEntries: root,
                                      onPick: { entry in runSearchedTool(entry) })
+    }
+
+    /// 「機能を探す」に出す、上部バーの「書き出し」(下のツールバーには無いので、ここで足す)
+    private var searchExportEntries: [EditorToolSearchEntry] {
+        let item = EditorToolItem(String(localized: "書き出し"), systemImage: "square.and.arrow.up", id: "search-export") {
+            openExport()
+        }
+        return EditorToolSearchIndex.flatten([item], isRoot: true, contextTitle: String(localized: "保存・共有"))
     }
 
     /// 検索で選んだ機能を実行する。写真を選ぶ機能など、ここから実行できないものはツールバーをその場所まで開く
@@ -3979,7 +4040,7 @@ struct ContentView: View {
                 enabled: project.clips.count > 1 && mediaToolProgress == nil,
                 disabledReason: project.clips.count < 2
                     ? String(localized: "クリップが 2 つ以上あるときに使えます")
-                    : String(localized: "今は使えません")
+                    : Self.busyReason
             ) {
                 guard !isPanelOrToolBusy else { return }
                 allColorMatchAction.confirm(
@@ -4066,9 +4127,9 @@ struct ContentView: View {
         })
         // 「詳細設定」はやめた(ほかの操作はツールバーとパネルにある)。トリミングを解除だけここに移した
         if !isStill {
-            items.append(EditorToolItem(String(localized: "トリミングを解除"), systemImage: "arrow.left.and.right",
+            items.append(EditorToolItem(String(localized: "元の長さに戻す"), systemImage: "arrow.left.and.right", id: "clip-reset-trim",
                                         enabled: clip?.isTrimmed ?? false,
-                                        disabledReason: String(localized: "トリミングしていません")) {
+                                        disabledReason: String(localized: "長さを変えていません")) {
                 resetTrim(clipID)
             })
             // 逆再生中のクリップは合成でマルチカメラを使わないので開かせない(切り替えても映らない)
@@ -4307,6 +4368,25 @@ struct ContentView: View {
                     history.record(project)
                     project.resetIndividualSubtitleStyle(id: cueID)
                     showToast(String(localized: "字幕全体の見た目に戻しました"), undo: true)
+                })
+            // この字幕で決めたデザインを、字幕全体のデザインにする(前は「字幕全体のデザイン」で同じ設定をやり直す必要があった)
+            items.append(EditorToolItem(String(localized: "全部の字幕に使う"),
+                    systemImage: "square.on.square",
+                    id: "subtitle-style-to-all") {
+                    guard let index = project.subtitles.firstIndex(where: { $0.id == cueID }) else { return }
+                    history.record(project)
+                    // 原文・訳文の表示は、この字幕だけに指定していなければ全体のまま(resolvedStyle)。置き場所のずれは全体のまま
+                    var style: SubtitleStyle = project.subtitles[index].resolvedStyle(project.subtitleStyle)
+                    style.offsetX = project.subtitleStyle.offsetX
+                    style.offsetY = project.subtitleStyle.offsetY
+                    project.subtitleStyle = style
+                    // この字幕は全体のデザインに従わせる(ドラッグで決めた置き場所は残す)
+                    project.subtitles[index].individualStyle = nil
+                    project.subtitles[index].ownsDisplayMode = false
+                    let others: Int = project.subtitles.filter { $0.individualStyle != nil }.count
+                    showToast(others > 0
+                              ? String(localized: "全部の字幕に使いました。別のデザインにしてある \(others) 件はそのままです")
+                              : String(localized: "全部の字幕に使いました"), undo: true)
                 })
         }
         // 再生位置で 2 つに切る(文は再生位置に近い言葉の切れ目で分かれる。切る場所を選びたいときは字幕一覧の「分割」)
@@ -5497,6 +5577,15 @@ struct ContentView: View {
                     .fixedSize(horizontal: false, vertical: true)
                 } else {
                     ProgressView(value: done, total: total)
+                    // 1 件の途中で棒がゆっくり進んでいるとき: 止まって見えないよう、時間がかかる理由を添える
+                    // (端末にある動画のコピーでも同じ進み具合を使うので、言い切らない)
+                    if (importFraction ?? 0) > 0 {
+                        Text("iCloud にある動画は、ダウンロードに時間がかかることがあります")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                            .multilineTextAlignment(.center)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
                 Text("読み込み中… \(importDone)/\(importTotal)")
                     .font(.callout)
@@ -5527,7 +5616,12 @@ struct ContentView: View {
     private func importProgress(for index: Int) -> MovieImporter.ProgressHandler {
         { fraction in
             guard isImporting, importDone == index else { return }
-            importFraction = fraction.isFinite ? min(max(fraction, 0), 1) : nil
+            guard fraction.isFinite else {
+                importFraction = nil
+                return
+            }
+            // やり直し(別の方法での読み込み)で 0 から数え直しても、棒は後ろへ戻さない(1 件ごとに nil に戻している)
+            importFraction = max(importFraction ?? 0, min(max(fraction, 0), 1))
         }
     }
 
@@ -5701,10 +5795,11 @@ struct ContentView: View {
 
     /// テキストの「文字・スタイル」や字幕の「文字を直す」を閉じたとき、文字が空のままなら、その部品を消す
     /// (見えない部品をタイムラインに残さない)。足したばかりで何も打たなかったときは、足す前の状態に戻るだけなので
-    /// 何も知らせない。前からあったものを空にして ✓ で閉じたときは「削除しました」(元に戻せる)を出す。
+    /// ✓ で閉じたときだけ「文字が空だったので追加しませんでした」と知らせる。前からあったものを空にして閉じたときは
+    /// 「削除しました」(元に戻せる)を出す。
     /// 消したら true
     @discardableResult
-    private func removeEmptyTextOrCaption(editedIn panel: EditorPanel, announce: Bool) -> Bool {
+    private func removeEmptyTextOrCaption(editedIn panel: EditorPanel, announce: Bool, mentionsUnadded: Bool = true) -> Bool {
         switch panel {
         case .textStyle(let textID):
             guard let text = project.textClips.first(where: { $0.id == textID }),
@@ -5713,7 +5808,7 @@ struct ContentView: View {
             let existedBefore: Bool = panelSnapshot?.textClips.contains(where: { $0.id == textID }) ?? false
             if selection == .text(textID) { selection = nil }
             project.removeTextClip(id: textID)
-            if announce, existedBefore { showToast(String(localized: "削除しました"), undo: true) }
+            if announce { announceEmptyRemoval(existedBefore: existedBefore, mentionsUnadded: mentionsUnadded) }
             return true
         case .textEdit(let cueID):
             guard let cue = project.subtitles.first(where: { $0.id == cueID }),
@@ -5722,10 +5817,21 @@ struct ContentView: View {
             let existedBefore: Bool = panelSnapshot?.subtitles.contains(where: { $0.id == cueID }) ?? false
             if selection == .subtitle(cueID) { selection = nil }
             project.removeSubtitle(id: cueID)
-            if announce, existedBefore { showToast(String(localized: "削除しました"), undo: true) }
+            if announce { announceEmptyRemoval(existedBefore: existedBefore, mentionsUnadded: mentionsUnadded) }
             return true
         default:
             return false
+        }
+    }
+
+    /// 空のテキスト・字幕を消したときのお知らせ。前からあったものは「削除しました」(元に戻せる)、
+    /// 足したばかりのものは、追加されなかった理由を伝える(デザインだけ選んで閉じると、黙って無くなっていた)
+    /// mentionsUnadded: ✓ で閉じたときだけ true(ほかの部品を選んで閉じたときは、足したばかりのものについては何も出さない)
+    private func announceEmptyRemoval(existedBefore: Bool, mentionsUnadded: Bool) {
+        if existedBefore {
+            showToast(String(localized: "削除しました"), undo: true)
+        } else if mentionsUnadded {
+            showToast(String(localized: "文字が空だったので追加しませんでした"), style: .info)
         }
     }
 
@@ -5868,20 +5974,37 @@ struct ContentView: View {
         activePanel = .drawingCanvas
     }
 
-    /// 描いた線を再生位置の手書きとして追加する
-    private func finishDrawing() {
+    /// 描いた線を再生位置の手書きとして追加する。
+    /// announce: パネルの「完了」・✓ から(何秒入ったかと、長さの変え方を知らせる)
+    private func finishDrawing(announce: Bool = false) {
         let strokes = draftStrokes
         draftStrokes = []
         activePanel = nil
         guard !strokes.isEmpty else { return }
         history.record(project)
-        let drawing = DrawingClip(start: max(0, player.currentTime), strokes: strokes)
+        // 動画の最後にいるときは、動画の中に収まる所へ戻す(テキスト・ステッカーと同じ。そのままだと映らず、書き出しにも入らなかった)
+        let start: Double = max(0, placementStart(length: 3))
+        let drawing = DrawingClip(start: start, strokes: strokes)
         project.drawings.append(drawing)
         project.drawings.sort { $0.start < $1.start }
         selection = .drawing(drawing.id)
+        // 戻したときは、描いた線が見える所へ再生位置も動かす
+        if abs(start - player.currentTime) > 0.1 { player.seek(to: start) }
+        if announce {
+            showToast(String(localized: "手書きを3秒入れました。長さは「表示する時間」で変えられます"), undo: true)
+        }
     }
 
+    /// 手書きの「キャンセル」・✕。描いた線があるときは、捨てる前に確かめる(「完了」のすぐ隣にあり、捨てると戻せないため)
     private func cancelDrawing() {
+        if !draftStrokes.isEmpty {
+            showsDiscardDrawingConfirm = true
+            return
+        }
+        discardDrawing()
+    }
+
+    private func discardDrawing() {
         draftStrokes = []
         activePanel = nil
     }
@@ -6192,7 +6315,7 @@ struct ContentView: View {
             return
         }
         selection = .narration(audioID)
-        showToast(String(localized: "リンクを解除しました"), undo: true)
+        showToast(String(localized: "音声を映像から分けました(映像はミュートになります)"), undo: true)
     }
 
     /// オーバーレイの映像と音声のリンクを解除する(音声は A2 …)。動画に音声トラックが無いときは分けない
@@ -6211,7 +6334,7 @@ struct ContentView: View {
                 return
             }
             selection = .narration(audioID)
-            showToast(String(localized: "リンクを解除しました"), undo: true)
+            showToast(String(localized: "音声を映像から分けました(映像はミュートになります)"), undo: true)
         }
     }
 
@@ -6448,7 +6571,7 @@ struct ContentView: View {
                 // キャンセルは失敗として数えない
                 if error is CancellationError || Task.isCancelled { break }
                 if MovieImporterError.isPhotoAccessError(error) { needsPhotoSettings = true }
-                failures.append(error.localizedDescription)
+                failures.append(Self.importFailureText(error))
             }
             importDone += 1
         }
@@ -6521,9 +6644,34 @@ struct ContentView: View {
         if clip.reversedFileCoversTrim {
             history.record(project)
             project.clips[i].isReversed = true
+            showToast(Self.reverseDoneMessage(hasAudio: clip.hasAudio), undo: true)
+            return
+        }
+        // 長い範囲(1 分を超える)は、作る前に時間と容量の目安を見せて確かめる(うっかり押して数分待つことがないように)
+        let seconds: Double = clip.endTime - clip.startTime
+        if !confirmedLongSource, seconds > 60 {
+            let total: Int = Int(seconds.rounded())
+            let minutes: Int = total / 60
+            let rest: Int = total % 60
+            let bytes: String = StorageEstimator.formatBytes(Self.estimatedReverseBytes(for: clip, seconds: seconds))
+            reverseConfirmMessage = String(localized: "約 \(minutes)分\(rest)秒を逆再生にします。作成に時間がかかり、約 \(bytes) の空きを使います。")
+            reverseConfirmClipID = clipID
             return
         }
         buildReversedFile(clipID, rebuilding: false)
+    }
+
+    /// 逆再生にしたあとのお知らせ(音も逆向きになることと、消し方を伝える)
+    private static func reverseDoneMessage(hasAudio: Bool) -> String {
+        hasAudio
+            ? String(localized: "逆再生にしました。音も逆向きに鳴ります。消すときは「音量」でミュートにしてください")
+            : String(localized: "逆再生にしました")
+    }
+
+    /// 逆再生の作り直しを「キャンセル」で止めた: 同じ作り直しを何度も始めないように印を付け、直し方を伝える
+    private func noteReverseRebuildStopped(_ clipID: UUID) {
+        rebuildFailedClipIDs.insert(clipID)
+        showToast(String(localized: "逆再生の作り直しを止めました。広げた部分は正しく映りません。「逆再生を解除」してからもう一度「逆再生」を押すと作り直します"), style: .warning)
     }
 
     /// 逆再生ファイルを作るときに、使っている範囲の前後に足す長さ(秒。少しのトリミングの直しとトランジションの切り替わりに使う)
@@ -6566,10 +6714,13 @@ struct ContentView: View {
                 mediaToolProgress = nil
                 if Task.isCancelled {
                     try? FileManager.default.removeItem(at: url)
+                    mediaToolTask = nil
+                    if rebuilding, !keepAlive.leftApp { noteReverseRebuildStopped(clipID) }
                     return
                 }
                 guard let j = project.index(of: clipID) else {
                     try? FileManager.default.removeItem(at: url)
+                    mediaToolTask = nil
                     return
                 }
                 // 作り直せるファイルなので iCloud バックアップに入れない(無くなっても、開いたときに作り直す)
@@ -6579,8 +6730,13 @@ struct ContentView: View {
                 project.clips[j].reversedRange = lower...upper
                 project.clips[j].isReversed = true
                 succeeded = true
+                if !rebuilding {
+                    showToast(Self.reverseDoneMessage(hasAudio: clip.hasAudio), undo: true)
+                }
             } catch is CancellationError {
                 mediaToolProgress = nil
+                // 作り直しを自分で止めたときは、パネルを閉じるたびにまた始まらないようにする(アプリを離れて止まったときは、あとでまた作る)
+                if rebuilding, !keepAlive.leftApp { noteReverseRebuildStopped(clipID) }
             } catch {
                 mediaToolProgress = nil
                 if rebuilding { rebuildFailedClipIDs.insert(clipID) }
@@ -7266,7 +7422,7 @@ struct ContentView: View {
 
         audioToolProgress = nil
         if cancelled {
-            showToast(String(localized: "ラウドネスの自動一致をキャンセルしました"), style: .info)
+            showToast(String(localized: "音量そろえをキャンセルしました"), style: .info)
             return
         }
         guard !clipGains.isEmpty || !narrationGains.isEmpty else {
@@ -7681,13 +7837,29 @@ struct ContentView: View {
     }
 
     /// 読み込めなかったときのお知らせ。一部だけ読み込めたときは件数を先に出し、同じ理由はまとめる
-    private static func importResultMessage(added: Int, failures: [String]) -> String {
+    /// positions: 読み込めなかったものが、選んだうちの何番目か(分かるときだけ。どれが入らなかったかを伝える)
+    private static func importResultMessage(added: Int, failures: [String], positions: [Int] = []) -> String {
         var seen = Set<String>()
         let reasons: [String] = failures.filter { seen.insert($0).inserted }
-        let head: String = added > 0
-            ? String(localized: "\(added)件追加・\(failures.count)件失敗")
-            : String(localized: "\(failures.count)件の動画・写真を読み込めませんでした。")
+        let head: String
+        if added > 0, !positions.isEmpty {
+            var which: String = positions.prefix(5).map { String(localized: "\($0)番目") }.joined(separator: "・")
+            if positions.count > 5 { which += "…" }
+            head = String(localized: "\(added)件を追加しました。選んだうち \(which) の\(failures.count)件は読み込めませんでした。")
+        } else if added > 0 {
+            head = String(localized: "\(added)件追加・\(failures.count)件失敗")
+        } else {
+            head = String(localized: "\(failures.count)件の動画・写真を読み込めませんでした。")
+        }
         return ([head] + reasons).joined(separator: "\n")
+    }
+
+    /// 読み込めなかった理由の文。日本語の説明を持つエラー(MovieImporter / MediaStore / 写真)はそのまま、
+    /// それ以外(システムの英語のエラーなど)は、次に試すことが分かる説明に置き換える
+    private static func importFailureText(_ error: Error) -> String {
+        let known: Bool = error is MovieImporterError || error is MediaStoreError || error is PickedPhotoLoadError
+        if known { return error.localizedDescription }
+        return MovieImporterError.unsupported.errorDescription ?? error.localizedDescription
     }
 
     /// 復元したクリップのサムネイルを読み直す(保存ファイルには画像を含めないため)
@@ -7738,6 +7910,8 @@ struct ContentView: View {
         importFraction = nil
         importCopiedPhotoMedia = false
         var failures: [String] = []
+        // 読み込めなかったものが、選んだうちの何番目か
+        var failedPositions: [Int] = []
         var needsPhotoSettings = false
         var recorded = false
         var added = 0
@@ -7813,8 +7987,9 @@ struct ContentView: View {
                 // キャンセルは失敗として数えない
                 if error is CancellationError || Task.isCancelled { break }
                 if MovieImporterError.isPhotoAccessError(error) { needsPhotoSettings = true }
-                // MovieImporter / MediaStore のエラーは日本語の説明(LocalizedError)を持つ
-                failures.append(error.localizedDescription)
+                // MovieImporter / MediaStore のエラーは日本語の説明(LocalizedError)を持つ。それ以外は分かる説明に置き換える
+                failures.append(Self.importFailureText(error))
+                failedPositions.append(importDone + 1)
             }
             importDone += 1
         }
@@ -7860,7 +8035,7 @@ struct ContentView: View {
         if let id = firstAddedID { selection = .clip(id) }
         if !failures.isEmpty, !cancelled {
             alertOffersSettings = needsPhotoSettings
-            alertMessage = Self.importResultMessage(added: added, failures: failures)
+            alertMessage = Self.importResultMessage(added: added, failures: failures, positions: failedPositions)
             if added > 0 {
                 toastAfterAlert = EditorToast(String(localized: "\(added)件を追加しました"), canUndo: true)
             }
@@ -7901,7 +8076,16 @@ struct ContentView: View {
                 if !parts.other.isEmpty {
                     await importLocalFiles(parts.other, securityScoped: true, deleteSourcesAfter: false)
                 }
-                if !Task.isCancelled { await importAudioFiles(parts.audio) }
+                guard !Task.isCancelled else { return }
+                if parts.other.isEmpty {
+                    await importAudioFiles(parts.audio)
+                } else {
+                    // importLocalFiles は終わると importTask を空にするので、音声の分は入れ直す
+                    // (そうしないと、音声の読み込み中の「キャンセル」が効かない)
+                    importTask = Task { @MainActor in
+                        await importAudioFiles(parts.audio)
+                    }
+                }
             }
         case .failure(let error):
             alertMessage = String(localized: "ファイルを開けませんでした。\n\(error.localizedDescription)")
@@ -7913,27 +8097,51 @@ struct ContentView: View {
     @MainActor
     private func importAudioFiles(_ urls: [URL]) async {
         guard !project.clips.isEmpty else {
-            alertMessage = String(localized: "音声ファイルは、動画か写真を追加してから入れてください。")
+            alertMessage = String(localized: "音声は動画・写真のあとに入れられます。先に動画か写真を追加してから、もう一度「ファイル」で音声を選んでください。")
             return
         }
+        // 読み込み中の表示と「キャンセル」を出す(前は何も出ず、大きな音声のコピー中は画面が固まって見えた)
+        isImporting = true
+        importTotal = urls.count
+        importDone = 0
+        importFraction = nil
+        importIsDownloading = true
         var files: [(url: URL, name: String, duration: Double)] = []
         var failed: [String] = []
+        // 取り出せなかったファイル(iCloud Drive などからのダウンロードに失敗した・コピーできなかった)
+        var notCopied: [String] = []
         for url in urls {
             if Task.isCancelled { break }
             let fileName: String = url.lastPathComponent
-            guard let local = try? MediaStore.importExternalFile(url) else {
-                failed.append(fileName)
+            let local: URL
+            do {
+                // 端末にまだないファイルはダウンロードを待ってからコピーする(メインスレッドの外で)
+                local = try await LocalMediaImport.copyIntoMediaDirectory(url, fileName: fileName, securityScoped: true)
+            } catch {
+                if error is CancellationError || Task.isCancelled { break }
+                notCopied.append(fileName)
+                importDone += 1
                 continue
+            }
+            if Task.isCancelled {
+                try? FileManager.default.removeItem(at: local)
+                break
             }
             let usable: Bool = await AudioFileCheck.isUsableAudio(local)
             let seconds: Double = ((try? await AVURLAsset(url: local).load(.duration))?.seconds) ?? 0
             guard usable, seconds.isFinite, seconds > 0 else {
                 try? FileManager.default.removeItem(at: local)
                 failed.append(fileName)
+                importDone += 1
                 continue
             }
             files.append((local, url.deletingPathExtension().lastPathComponent, seconds))
+            importDone += 1
         }
+        isImporting = false
+        importFraction = nil
+        importIsDownloading = false
+        importTask = nil
         if Task.isCancelled {
             Self.removeUnusedFiles(files.map { $0.url })
             return
@@ -7951,8 +8159,15 @@ struct ContentView: View {
             if let firstID { selection = .narration(firstID) }
             showToast(String(localized: "音声を \(files.count) 件、再生位置に追加しました"), undo: true)
         }
+        var notes: [String] = []
+        if !notCopied.isEmpty {
+            notes.append(String(localized: "ファイルを取り出せませんでした。通信を確かめてもう一度お試しください。\n\(notCopied.joined(separator: "\n"))"))
+        }
         if !failed.isEmpty {
-            alertMessage = String(localized: "読み込めなかった音声があります。MP3・M4A・WAV などのファイルを選んでください。\n\(failed.joined(separator: "\n"))")
+            notes.append(String(localized: "読み込めなかった音声があります。MP3・M4A・WAV などのファイルを選んでください。\n\(failed.joined(separator: "\n"))"))
+        }
+        if !notes.isEmpty {
+            alertMessage = notes.joined(separator: "\n\n")
         }
     }
 
@@ -8480,6 +8695,7 @@ struct ContentView: View {
     /// 撮影を残したお知らせの説明(取り込めなかった理由があれば続ける)
     private var keptCameraTakesMessage: String {
         let head = String(localized: "動画は消さずに残しています。もう一度取り込むか、写真に保存してください。")
+            + "\n" + String(localized: "「動画を削除」を選ぶと完全に消え、元に戻せません(写真アプリにも残りません)。")
         guard let reason = keptCameraTakesReason else { return head }
         return head + "\n\n" + reason
     }
@@ -8526,7 +8742,7 @@ struct ContentView: View {
                 showToast(String(localized: "写真に保存しました"))
                 scheduleIncomingCheck()
             } else {
-                alertMessage = String(localized: "写真に保存できませんでした")
+                alertMessage = String(localized: "写真に保存できませんでした。iPhone の空き容量を確認して、もう一度お試しください")
             }
         }
     }
@@ -8547,7 +8763,7 @@ private enum PickedPhotoLoadError: LocalizedError {
     case unavailable
 
     var errorDescription: String? {
-        String(localized: "写真を読み込めませんでした。iCloud にだけある写真は、インターネットに接続してからもう一度選んでください。")
+        String(localized: "写真を読み込めませんでした。iCloud にだけある写真はインターネットに接続してから、それ以外は写真アプリで開けるか・本体の空き容量があるかを確かめてから、もう一度選んでください。")
     }
 }
 
@@ -8707,7 +8923,8 @@ struct EditorTransportRow: View {
     @State private var isFullScreen = false
     /// 全画面を開いた回数(開けたかを少しあとで確かめるときに、前の確認と取り違えないため)
     @State private var fullScreenRequest = 0
-    /// 行の幅(狭い画面では全画面ボタンを出さず、↶ ↷ が再生ボタンに重ならないようにする。全画面は横に倒しても開く)
+    /// 行の幅(狭い画面では右端の全画面ボタンを出さず、↶ ↷ が再生ボタンに重ならないようにする。
+    /// 横長の作品は横に倒すと全画面が開く。縦長・正方形の作品は倒しても開かないので、時刻の右にボタンを出す)
     @State private var rowWidth: CGFloat = 0
 
     /// VoiceOver の操作で再生位置を動かす(再生は止める。作品の頭から終わりまで)
@@ -8723,11 +8940,14 @@ struct EditorTransportRow: View {
         let playing: Bool = player.isPlaying
         let currentText: String = playing ? EditorTimeFormat.short(current) : EditorTimeFormat.tenths(current)
         let totalText: String = EditorTimeFormat.short(player.duration)
+        // 狭い行の縦長・正方形の作品: 横に倒しても全画面は開かないので、⤢ を左(時刻のすぐ右)に出す。
+        // 場所を空けるため、時刻はいまの位置だけにする
+        let showsLeadingFullScreen: Bool = !showsFullScreenButton && isPortraitCanvas
 
         ZStack {
-            HStack {
+            HStack(spacing: 0) {
                 // 真ん中の再生ボタンに重ならない大きさまで
-                EditorTimeReadout(text: currentText + " / " + totalText)
+                EditorTimeReadout(text: showsLeadingFullScreen ? currentText : currentText + " / " + totalText)
                     .dynamicTypeSize(...DynamicTypeSize.xxLarge)
                     // VoiceOver: 上下のスワイプで再生位置を 1 秒ずつ動かせる(タイムラインは指のドラッグでしか動かせないため)。
                     // 1 コマずつは「アクション」から
@@ -8743,6 +8963,9 @@ struct EditorTransportRow: View {
                     }
                     .accessibilityAction(named: Text("1コマ進める")) { movePlayheadForAccessibility(by: 1.0 / 30.0) }
                     .accessibilityAction(named: Text("1コマ戻す")) { movePlayheadForAccessibility(by: -1.0 / 30.0) }
+                if showsLeadingFullScreen {
+                    fullScreenButton
+                }
                 Spacer()
             }
 
@@ -8771,20 +8994,7 @@ struct EditorTransportRow: View {
                                     isEnabled: canRedo,
                                     action: onRedo)
                 if showsFullScreenButton {
-                    Button {
-                        EditorHaptics.tap()
-                        // 縦長・正方形の作品は回さずに縦のまま全画面にする(前は横に回され、映像は編集画面と同じくらいの大きさだった)
-                        openFullScreen(isPortraitCanvas ? nil : .landscapeRight)
-                    } label: {
-                        Image(systemName: "arrow.up.left.and.arrow.down.right")
-                            .font(.system(size: 17, weight: .semibold))
-                            .foregroundStyle(.white)
-                            .frame(width: 44, height: 44)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(player.duration <= 0)
-                    .accessibilityLabel(isPortraitCanvas ? String(localized: "全画面で見る") : String(localized: "横向きの全画面で見る"))
+                    fullScreenButton
                 }
             }
         }
@@ -8811,6 +9021,24 @@ struct EditorTransportRow: View {
                 closeFullScreen()
             }
         }
+    }
+
+    /// ⤢ 全画面で見る(ふつうは行の右端。狭い行の縦長・正方形の作品では時刻のすぐ右)
+    private var fullScreenButton: some View {
+        Button {
+            EditorHaptics.tap()
+            // 縦長・正方形の作品は回さずに縦のまま全画面にする(前は横に回され、映像は編集画面と同じくらいの大きさだった)
+            openFullScreen(isPortraitCanvas ? nil : .landscapeRight)
+        } label: {
+            Image(systemName: "arrow.up.left.and.arrow.down.right")
+                .font(.system(size: 17, weight: .semibold))
+                .foregroundStyle(.white)
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(player.duration <= 0)
+        .accessibilityLabel(isPortraitCanvas ? String(localized: "全画面で見る") : String(localized: "横向きの全画面で見る"))
     }
 
     /// 縦長・正方形の作品か(全画面にするとき回さない)

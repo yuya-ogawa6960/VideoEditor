@@ -45,6 +45,8 @@ struct TimelineView: View {
     var onOpenMulticam: ((UUID, Double) -> Void)? = nil
     /// 「名前テロップ」の段のバーをタップしたとき(そのテロップの編集を開く)
     var onOpenLowerThird: ((UUID) -> Void)? = nil
+    /// 画面側のお知らせ(トースト)に出す文言と、「元に戻す」を付けるか(段を移したときなど)
+    var onNotice: ((String, Bool) -> Void)? = nil
     /// タイムライン全体の高さの上限(画面側が決める。nil なら行数だけで決める)。超える分は縦にスクロールする
     var maxHeight: CGFloat? = nil
     /// パネルが開いているときは編集対象の段が見える位置に合わせる。
@@ -102,7 +104,8 @@ struct TimelineView: View {
          onOpenMulticam: ((UUID, Double) -> Void)? = nil,
          onOpenLowerThird: ((UUID) -> Void)? = nil,
          maxHeight: CGFloat? = nil,
-         followsPanelSelection: Bool = false) {
+         followsPanelSelection: Bool = false,
+         onNotice: ((String, Bool) -> Void)? = nil) {
          self.maxHeight = maxHeight
          self.followsPanelSelection = followsPanelSelection
         self.project = project
@@ -114,6 +117,7 @@ struct TimelineView: View {
         self.onTransition = onTransition
         self.onOpenMulticam = onOpenMulticam
         self.onOpenLowerThird = onOpenLowerThird
+        self.onNotice = onNotice
     }
 
     /// ジェスチャー管理(変更しても再描画しない)
@@ -159,6 +163,8 @@ struct TimelineView: View {
 
     /// 操作のヒントを一度だけ出す
     @AppStorage("timeline.reorderTrimHintShown") private var hintShown: Bool = false
+    /// 6 秒たって自動で消したヒント(この画面を開いている間だけ。次に開いたときはまた出す)
+    @State private var hintHiddenThisSession = false
 
     @GestureState private var scrollGestureActive = false
     @GestureState private var editGestureActive = false
@@ -197,7 +203,7 @@ struct TimelineView: View {
         let total = max(mainEnd, CompositionBuilder.contentTailEnd(for: snapshot, mainEnd: mainEnd))
         let rows = frozenLanes?.rows ?? TimelineMetrics.visibleTracks(for: snapshot)
         let layout = playbackRows(rows)
-        let showsHint = !hintShown && !snapshot.clips.isEmpty
+        let showsHint = !hintShown && !hintHiddenThisSession && !snapshot.clips.isEmpty
 
         GeometryReader { geo in
             EditorPlaybackContent(player: player, scrubTime: $scrubTime) { time, isScrubbing in
@@ -652,8 +658,10 @@ struct TimelineView: View {
     }
 
     private var hintView: some View {
-        Text("長押しで並べ替え・端をドラッグで長さ調整")
+        Text("タップで選ぶ → 端をドラッグで長さ調整・長押しで並べ替え")
             .font(.system(size: 11, weight: .semibold))
+            .lineLimit(1)
+            .minimumScaleFactor(0.7)
             .foregroundStyle(Color.black)
             .padding(.horizontal, 10)
             .padding(.vertical, 5)
@@ -665,8 +673,10 @@ struct TimelineView: View {
             .task {
                 try? await Task.sleep(nanoseconds: 6_000_000_000)
                 if Task.isCancelled { return }
+                // 読まないうちに消えても次に開いたときにまた出るよう、ここでは保存しない
+                // (保存するのは、ヒントをタップしたときと、実際にトリム・並べ替えを始めたときだけ)
                 withAnimation(.easeOut(duration: 0.2)) {
-                    hintShown = true
+                    hintHiddenThisSession = true
                 }
             }
     }
@@ -2287,6 +2297,15 @@ struct TimelineView: View {
         interaction.atTrimLimit = hit
     }
 
+    /// クリップのトリムが限界で止まった理由を、タイムラインの上の案内に出す(nil で消す。振動だけでは理由がわからないため)
+    private func setTrimLimitHint(_ hint: String?) {
+        if hint != trackDropHint {
+            withAnimation(.easeOut(duration: 0.12)) {
+                trackDropHint = hint
+            }
+        }
+    }
+
     // MARK: - 編集操作の開始・終了
 
     /// 選択中の部品に触れただけでは動かさない。editStartDistance 以上、横方向が主のドラッグになったら編集を始める。
@@ -2509,6 +2528,7 @@ struct TimelineView: View {
             if let overlayID = project.liftClipToOverlay(id: liftClipID, start: carryStart, lane: carryLane) {
                 selection = .overlay(overlayID)
                 UINotificationFeedbackGenerator().notificationOccurred(.success)
+                onNotice?(String(localized: "上の段に重ねました"), true)
             }
         }
         // 動かして元の位置に戻しただけなら履歴に残さない
@@ -2704,6 +2724,15 @@ struct TimelineView: View {
             let newStart = min(max(0, proposed), upper)
             edgeSeconds = newStart
             noteTrimLimit(abs(newStart - proposed) > 0.0001)
+            var startLimitHint: String? = nil
+            if abs(newStart - proposed) > 0.0001 {
+                if newStart >= upper - 0.0001 {
+                    startLimitHint = String(localized: "これ以上短くできません")
+                } else if !clip.isStill {
+                    startLimitHint = String(localized: "元の動画はここまでです")
+                }
+            }
+            setTrimLimitHint(startLimitHint)
             if abs(newStart - clip.startTime) > 0.0001 {
                 recordEditHistory()
                 project.clips[i].startTime = newStart
@@ -2718,6 +2747,15 @@ struct TimelineView: View {
             let newEnd = max(min(clip.duration, proposed), lower)
             edgeSeconds = newEnd
             noteTrimLimit(abs(newEnd - proposed) > 0.0001)
+            var endLimitHint: String? = nil
+            if abs(newEnd - proposed) > 0.0001 {
+                if newEnd <= lower + 0.0001 {
+                    endLimitHint = String(localized: "これ以上短くできません")
+                } else if !clip.isStill {
+                    endLimitHint = String(localized: "元の動画はここまでです")
+                }
+            }
+            setTrimLimitHint(endLimitHint)
             if abs(newEnd - clip.endTime) > 0.0001 {
                 recordEditHistory()
                 project.clips[i].endTime = newEnd
@@ -3297,7 +3335,7 @@ struct TimelineView: View {
         } else {
             lane = nil
             slot = TimelineCarrySlot(isMain: true, y: target.y, start: mainBoundary(near: overlay.start), duration: 0)
-            hint = String(localized: "離すと V1 に入れます")
+            hint = String(localized: "離すとメインの列(V1)に入れます")
         }
         let toMain = slot?.isMain == true
         if interaction.carryLane != lane || interaction.overlayToMain != toMain {
@@ -3386,8 +3424,8 @@ struct TimelineView: View {
             let lost = EditorProject.liftLossNames(of: clip)
             withAnimation(.easeOut(duration: 0.12)) {
                 trackDropHint = lost.isEmpty
-                    ? String(localized: "離すと V\(lane + 2) に重ねます")
-                    : String(localized: "離すと V\(lane + 2) に重ねます(\(lost) は外れます)")
+                    ? String(localized: "離すと上の段(V\(lane + 2))に重ねます")
+                    : String(localized: "離すと上の段(V\(lane + 2))に重ねます(\(lost) は外れます)")
             }
         }
         interaction.carryStart = start
@@ -3450,12 +3488,14 @@ struct TimelineView: View {
             guard let clip = await EditorProject.mainClip(fromOverlay: overlay),
                   project.overlays.contains(where: { $0.id == id }) else {
                 UINotificationFeedbackGenerator().notificationOccurred(.error)
+                onNotice?(String(localized: "この素材はメインの列に入れられませんでした"), false)
                 return
             }
             history.record(project)
             if project.moveOverlayToMain(id: id, clip: clip) {
                 selection = .clip(clip.id)
                 UINotificationFeedbackGenerator().notificationOccurred(.success)
+                onNotice?(String(localized: "メインの列に入れました"), true)
             }
         }
     }

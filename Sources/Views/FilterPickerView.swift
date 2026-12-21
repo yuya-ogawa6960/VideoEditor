@@ -15,6 +15,8 @@ struct FilterPickerView: View {
     @State private var thumbnails: [FilterPreset: UIImage] = [:]
     @State private var isGenerating = false
     @State private var showApplyAllConfirm = false
+    /// 「全クリップに適用」を済ませた(ボタンの横に知らせる。値を変えたら消す)
+    @State private var appliedToAll = false
 
     private var sourceKey: ObjectIdentifier? {
         sourceImage.map { ObjectIdentifier($0) }
@@ -112,34 +114,42 @@ struct FilterPickerView: View {
                 }
                 .buttonStyle(.plain)
 
+                // 押したあと何も変わって見えないので、済んだことをここに出す(値を変えたら消す)
+                if appliedToAll {
+                    Text("全クリップに適用しました")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                        .minimumScaleFactor(0.8)
+                }
+
                 Spacer()
 
-                Button {
-                    EditorHaptics.tap()
+                // ほかの色のパネルと同じ、文字の「リセット」(前は名前の無い小さな矢印だけだった)
+                EditorChip(title: String(localized: "リセット"), isSelected: false) {
                     filter = Self.presetLook(from: FilterSettings(), onto: filter)
-                } label: {
-                    Image(systemName: "arrow.counterclockwise")
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(Color.white)
-                        .frame(width: 36, height: 32)
-                        .background(BrandStyle.surface,
-                                    in: RoundedRectangle(cornerRadius: BrandStyle.Radius.chip, style: .continuous))
                 }
-                .buttonStyle(.plain)
                 .opacity(isPresetLookDefault ? 0.35 : 1)
                 .disabled(isPresetLookDefault)
-                .accessibilityLabel("リセット")
             }
         }
         .padding(.vertical, 4)
         .task(id: sourceKey) {
             await generateThumbnails()
         }
+        .onChange(of: filter) { _, _ in
+            appliedToAll = false
+        }
         .confirmationDialog("すべてのクリップに適用しますか?",
                             isPresented: $showApplyAllConfirm,
                             titleVisibility: .visible) {
-            Button("全クリップに適用") { onApplyToAll() }
+            Button("全クリップに適用") {
+                onApplyToAll()
+                appliedToAll = true
+            }
             Button("キャンセル", role: .cancel) {}
+        } message: {
+            Text("プリセット・強さ・明るさ・コントラスト・彩度をほかのクリップにも付けます。HSL・LUT などはそのままです。")
         }
     }
 
@@ -230,7 +240,7 @@ struct FilterPickerView: View {
     }
 
     /// -100〜+100 の表記(0 は符号なし)
-    private static func signed(_ value: Double) -> String {
+    static func signed(_ value: Double) -> String {
         let n = Int(value.rounded())
         return n > 0 ? "+\(n)" : "\(n)"
     }

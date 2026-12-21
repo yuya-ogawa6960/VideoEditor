@@ -296,6 +296,11 @@ enum MovieImporter {
         guard let session = AVAssetExportSession(asset: avAsset, presetName: AVAssetExportPresetHighestQuality) else {
             throw MovieImporterError.exportFailed(String(localized: "書き出しを開始できません"))
         }
+        // ここからの書き出しは進み具合を伝えない。1 を渡して、画面側を「動画を準備しています…」の動き続ける表示にする
+        // (0 のまま止まった棒に見えて、固まったと思われていた)
+        if let onProgress {
+            await onProgress(1)
+        }
         do {
             try await session.export(to: destination, as: .mov)
         } catch {

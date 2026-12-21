@@ -903,6 +903,11 @@ struct EditorVolumePanel: View {
                 Text("このクリップには音声がありません")
                     .font(.caption)
                     .foregroundStyle(.secondary)
+            } else if clip.isMuted {
+                // ミュート中(「リンク解除」で自動でミュートになったときも)は、音量・フェードを動かしても音は出ない
+                Text("ミュート中は音量とフェードは効きません")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
 
             // このクリップだけの音量(0〜200%)。全クリップの音量は「BGM・音量」のシートで変える
@@ -910,7 +915,8 @@ struct EditorVolumePanel: View {
                             value: $clip.audio.volume,
                             range: 0...2,
                             display: "\(Int((clip.audio.volume * 100).rounded()))%")
-                .disabled(!clip.hasAudio)
+                .disabled(!clip.hasAudio || clip.isMuted)
+                .opacity(clip.hasAudio && clip.isMuted ? 0.4 : 1)
             HStack {
                 // このクリップの音量とミュートを、ほかのクリップにも写す(前は 1 本ずつ直すしかなく、
                 // 全体の音量は「BGM・音量」のシートの中にしか無かった)
@@ -927,7 +933,8 @@ struct EditorVolumePanel: View {
             if project.clips.count > 1 { VM4VoiceButton(project: project) }
             // 音のフェードイン・フェードアウト(0〜3 秒。AudioFadePanels.swift)
             AudioFadeSliders(fadeIn: $clip.audioFadeIn, fadeOut: $clip.audioFadeOut)
-                .disabled(!clip.hasAudio)
+                .disabled(!clip.hasAudio || clip.isMuted)
+                .opacity(clip.hasAudio && clip.isMuted ? 0.4 : 1)
         }
         .padding(.top, 6)
         .confirmationDialog("この音量とミュートをすべてのクリップに使いますか?",
@@ -1142,31 +1149,31 @@ struct EditorColorAdjustPanel: View {
             EditorSliderRow(title: String(localized: "明るさ"),
                             value: $clip.filter.adjustments.brightness,
                             range: -0.5...0.5,
-                            display: String(format: "%+.2f", clip.filter.adjustments.brightness))
+                            display: FilterPickerView.signed(clip.filter.adjustments.brightness * 200))
             EditorSliderRow(title: String(localized: "コントラスト"),
                             value: $clip.filter.adjustments.contrast,
                             range: 0.5...1.5,
-                            display: String(format: "%.2f", clip.filter.adjustments.contrast))
+                            display: FilterPickerView.signed((clip.filter.adjustments.contrast - 1) * 200))
             EditorSliderRow(title: String(localized: "彩度"),
                             value: $clip.filter.adjustments.saturation,
                             range: 0...2,
-                            display: String(format: "%.2f", clip.filter.adjustments.saturation))
+                            display: FilterPickerView.signed((clip.filter.adjustments.saturation - 1) * 100))
             EditorSliderRow(title: String(localized: "色温度"),
                             value: $clip.filter.adjustments.temperature,
                             range: -1...1,
-                            display: String(format: "%+.2f", clip.filter.adjustments.temperature))
+                            display: FilterPickerView.signed(clip.filter.adjustments.temperature * 100))
             EditorSliderRow(title: String(localized: "ハイライト"),
                             value: $clip.filter.adjustments.highlights,
                             range: -1...1,
-                            display: String(format: "%+.2f", clip.filter.adjustments.highlights))
+                            display: FilterPickerView.signed(clip.filter.adjustments.highlights * 100))
             EditorSliderRow(title: String(localized: "シャドウ"),
                             value: $clip.filter.adjustments.shadows,
                             range: -1...1,
-                            display: String(format: "%+.2f", clip.filter.adjustments.shadows))
+                            display: FilterPickerView.signed(clip.filter.adjustments.shadows * 100))
             EditorSliderRow(title: String(localized: "シャープネス"),
                             value: $clip.filter.adjustments.sharpness,
                             range: 0...1,
-                            display: String(format: "%.2f", clip.filter.adjustments.sharpness))
+                            display: "\(Int((clip.filter.adjustments.sharpness * 100).rounded()))")
         }
         .padding(.top, 6)
     }
@@ -1412,6 +1419,20 @@ extension EditorProject {
         cue.resetIndividualAppearance()
         subtitles[i] = cue
     }
+
+    /// 個別にデザインした字幕を、全部「字幕全体のデザイン」にそろえる(ドラッグで決めた置き場所は残す)。戻り値はそろえた件数
+    @discardableResult
+    func alignAllSubtitlesToGlobalStyle() -> Int {
+        var changed = 0
+        var cues = subtitles
+        for i in cues.indices where cues[i].individualStyle != nil {
+            cues[i].individualStyle = nil
+            cues[i].ownsDisplayMode = false
+            changed += 1
+        }
+        if changed > 0 { subtitles = cues }
+        return changed
+    }
 }
 
 // MARK: - 字幕全体を上下にずらす(上・中央・下より細かく決める)
@@ -1471,6 +1492,62 @@ extension EditorPanel {
 struct EditorSubtitleStylePanel: View {
     @Bindable var project: EditorProject
     var cueID: UUID? = nil
+    /// 「全部を全体のデザインにそろえる」を押した。渡されていれば呼び出し側が行う
+    /// (元に戻せるように履歴へ残してから project.alignAllSubtitlesToGlobalStyle() を呼ぶ)。無ければこのパネルがそのままそろえる
+    var onResetAll: (() -> Void)? = nil
+
+    /// そろえた件数(押したあとに、済んだことを 1 行で知らせる)
+    @State private var alignedCount: Int? = nil
+
+    /// 個別にデザインした字幕の数(全体のデザインを変えても、これらは変わらない)
+    private var individualCount: Int {
+        project.subtitles.filter { $0.individualStyle != nil }.count
+    }
+
+    /// 強調色を使う描き方か(カラオケ・ボックス・ピルだけ。ほかでは変えても何も起きないので出さない)
+    private var usesHighlightColor: Bool {
+        switch design.wrappedValue.template {
+        case .karaoke, .boxPop, .pillHighlight: return true
+        case .plain, .outlineBig, .typewriter: return false
+        }
+    }
+
+    /// 全体のデザインのパネルで、個別にデザインした字幕があるときの注意と「そろえる」ボタン
+    @ViewBuilder
+    private var individualNotice: some View {
+        if cueID == nil {
+            let count = individualCount
+            if count > 0 {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("個別にデザインした字幕 \(count) 件は、ここで変えても変わりません")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Button {
+                        EditorHaptics.tap()
+                        if let onResetAll {
+                            onResetAll()
+                        } else {
+                            project.alignAllSubtitlesToGlobalStyle()
+                        }
+                        alignedCount = count
+                    } label: {
+                        Label("全部を全体のデザインにそろえる", systemImage: "arrow.uturn.backward")
+                            .font(.subheadline.weight(.medium))
+                            .frame(minHeight: 44)
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(BrandStyle.coral)
+                }
+                Divider()
+            } else if let alignedCount {
+                Text("\(alignedCount) 件を全体のデザインにそろえました")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Divider()
+            }
+        }
+    }
 
     private var selectedCue: SubtitleCue? {
         guard let cueID else { return nil }
@@ -1527,7 +1604,9 @@ struct EditorSubtitleStylePanel: View {
                         EditorHaptics.tap()
                         project.resetIndividualSubtitleStyle(id: cueID)
                     } label: {
-                        Label("全体の見た目に戻す", systemImage: "arrow.uturn.backward")
+                        // 置き場所(ドラッグで決めた位置)も一緒に戻るときは、名前でそれを伝える
+                        Label(cue.placement != nil ? String(localized: "全体の見た目と位置に戻す") : String(localized: "全体の見た目に戻す"),
+                              systemImage: "arrow.uturn.backward")
                             .font(.subheadline.weight(.medium))
                             .frame(minHeight: 44)
                     }
@@ -1565,12 +1644,14 @@ struct EditorSubtitleStylePanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             individualHeader
+            individualNotice
 
             row(String(localized: "テンプレート")) {
-                CaptionTemplatePicker(selection: design.template)
+                CaptionTemplatePicker(selection: design.template,
+                                      highlight: EditorColorHex.color(design.wrappedValue.highlightColorHex, fallback: .yellow))
             }
 
-            row(String(localized: "色")) {
+            row(String(localized: "文字色")) {
                 HStack(spacing: 14) {
                     ForEach(SubtitleColor.allCases) { color in
                         let isSelected = design.wrappedValue.color == color
@@ -1603,8 +1684,10 @@ struct EditorSubtitleStylePanel: View {
                 .padding(.vertical, 4)
             }
 
-            EditorColorRow(title: String(localized: "強調色"),
-                color: EditorColorHex.binding(design.highlightColorHex))
+            if usesHighlightColor {
+                EditorColorRow(title: String(localized: "強調色"),
+                    color: EditorColorHex.binding(design.highlightColorHex))
+            }
 
             EditorSliderRow(title: String(localized: "文字サイズ"),
                 value: design.sizeRatio,

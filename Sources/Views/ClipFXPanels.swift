@@ -189,7 +189,9 @@ struct EditorTransitionPanel: View {
                 .disabled(isLast || isNone)
                 .opacity(isLast || isNone ? 0.4 : 1)
                 Spacer()
-                EditorPillButton(title: String(localized: "全クリップに適用"), systemImage: "square.stack.3d.down.right", prominent: true) {
+                // 「なし」のまま押すと、付けたトランジションが全部消える。名前と確認の文でそれを伝える
+                EditorPillButton(title: isNone ? String(localized: "全クリップを「なし」にする") : String(localized: "全クリップに適用"),
+                                 systemImage: "square.stack.3d.down.right", prominent: true) {
                     showApplyAllConfirm = true
                 }
                 .disabled(isLast)
@@ -202,20 +204,28 @@ struct EditorTransitionPanel: View {
         .onChange(of: clip.transition) { _, _ in updateLoop() }
         .onChange(of: player?.duration ?? 0) { _, _ in updateLoop() }
         .onDisappear { player?.stopLoop() }
-        .confirmationDialog("このトランジションをすべてのクリップに使いますか?",
+        .confirmationDialog(isNone
+                                ? String(localized: "すべてのクリップのトランジションを「なし」に戻しますか?")
+                                : String(localized: "このトランジションをすべてのクリップに使いますか?"),
                             isPresented: $showApplyAllConfirm,
                             titleVisibility: .visible) {
-            Button("全クリップに適用") {
-                var value = clip.transition
-                value.keepsContent = true
-                let layout = project.captureClipLayout()
-                for i in project.clips.indices {
-                    project.clips[i].transition = value
-                }
-                project.rippleTimelineItems(from: layout)
+            Button(isNone ? String(localized: "すべて「なし」にする") : String(localized: "全クリップに適用"),
+                   role: isNone ? .destructive : nil) {
+                applyTransitionToAll()
             }
             Button("キャンセル", role: .cancel) {}
         }
+    }
+
+    /// このクリップのトランジションを全クリップへ写す(「なし」なら全部消える)
+    private func applyTransitionToAll() {
+        var value = clip.transition
+        value.keepsContent = true
+        let layout = project.captureClipLayout()
+        for i in project.clips.indices {
+            project.clips[i].transition = value
+        }
+        project.rippleTimelineItems(from: layout)
     }
 }
 
@@ -604,11 +614,15 @@ struct EditorSpeedCurvePanel: View {
                 SpeedCurveGraphView(points: pointsBinding, isEnabled: clip.speedCurve.enabled)
             }
 
-            Toggle("スローの部分をなめらかに見せる", isOn: $clip.speedCurve.smoothSlow)
+            // 下の「スロー(なめらか)」を使っている間は、こちらは合成で使われない(CompositionBuilder)。入れても変わらないので押せなくして理由を出す
+            Toggle("前後のコマを重ねてなめらかに(すぐ使える)", isOn: $clip.speedCurve.smoothSlow)
                 .font(.subheadline)
                 .tint(.accentColor)
-                .disabled(!clip.speedCurve.enabled)
-                .opacity(clip.speedCurve.enabled ? 1 : 0.4)
+                .disabled(!clip.speedCurve.enabled || clip.flowSlow.enabled)
+                .opacity(clip.speedCurve.enabled && !clip.flowSlow.enabled ? 1 : 0.4)
+            if clip.flowSlow.enabled {
+                ClipFXHint(text: String(localized: "「スロー(なめらか)」を使っている間は使われません"))
+            }
 
             // 間のコマを作るなめらかスロー(FlowSlowControls.swift)
             EditorFlowSlowSection(project: project, clip: $clip)
@@ -767,6 +781,8 @@ struct EditorAudioEffectsPanel: View {
     @Binding var effects: AudioEffects
     /// ✕ / 元に戻す で開いたときの状態に戻されたか(restoreCount)を見るため。無ければ閉じるときにそのまま反映する
     var project: EditorProject? = nil
+    /// パネルを閉じたあとの反映が失敗したときに知らせる(閉じたパネルの中には出せないので、呼び出し側でトーストにする)
+    var onBackgroundError: ((String) -> Void)? = nil
 
     @State private var draft = AudioEffects()
     @State private var didLoad = false
@@ -838,9 +854,10 @@ struct EditorAudioEffectsPanel: View {
                     ProgressView()
                         .controlSize(.small)
                         .tint(.white)
-                    Text("処理中…")
+                    Text("処理中… 終わるとプレビューに反映されます")
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 } else if let errorText {
                     Text(errorText)
                         .font(.caption)
@@ -874,8 +891,13 @@ struct EditorAudioEffectsPanel: View {
             // 閉じたときに未反映の変更があれば、待たずに反映する
             let pending = draft
             if pending != effects {
+                let report = onBackgroundError
                 Task { @MainActor in
-                    await commit(pending)
+                    let ok = await commit(pending)
+                    // 閉じたあとに失敗したら、パネルの中の赤い文は見えないので、呼び出し側に知らせる
+                    if !ok {
+                        report?(String(localized: "音声効果を反映できませんでした。もう一度お試しください"))
+                    }
                 }
             }
         }
@@ -890,12 +912,14 @@ struct EditorAudioEffectsPanel: View {
         }
     }
 
+    /// 戻り値: 失敗したときだけ false(同じ値・取り消し・書かずに終わったときは true)
     @MainActor
-    private func commit(_ newValue: AudioEffects) async {
-        if newValue == effects { return }
+    @discardableResult
+    private func commit(_ newValue: AudioEffects) async -> Bool {
+        if newValue == effects { return true }
         if newValue.isIdentity {
             effects = newValue
-            return
+            return true
         }
         isProcessing = true
         errorText = nil
@@ -907,7 +931,7 @@ struct EditorAudioEffectsPanel: View {
         }
         do {
             // 前の値の処理は止める(AudioEffectsRenderer)
-            guard let project else { return }
+            guard let project else { return true }
             let plan = FXPlan(project.snapshot(), changing: itemID, to: newValue)
             let r = await plan.resolve(.init(url: url, fx: newValue))
             try Task.checkCancellation()
@@ -915,12 +939,15 @@ struct EditorAudioEffectsPanel: View {
                 try await AudioEffectsRenderer.processedURL(for: url, effects: newValue, supersedesPrevious: true)
             }
             // 待っている間に ✕ で閉じられた / 次の変更が入ったら、この結果は書かない
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled else { return true }
             effects = newValue
+            return true
         } catch is CancellationError {
             // 何もしない
+            return true
         } catch {
             errorText = String(localized: "音声効果を反映できませんでした。もう一度お試しください(\(error.localizedDescription))")
+            return false
         }
     }
 }
@@ -1323,15 +1350,15 @@ struct EditorHSLPanel: View {
             EditorSliderRow(title: String(localized: "色相"),
                             value: bandBinding.hue,
                             range: -1...1,
-                            display: String(format: "%+.2f", bandBinding.wrappedValue.hue))
+                            display: FilterPickerView.signed(bandBinding.wrappedValue.hue * 100))
             EditorSliderRow(title: String(localized: "彩度"),
                             value: bandBinding.saturation,
                             range: -1...1,
-                            display: String(format: "%+.2f", bandBinding.wrappedValue.saturation))
+                            display: FilterPickerView.signed(bandBinding.wrappedValue.saturation * 100))
             EditorSliderRow(title: String(localized: "明るさ"),
                             value: bandBinding.luminance,
                             range: -1...1,
-                            display: String(format: "%+.2f", bandBinding.wrappedValue.luminance))
+                            display: FilterPickerView.signed(bandBinding.wrappedValue.luminance * 100))
 
             HStack(spacing: 8) {
                 EditorChip(title: String(localized: "この色をリセット"), isSelected: false) {
@@ -1374,6 +1401,9 @@ struct EditorLUTPanel: View {
 
             VStack(alignment: .leading, spacing: 6) {
                 EditorSectionTitle(title: "LUT")
+                if names.isEmpty {
+                    lutIntro
+                }
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
                         EditorChip(title: String(localized: "なし"), isSelected: clip.filter.lutFileName == nil) {
@@ -1402,6 +1432,15 @@ struct EditorLUTPanel: View {
             HStack {
                 EditorPillButton(title: String(localized: ".cube を読み込む"), systemImage: "square.and.arrow.down") {
                     showImporter = true
+                }
+                // 読み込み中はパネル全体が押せなくなるので、その理由を見せる
+                if importToken != nil {
+                    ProgressView()
+                        .controlSize(.small)
+                        .tint(.white)
+                    Text("読み込んでいます…")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 }
                 Spacer()
                 EditorChip(title: String(localized: "リセット"), isSelected: false) {
@@ -1452,6 +1491,11 @@ struct EditorLUTPanel: View {
                 errorText = String(localized: "LUT を読み込めませんでした: \(error.localizedDescription)")
             }
         }
+    }
+
+    /// まだ 1 つも読み込んでいないときの説明(LUT が何かを知らない人のため)
+    private var lutIntro: some View {
+        ClipFXHint(text: String(localized: "LUT は色味をまとめて変えるファイル(.cube)です。持っている場合は読み込んで使えます。なくても「カラープリセット」で色を変えられます。"))
     }
 
     private func displayName(_ fileName: String) -> String {

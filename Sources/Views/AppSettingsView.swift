@@ -43,6 +43,27 @@ struct AppSettingsView: View {
         return Binding(get: { current }, set: { toolbarOnSide = $0 })
     }
 
+    /// 「ツールを右の列に」のスイッチを出すか(編集画面で効く条件にそろえる)
+    private var showsToolbarSideToggle: Bool {
+        UIDevice.current.userInterfaceIdiom == .pad
+            || ContentView.trailingColumnAvailable()
+            || ContentView.toolbarSideChosen
+    }
+
+    /// 「書き出した動画を自動で消す」を選んだとき、すでに古い動画があれば、次に開いたときに消える本数を先に知らせる
+    @State private var showsCleanupWarning = false
+    @State private var cleanupCount: Int = 0
+
+    private func applyAutoCleanup(_ days: Int) {
+        settings.exportAutoCleanupDays = days
+        guard days > 0 else { return }
+        let count: Int = ExportFileStore.files(olderThanDays: days, in: ExportFileStore.listFiles()).count
+        guard count > 0 else { return }
+        cleanupCount = count
+        // 選ぶメニューが閉じきってから出す
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { showsCleanupWarning = true }
+    }
+
     init() {}
 
     var body: some View {
@@ -74,8 +95,13 @@ struct AppSettingsView: View {
                     }
                 }
             }
-            Section {
-                Toggle("iPhone Duo ではツールを右の列に", isOn: toolbarOnSideBinding)
+            // ふつうの iPhone では切り替えても何も変わらないので出さない(iPad・右の列がある画面・前に自分で切り替えた人には出す)
+            if showsToolbarSideToggle {
+                Section {
+                    Toggle("iPhone Duo ではツールを右の列に", isOn: toolbarOnSideBinding)
+                } footer: {
+                    Text("横長に開いたとき、編集のツールを画面の右はしに縦に並べます")
+                }
             }
             // 書き出した動画の整理(「ファイル」アプリに出る Documents/Exports)。開いて戻ったら合計を出し直す
             Section {
@@ -90,14 +116,14 @@ struct AppSettingsView: View {
                 }
                 Picker("書き出した動画を自動で消す", selection: Binding(
                     get: { settings.exportAutoCleanupDays },
-                    set: { settings.exportAutoCleanupDays = $0 }
+                    set: { applyAutoCleanup($0) }
                 )) {
                     ForEach(ExportAutoCleanup.allCases) { choice in
                         Text(choice.displayName).tag(choice.rawValue)
                     }
                 }
             } footer: {
-                Text("書き出してから選んだ日数がたった動画を、アプリを開いたときに消します")
+                Text("書き出してから選んだ日数がたった動画を、アプリを開いたときにこの iPhone の「ファイル」から消します。写真アプリに保存した動画は残ります。消した動画は元に戻せません。")
             }
             AdPrivacySection()
             Section {
@@ -159,6 +185,14 @@ struct AppSettingsView: View {
             set: { if !$0 { ownerCodeResult = nil } }
         )) {
             Button(role: .cancel) {} label: { Text(verbatim: "OK") }
+        }
+        .alert("次にアプリを開くと、古い動画 \(cleanupCount) 本が消えます", isPresented: $showsCleanupWarning) {
+            Button("OK") {}
+            Button("やめる", role: .cancel) {
+                settings.exportAutoCleanupDays = 0
+            }
+        } message: {
+            Text("書き出してから選んだ日数がたっている動画です。写真アプリに保存した動画は残ります。消した動画は元に戻せません。")
         }
         .onAppear {
             termCount = CaptionTermDictionary.load().count

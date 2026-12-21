@@ -23,6 +23,8 @@ struct EditorVisualTile<Preview: View>: View {
     let isSelected: Bool
     let action: () -> Void
     @ViewBuilder let preview: () -> Preview
+    /// 「視差効果を減らす」がオンのときは、選んでいるタイルも動かさず途中の 1 コマで止める
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         Button {
@@ -31,7 +33,7 @@ struct EditorVisualTile<Preview: View>: View {
         } label: {
             VStack(spacing: 4) {
                 preview()
-                    .environment(\.visualTileAnimating, isSelected)
+                    .environment(\.visualTileAnimating, isSelected && !reduceMotion)
                     .frame(width: 42, height: 70)
                     .clipShape(RoundedRectangle(cornerRadius: BrandStyle.Radius.card, style: .continuous))
                     .overlay(

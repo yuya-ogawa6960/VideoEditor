@@ -24,7 +24,8 @@ struct SaveVideoPatternButton: View {
                 .frame(maxWidth: .infinity, minHeight: 40)
         }
             .buttonStyle(.bordered)
-            .disabled(project.clips.isEmpty)
+            // 保存したあとは押せなくする(もう一度押すと、同じ型がもう 1 つできてしまう)
+            .disabled(project.clips.isEmpty || saved)
             .sheet(isPresented: $showingSave) {
             VideoPatternSaveSheet(
                 snapshot: project.snapshot(),
@@ -74,9 +75,45 @@ struct VideoPatternSaveSheet: View {
         VideoPattern.Music(snapshot)
     }
 
+    /// いまのプランで保存できる数に達している(保存を押すとプランの画面が出る)
+    private var isFull: Bool {
+        !VideoPattern.canAdd(count: store.items.count, tier: tier)
+    }
+
+    /// 右上のボタンの名前。いっぱいのときは「プランを見る」、
+    /// ホームの「いつもの型で作る」から開いたときは、保存したあと新しい動画を作り始めるので「保存して作る」
+    private var confirmTitle: String {
+        if isFull { return String(localized: "プランを見る") }
+        if source == .project { return String(localized: "保存して作る") }
+        return String(localized: "保存")
+    }
+
+    /// いっぱいのとき、なぜ保存できないかと、できることを先に伝える
+    private var fullNotice: some View {
+        let limit: Int = VideoPattern.limit(for: tier) ?? 0
+        return Section {
+            Text("このプランで保存できるいつもの型は\(limit)個までです。下の「保存した型を管理」で古い型を削除するか、プランを変えると保存できます。")
+                .font(.subheadline)
+                .foregroundStyle(.orange)
+        }
+    }
+
+    @ViewBuilder
+    private var nameFooter: some View {
+        if source == .project {
+            Text("商品レビュー、日常の動画など、使い分けやすい名前を付けてください。保存したあと、この型で新しい動画を作り始めます。")
+        } else {
+            Text("商品レビュー、日常の動画など、使い分けやすい名前を付けてください。")
+        }
+    }
+
     var body: some View {
         NavigationStack {
             Form {
+                if isFull {
+                    fullNotice
+                }
+
                 Section {
                     TextField("型の名前", text: $name)
                         .onChange(of: name) { _, value in
@@ -85,7 +122,7 @@ struct VideoPatternSaveSheet: View {
                         }
                     }
                 } footer: {
-                    Text("商品レビュー、日常の動画など、使い分けやすい名前を付けてください。")
+                    nameFooter
                 }
 
                 Section("保存するもの") {
@@ -139,7 +176,7 @@ struct VideoPatternSaveSheet: View {
                             Text("指定しない")
                                 .tag(Optional<UUID>.none)
                         } else {
-                            Text("作品の最初のテキスト")
+                            Text("プロジェクトの最初のテキスト")
                                 .tag(Optional<UUID>.none)
                         }
 
@@ -196,7 +233,7 @@ struct VideoPatternSaveSheet: View {
                 }
 
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("保存") {
+                    Button(confirmTitle) {
                         save()
                     }
                         .disabled(
@@ -216,7 +253,7 @@ struct VideoPatternSaveSheet: View {
                 PlanPaywallView()
             }
                 .alert(
-                "編集の型",
+                "いつもの型",
                 isPresented: Binding(
                     get: { message != nil },
                     set: { value in
@@ -299,7 +336,7 @@ struct VideoPatternSaveSheet: View {
             showPlans = true
         } catch {
             saving = false
-            message = String(localized: "編集の型を保存できませんでした。端末の空き容量を確認してください。")
+            message = String(localized: "いつもの型を保存できませんでした。端末の空き容量を確認してください。")
         }
     }
 }
@@ -335,9 +372,9 @@ struct VideoPatternListView: View {
             } else if store.items.isEmpty {
                 Section {
                     ContentUnavailableView(
-                        "まだ型がありません",
+                        "まだいつもの型がありません",
                         systemImage: "square.stack.3d.up",
-                        description: Text("仕上げた作品から編集の型を保存できます。")
+                        description: Text("仕上げたプロジェクトから、いつもの型を保存できます。")
                     )
                 }
             } else {
@@ -346,11 +383,11 @@ struct VideoPatternListView: View {
                         patternRow(item)
                     }
                 } footer: {
-                    Text("型を削除しても、すでに作った作品は消えません。")
+                    Text("型を削除しても、すでに作ったプロジェクトは消えません。")
                 }
             }
         }
-            .navigationTitle("いつもの編集の型")
+            .navigationTitle("いつもの型")
             .navigationBarTitleDisplayMode(.inline)
             .alert(
             "型の名前を変更",
@@ -391,10 +428,10 @@ struct VideoPatternListView: View {
                 deleteID = nil
             }
         } message: {
-            Text("すでに作った作品とマイスタイルは残ります。")
+            Text("すでに作ったプロジェクトとマイスタイルは残ります。")
         }
             .alert(
-            "編集の型",
+            "いつもの型",
             isPresented: Binding(
                 get: { message != nil },
                 set: { value in
@@ -466,7 +503,7 @@ struct VideoPatternListView: View {
             } label: {
                 let changes = PatternChoice.read(item.id).suggestion(VideoPatternHistory.records(for:item.id))
                 Label(changes.fields.isEmpty ? String(localized:"私の編集の好み") :
-                    String(localized:"いつもの編集を更新しますか？"),systemImage:"slider.horizontal.3")
+                    String(localized:"いつもの型を更新しますか？"),systemImage:"slider.horizontal.3")
                     .font(.subheadline)
             }
                 .buttonStyle(.borderless)

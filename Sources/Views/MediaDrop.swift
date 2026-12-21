@@ -48,6 +48,15 @@ enum MediaDrop {
         }
     }
 
+    /// ドロップされた中に、ここでは受け取らない音声ファイル(動画でも写真でもないもの)があるか。
+    /// 画面側が「音声は「追加」→「ファイル」から」と知らせるのに使う
+    static func containsAudio(_ providers: [NSItemProvider]) -> Bool {
+        providers.contains { provider in
+            preferredType(of: provider) == nil
+                && provider.registeredTypeIdentifiers.contains { UTType($0)?.conforms(to: .audio) == true }
+        }
+    }
+
     /// 動画として読めるなら動画、だめなら写真(Live Photos などは写真になる)
     private static func preferredType(of provider: NSItemProvider) -> UTType? {
         let types = provider.registeredTypeIdentifiers.compactMap { UTType($0) }

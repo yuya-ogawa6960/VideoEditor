@@ -41,6 +41,8 @@ struct ExportProgressBanner: View {
         }
         .task(id: result) {
             guard result != nil else { return }
+            // 書き出せなかったときは、気づかないまま消えないように × を押すまで残す
+            if case .some(.failed) = result { return }
             try? await Task.sleep(for: .seconds(5))
             guard !Task.isCancelled else { return }
             withAnimation { result = nil }
@@ -86,16 +88,21 @@ struct ExportProgressBanner: View {
                 .frame(minHeight: 44)
                 .contentShape(Rectangle())
             }
-            Button {
-                confirmStop = true
-            } label: {
-                Image(systemName: "stop.fill")
-                    .font(.caption.weight(.bold))
-                    .frame(width: 44, height: 44)
-                    .contentShape(Rectangle())
+            if ExportManager.shared.isSavingToPhotos {
+                // 写真に保存している間は止められないので、押せるボタンを出さない(幅はそのまま)
+                Color.clear.frame(width: 44, height: 44)
+            } else {
+                Button {
+                    confirmStop = true
+                } label: {
+                    Image(systemName: "stop.fill")
+                        .font(.caption.weight(.bold))
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("書き出しを止める")
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel("書き出しを止める")
         }
         .padding(.leading, 14)
         .padding(.trailing, 4)
@@ -121,18 +128,43 @@ struct ExportProgressBanner: View {
         } else {
             text = String(localized: "書き出しが終わりました")
         }
-        return openable {
-            HStack(spacing: 8) {
-                Image(systemName: failed ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
-                    .font(.subheadline)
-                    .foregroundStyle(failed ? Color.orange : Color.green)
-                Text(text)
-                    .font(.caption.weight(.semibold))
+        let canOpen = onOpen != nil
+        return HStack(spacing: 0) {
+            openable {
+                HStack(spacing: 8) {
+                    Image(systemName: failed ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
+                        .font(.subheadline)
+                        .foregroundStyle(failed ? Color.orange : Color.green)
+                    Text(text)
+                        .font(.caption.weight(.semibold))
+                    if failed && canOpen {
+                        Text("理由を見る")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                        Image(systemName: "chevron.right")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .padding(.leading, 14)
+                .padding(.trailing, failed ? 2 : 14)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
             }
-            .padding(.horizontal, 14)
-            .frame(minHeight: 44)
-            .contentShape(Capsule())
+            if failed {
+                Button {
+                    withAnimation { result = nil }
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.caption.weight(.bold))
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("閉じる")
+            }
         }
+        .padding(.trailing, failed ? 4 : 0)
         .padding(.vertical, 2)
         .background(.regularMaterial, in: Capsule())
         .shadow(color: Color.black.opacity(0.15), radius: 6, y: 2)

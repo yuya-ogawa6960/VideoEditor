@@ -110,6 +110,8 @@ enum ExportFailureKind: String {
     case noClips
     /// 読めない素材がある(文に素材の名前と直し方が入っているので、書き出し画面はその文だけを出す)
     case unreadableMedia
+    /// ほかのアプリに切り替えて時間切れで止まった(文に理由と次にすることが入っているので、書き出し画面はその文だけを出す)
+    case leftApp
     case other
 
     /// 書き出しの途中で起きたエラーの種類(エラーの文言は端末の言語で変わるので、エラーそのもので見分ける)
@@ -170,6 +172,8 @@ final class ExportManager {
     private(set) var savedToPhotos: Bool = false
     /// 書き出した動画を写真に保存している途中か(進み具合が 100% のまま止まって見えないよう、画面に出す)
     private(set) var isSavingToPhotos: Bool = false
+    /// 縦横同時で 1 本目だけできて、2 本目は止まって作られなかったか(完了の画面でそう伝える)
+    private(set) var stoppedAfterFirstJob: Bool = false
     /// 「写真アプリにも保存」で保存できなかったときの理由(縦横同時は 1 本目の分も残す)。保存できたら nil
     private(set) var photoSaveError: String?
     /// photoSaveError が写真ライブラリの許可がないためか(「設定を開く」を出す)
@@ -265,6 +269,7 @@ final class ExportManager {
             guard let self, !self.isRunning else { return }
             self.state = .idle
             self.failureKind = .other
+            self.stoppedAfterFirstJob = false
             self.progress = 0
             self.lastOutputURL = nil
             self.lastRunOutputURLs = []
@@ -397,6 +402,7 @@ final class ExportManager {
             photoSaveNeedsPermission = false
             photoSaveFailedURLs = []
             lastRunOutputURLs = []
+            stoppedAfterFirstJob = false
         }
         lastOutputURL = nil
         statusText = jobLabel + String(localized: "書き出しの準備中…")
@@ -517,6 +523,7 @@ final class ExportManager {
         photoSaveNeedsPermission = false
         photoSaveFailedURLs = []
         lastRunOutputURLs = []
+        stoppedAfterFirstJob = false
         lastOutputURL = nil
         statusText = String(localized: "音声の書き出しを準備中…")
         cancelRequested = false
@@ -1010,7 +1017,7 @@ final class ExportManager {
 
     // MARK: - Finish (main)
 
-    private static let backgroundLimitMessage = String(localized: "バックグラウンドの時間制限で中断しました。アプリを開いたまま再度書き出してください")
+    private static let backgroundLimitMessage = String(localized: "ほかのアプリに切り替えたため止まりました。この画面を開いたまま、もう一度「書き出す」を押してください。")
     private static let sdrFallbackNote = String(localized: "HDRで書き出せなかったためSDRで書き出しました")
 
     /// 統計に送る書き出しの条件(個人情報は含まない)
@@ -1138,6 +1145,7 @@ final class ExportManager {
         jobLabel = ""
         progress = 1
         savedToPhotos = saved && photoSaveError == nil
+        stoppedAfterFirstJob = true
         state = .finished
         isRunning = false
         let reason: String
@@ -1195,7 +1203,7 @@ final class ExportManager {
         }
         isRunning = false
         if expiredInBackground {
-            failureKind = .other
+            failureKind = .leftApp
             state = .failed(Self.backgroundLimitMessage)
             statusText = Self.backgroundLimitMessage
             if AppLifecycle.shared.isInBackground {
@@ -1204,7 +1212,7 @@ final class ExportManager {
             }
         } else {
             state = .cancelled
-            statusText = continuedTaskExpired ? String(localized: "ロック画面またはシステムにより書き出しが停止されました") : String(localized: "書き出しをキャンセルしました")
+            statusText = continuedTaskExpired ? String(localized: "画面をロックしている間に書き出しが止まりました。もう一度「書き出す」を押してください。") : String(localized: "書き出しをキャンセルしました")
             if continuedTaskExpired && AppLifecycle.shared.isInBackground {
                 Self.postLocalNotification(title: String(localized: "書き出しが停止されました"),
                                            body: String(localized: "アプリを開いて再度書き出してください"))
@@ -1235,7 +1243,7 @@ final class ExportManager {
         if !backgroundInterrupted, kind == .other, AppLifecycle.shared.isInBackground, !continuing {
             finalMessage += String(localized: "(アプリから離れている間に止まりました。アプリを開いたまま、もう一度書き出してください)")
         }
-        failureKind = backgroundInterrupted ? .other : kind
+        failureKind = backgroundInterrupted ? .leftApp : kind
         state = .failed(finalMessage)
         statusText = finalMessage
         if AppLifecycle.shared.isInBackground {

@@ -163,9 +163,32 @@ enum RevisionRecheck {
 
 struct RevisionRecheckSection: View {
     let project: EditorProject
+    /// いま一覧から外した依頼(「元に戻す」で戻せるように 1 件だけ覚える)
+    @State private var removed: String?
 
     private var rows: [RevisionRecheck.Row] {
         RevisionRecheck.rows(project.snapshot())
+    }
+
+    @ViewBuilder
+    private var undoRow: some View {
+        if removed != nil {
+            HStack {
+                Text("1 件外しました")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Spacer(minLength: 8)
+                Button {
+                    restore()
+                } label: {
+                    Text("元に戻す")
+                        .font(.caption.weight(.semibold))
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                    .buttonStyle(.borderless)
+            }
+        }
     }
 
     var body: some View {
@@ -173,6 +196,7 @@ struct RevisionRecheckSection: View {
         if !list.isEmpty {
             let count = RevisionRecheck.counts(list)
             Section {
+                undoRow
                 VM4ReplyButton(rows: list)
                 ForEach(list) { item in
                     HStack(alignment: .top, spacing: 10) {
@@ -186,10 +210,14 @@ struct RevisionRecheckSection: View {
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                             if item.pending {
-                                Button("目で確認済みにして一覧から外す") {
+                                Button {
                                     remove(item.line)
+                                } label: {
+                                    Text("目で確認済みにして一覧から外す")
+                                        .font(.caption)
+                                        .frame(minHeight: 44, alignment: .leading)
+                                        .contentShape(Rectangle())
                                 }
-                                    .font(.caption)
                                     .buttonStyle(.borderless)
                             }
                         }
@@ -204,6 +232,13 @@ struct RevisionRecheckSection: View {
                 .onAppear {
                     Analytics.shared.track("revision_recheck", ["differs": count.differs > 0 ? "1" : "0"])
                 }
+        } else if removed != nil {
+            // 最後の 1 件を外したあとも「元に戻す」を押せるように残す
+            Section {
+                undoRow
+            } header: {
+                Text("修正依頼の再チェック")
+            }
         }
     }
 
@@ -227,6 +262,15 @@ struct RevisionRecheckSection: View {
         guard var brief = project.sponsorBrief else { return }
         brief.pendingRevisions?.removeAll { $0 == line }
         if brief.pendingRevisions?.isEmpty == true { brief.pendingRevisions = nil }
+        project.sponsorBrief = brief
+        removed = line
+    }
+
+    private func restore() {
+        guard let line = removed else { return }
+        removed = nil
+        guard var brief = project.sponsorBrief else { return }
+        brief.pendingRevisions = RevisionRecheck.pending(brief.pendingRevisions, adding: [line])
         project.sponsorBrief = brief
     }
 }

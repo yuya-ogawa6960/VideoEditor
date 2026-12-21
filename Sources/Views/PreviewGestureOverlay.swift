@@ -463,6 +463,14 @@ struct PreviewGestureOverlay: View {
             return
         }
         // 何も無い所: 選択中なら外す、未選択なら再生/停止
+        // 再生中のタップは必ず止める(選択中やパネル表示中は、タップしても止まらず流れ続けていた)。選択中なら選択も外す
+        if player?.isPlaying == true {
+            player?.pause()
+            if selection != nil {
+                onSelect(nil)
+            }
+            return
+        }
         if selection != nil {
             onSelect(nil)
             return
@@ -1185,6 +1193,10 @@ struct PreviewGestureOverlay: View {
         .gesture(TapGesture().onEnded { }, including: onSelect != nil ? .gesture : .none)
         // ダブルタップで、枠の中の映す範囲を動かすモードにする
         .simultaneousGesture(TapGesture(count: 2).onEnded { enterContentMode(binding) })
+        // テキスト・ステッカーの枠と同じ「×」(写真・GIF・貼り付けた画像もプレビューから消せるように)
+        .overlay {
+            overlayDeleteHandle(overlay.id, rect: rect, size: size)
+        }
         // 枠と代わりの絵もオーバーレイと同じ向きに回す(描画と同じく時計回りが正)
         .rotationEffect(.degrees(placed.rotation))
         .position(x: rect.midX, y: rect.midY)
@@ -1428,6 +1440,25 @@ struct PreviewGestureOverlay: View {
                 .offset(x: frame.width / 2 + outset, y: frame.height / 2 + outset)
                 .gesture(textScaleGesture(binding, size: size, frame: frame)
                     .updating($handleLive) { _, state, _ in state = true })
+        }
+    }
+
+    /// オーバーレイの枠の右上に置く「×」(テキストの枠と同じ見た目)。
+    /// 画面いっぱいのオーバーレイでも押せるよう、プレビューの外へ出る分は内側へ寄せる
+    @ViewBuilder
+    private func overlayDeleteHandle(_ overlayID: UUID, rect: CGRect, size: CGSize) -> some View {
+        if let onDeleteSelected, onSelect != nil {
+            let knobX: CGFloat = max(min(rect.maxX + 14, size.width - 22), 22)
+            let knobY: CGFloat = min(max(rect.minY - 14, 22), size.height - 22)
+            Button {
+                EditorHaptics.tap()
+                onDeleteSelected(.overlay(overlayID))
+            } label: {
+                handleKnob(systemImage: "xmark")
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(String(localized: "削除"))
+            .offset(x: knobX - rect.midX, y: knobY - rect.midY)
         }
     }
 
@@ -1853,6 +1884,19 @@ struct PreviewGestureOverlay: View {
                     .offset(x: corner.sx * frame.width / 2, y: corner.sy * frame.height / 2)
                     .gesture(mosaicCornerGesture(binding, corner: corner, size: size)
                         .updating($handleLive) { _, state, _ in state = true })
+            }
+
+            // テキストの枠と同じ「×」(右上の●の押せる範囲と重ならないよう、角の外側に離して置く)
+            if let onDeleteSelected, onSelect != nil {
+                Button {
+                    EditorHaptics.tap()
+                    onDeleteSelected(.text(placed.id))
+                } label: {
+                    handleKnob(systemImage: "xmark")
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(String(localized: "削除"))
+                .offset(x: frame.width / 2 + 42, y: -frame.height / 2 - 42)
             }
         }
     }

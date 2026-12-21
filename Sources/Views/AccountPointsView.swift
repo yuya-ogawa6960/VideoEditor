@@ -30,21 +30,18 @@ struct AccountPointsView: View {
                     Text("ポイントで AI を使う機能は準備中です。今は自分の OpenAI キーで使えます。")
                         .foregroundStyle(.secondary)
                 }
+                errorSection
             } else if account.isSignedIn {
                 balanceSection
+                // ボーナス・広告の失敗は、押したボタンのすぐ上に出す(いちばん下だと見えない)
+                errorSection
                 earnSection
                 pricesSection
                 sourceSection
                 accountSection
             } else {
                 signInSection
-            }
-            if let message = account.lastError {
-                Section {
-                    Text(message)
-                        .font(.footnote)
-                        .foregroundStyle(.red)
-                }
+                errorSection
             }
         }
             .navigationTitle("アカウントとポイント")
@@ -77,6 +74,18 @@ struct AccountPointsView: View {
                 Text("ポイントと記録はサーバーから消えました。有料プランは解約されていません。止めるときは「サブスクリプションを管理」から解約してください。")
             } else {
                 Text("ポイントと記録はサーバーから消えました。")
+            }
+        }
+    }
+
+    /// 直近の失敗の文(サインイン・残高の更新・ボーナス・広告)
+    @ViewBuilder
+    private var errorSection: some View {
+        if let message = account.lastError {
+            Section {
+                Text(message)
+                    .font(.footnote)
+                    .foregroundStyle(.red)
             }
         }
     }
@@ -346,6 +355,9 @@ struct AccountPointsView: View {
             let earned = await AdsManager.shared.showRewarded(userIdentifier: account.adUserIdentifier)
             if earned {
                 await account.claimAdReward()
+            } else {
+                // 広告が出なかった・途中で閉じた: 何も起きなかったように見えないように知らせる
+                account.lastError = String(localized: "広告を最後まで見るとポイントが付きます。もう一度お試しください。")
             }
             isWatchingAd = false
         }
