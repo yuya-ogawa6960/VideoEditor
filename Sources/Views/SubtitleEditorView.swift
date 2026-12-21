@@ -101,7 +101,7 @@ fileprivate enum CaptionLook: String, CaseIterable, Identifiable {
 enum SubtitleEditorSection {
     case automatic
     case translate
-    /// 一覧(その場で直すモード)。「キャプションを一覧で直す」から開いたとき
+    /// 「字幕一覧」から開いたとき。編集方法は前回選んだものを使う。
     case list
 }
 
@@ -224,6 +224,8 @@ struct SubtitleEditorView: View {
     @State private var cueUndoGroup: CueUndoGroup?
     /// 一覧でそのまま直す行の、いま入力している欄(欄を移った・離れたら、次に打つ分は別の 1 手にする)
     @FocusState private var focusedInlineField: InlineCueField?
+    @State private var inlineLineEdit: VM2LineMemory.InlineEdit?
+    @AppStorage(VM2LineMemory.enabled) private var remembersLineBreaks = false
     /// 端末の翻訳を始めたときのキャプション。訳文を書き込むのは TranslationSupport.swift なので、
     /// 終わったときにここから「訳文を入れる直前のキャプション」を作って「元に戻す」に積む
     @State private var deviceTranslationUndoBase: DeviceTranslationUndoBase?
@@ -263,8 +265,8 @@ struct SubtitleEditorView: View {
     // 字幕一覧の一括操作
     @State private var isDeleteAllPresented: Bool = false
     @State private var showsShiftTool: Bool = false
-    /// 一覧の行でそのまま文を直す(別画面に移らない)。「キャプションを一覧で直す」から開くとオン
-    @State private var inlineEditing: Bool = false
+    /// 初回は本文をタップして編集。一覧メニューで切り替えた人の選択は次回も残す。
+    @AppStorage("captionEditor.inlineEditing") private var inlineEditing = true
     /// 一覧を要確認の行だけにする
     @State private var showsIssuesOnly: Bool = false
     /// 「要確認だけ表示」にしたときの要確認の行(直して印が消えても、閉じるまでは行を残す)
@@ -279,6 +281,8 @@ struct SubtitleEditorView: View {
     @State private var isCancellingTranscription = false
     /// 字幕の自動作成が終わったときに少しのあいだ出す完了の表示(作った字幕の件数)
     @State private var captionDoneCount: Int?
+    @State private var captionDoneIsPartial = false
+    @State private var captionDoneID = UUID()
     /// そのとき取り除いた、続く同じ文・音声のない所の定型文の数(0 なら出さない)
     @State private var captionDoneRemoved = 0
     /// そのとき AI 仕上げが最後までできなかった理由(ポイント不足・通信エラーなど。nil なら出さない)
@@ -390,13 +394,13 @@ struct SubtitleEditorView: View {
                 Button("ダウンロード") {
                     startTranscription(replace: request.replace, confirmedDownload: true)
                 }
-                Button("Apple の音声認識で作る") {
+                Button("Apple 音声認識に切り替えて作る") {
                     AppSettings.shared.transcriptionEngine = .apple
                     startTranscription(replace: request.replace)
                 }
                 Button("キャンセル", role: .cancel) { }
             } message: { _ in
-                Text("Wi-Fi 推奨。")
+                Text("Whisperで音声を認識するためのデータです。モデルごとに初回のダウンロードが必要です。ダウンロードにポイントは使いません。Wi-Fiをおすすめします。Apple 音声認識に切り替えると、次回もその設定を使います。")
             }
             .navigationDestination(item: $editingCueID) { cueID in
                 SubtitleCueEditView(project: project, player: player, cueID: cueID)
@@ -464,6 +468,8 @@ struct SubtitleEditorView: View {
                     termReplacement = nil
                 }
                 Button("このままにする", role: .cancel) {}
+            } message: { _ in
+                Text("用語に登録すると、今後の自動字幕に使います。「すべてのプロジェクト」に同じ用語があれば上書きします。")
             }
             .fileImporter(isPresented: $isImporterPresented,
                           allowedContentTypes: SubtitleEditorView.subtitleFileTypes,
@@ -500,7 +506,9 @@ struct SubtitleEditorView: View {
         .overlay {
             if isTranscribing {
                 TranscriptionWorkingOverlay(project: project,
-                                            fraction: transcriber.isPreparingModel ? nil : transcriber.progress,
+                                            fraction: UX1CaptionFlow.fraction(transcriber.progress,
+                                                preparing: transcriber.isPreparingModel,
+                                                finishing: transcriber.isFinishing),
                                             status: isCancellingTranscription
                                                 ? String(localized: "キャンセルしています…")
                                                 : (transcriber.statusText.isEmpty ? String(localized: "準備中…") : transcriber.statusText),
@@ -519,12 +527,20 @@ struct SubtitleEditorView: View {
                     Color.black.opacity(0.45)
                         .ignoresSafeArea()
                     VStack(spacing: 12) {
-                        RobotWorkshop(clip: .subtitlesComplete)
-                        Text("字幕ができました")
+                        if !captionDoneIsPartial { RobotWorkshop(clip: .subtitlesComplete) }
+                        Text(UX1CaptionFlow.resultTitle(count: count, partial: captionDoneIsPartial))
                             .font(.headline)
-                        Text(String(localized: "\(count) 件の字幕を作りました"))
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
+                        if count > 0 {
+                            Text(String(localized: "\(count) 件の字幕を作りました"))
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                        }
+                        if captionDoneIsPartial {
+                            Text(String(localized: "「\(autoCaptionTitle)」を押すと、途中だったクリップからやり直せます。"))
+                                .font(.footnote)
+                                .foregroundStyle(.orange)
+                                .multilineTextAlignment(.center)
+                        }
                         if captionDoneRemoved > 0 {
                             Text(String(localized: "重複・誤認識 \(captionDoneRemoved) 件を取り除きました"))
                                 .font(.footnote)
@@ -598,6 +614,15 @@ struct SubtitleEditorView: View {
                 }
                 cueListSection
             }
+                .scrollDismissesKeyboard(.interactively)
+                .toolbar {
+                    ToolbarItemGroup(placement: .keyboard) {
+                        if focusedInlineField != nil {
+                            Spacer()
+                            Button("完了") { focusedInlineField = nil }
+                        }
+                    }
+                }
                 // カラオケなど単語を使う描き方にしたら、単語の時刻が無いキャプションにその場で付ける
                 .onChange(of: project.subtitleStyle.template) { _, template in
                     fillMissingWordTimings(for: template)
@@ -625,9 +650,8 @@ struct SubtitleEditorView: View {
                             }
                         }
                     }
-                    // 「キャプションを一覧で直す」から開いたときは、その場で直すモードで一覧の再生位置の行へ
+                    // 一覧を指定して開いたときは、編集方法は変えず再生位置の行へ。
                     if initialSection == .list, !project.subtitles.isEmpty {
-                        inlineEditing = true
                         expandedTool = nil
                         let cueID = currentCueID
                         DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
@@ -652,10 +676,14 @@ struct SubtitleEditorView: View {
             }
         }
         .onDisappear {
+            finishInlineLineEdit()
             IdleTimerGuard.set(false, for: "transcription")
         }
         // 一覧の入力欄を移った・離れたら、次に打つ分は「元に戻す」の別の 1 手にする
-        .onChange(of: focusedInlineField) { _, _ in
+        .onChange(of: focusedInlineField) { _, field in
+            if field?.cueID != inlineLineEdit?.id || field?.isTranslation == true {
+                finishInlineLineEdit()
+            }
             cueUndoGroup = nil
         }
         // 前回の文字起こし結果のバナー: 開いたとき・前面に戻ったときに読み直す
@@ -687,11 +715,12 @@ struct SubtitleEditorView: View {
     private var previewHeader: some View {
         // 値で渡す(高さを決めるクロージャの中で self を読まない)
         let portrait = isPortraitCanvas
+        let editing = focusedInlineField != nil
         return VStack(spacing: 6) {
             PreviewView(player: player)
                 .frame(maxWidth: .infinity)
                 .containerRelativeFrame(.vertical) { length, _ in
-                    portrait ? max(220, (length * 0.4).rounded()) : 220
+                    UX1CaptionFlow.previewHeight(length: length, portrait: portrait, editing: editing)
                 }
                 .background(Color.black)
             HStack(spacing: 16) {
@@ -700,8 +729,10 @@ struct SubtitleEditorView: View {
                 } label: {
                     Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
                         .font(.title3)
-                        .frame(width: 44, height: 32)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
                 }
+                .accessibilityLabel(player.isPlaying ? String(localized: "一時停止") : String(localized: "再生"))
                 // 時刻は小さな View の中で読む(ここで読むと、再生中は 1 コマごとに画面全体を作り直す)
                 SubtitlePlayheadTimeText(player: player)
                 Spacer()
@@ -719,14 +750,14 @@ struct SubtitleEditorView: View {
         return Section {
             if focusClip != nil {
                 Picker("作る範囲", selection: $captionScope) {
-                    Text("作品全体").tag(CaptionScope.all)
+                    Text("プロジェクト全体").tag(CaptionScope.all)
                     Text("選んだクリップだけ").tag(CaptionScope.clip)
                 }
                     .pickerStyle(.segmented)
                     .disabled(isTranscribing)
             } else {
                 LabeledContent("作る範囲") {
-                    Text("作品全体")
+                    Text("プロジェクト全体")
                 }
             }
             VM2LineControls().disabled(isTranscribing || isTranslating)
@@ -951,13 +982,17 @@ struct SubtitleEditorView: View {
         .padding(.vertical, 6)
     }
 
+    private var autoCaptionTitle: String {
+        project.subtitles.isEmpty ? String(localized: "自動で字幕を作る") : String(localized: "自動で作り直す")
+    }
+
     private func autoCaptionButton(isFirstTime: Bool) -> some View {
         Button {
             requestTranscription()
         } label: {
-            Label(isFirstTime ? String(localized: "自動で字幕を作る") : String(localized: "自動で作り直す"), systemImage: "waveform")
+            Label(autoCaptionTitle, systemImage: "waveform")
                 .font(isFirstTime ? Font.headline : Font.body)
-                .frame(maxWidth: .infinity, minHeight: isFirstTime ? 44 : 32)
+                .frame(maxWidth: .infinity, minHeight: 44)
         }
         .buttonStyle(.borderedProminent)
         .disabled(project.isEmpty || isTranslating || isTranscribing)
@@ -1027,11 +1062,14 @@ struct SubtitleEditorView: View {
         captionDoneRemoved = transcriber.lastCleanupReport.total
         let polishFailure = transcriber.lastPolishFailure
         captionDonePolishFailure = polishFailure
-        let visibleNanoseconds: UInt64 = polishFailure == nil ? 3_000_000_000 : 8_000_000_000
+        captionDoneIsPartial = !transcriber.lastUnfinishedRanges.isEmpty
+        let id = UUID()
+        captionDoneID = id
+        let visibleNanoseconds: UInt64 = captionDoneIsPartial || polishFailure != nil ? 8_000_000_000 : 3_000_000_000
         withAnimation(.easeOut(duration: 0.25)) { captionDoneCount = count }
         Task { @MainActor in
             try? await Task.sleep(nanoseconds: visibleNanoseconds)
-            if captionDoneCount == count {
+            if captionDoneID == id {
                 withAnimation(.easeIn(duration: 0.25)) { captionDoneCount = nil }
             }
         }
@@ -1112,7 +1150,7 @@ struct SubtitleEditorView: View {
             guard authorized else {
                 transcriptionTask = nil
                 showAlert(title: String(localized: "音声認識を許可してください"),
-                          message: String(localized: "「設定を開く」→「音声認識」をオンにしてから、もう一度「自動で作る」を押してください。"),
+                          message: String(localized: "「設定を開く」→「音声認識」をオンにしてから、もう一度「\(autoCaptionTitle)」を押してください。"),
                           action: .systemSettings)
                 return
             }
@@ -1191,7 +1229,12 @@ struct SubtitleEditorView: View {
                                                            "took": Analytics.durationBucket(Date().timeIntervalSince(startedAt)),
                                                            "cues": placed.isEmpty ? "0" : Analytics.countBucket(placed.count)])
                 if !placed.isEmpty { Analytics.shared.captionsDone() }
-                if placed.isEmpty && !candidates.isEmpty {
+                if placed.isEmpty && !unfinished.isEmpty {
+                    // 途中で止まった理由と対処は CloudTranscriber が知らせる。無音とは区別する。
+                    expandedTool = .autoCaption
+                    showCaptionDone(count: 0)
+                    return
+                } else if placed.isEmpty && !candidates.isEmpty {
                     showAlert(title: String(localized: "追加する字幕はありません"),
                         message: String(localized: "同じ時刻に同じ字幕があるため、今ある字幕を残しました。"))
                 } else if placed.isEmpty {
@@ -1200,6 +1243,7 @@ struct SubtitleEditorView: View {
                               message: kept + String(localized: "話している言語が合っているか確かめて、もう一度お試しください。BGMだけの動画では字幕は作られません。"))
                 } else {
                     translateUntranslatedCaptions(among: placed)
+                    if !unfinished.isEmpty { expandedTool = .autoCaption }
                     showCaptionDone(count: placed.count)
                     if usedLightestModel { suggestsBetterModel = true }
                 }
@@ -1211,7 +1255,7 @@ struct SubtitleEditorView: View {
                 transcriptionTask = nil
                 Analytics.shared.track("transcribe_failed", ["engine": engine, "kind": "not_authorized"])
                 showAlert(title: String(localized: "音声認識を許可してください"),
-                          message: String(localized: "「設定を開く」→「音声認識」をオンにしてから、もう一度「自動で作る」を押してください。"),
+                          message: String(localized: "「設定を開く」→「音声認識」をオンにしてから、もう一度「\(autoCaptionTitle)」を押してください。"),
                           action: .systemSettings)
             } catch TranscriptionError.noAudioClips {
                 // ミュート・リンク解除などで声が無い。方式を変えても直らないので「文字起こしとAI仕上げ」へは案内しない
@@ -1226,7 +1270,7 @@ struct SubtitleEditorView: View {
                 if !cancelled {
                     presentCloudError(error,
                                       title: String(localized: "字幕を作れませんでした"),
-                                      retryHint: String(localized: "もう一度「自動で作る」を押してください。続くときは「文字起こしとAI仕上げ」で方式を変えてください。"),
+                                      retryHint: String(localized: "もう一度「\(autoCaptionTitle)」を押してください。続くときは「文字起こしとAI仕上げ」で方式を変えてください。"),
                                       fallbackAction: .aiSettings)
                 }
             }
@@ -1263,7 +1307,7 @@ struct SubtitleEditorView: View {
             } else {
                 // 表示モードは書き出しにも効くので勝手に切り替えず、ボタンで選べるようにする
                 showAlert(title: String(localized: "翻訳しました"),
-                          message: String(localized: "\(count) 件の字幕を翻訳しました。"),
+                          message: String(localized: "\(count) 件の字幕を翻訳しました。") + "\n" + String(localized: "「両方で表示」を押すと、動画に原文と訳文を一緒に表示できます。"),
                           action: .showBoth)
             }
         case .failure(let error):
@@ -1408,11 +1452,10 @@ struct SubtitleEditorView: View {
                     showAlert(title: String(localized: "追加する字幕はありません"),
                         message: String(localized: "同じ時刻に同じ字幕があるため、今ある字幕を残しました。前回の結果は破棄していません。"))
                 } else if cues.isEmpty {
+                    expandedTool = .autoCaption
                     showAlert(title: String(localized: "声が見つかりませんでした"),
-                              message: String(localized: "前回の結果に声がありませんでした。「自動で作る」でもう一度お試しください。"))
-                } else if transcriber.lastPolishFailure != nil {
-                    // 取り込みのあとの AI 仕上げが最後までできなかったときだけ、完了の表示でそれを知らせる
-                    // (うまくいったときは今までどおり何も出さない)
+                              message: String(localized: "前回の結果に声がありませんでした。「\(autoCaptionTitle)」でもう一度お試しください。"))
+                } else {
                     showCaptionDone(count: cues.count)
                 }
             } catch is CancellationError {
@@ -1499,6 +1542,9 @@ struct SubtitleEditorView: View {
                         }
                     }
                     .disabled(isTranscribing)
+                }
+                if hasAnyTranslation {
+                    CaptionDisplayModePicker(selection: $project.subtitleStyle.displayMode)
                 }
             }
         }
@@ -1667,7 +1713,7 @@ struct SubtitleEditorView: View {
             }
             // 表示モードは書き出しにも効くので勝手に切り替えず、ボタンで選べるようにする
             showAlert(title: String(localized: "AI翻訳しました"),
-                      message: String(localized: "\(count) 件の字幕を翻訳しました。"),
+                      message: String(localized: "\(count) 件の字幕を翻訳しました。") + "\n" + String(localized: "「両方で表示」を押すと、動画に原文と訳文を一緒に表示できます。"),
                       action: .showBoth)
         }
     }
@@ -2078,12 +2124,20 @@ struct SubtitleEditorView: View {
                             .font(.callout)
                             .foregroundStyle(.secondary)
                     }
+                    let joinable = Self.visibleMergeSources(in: project.subtitles, visibleIDs: issuesOnlyIDs)
+                    if flagged.contains(where: { $0.id != project.subtitles.last?.id && !joinable.contains($0.id) }) {
+                        Text("次の字幕が隠れているときは、すべて表示してからつなげてください。")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
                     ForEach(flagged) { cue in
-                        cueRow(cue, isCurrent: cue.id == highlightedID, issue: issues[cue.id])
+                        cueRow(cue, isCurrent: cue.id == highlightedID, issue: issues[cue.id],
+                               canJoin: joinable.contains(cue.id))
                     }
                 } else {
                     ForEach(project.subtitles) { cue in
-                        cueRow(cue, isCurrent: cue.id == highlightedID, issue: issues[cue.id])
+                        cueRow(cue, isCurrent: cue.id == highlightedID, issue: issues[cue.id],
+                               canJoin: project.subtitles.last?.id != cue.id)
                     }
                     .onDelete { offsets in
                         recordCueUndo()
@@ -2183,8 +2237,20 @@ struct SubtitleEditorView: View {
         appliedShift += effective
     }
 
+    // 絞り込み中は、実際の隣の行も見えている組だけを許可する。
+    nonisolated static func visibleMergeSources(in cues: [SubtitleCue], visibleIDs: Set<UUID>) -> Set<UUID> {
+        var allowed = Set<UUID>()
+        for (a, b) in zip(cues, cues.dropFirst()) where visibleIDs.contains(a.id) && visibleIDs.contains(b.id) {
+            allowed.insert(a.id)
+        }
+        return allowed
+    }
+
     /// この行と次の行を 1 件にする(時刻は前の開始〜後の終了。単語タイミングは両方をつなぐ)
     private func mergeWithNext(cueID: UUID) {
+        if showsIssuesOnly && !Self.visibleMergeSources(in: project.subtitles, visibleIDs: issuesOnlyIDs).contains(cueID) {
+            return
+        }
         guard let i = project.subtitles.firstIndex(where: { $0.id == cueID }),
               i + 1 < project.subtitles.count else { return }
         recordCueUndo()
@@ -2227,6 +2293,7 @@ struct SubtitleEditorView: View {
     /// captions: 取っておくキャプション(省くと今のもの。あとから「書き込む直前」を作って渡すときに使う)
     private func recordCueUndo(group: CueUndoGroup? = nil, captions: [SubtitleCue]? = nil) {
         if let group, group == cueUndoGroup { return }
+        finishInlineLineEdit()
         cueUndoGroup = group
         let state = captions ?? project.subtitles
         // いちばん新しい分と同じなら積まない(同じものを 2 回戻すことになるため)
@@ -2244,6 +2311,7 @@ struct SubtitleEditorView: View {
     }
 
     private func undoCueChange() {
+        inlineLineEdit = nil
         cueUndoGroup = nil
         // 今と同じものは飛ばして、変わる所まで戻す(1 回押したら必ず何かが戻るように)
         while let previous = cueUndoStack.popLast() {
@@ -2270,8 +2338,7 @@ struct SubtitleEditorView: View {
 
     /// 行の下の「削除」「問題なし」「分ける」「次とつなげる」(前は「時刻や分割を直す」の画面と、横へのスワイプに隠れていて見つけにくかった。
     /// 削除と問題なしもスワイプだけだったので並べる。間違えたらナビゲーションバーの「元に戻す」)
-    private func cueActions(_ cue: SubtitleCue, issue: CaptionIssue?) -> some View {
-        let isLast = project.subtitles.last?.id == cue.id
+    private func cueActions(_ cue: SubtitleCue, issue: CaptionIssue?, canJoin: Bool) -> some View {
         return HStack(spacing: 16) {
             Button(role: .destructive) {
                 EditorHaptics.tap()
@@ -2295,7 +2362,7 @@ struct SubtitleEditorView: View {
                 Label("分ける", systemImage: "scissors")
             }
             .disabled(cue.duration < CaptionSplit.minimumLength * 2 || cue.text.count < 2)
-            if !isLast {
+            if canJoin {
                 Button {
                     EditorHaptics.tap()
                     mergeWithNext(cueID: cue.id)
@@ -2326,15 +2393,26 @@ struct SubtitleEditorView: View {
         editingCueID = id
     }
 
+    private func finishInlineLineEdit() {
+        guard let edit = inlineLineEdit else { return }
+        inlineLineEdit = nil
+        guard remembersLineBreaks, let cue = project.subtitles.first(where: { $0.id == edit.id }),
+              edit.matches(cue) else { return }
+        VM2LineMemory.observe(edit.id, edit.before, edit.after)
+    }
+
     /// その場で直す行の本文。打ち始めに 1 回だけ、直す前のキャプションを取っておく(1 文字ごとには積まない)
     private func inlineTextBinding(_ binding: Binding<SubtitleCue>, cueID: UUID) -> Binding<String> {
         Binding<String>(
             get: { binding.wrappedValue.text },
             set: { newValue in
-                if newValue != binding.wrappedValue.text {
-                    recordCueUndo(group: .typing(cueID))
+                let cue = binding.wrappedValue
+                guard cue.id == cueID, newValue != cue.text else { return }
+                recordCueUndo(group: .typing(cueID))
+                if remembersLineBreaks {
+                    inlineLineEdit = VM2LineMemory.InlineEdit(previous: inlineLineEdit, cue: cue, after: newValue)
                 }
-                binding.wrappedValue = SubtitleWordTiming.retexted(binding.wrappedValue, newText: newValue)
+                binding.wrappedValue = SubtitleWordTiming.retexted(cue, newText: newValue)
             }
         )
     }
@@ -2357,16 +2435,16 @@ struct SubtitleEditorView: View {
 
     /// issue: 要確認の理由(赤い背景と「!」。CaptionIssues.swift)
     @ViewBuilder
-    private func cueRow(_ cue: SubtitleCue, isCurrent: Bool, issue: CaptionIssue?) -> some View {
+    private func cueRow(_ cue: SubtitleCue, isCurrent: Bool, issue: CaptionIssue?, canJoin: Bool) -> some View {
         if inlineEditing, let binding = project.subtitleBinding(id: cue.id) {
-            inlineCueRow(cue, binding: binding, isCurrent: isCurrent, issue: issue)
+            inlineCueRow(cue, binding: binding, isCurrent: isCurrent, issue: issue, canJoin: canJoin)
         } else {
-            tapCueRow(cue, isCurrent: isCurrent, issue: issue)
+            tapCueRow(cue, isCurrent: isCurrent, issue: issue, canJoin: canJoin)
         }
     }
 
     /// その場で直す行: 時刻(タップで再生位置へ)・注意書き・文の入力欄。要確認なら「問題なし」も
-    private func inlineCueRow(_ cue: SubtitleCue, binding: Binding<SubtitleCue>, isCurrent: Bool, issue: CaptionIssue?) -> some View {
+    private func inlineCueRow(_ cue: SubtitleCue, binding: Binding<SubtitleCue>, isCurrent: Bool, issue: CaptionIssue?, canJoin: Bool) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 8) {
                 Button {
@@ -2397,6 +2475,8 @@ struct SubtitleEditorView: View {
                             .labelStyle(.iconOnly)
                             .font(.title3)
                             .foregroundStyle(.green)
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.borderless)
                     .accessibilityLabel("問題なし")
@@ -2406,6 +2486,8 @@ struct SubtitleEditorView: View {
                 } label: {
                     Image(systemName: "slider.horizontal.3")
                         .font(.title3)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.borderless)
                 .accessibilityLabel("時刻や分割を直す")
@@ -2423,7 +2505,7 @@ struct SubtitleEditorView: View {
                     .textFieldStyle(.plain)
                     .focused($focusedInlineField, equals: InlineCueField(cueID: cue.id, isTranslation: true))
             }
-            cueActions(cue, issue: issue)
+            cueActions(cue, issue: issue, canJoin: canJoin)
         }
         .padding(.vertical, 2)
         .listRowBackground(issue != nil
@@ -2435,11 +2517,11 @@ struct SubtitleEditorView: View {
             } label: {
                 Label("削除", systemImage: "trash")
             }
-            if project.subtitles.last?.id != cue.id {
+            if canJoin {
                 Button {
                     mergeWithNext(cueID: cue.id)
                 } label: {
-                    Label("次と結合", systemImage: "arrow.triangle.merge")
+                    Label("次とつなげる", systemImage: "arrow.triangle.merge")
                 }
                 .tint(.blue)
             }
@@ -2447,7 +2529,7 @@ struct SubtitleEditorView: View {
     }
 
     /// いつもの行: タップで再生位置へ、鉛筆で 1 件の編集画面
-    private func tapCueRow(_ cue: SubtitleCue, isCurrent: Bool, issue: CaptionIssue?) -> some View {
+    private func tapCueRow(_ cue: SubtitleCue, isCurrent: Bool, issue: CaptionIssue?, canJoin: Bool) -> some View {
         VStack(alignment: .leading, spacing: 4) {
         HStack(spacing: 8) {
             if issue != nil {
@@ -2488,10 +2570,13 @@ struct SubtitleEditorView: View {
             } label: {
                 Image(systemName: "pencil.circle")
                     .font(.title3)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.borderless)
+            .accessibilityLabel("この字幕を編集")
         }
-        cueActions(cue, issue: issue)
+        cueActions(cue, issue: issue, canJoin: canJoin)
         }
         .padding(.vertical, 2)
         .listRowBackground(issue != nil
@@ -2515,11 +2600,11 @@ struct SubtitleEditorView: View {
             } label: {
                 Label("削除", systemImage: "trash")
             }
-            if project.subtitles.last?.id != cue.id {
+            if canJoin {
                 Button {
                     mergeWithNext(cueID: cue.id)
                 } label: {
-                    Label("次と結合", systemImage: "arrow.triangle.merge")
+                    Label("次とつなげる", systemImage: "arrow.triangle.merge")
                 }
                 .tint(.blue)
             }
@@ -2969,6 +3054,22 @@ enum SubtitleFontCatalog {
                     .font(.custom(option.id, size: 17))
             }
         }
+    }
+}
+
+enum UX1CaptionFlow {
+    static func resultTitle(count: Int, partial: Bool) -> String {
+        guard partial else { return String(localized: "字幕ができました") }
+        return count > 0 ? String(localized: "字幕を途中まで作りました") : String(localized: "文字起こしが途中で止まりました")
+    }
+
+    static func fraction(_ progress: Double, preparing: Bool, finishing: Bool) -> Double? {
+        preparing || finishing ? nil : progress
+    }
+
+    static func previewHeight(length: CGFloat, portrait: Bool, editing: Bool) -> CGFloat {
+        if editing { return min(110, (length * 0.32).rounded()) }
+        return portrait ? max(220, (length * 0.4).rounded()) : 220
     }
 }
 

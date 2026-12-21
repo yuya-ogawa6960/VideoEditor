@@ -1,7 +1,7 @@
 import SwiftUI
 
 // =====================================================================
-// 「GIF を読み込む」(ステッカーパネルの動くステッカーの横に置く)。
+// 「GIF を読み込む」(ステッカーパネルの全分類で表示)。
 // 写真ライブラリか「ファイル」から GIF を選ぶと、動く写真オーバーレイとして
 // 再生位置に入る(ほかのオーバーレイと同じように動かしたり大きさを変えたりできる)。
 // =====================================================================
@@ -37,6 +37,8 @@ struct GIFImportMenu: View {
                 .padding(.horizontal, 12)
                 .padding(.vertical, 7)
                 .background(Color.white.opacity(0.12), in: Capsule())
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel(String(localized: "GIF を読み込む"))

@@ -3,6 +3,16 @@ import AVFoundation
 import CoreImage
 
 enum VM2Quality {
+    // 企業確認用は元の設定にかかわらず、書き出し時だけ字幕を焼き込む。
+    static func inspectionSnapshot(_ original: ProjectSnapshot, urls: [URL],
+                                   outputURLs: [URL], source: ExportSource?) -> ProjectSnapshot {
+        guard let source, source.isReviewCopy, !urls.isEmpty, urls == outputURLs,
+              source.snapshot == original else { return original }
+        var copy = original
+        copy.canvas.burnInSubtitles = true
+        return copy
+    }
+
     struct Peaks {
         var streak = 0
         var offset = 0
@@ -101,11 +111,12 @@ enum VM2Quality {
                 let bar = DocumentaryRenderer.letterboxBarHeight(canvasSize: canvas, style: snapshot.documentary)
                 for cue in snapshot.subtitles {
                     try Task.checkCancellation()
-                    let lines = cue.displayLines(mode: snapshot.subtitleStyle.displayMode)
+                    let style = cue.resolvedStyle(snapshot.subtitleStyle)
+                    let lines = cue.displayLines(mode: style.displayMode)
                     if lines.isEmpty { continue }
                     let image = SubtitleRenderer.positioned(lines: lines, words: cue.words, originalText: cue.text,
                         time: (cue.start+cue.end)/2, cueStart: cue.start, cueEnd: cue.end,
-                        style: cue.resolvedStyle(snapshot.subtitleStyle), renderSize: canvas,
+                        style: style, renderSize: canvas,
                         letterboxBar: bar, placement: cue.placement)
                     guard let image else { notes.append(String(localized: "字幕の位置を判定できませんでした。")); break }
                     if outside(image.extent,canvas) {
@@ -167,11 +178,14 @@ struct VM2QualityButton: View {
                     .task {
                         results = []
                         finished = false
+                        let exporter = ExportManager.shared
+                        let inspection = VM2Quality.inspectionSnapshot(snapshot, urls: urls,
+                            outputURLs: exporter.lastRunOutputURLs, source: exporter.resultSource)
                         for (index, url) in urls.enumerated() {
                             guard !Task.isCancelled else { return }
                             fileNumber = index + 1
                             percent = -1
-                            let lines = await VM2Quality.inspect(url, snapshot: snapshot) { value in
+                            let lines = await VM2Quality.inspect(url, snapshot: inspection) { value in
                                 if !Task.isCancelled { percent = value }
                             }
                             guard !Task.isCancelled else { return }

@@ -15,6 +15,35 @@ struct VM2SoundBank: Codable, Identifiable {
         else { all[i].ids.append(sound) }
         return (try? JSONEncoder().encode(all)) ?? data
     }
+    // 0件のときは押した音も一緒に保存。複数あるときはメニューで選ぶ。
+    static func quickToggle(_ data: Data, sound: String) -> Data {
+        let all: [Self]
+        if data.isEmpty {
+            all = []
+        } else {
+            guard let decoded = try? JSONDecoder().decode([Self].self, from: data) else { return data }
+            all = decoded
+        }
+        if all.isEmpty {
+            let first = Self(name: String(localized: "お気に入り"), ids: [sound])
+            return (try? JSONEncoder().encode([first])) ?? data
+        }
+        guard all.count == 1, let first = all.first else { return data }
+        return toggled(data, bank: first.id, sound: sound)
+    }
+
+    static func nameIssue(_ name: String, among all: [Self]) -> String? {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty { return String(localized: "お気に入りの名前を入力してください。") }
+        if trimmed == String(localized: "一覧") || trimmed == "一覧" {
+            return String(localized: "「一覧」は使えません。別の名前を入力してください。")
+        }
+        if all.contains(where: { $0.name == trimmed }) {
+            return String(localized: "この名前は使われています。別の名前を入力してください。")
+        }
+        return nil
+    }
+
     static let catalog: [String: SoundEffectItem] = {
         var list = SFXLibrary.available.map { SoundEffectItem.bundled($0) }
         list += SoundEffectKind.allCases.map { SoundEffectItem.kind($0) }
@@ -31,16 +60,21 @@ struct VM2SoundBar: View {
     @Binding var selected: UUID?
     @State private var open = false
     var body: some View {
-        ScrollView(.horizontal,showsIndicators: false) {
-            HStack {
-                Button("セットを管理") { open = true }
-                EditorChip(title: String(localized: "一覧"), isSelected: selected == nil) { selected = nil }
-                ForEach(VM2SoundBank.read(data)) { bank in
-                    EditorChip(title: bank.name, isSelected: selected == bank.id) { selected = bank.id }
+        let all = VM2SoundBank.read(data)
+        if !all.isEmpty || open {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack {
+                    EditorChip(title: String(localized: "一覧"), isSelected: selected == nil) { selected = nil }
+                    ForEach(all) { bank in
+                        let title = bank.name == String(localized: "一覧") ? "★ " + bank.name : bank.name
+                        EditorChip(title: title, isSelected: selected == bank.id) { selected = bank.id }
+                    }
+                    Button("お気に入りを管理") { open = true }
+                        .frame(minHeight: 44)
                 }
             }
+            .sheet(isPresented: $open) { VM2SoundManager(data: $data, selected: $selected) }
         }
-        .sheet(isPresented: $open) { VM2SoundManager(data: $data, selected: $selected) }
     }
 }
 
@@ -52,15 +86,17 @@ struct VM2SoundManager: View {
     var body: some View {
         let all = VM2SoundBank.read(data)
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let issue = VM2SoundBank.nameIssue(trimmed, among: all)
         NavigationStack {
             List {
-                TextField("セット名", text: $name)
-                Button("セットを作る") {
+                TextField("お気に入りの名前", text: $name)
+                Button("お気に入りを作る") {
                     save(all + [VM2SoundBank(name: trimmed)])
                     selected = nil
                     dismiss()
-                }.disabled(trimmed.isEmpty || all.contains { $0.name == trimmed })
-                Text("一覧の星から効果音を登録できます。")
+                }.disabled(issue != nil)
+                if let issue { Text(issue).font(.caption).foregroundStyle(.secondary) }
+                Text("一覧で効果音の星を押すと、お気に入りに登録できます。")
                 ForEach(all) { bank in
                     LabeledContent(bank.name, value: String(bank.ids.count))
                 }.onDelete { offsets in
@@ -70,7 +106,7 @@ struct VM2SoundManager: View {
                     save(next)
                 }
             }
-            .navigationTitle("定番の効果音")
+            .navigationTitle("お気に入りの効果音")
             .toolbar { Button("閉じる") { dismiss() } }
         }
     }

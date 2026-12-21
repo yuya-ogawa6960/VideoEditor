@@ -78,27 +78,27 @@ struct CaptionScopePicker: View {
         if let project = context.project {
             Section {
                 Picker("用語を使う範囲", selection: $selected) {
-                    Text("この作品").tag(CaptionTermScope.project(project))
+                    Text("このプロジェクト").tag(CaptionTermScope.project(project))
                     if let id = job ?? context.linked { Text("この案件").tag(CaptionTermScope.job(id)) }
-                    if let id = context.pattern { Text("この型").tag(CaptionTermScope.pattern(id)) }
-                    Text("すべての作品").tag(CaptionTermScope.global)
+                    if let id = context.pattern { Text("いつもの型").tag(CaptionTermScope.pattern(id)) }
+                    Text("すべてのプロジェクト").tag(CaptionTermScope.global)
                 }
                 if context.hasBrief {
                     Menu {
-                        Button("この作品専用の案件辞書に戻す") { link(project) }
+                        Button("このプロジェクト専用の案件辞書に戻す") { link(project) }
                         ForEach(ProjectLibrary.shared.projects.filter {
                             $0.id != project && !CaptionTermScope.job($0.id).load().isEmpty
                         }) { other in
                             Button { link(other.id) } label: { Text(verbatim: other.name) }
                         }
-                    } label: { Label("別の作品と案件辞書を共有", systemImage: "books.vertical") }
+                    } label: { Label("別のプロジェクトと案件辞書を共有", systemImage: "books.vertical") }
                     if let id = job ?? context.linked, id != project {
                         Text("共有中の辞書を変更すると、共有先にも反映されます。")
                         if let meta = ProjectLibrary.shared.project(id: id) { Text(verbatim: meta.name) }
                     }
                 }
             } footer: {
-                Text("同じ用語は、作品、案件、型、すべての作品の順で優先します。")
+                Text("同じ用語は、このプロジェクト、この案件、いつもの型、すべてのプロジェクトの順で優先します。")
             }
         }
     }

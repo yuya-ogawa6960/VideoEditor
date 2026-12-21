@@ -53,11 +53,14 @@ struct VM4VoiceButton: View {
         VStack(alignment: .leading) {
             if work != nil {
                 ProgressView("声を測定中：\(position) / \(project.clips.count)")
-                Button("中止") { stop() }
+                Text("このパネルを閉じると測定は止まります。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                EditorPillButton(title: String(localized: "キャンセル"), systemImage: "xmark") { stop() }
             } else {
-                Button("場面ごとの声の音量をそろえる") { run() }
+                EditorPillButton(title: String(localized: "場面ごとの声の音量をそろえる"), systemImage: "waveform") { run() }
                 if !prior.isEmpty && project.clips == applied {
-                    Button("調整前の音量に戻す") {
+                    EditorPillButton(title: String(localized: "調整前の音量に戻す"), systemImage: "arrow.uturn.backward") {
                         for i in prior.indices { project.clips[i].audio.volume = prior[i].audio.volume }
                         prior = []
                         applied = []
@@ -87,13 +90,19 @@ struct VM4VoiceButton: View {
             defer { if generation == token { work = nil } }
             guard let values = try? await VM4VoiceMeasure.analyze(s, progress: { i in
                 if generation == token { position = i }
-            }), !Task.isCancelled, generation == token else { return }
+            }) else {
+                if !Task.isCancelled && generation == token {
+                    note = String(localized: "声を測定できませんでした。元の動画を再生できるか確認して、もう一度お試しください。")
+                }
+                return
+            }
+            guard !Task.isCancelled, generation == token else { return }
             guard restore == project.restoreCount, project.clips == s.clips else {
                 note = String(localized: "編集中の変更を優先し、音量調整を中止しました。")
                 return
             }
             guard values.count > 1 else {
-                note = String(localized: "声を測れるクリップが2本以上必要です。")
+                note = String(localized: "声を測れる動画が2本以上必要です。ミュートと音量を確認してください。写真と0.4秒未満の動画は対象外です。")
                 return
             }
             var next = s.clips

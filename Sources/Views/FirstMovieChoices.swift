@@ -8,13 +8,15 @@ struct FirstMovieChoices<NewButton: View>: View {
     var body: some View {
         VStack(spacing: 14) {
             Text("どこから始めますか？").font(.title2.bold())
+            newButton()
             ReferenceCaptionButton { pattern in
                 if let meta = create(pattern) { open(meta) } else { failed = true }
             }
-            VideoPatternHomeButton(onOpen: { meta, _ in open(meta) })
-            newButton()
+            if !VideoPatternStore.shared.items.isEmpty {
+                VideoPatternHomeButton(onOpen: { meta, _ in open(meta) })
+            }
         }
-        .alert("新しい作品を開けませんでした。型と空き容量を確認してください。", isPresented: $failed) {
+        .alert("新しいプロジェクトを作れませんでした。空き容量を確認してください。", isPresented: $failed) {
             Button("OK") {}
         }
     }
@@ -59,14 +61,14 @@ struct FirstMovieResult: View {
                 Text("動画を\(MediaTimeText.mmss(seconds))短縮")
             }
             if let id = report.recipe?.patternID, let item = VideoPatternStore.shared.item(id: id) {
-                Text("今の仕上がりと型の比較").font(.headline)
+                Text("今の仕上がりといつもの型の比較").font(.headline)
                 row("画面の比率", snapshot.canvas.aspect == item.ratio)
                 row("字幕の基本デザイン", FirstMovieCheck.captionMatch(snapshot, style: item.subtitle.value))
                 if item.captionOnly != true {
                     row("色の設定", !snapshot.clips.isEmpty && VideoPattern.Tone(snapshot) == item.color)
                     row("BGMの有無と音量", VideoPattern.Music(snapshot) == item.music)
                 }
-                Text("丸印は型と一致、横線は設定が異なるか対象がありません。").font(.caption)
+                Text("丸印はいつもの型と一致、横線は設定が異なるか対象がありません。").font(.caption)
             }
         }.frame(maxWidth: .infinity, alignment: .leading)
     }

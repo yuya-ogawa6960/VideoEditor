@@ -423,7 +423,9 @@ final class TranscriptionService {
     @ObservationIgnored private var activeTerms: [CaptionTerm]?
     private(set) var isRunning: Bool = false
     private(set) var progress: Double = 0
-    /// Whisper のモデルを準備(ダウンロード・読み込み)している間は true。進み具合は % ではなく「準備中」として見せる
+    /// AI 仕上げと訳付けでは音声をすべて読み終えていても、字幕の作成は続いている。
+    private(set) var isFinishing = false
+    /// 音声認識のモデルを準備中は、文字起こしの進捗を表示しない。
     private(set) var isPreparingModel: Bool = false
     /// モデルの準備のうち、ダウンロードしている間は true(読み込みに入ったら false)。カードのロボットを替えるのに使う
     private(set) var isDownloadingModel: Bool = false
@@ -629,6 +631,7 @@ final class TranscriptionService {
         await MainActor.run {
             self.lastCleanupReport = CaptionCleanup.Report()
             self.lastPolishFailure = nil
+            self.lastUnfinishedRanges = []
         }
         await updateUI(running: true, progress: 0, status: String(localized: "前回の文字起こし結果を取り込み中…"))
 
@@ -956,7 +959,7 @@ final class TranscriptionService {
                                                      settings: settings, pauseReporter: pauseReporter)
             if let toEnglish = choice.translatesToEnglish {
                 try checkCancelled()
-                await updateUI(progress: 1, status: String(localized: "字幕に訳を付けています…"))
+                await updateUI(progress: 1, status: String(localized: "字幕に訳を付けています…"), finishing: true)
                 // AI が使えない端末などで訳を付けられなかったものは、字幕の画面が端末の翻訳で付ける(黙って原文だけにしない)
                 if let translated = await SubtitlePolisher.translate(polished, from: choice.spoken, toEnglish: toEnglish,
                                                                      settings: settings) {
@@ -985,7 +988,7 @@ final class TranscriptionService {
         let polishEngine = SubtitlePolisher.resolveEngine(settings: settings)
         guard polishEngine != .none else { return fixed }
         try checkCancelled()
-        await updateUI(progress: 1, status: String(localized: "AIで字幕を仕上げ中(\(SubtitlePolisher.displayName(of: polishEngine)))…"))
+        await updateUI(progress: 1, status: String(localized: "AIで字幕を仕上げ中(\(SubtitlePolisher.displayName(of: polishEngine)))…"), finishing: true)
         let outcome = await SubtitlePolisher.polishReportingFailure(fixed, language: language, settings: settings,
                                                                     pauseReporter: pauseReporter)
         try checkCancelled()
@@ -1408,6 +1411,12 @@ final class TranscriptionService {
     // MARK: - iOS 26+: SpeechAnalyzer / SpeechTranscriber
 
     #if compiler(>=6.2)
+    @MainActor
+    private func setAppleModelDownload(_ active: Bool) {
+        isPreparingModel = active
+        isDownloadingModel = active
+    }
+
     /// クリップ全体を SpeechAnalyzer で認識し、元素材上の秒のトークン列を返す。
     /// 利用不可・モデル導入失敗・認識エラーのときは nil(呼び出し側が従来方式へ切り替える)。
     @available(iOS 26.0, *)
@@ -1427,10 +1436,14 @@ final class TranscriptionService {
         // 言語モデルの確認・導入
         do {
             if let request = try await AssetInventory.assetInstallationRequest(supporting: [transcriber]) {
-                await updateUI(status: String(localized: "音声認識モデルをダウンロード中…"))
+                try checkCancelled()
+                await setAppleModelDownload(true)
+                await updateUI(status: String(localized: "音声認識に必要なデータをダウンロード中です。初回は時間がかかることがあります。"))
                 try await request.downloadAndInstall()
+                await setAppleModelDownload(false)
             }
         } catch {
+            await setAppleModelDownload(false)
             if isCancelRequested || Task.isCancelled || error is CancellationError { throw CancellationError() }
             return nil
         }
@@ -1762,10 +1775,13 @@ final class TranscriptionService {
     /// 状態表示を更新する。実行中に「一時停止中」「ロック中も…」を表示しているときは、
     /// status は戻したときに出す文言として覚えておく(running を指定したとき=開始・終了は常に書き換える)。
     /// 継続処理が動いていれば、進捗と状態をシステムの表示にも渡す
-    private func updateUI(running: Bool? = nil, progress: Double? = nil, status: String? = nil) async {
+    private func updateUI(running: Bool? = nil, progress: Double? = nil, status: String? = nil,
+                          finishing: Bool = false) async {
         let handle = continuedHandle
         await MainActor.run {
+            if finishing { self.isFinishing = true }
             if let running {
+                self.isFinishing = false
                 self.isRunning = running
                 if !running {
                     self.isPreparingModel = false

@@ -232,6 +232,17 @@ struct ProjectLibraryView: View {
     @State private var dropTargeted = false
     /// 落とした動画・写真を受け取っている間(ほかの操作を止めて、読み込み中を出す)
     @State private var isLoadingDrop = false
+    struct PartialDrop {
+        let urls: [URL]
+        let missing: Int
+
+        init?(requested: Int, loaded: [URL]) {
+            guard !loaded.isEmpty, loaded.count < requested else { return nil }
+            urls = loaded
+            missing = requested - loaded.count
+        }
+    }
+    @State private var partialDrop: PartialDrop?
     /// 共有で受け取った動画・写真を「新しいプロジェクトで編集」するか聞く
     @State private var showIncomingPrompt = false
     @State private var incomingPromptCount = 0
@@ -265,17 +276,22 @@ struct ProjectLibraryView: View {
 
     @ViewBuilder private var homeList: some View {
         if library.projects.isEmpty {
-            // ロボットは残す(持ち主の好み)。その下に 3 つの入口と、素材なしで試せるサンプル
+            // ロボットは残す(持ち主の好み)。その下に新規作成と、素材なしで試せるサンプル
             RobotWorkshop(clip: .emptyProjects)
             FirstMovieChoices(open: { onOpen($0, true, nil) }) {
                 newProjectButton
             }
+            SampleProjectButton { meta in
+                // 未編集で戻っても、一覧と型の候補に保存済みの内容が出るようにする。
+                let count = SampleProject.scenes.count
+                library.touch(id: meta.id, duration: Double(count) * SampleProject.sceneSeconds, clipCount: count)
+                onOpen(library.project(id: meta.id) ?? meta, false, nil)
+            }
             HStack(spacing: 10) { cameraProjectButton; scriptProjectButton }
-            SampleProjectButton(open: { onOpen($0, false, nil) })
         } else {
-            VM3SeriesButton()
             VideoPatternHomeButton(onOpen: { meta, isNew in onOpen(meta, isNew, nil) })
             newProjectButton
+            VM3SeriesButton()
             HStack(spacing: 10) {
                 cameraProjectButton
                 scriptProjectButton
@@ -304,12 +320,16 @@ struct ProjectLibraryView: View {
                 .padding(.top, 8)
                 .padding(.bottom, 32)
                 // ほかのお知らせ(ScrollView・NavigationStack に付けたもの)と別の View に付ける
-                .alert("\(incomingPromptCount)件を編集しますか?", isPresented: $showIncomingPrompt) {
-                    Button("新しく作る") {
+                .alert("共有で受け取った動画・写真が \(incomingPromptCount)件あります", isPresented: $showIncomingPrompt) {
+                    Button("新しいプロジェクトで編集") {
                         createProject(mediaMode: .appCopy, importingIncomingMedia: true)
                     }
                     Button("あとで", role: .cancel) {
                         Self.postponedIncomingURLs = IncomingMediaCenter.shared.pendingURLs
+                    }
+                } message: {
+                    if !library.projects.isEmpty {
+                        Text("既存のプロジェクトに追加するには「あとで」を押して、そのプロジェクトを開いてください。")
                     }
                 }
             }
@@ -364,6 +384,21 @@ struct ProjectLibraryView: View {
                             .controlSize(.large)
                             .tint(.white)
                     }
+                }
+            }
+            .background {
+                Color.clear.alert("一部の素材を取り込めませんでした", isPresented: Binding(
+                    get: { partialDrop != nil },
+                    set: { if !$0 { partialDrop = nil } }
+                ), presenting: partialDrop) { batch in
+                    Button("読み込めた素材で続ける") {
+                        createProject(mediaMode: .appCopy, droppedMedia: batch.urls)
+                    }
+                    Button("キャンセル", role: .cancel) {
+                        MediaDrop.remove(batch.urls)
+                    }
+                } message: { batch in
+                    Text("\(batch.missing)件を読み込めませんでした。残りの\(batch.urls.count)件で作りますか？")
                 }
             }
             .navigationTitle("プロジェクト")
@@ -667,7 +702,6 @@ struct ProjectLibraryView: View {
     private func createProject(mediaMode: ProjectMediaMode, importingIncomingMedia: Bool = false,
                                droppedMedia: [URL]? = nil, aspect: CanvasAspect? = nil,
                                startsWithScript: Bool = false, picker: MediaPickKind? = nil) {
-        Analytics.shared.track("project_create", ["media": String(describing: mediaMode)])
         let meta = library.create(mediaMode: mediaMode)
         if let aspect {
             var snapshot: ProjectSnapshot = EditorProject().snapshot()
@@ -675,8 +709,15 @@ struct ProjectLibraryView: View {
             if aspect == .portrait9x16 {
                 snapshot.canvas.scaling = .fitBlur
             }
-            ProjectStore.saveNow(snapshot, projectID: meta.id)
+            // カメラで撮影済みの素材がある場合は、従来どおり編集画面へ引き渡す。
+            if !ProjectStore.saveNow(snapshot, projectID: meta.id), droppedMedia == nil {
+                library.delete(id: meta.id)
+                showAlert(String(localized: "新しいプロジェクトを保存できませんでした"),
+                          String(localized: "端末の空き容量を確認して、もう一度作成してください。"))
+                return
+            }
         }
+        Analytics.shared.track("project_create", ["media": String(describing: mediaMode)])
         if importingIncomingMedia {
             IncomingMediaCenter.shared.autoImportProjectID = meta.id
         }
@@ -699,6 +740,10 @@ struct ProjectLibraryView: View {
             isLoadingDrop = false
             guard !urls.isEmpty else {
                 showAlert(String(localized: "追加できませんでした"), String(localized: "動画・写真のデータを取得できませんでした。"))
+                return
+            }
+            if let batch = PartialDrop(requested: providers.count, loaded: urls) {
+                partialDrop = batch
                 return
             }
             createProject(mediaMode: .appCopy, droppedMedia: urls)
@@ -768,7 +813,12 @@ struct ProjectLibraryView: View {
                                 thumbnailRevision: library.thumbnailRevision,
                                 onOpen: { onOpen(meta, false, nil) },
                                 onRename: { beginRename(meta) },
-                                onDuplicate: { _ = library.duplicate(id: meta.id) },
+                                onDuplicate: {
+                    if library.duplicate(id: meta.id) == nil {
+                        showAlert(String(localized: "複製できませんでした"),
+                                  String(localized: "元のプロジェクトは残っています。端末の空き容量を確認してから、もう一度複製してください。"))
+                    }
+                },
                                 onExport: { exportPackage(meta) },
                                 onDelete: { beginDelete(meta) })
             }
@@ -901,7 +951,7 @@ struct ProjectLibraryView: View {
 
     /// 受け取り・送る準備・共有シート・落とした素材の受け取りのどれかが進行中
     private var isPackageBusy: Bool {
-        isImporting || exportingMeta != nil || isSharingPackage || isLoadingDrop || pendingShareURL != nil
+        isImporting || exportingMeta != nil || isSharingPackage || isLoadingDrop || partialDrop != nil || pendingShareURL != nil
             || isSavingTakesBeforeDelete
     }
 
@@ -985,12 +1035,28 @@ private struct NewProjectAspectSheet: View {
         // シートの高さ: タイルの行数 × 126pt + 置き場所の行(+ 注意)。大きな文字の設定では半分・全画面まで広げられるようにし、
         // 入りきらない分は中でスクロールする
         let rowCount: Int = (NewProjectAspect.choices.count + 2) / 3
-        let sheetHeight: CGFloat = CGFloat(rowCount) * 126 + (mediaMode == .photoLibrary ? 300 : 270)
+        let sheetHeight: CGFloat = CGFloat(rowCount) * 126 + 330
         let detents: Set<PresentationDetent> = dynamicTypeSize.isAccessibilitySize
             ? [.medium, .large]
             : [.height(sheetHeight)]
         ScrollView(.vertical) {
             VStack(spacing: 6) {
+                Text("1. 画面の比率 \(Self.ratioText(selected))")
+                    .font(.headline)
+                LazyVGrid(columns: Self.columns, spacing: 6) {
+                    ForEach(NewProjectAspect.choices) { aspect in
+                        Button {
+                            selected = aspect
+                        } label: {
+                            tile(aspect)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(Self.accessibilityName(aspect))
+                        .accessibilityAddTraits(aspect == selected ? .isSelected : [])
+                    }
+                }
+                Text("2. 素材を選ぶ")
+                    .font(.headline)
                 HStack {
                     Button {
                         onPick(selected, .videos)
@@ -1009,23 +1075,9 @@ private struct NewProjectAspectSheet: View {
                 }
                 Button(EditorEntryPoints.mixedTitle) { onPick(selected, .both) }
                     .frame(minHeight: 44)
-                Button("ファイル・カメラなどから始める") { onPick(selected, nil) }
+                Button("次の画面でファイル・カメラなどを選ぶ") { onPick(selected, nil) }
                     .frame(minHeight: 44)
                 mediaModeRow
-                Text("画面の比率 \(Self.ratioText(selected))")
-                    .font(.headline)
-                LazyVGrid(columns: Self.columns, spacing: 6) {
-                    ForEach(NewProjectAspect.choices) { aspect in
-                        Button {
-                            selected = aspect
-                        } label: {
-                            tile(aspect)
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(Self.accessibilityName(aspect))
-                        .accessibilityAddTraits(aspect == selected ? .isSelected : [])
-                    }
-                }
             }
             .padding(.horizontal, 16)
             .padding(.top, 28)
@@ -1039,7 +1091,7 @@ private struct NewProjectAspectSheet: View {
         .preferredColorScheme(.dark)
     }
 
-    /// 動画の置き場所(タップで変えられる)。「写真ライブラリから参照」のときは注意も出す
+    /// 動画の置き場所(タップで変えられる)。保存方法に応じて説明を表示する
     private var mediaModeRow: some View {
         VStack(spacing: 2) {
             Menu {
@@ -1069,13 +1121,17 @@ private struct NewProjectAspectSheet: View {
                 .frame(minHeight: 44)
                 .contentShape(Rectangle())
             }
-            if mediaMode == .photoLibrary {
-                Text("写真アプリで元の動画を消すと、このプロジェクトでも使えなくなります")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
+            Group {
+                if mediaMode == .photoLibrary {
+                    Text("容量を節約できます。写真アプリで元の動画を消すと、このプロジェクトでも使えなくなります。")
+                } else {
+                    Text("iPhoneの容量を使いますが、写真アプリで元の動画を消しても編集を続けられます。")
+                }
             }
+            .font(.caption2)
+            .foregroundStyle(.secondary)
+            .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
         }
     }
 

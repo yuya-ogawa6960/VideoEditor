@@ -16,11 +16,19 @@ struct ReferenceCaptionButton: View {
             saved = nil
             showing = true
         } label: {
-            Label(
-                "写真アプリの完成動画から読み取る",
-                systemImage: "photo.on.rectangle.angled"
-            )
-                .frame(maxWidth: .infinity, minHeight: 40)
+            HStack(spacing: 10) {
+                Image(systemName: "photo.on.rectangle.angled")
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("写真アプリの完成動画から読み取る")
+                        .font(.subheadline.weight(.semibold))
+                    Text("字幕の見た目をお手本にします（ポイント不要）")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                .multilineTextAlignment(.leading)
+            }
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
         }
             .buttonStyle(.bordered)
             .sheet(
@@ -591,7 +599,7 @@ struct ReferenceCaptionView: View {
             showPlans = true
         } catch {
             saving = false
-            message = String(localized: "編集の型を保存できませんでした。端末の空き容量を確認してください。")
+            message = String(localized: "いつもの型を保存できませんでした。端末の空き容量を確認してください。")
         }
     }
 }

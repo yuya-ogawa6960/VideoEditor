@@ -17,6 +17,20 @@ struct VM2Telop: Codable, Identifiable {
         saved = StoredTextClip(item)
     }
 
+    // 表示時間とアニメーションは呼び出し先のものを使う。実際に反映する部分だけ比べる。
+    func matches(_ other: VM2Telop) -> Bool {
+        let target = saved.value
+        guard let applied = other.applying(to: target) else { return false }
+        return applied == target
+    }
+
+    var placement: String {
+        let value = saved.value
+        let x = String(format: "%.1f%%", value.center.x * 100)
+        let y = String(format: "%.1f%%", value.center.y * 100)
+        return String(localized: "横 \(x)・縦 \(y)") + "  ·  " + value.template.displayName
+    }
+
     func applying(to target: TextClip) -> TextClip? {
         guard Self.eligible(target) else { return nil }
         var item = saved.value
@@ -37,36 +51,28 @@ struct VM2TelopMenu: View {
     let apply: (TextClip) -> Void
     @AppStorage("vm.w2.telops") private var data = Data()
     @State private var open = false
+    @State private var feedback: String?
 
-    private var list: [VM2Telop] {
-        (try? JSONDecoder().decode([VM2Telop].self,from:data)) ?? []
+    private var list: [VM2Telop]? {
+        if data.isEmpty { return [] }
+        return try? JSONDecoder().decode([VM2Telop].self, from: data)
     }
     var body: some View {
         if VM2Telop.eligible(current) {
-            Button("定型テロップ") { open = true }
+            Button("定型テロップ") { feedback = nil; open = true }
                 .buttonStyle(.bordered)
                 .sheet(isPresented: $open) {
                     NavigationStack {
                         List {
-                            Button("今の文字・位置・見た目を保存") {
-                                guard let item = VM2Telop(current) else { return }
-                                save([item] + list)
-                            }.disabled(current.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                            Section("選択中の文字を置き換えます。表示時間は変わりません。") {
-                                ForEach(list) { preset in
-                                    Button {
-                                        if let next = preset.applying(to: current) {
-                                            apply(next)
-                                            open = false
-                                        }
-                                    } label: {
-                                        Text(verbatim: preset.saved.text).lineLimit(3)
-                                    }
-                                }.onDelete { offsets in
-                                    var items = list
-                                    items.remove(atOffsets: offsets)
-                                    save(items)
+                            if let items = list {
+                                saveSection()
+                                if items.isEmpty {
+                                    Text("保存した定型テロップはまだありません。")
+                                } else {
+                                    presets(items)
                                 }
+                            } else {
+                                Text("定型テロップを読み込めません。アプリを開き直してください。")
                             }
                         }
                         .navigationTitle("定型テロップ")
@@ -75,7 +81,60 @@ struct VM2TelopMenu: View {
                 }
         }
     }
-    private func save(_ items: [VM2Telop]) {
-        if let encoded = try? JSONEncoder().encode(items) { data = encoded }
+    private func saveSection() -> some View {
+        let item = VM2Telop(current)
+        return Section {
+            Button("今の文字・位置・見た目を保存") {
+                guard let item, let currentList = list else { return }
+                if currentList.contains(where: { item.matches($0) }) {
+                    feedback = String(localized: "同じ定型テロップを保存済みです。")
+                    return
+                }
+                save([item] + currentList, message: String(localized: "定型テロップを保存しました。"))
+            }
+            .disabled(item == nil)
+            if item == nil {
+                Text("保存するには、先に文字を入力してください。").font(.caption)
+            } else if let feedback {
+                Text(feedback).font(.caption)
+            }
+        } footer: {
+            Text("定型テロップには文字と位置も残ります。見た目だけ残すには「スタイル」の「保存…」を使います。")
+        }
+    }
+
+    private func presets(_ items: [VM2Telop]) -> some View {
+        Section {
+            ForEach(items) { preset in
+                Button {
+                    if let next = preset.applying(to: current) {
+                        apply(next)
+                        open = false
+                    }
+                } label: {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(verbatim: preset.saved.text).lineLimit(3)
+                        Text(verbatim: preset.placement).font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+            }.onDelete { offsets in
+                var next = items
+                next.remove(atOffsets: offsets)
+                save(next, message: nil)
+            }
+        } header: {
+            Text("選択中の文字を置き換えます。表示時間は変わりません。")
+        } footer: {
+            Text("左にスワイプすると削除できます。")
+        }
+    }
+
+    private func save(_ items: [VM2Telop], message: String?) {
+        guard let encoded = try? JSONEncoder().encode(items) else {
+            feedback = String(localized: "定型テロップを保存できませんでした。文字と位置を確認してください。")
+            return
+        }
+        data = encoded
+        feedback = message
     }
 }

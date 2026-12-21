@@ -70,7 +70,7 @@ enum AICutError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .unavailable:
-            return String(localized: "AI カットは、まだ使えません。")
+            return String(localized: "「AI が中身を見る」は、まだ使えません。")
         case .noFrames:
             return String(localized: "動画から静止画を取り出せませんでした。")
         case .videoExportFailed:
@@ -78,7 +78,7 @@ enum AICutError: LocalizedError {
         case .videoTooLarge:
             return String(localized: "クリップが長すぎて、動画では送れませんでした。")
         case .tooManyClips:
-            return String(localized: "AI カットは、クリップが \(AICutEditor.maxClips) 個までの作品で使えます。クリップを減らすか、標準のおまかせ編集を使ってください。")
+            return String(localized: "「AI が中身を見る」は、クリップが \(AICutEditor.maxClips) 個までのプロジェクトで使えます。クリップを減らすか、かんたん自動（無料）を使ってください。")
         }
     }
 }
@@ -489,7 +489,7 @@ enum AICutEditor {
             case 403 where errorBody.code == "ai_cut_unavailable":
                 throw AICutError.unavailable
             case 429:
-                throw ScriptWriterError.requestFailed(String(localized: "AI カットを続けて使いすぎました。しばらくしてからお試しください。"))
+                throw ScriptWriterError.requestFailed(String(localized: "「AI が中身を見る」を続けて使いすぎました。しばらくしてからお試しください。"))
             default:
                 if errorBody.code == "content_blocked" {
                     throw ScriptWriterError.requestFailed(String(localized: "この字幕の内容は AI で扱えません。"))
@@ -564,7 +564,7 @@ enum AICutEditor {
             lines.append(notes.count > 120 ? String(notes.prefix(120)) + "…" : notes)
         }
         if let spent = plan.spent, spent > 0 {
-            lines.append(String(localized: "AI カットで \(spent)pt を使いました"))
+            lines.append(String(localized: "「AI が中身を見る」で \(spent)pt を使いました"))
         }
         return lines.joined(separator: "\n")
     }

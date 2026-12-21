@@ -199,6 +199,16 @@ struct AutoEditTalk: Equatable {
         return inferredPurpose
     }
 
+    func skipMethodSelection(aiAvailable: Bool) -> Bool {
+        !aiAvailable && !isFollowUp
+    }
+
+    static func rebuildNotice(protecting: Bool) -> String {
+        protecting
+            ? String(localized: "今の編集をもとに、直した字幕・テロップ・カット位置を守ります。削った場面は戻りません。")
+            : String(localized: "元の動画から作り直します。手動の編集は消えます。作り直したあとも1回の「元に戻す」で前の版に戻せます。")
+    }
+
     var understandingText: String {
         let wish = request.trimmingCharacters(in: .whitespacesAndNewlines)
 
@@ -209,7 +219,7 @@ struct AutoEditTalk: Equatable {
         let items = Array(understood.prefix(4))
 
         guard !items.isEmpty else {
-            return String(localized: "具体的な設定はまだ読み取れませんでした。依頼の文章は残してあります。")
+            return String(localized: "この依頼は、かんたん自動では反映できません。長さや雰囲気を選ぶか、依頼を書き直してください。")
         }
 
         let description = items.joined(separator: "・")

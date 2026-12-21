@@ -39,12 +39,17 @@ enum SFXLibrary {
         available.filter { $0.category == category }
     }
 
-    /// 名前で探す(表示中の言語の名前と日本語の名前の両方。ひらがな・カタカナ、大文字・小文字、全角・半角は区別しない)
+    /// 分類名または名前で探す(表示中の言語の名前と日本語の名前の両方。ひらがな・カタカナ、大文字・小文字、全角・半角は区別しない)
     static func search(_ text: String) -> [SFXItem] {
+        search(text, in: available)
+    }
+
+    static func search(_ text: String, in sounds: [SFXItem]) -> [SFXItem] {
         let query = normalized(text)
         guard !query.isEmpty else { return [] }
-        return available.filter { item in
-            normalized(item.name).contains(query) || normalized(item.nameKey).contains(query)
+        let categories = Set(SFXCategory.allCases.filter { normalized($0.title).contains(query) })
+        return sounds.filter { item in
+            categories.contains(item.category) || normalized(item.name).contains(query) || normalized(item.nameKey).contains(query)
         }
     }
 

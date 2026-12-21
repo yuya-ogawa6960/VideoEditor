@@ -10,6 +10,10 @@ struct VM3Window: Equatable {
     func offsets(_ length: Double) -> ClosedRange<Double> {
         active ? (min(lower,upper) * length)...(max(lower,upper) * length) : 0...length
     }
+    func duration(_ length: Double) -> Double {
+        let slice = offsets(length)
+        return slice.upperBound - slice.lowerBound
+    }
     func previewOffset(length: Double, end: Bool) -> Double {
         let slice = offsets(length)
         return end ? max(slice.lowerBound, slice.upperBound - 1.0 / 30) : slice.lowerBound

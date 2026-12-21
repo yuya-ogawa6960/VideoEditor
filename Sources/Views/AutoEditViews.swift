@@ -77,6 +77,10 @@ struct AutoEditSheetView: View {
     @State private var analysis = EditorAnalysisRunner()
     @State private var errorText: String?
     @State private var showBuildConfirm = false
+    @State private var confirmStop = false
+    @State private var showFailurePoints = false
+    @State private var buildID: UUID?
+    @State private var buildingWithAI = false
     /// 「BGMを選ぶ」のシート(用意された曲とファイル。AutoEditBGMPickerSheet)を開いているか
     @State private var isBGMImporterPresented = false
     /// シートでファイルから選んだ曲(シートを閉じてから取り込む)
@@ -167,7 +171,10 @@ struct AutoEditSheetView: View {
     /// 作る元の作品
     private var source: ProjectSnapshot { redoBase ?? project.snapshot() }
 
-    private var sourceTotal: Double { onlyClip?.outputDuration ?? CompositionBuilder.totalDuration(for: source) }
+    private var sourceTotal: Double {
+        if let onlyClip { return window.duration(onlyClip.outputDuration) }
+        return CompositionBuilder.totalDuration(for: source)
+    }
 
     /// 縦の作品か(書き出しの大きさで見る)
     private var isVerticalProject: Bool {
@@ -189,7 +196,9 @@ struct AutoEditSheetView: View {
     private let quickLengths: [Double] = [15, 30, 60, 180, 300, 600]
 
     private var automaticTarget: Double {
-        AutoEditSettings.automaticTarget(footage: sourceTotal, vertical: isVerticalProject)
+        let seconds = sourceTotal
+        let target = AutoEditSettings.automaticTarget(footage: seconds, vertical: isVerticalProject)
+        return window.active ? min(seconds, target) : target
     }
 
     var body: some View {
@@ -206,8 +215,12 @@ struct AutoEditSheetView: View {
                 }
                 .background(Color(white: 0.07).ignoresSafeArea())
                 if let progress = analysis.progress {
-                    ClipFXProgressOverlay(progress: progress) {
-                        analysis.cancel()
+                    ClipFXProgressOverlay(progress: Self.displayProgress(progress, ai: buildingWithAI)) {
+                        if buildID != nil {
+                            stopBuild(close: false)
+                        } else {
+                            analysis.cancel()
+                        }
                     }
                 }
             }
@@ -220,10 +233,19 @@ struct AutoEditSheetView: View {
                         Button("戻る") { showsDetails = false }
                     } else {
                         Button("閉じる") {
-                            analysis.cancel()
-                            cancelTalk()
-                            isConfirming = false
-                            dismiss()
+                            if buildID != nil && analysis.isRunning {
+                                confirmStop = true
+                            } else {
+                                closeEditor()
+                            }
+                        }
+                        .alert("作成を止めて閉じますか？", isPresented: $confirmStop) {
+                            Button("止めて閉じる", role: .destructive) { stopBuild(close: true) }
+                            Button("続ける", role: .cancel) {}
+                        } message: {
+                            if buildingWithAI {
+                                Text("AIに送信したあとは、作成を止めてもポイントを使う場合があります。")
+                            }
                         }
                     }
                 }
@@ -250,7 +272,8 @@ struct AutoEditSheetView: View {
                 }
                 Button("キャンセル", role: .cancel) {}
             } message: {
-                Text("このクリップの見どころを残して、ほかの所を詰めます。ほかのクリップ・BGM・タイトルは変えません。「元に戻す」で戻せます。")
+                Text(window.active ? String(localized: "選んだ区間の中だけを詰めます。区間の外は残します。「元に戻す」で戻せます。")
+                     : String(localized: "このクリップの見どころを残して、ほかの所を詰めます。ほかのクリップ・BGM・タイトルは変えません。「元に戻す」で戻せます。"))
             }
             .alert("お知らせ", isPresented: errorIsPresented) {
                 Button("OK", role: .cancel) {}
@@ -258,7 +281,8 @@ struct AutoEditSheetView: View {
                 Text(errorText ?? "")
             }
             // AI カットができなかったときは、黙って別の作り方にせずに聞く
-            .alert("AI カットができませんでした", isPresented: aiCutFailureIsPresented) {
+            .alert("「AI が中身を見る」で編集できませんでした", isPresented: aiCutFailureIsPresented) {
+                Button("ポイントを増やす") { showFailurePoints = true }
                 Button("かんたん自動(無料)で作る") {
                     guard !analysis.isRunning, !isConfirming else { return }
                     cutEngine = "standard"
@@ -345,7 +369,7 @@ struct AutoEditSheetView: View {
                 initial.isChoosingMethod = false
 
                 talk = initial
-                talkNotice = String(localized: "保存した編集の型を使います。今回だけ設定を変えることもできます。")
+                talkNotice = String(localized: "保存したいつもの型を使います。今回だけ設定を変えることもできます。")
                 return
             }
 
@@ -365,15 +389,66 @@ struct AutoEditSheetView: View {
                 settings.useBGMBeats = false
             }
         }
+        .sheet(isPresented: $showFailurePoints) { AccountPointsSheet() }
+        .onChange(of: analysis.isRunning) { _, running in
+            guard !running else { return }
+            confirmStop = false
+            // 正常終了・通常のエラーでは、run の終了前に ID を消してある。
+            if buildID != nil { stoppedNotice() }
+        }
         // 閉じたら途中の作成を止める(閉じたあとにプロジェクトを置き換えないように)。
         // 全画面広告がシートの上に出たときにも呼ばれるので、そのときは止めない(広告のあと黙って何も起きないように)
         .onDisappear {
             if !AdsManager.shared.isShowing {
+                buildID = nil
                 analysis.cancel()
                 cancelTalk()
                 isConfirming = false
             }
         }
+    }
+
+    private func closeEditor() {
+        buildID = nil
+        analysis.cancel()
+        cancelTalk()
+        isConfirming = false
+        dismiss()
+    }
+
+    private func stopBuild(close: Bool) {
+        guard buildID != nil, analysis.isRunning else { return }
+        if close {
+            if buildingWithAI { Task { await AccountService.shared.refresh() } }
+            closeEditor()
+        } else {
+            analysis.cancel()
+            stoppedNotice()
+        }
+    }
+
+    private func stoppedNotice() {
+        buildID = nil
+        var message = String(localized: "作成が止まりました。プロジェクトは変更していません。もう一度作成できます。")
+        if buildingWithAI {
+            message += "\n" + String(localized: "AIに送信したあとはポイントを使う場合があります。再試行の前に残高を確認してください。")
+            Task { await AccountService.shared.refresh() }
+        }
+        errorText = message
+        buildingWithAI = false
+    }
+
+    // 通信中は進捗率を推測せず、不定の表示に切り替える。
+    static func displayProgress(_ progress: ClipFXProgress, ai: Bool) -> ClipFXProgress {
+        guard ai, let fraction = progress.fraction, fraction < 0.4 else { return progress }
+        var shown = progress
+        if fraction < 0.22 {
+            shown.title = String(localized: "AIに見せる場面を準備しています")
+        } else {
+            shown.title = String(localized: "AIが場面を選んでいます。数分かかることがあります。")
+            shown.fraction = nil
+        }
+        return shown
     }
 
     private var errorIsPresented: Binding<Bool> {
@@ -480,6 +555,8 @@ struct AutoEditSheetView: View {
                 ?? String(localized: "無料(ポイントは使いません)"),
             canBuild: !snapshot.clips.isEmpty && !analysis.isRunning && !isConfirming,
             hasReport: project.autoEditReport != nil,
+            protecting: protectedBase != nil,
+            checkingBalance: isConfirming && talk.phase == .choosingMethod,
             onStart: startTalk,
             onChoose: { choose($0) },
             onMethod: selectMethod,
@@ -502,7 +579,13 @@ struct AutoEditSheetView: View {
             onBuild: build
         )
             .safeAreaInset(edge: .top, spacing: 0) {
-                PatternOfferCard(pattern: followUp == nil ? activeVideoPattern : nil) { $0.apply(&settings); lengthIsExplicit = !settings.automaticLength }
+                PatternOfferCard(pattern: followUp == nil ? activeVideoPattern : nil) { accepted in
+                    accepted.apply(&settings)
+                    lengthIsExplicit = !settings.automaticLength
+                    if talk.phase == .summary && !accepted.fields.isEmpty {
+                        talkNotice = String(localized: "採用した好みは今回から反映します。今回だけ「こだわり設定」で調整できます。")
+                    }
+                }
             }
             .disabled(isConfirming || analysis.isRunning)
     }
@@ -595,7 +678,7 @@ struct AutoEditSheetView: View {
                         : String(localized: "\(kept.count) か所")
                 ))
             if !sponsor.isEmpty {
-                rows.append(AutoEditTalkRow(title: String(localized: "案件条件で自動選択"),
+                rows.append(AutoEditTalkRow(title: String(localized: "案件の約束で自動選択"),
                         value: String(localized: "\(AutoEditScenes.merged(sponsor).count) か所")))
             }
             if removesMusic {
@@ -663,7 +746,10 @@ struct AutoEditSheetView: View {
                         player.pause()
                         player.seek(to: min(slot.end, slot.start + offset))
                     }
-                        .onChange(of: window) { _, _ in highlights = nil }
+                        .onChange(of: window) { _, _ in
+                            highlights = nil
+                            if settings.automaticLength { settings.targetDuration = automaticTarget }
+                        }
                 }
                 lengthSection
                     .onChange(of: settings) { highlights = nil }
@@ -694,7 +780,8 @@ struct AutoEditSheetView: View {
 
     private var clipHeader: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("選んだクリップの見どころを AI が探して、ほかの所を詰めます。ほかのクリップ・BGM・タイトルはそのままです")
+            Text(window.active ? String(localized: "選んだ区間だけを編集します。下の長さはこの区間の目安です。")
+                 : String(localized: "選んだクリップの見どころを残し、ほかの所を詰めます。ほかのクリップ・BGM・タイトルはそのままです"))
                 .font(.subheadline)
                 .foregroundStyle(Color.white.opacity(0.8))
                 .fixedSize(horizontal: false, vertical: true)
@@ -1111,7 +1198,7 @@ struct AutoEditSheetView: View {
     private var abilitiesSection: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .firstTextBaseline) {
-                Label("AI がやること", systemImage: "sparkles")
+                Label("自動でやること", systemImage: "sparkles")
                     .font(.headline)
                     .foregroundStyle(.white)
                 Spacer()
@@ -1427,7 +1514,7 @@ struct AutoEditSheetView: View {
         }
 
         if snapshot.clips.contains(where: { ProjectStore.isMissingMedia($0) }) {
-            return String(localized: "見つからない動画があるため、AI編集を開始できません。")
+            return String(localized: "見つからない動画があるため、「AI が中身を見る」で編集を開始できません。")
         }
 
         if !talk.isFollowUp && talk.request.count > 500 {
@@ -1518,6 +1605,16 @@ struct AutoEditSheetView: View {
         talkTask?.cancel()
         talkTask = nil
 
+        if talk.skipMethodSelection(aiAvailable: canUseCutAI) {
+            restoreCheckpoint(0)
+            talk = AutoEditTalk()
+            talkNotice = nil
+            approvedCutMaximum = 0
+            cutEngine = "standard"
+            highlights = nil
+            return
+        }
+
         if checkpoints.indices.contains(1) {
             restoreCheckpoint(1)
         }
@@ -1586,6 +1683,10 @@ struct AutoEditSheetView: View {
             talk.understood = orderSummary
             talk.isReading = false
             talk.isChoosingMethod = true
+            if talk.skipMethodSelection(aiAvailable: canUseCutAI) {
+                beginMethod(false)
+                talkNotice = talk.understandingText
+            }
         }
     }
 
@@ -1616,7 +1717,7 @@ struct AutoEditSheetView: View {
             let cost = cutEstimate(source).maximum
             let ask = questionCost(source)
             guard snapshot == source, choice == aiCutSource, cost <= limit, ask <= fee else {
-                talkNotice = String(localized: "料金または素材が変わりました。もう一度確認してください。")
+                talkNotice = String(localized: "必要なポイントまたは素材が変わりました。もう一度確認してください。")
                 return
             }
             guard EditBudget.allows(balance, question: ask, cut: cost) else {
@@ -1714,7 +1815,7 @@ struct AutoEditSheetView: View {
                 EditBudget.allows(AccountService.shared.points,
                     question: questionCost(snapshot), cut: cut) else {
                     returnToMethods()
-                    talkNotice = String(localized: "料金または残高をもう一度確認してください。")
+                    talkNotice = String(localized: "必要なポイントと残高をもう一度確認してください。")
                     return
                 }
                 asked?.task.cancel()
@@ -2083,9 +2184,18 @@ struct AutoEditSheetView: View {
         let current = settingsWithKeeps(reduced).forClipCut(hasBGM: reduced.audio.bgmURL != nil)
         let chosen = highlights
         player.pause()
-        analysis.run(title: String(localized: "自動編集を作成中")) { report in
+        let idForBuild = UUID()
+        buildID = idForBuild
+        buildingWithAI = false
+        analysis.run(title: String(localized: "おまかせ編集で作成中")) { report in
             let meter = AutoBuildMeasure(ai: false, clip: true)
-            defer { meter.end(cancelled: Task.isCancelled) }
+            defer {
+                meter.end(cancelled: Task.isCancelled)
+                if buildID == idForBuild && !Task.isCancelled {
+                    buildID = nil
+                    buildingWithAI = false
+                }
+            }
             let resolved = try await Self.resolvedSettings(current, snapshot: reduced) { fraction in report(0.05 * fraction) }
             let result = try await AutoEditor.build(snapshot: reduced, settings: resolved, highlights: chosen,
                                                     progress: { fraction in report(0.05 + 0.95 * fraction) })
@@ -2178,13 +2288,14 @@ struct AutoEditSheetView: View {
 
         if approvedCutMaximum > 0 && maximum > approvedCutMaximum {
             approvedCutMaximum = maximum
-            errorText = String(localized: "設定の変更で料金の上限が変わりました。表示された料金を確認して、もう一度作成を押してください。")
+            let action = talk.isFollowUp ? String(localized: "これで作り直す") : String(localized: "これで作る")
+            errorText = String(localized: "設定の変更で使うポイントの上限が変わりました。表示されたポイントを確認して、もう一度「\(action)」を押してください。")
             return
         }
 
         if let have = AccountService.shared.points, have < maximum {
             GrowthRules.blocked(.cut)
-            aiCutFailure = String(localized: "AI カットには、いったん \(maximum)pt が必要です(いま \(have)pt)。使わなかった分はすぐに戻ります。静止画で見せると少なくなります。")
+            aiCutFailure = String(localized: "「AI が中身を見る」には最大 \(maximum)pt が必要です（残高 \(have)pt）。今回のカットにはまだポイントを使っていません。「ポイントを増やす」で残高を確認できます。")
             return
         }
         isConfirming = true
@@ -2202,7 +2313,7 @@ struct AutoEditSheetView: View {
         let beforeBuilding = project.snapshot()
         guard !aiCut || canUseCutAI else { return }
         if let saved = protectedBase, saved != beforeBuilding {
-            errorText = String(localized: "作品が変更されました。作り直しを開き直してください。")
+            errorText = String(localized: "プロジェクトが変更されました。作り直しを開き直してください。")
             return
         }
         if redoBase != nil || (onlyClipID == nil && beforeBuilding.autoEditReport != nil) {
@@ -2249,9 +2360,18 @@ struct AutoEditSheetView: View {
         cleanup.minimumSpeechShare = 0.35
         let buildEnd = cleanup.isEnabled ? 0.8 : 1.0
         let buildStart = aiCut ? 0.42 : 0.08
-        analysis.run(title: String(localized: "自動編集を作成中")) { report in
+        let idForBuild = UUID()
+        buildID = idForBuild
+        buildingWithAI = aiCut
+        analysis.run(title: String(localized: "おまかせ編集で作成中")) { report in
             let meter = AutoBuildMeasure(ai: aiCut, clip: false)
-            defer { meter.end(cancelled: Task.isCancelled) }
+            defer {
+                meter.end(cancelled: Task.isCancelled)
+                if buildID == idForBuild && !Task.isCancelled {
+                    buildID = nil
+                    buildingWithAI = false
+                }
+            }
             var snapshot = original
             // 1) スタイルが「おまかせ」なら素材から決める
             let appliedPattern = activeVideoPattern
@@ -2317,7 +2437,7 @@ struct AutoEditSheetView: View {
                         let summary = AICutEditor.summary(cutPlan)
                         if !summary.isEmpty { aiNotes.append(summary) }
                     } else {
-                        aiCutFailure = String(localized: "AI の答えに使える場面がありませんでした。")
+                        aiCutFailure = String(localized: "AI の答えに使える場面がありませんでした。ポイントを使用した可能性があります。再試行の前に「ポイントを増やす」で残高を確認してください。")
                         return
                     }
                 } catch is CancellationError {
@@ -2332,7 +2452,7 @@ struct AutoEditSheetView: View {
             //    (ビート合わせに使うので組み立ての前に。選べなくても BGM なしで作り、そう伝える)
             var musicNote: String? = nil
             if !EditMusic.hasMusic(snapshot), current.wantsMusic != false {
-                report(buildStart - 0.03)
+                report(aiCut ? 0.41 : buildStart - 0.03)
                 let length = current.targetDuration > 0 ? current.targetDuration : snapshot.totalDuration
                 do {
                     if let picked = try await AutoEditMusicPicker.pick(settings: current, length: length) {
@@ -2401,7 +2521,7 @@ struct AutoEditSheetView: View {
             project.snapshot() == beforeBuilding,
             !result.clips.isEmpty else {
                 if !Task.isCancelled {
-                    errorText = String(localized: "作成中に作品が変更されたため、元の作品を残しました。")
+                    errorText = String(localized: "作成中にプロジェクトが変更されたため、元のプロジェクトを残しました。")
                 }
                 return
             }
@@ -2422,13 +2542,12 @@ struct AutoEditSheetView: View {
                 pattern: appliedPattern,
                 settings: chosenSettings
             )
-            if let appliedPattern, chosenSettings.wantsMusic != false {
-                PatternChoice.read(appliedPattern.id).accepted.sound(&completedSnapshot)
-            }
+            let preferences = appliedPattern.map { PatternChoice.read($0.id).accepted }
+            preferences?.applyPreferredVolume(to: &completedSnapshot, settings: chosenSettings)
             if let saved = protectedBase {
                 completedSnapshot.subtitleStyle = saved.subtitleStyle
                 guard VM3Keep.valid(saved, completedSnapshot) else {
-                    errorText = String(localized: "手直しを保護できないため、元の作品を残しました。")
+                    errorText = String(localized: "手直しを保護できないため、元のプロジェクトを残しました。")
                     return
                 }
             }
@@ -2439,7 +2558,7 @@ struct AutoEditSheetView: View {
             guard !completedSnapshot.clips.isEmpty,
             completedDuration.isFinite,
             completedDuration > 0.05 else {
-                errorText = String(localized: "残せる場面がなかったため、元の作品を残しました。")
+                errorText = String(localized: "残せる場面がなかったため、元のプロジェクトを残しました。")
                 return
             }
             // 素材が頼んだ長さに足りないときは、そう伝える(黙って短い動画になると、長さを無視したように見える)
@@ -2457,7 +2576,12 @@ struct AutoEditSheetView: View {
             }
             if let summary = plan.summaryText { notes.append(summary) }
             if let musicNote { notes.append(musicNote) }
-            if let appliedPattern, let line = PatternChoice.appliedNote(PatternChoice.read(appliedPattern.id).accepted, music: chosenSettings.wantsMusic != false) { notes.append(line) }
+            if let preferences {
+                let matched = preferences.matchingResult(completedSnapshot, settings: chosenSettings, seconds: finalLength)
+                if let line = PatternChoice.appliedNote(matched, music: EditMusic.hasMusic(completedSnapshot)) {
+                    notes.append(line)
+                }
+            }
 
             if !aiCut {
                 requests = AutoEditFreeVerification.evaluate(
@@ -2501,7 +2625,7 @@ struct AutoEditSheetView: View {
                                   guard !Task.isCancelled,
                                   project.snapshot() == beforeBuilding else {
                                       if !Task.isCancelled {
-                                          errorText = String(localized: "作成中に作品が変更されたため、元の作品を残しました。")
+                                          errorText = String(localized: "作成中にプロジェクトが変更されたため、元のプロジェクトを残しました。")
                                       }
                                       return
                                   }
@@ -2533,14 +2657,59 @@ struct AutoEditSheetView: View {
         if let script = error as? ScriptWriterError {
             switch script {
             case .insufficientPoints:
-                return String(localized: "ポイントが足りません。")
+                return String(localized: "ポイントが足りません。「ポイントを増やす」で残高を確認してください。")
             case .sessionExpired:
                 return String(localized: "ログインの期限が切れました。もう一度サインインしてください。")
             default:
                 break
             }
         }
-        return error.localizedDescription
+        return error.localizedDescription + "\n" + String(localized: "ポイントの使用状況を確認できません。再試行の前に「ポイントを増やす」で残高を確認してください。")
+    }
+}
+
+extension PatternPreferences {
+    func applyPreferredVolume(to result: inout ProjectSnapshot, settings: AutoEditSettings) {
+        guard settings.wantsMusic != false else { return }
+        sound(&result)
+    }
+
+    // 完成時に採用内容と一致する項目だけを報告する。保存済みの好みは書き換えない。
+    func matchingResult(_ result: ProjectSnapshot, settings: AutoEditSettings, seconds: Double) -> Self {
+        let style = result.subtitleStyle
+        let hasText = !result.subtitles.isEmpty
+        let hasMusic = EditMusic.hasMusic(result) && settings.wantsMusic != false
+        let matched = fields.filter { field -> Bool in
+            switch field {
+            case .size:
+                return hasText && size == Double(style.sizeRatio)
+            case .position:
+                return hasText && position == style.position.rawValue
+                    && (x ?? 0) == style.offsetX && (y ?? 0) == style.offsetY
+            case .design:
+                return hasText && color == style.color.rawValue
+                    && (background == nil || background == style.hasBackground)
+                    && (template == nil || template == style.template.rawValue)
+            case .music:
+                return hasMusic && music == true
+            case .volume:
+                guard hasMusic, let volume else { return false }
+                return (result.audio.bgmURL == nil || result.audio.bgmVolume == Float(volume))
+                    && result.narration.allSatisfy { !$0.isMusic || $0.volume == Float(volume) }
+            case .pace:
+                return pace == settings.pace.rawValue
+            case .length:
+                guard let length, !settings.automaticLength else { return false }
+                return settings.targetDuration == length.rounded() && abs(seconds - length.rounded()) < 1
+            case .silence:
+                return !settings.cutNonSpeech
+            case .retakes:
+                return !settings.cutRetakes
+            }
+        }
+        var reported = PatternPreferences()
+        reported.accept(self, fields: Set(matched))
+        return reported
     }
 }
 

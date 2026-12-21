@@ -183,6 +183,11 @@ private func textPanelPercent(_ value: Double) -> String {
     "\(Int((value * 100).rounded()))%"
 }
 
+private func textPanelSignedPercent(_ value: Double) -> String {
+    let percent = (value * 100).rounded()
+    return percent == 0 ? "0%" : String(format: "%+.0f%%", percent)
+}
+
 private func textPanelSeconds(_ value: Double) -> String {
     String(localized: "\(String(format: "%.1f", value)) 秒")
 }
@@ -422,9 +427,8 @@ struct EditorStickerPanel: View {
                     }
                 }
             }
+            GIFImportMenu(onPickPhotos: onPickGIFFromPhotos, onPickFiles: onPickGIFFromFiles)
             if let category {
-                // 動く画像(GIF)も動くステッカーの並びから入れられるようにする
-                GIFImportMenu(onPickPhotos: onPickGIFFromPhotos, onPickFiles: onPickGIFFromFiles)
                 VectorStickerGrid(category: category, onPick: onPickVector)
             } else {
                 emojiGrid
@@ -476,7 +480,7 @@ struct EditorTextStylePanel: View {
             case .font: return String(localized: "フォント")
             case .color: return String(localized: "色")
             case .decoration: return String(localized: "縁・影・背景")
-            case .layout: return String(localized: "配置")
+            case .layout: return String(localized: "行・字間")
             }
         }
     }
@@ -970,11 +974,11 @@ struct EditorTextStylePanel: View {
                     EditorSliderRow(title: String(localized: "ぼかし"),
                                     value: $text.style.shadow.radius,
                                     range: 0...0.03,
-                                    display: String(format: "%.3f", text.style.shadow.radius))
+                                    display: textPanelPercent(text.style.shadow.radius / 0.03))
                     EditorSliderRow(title: String(localized: "ずれ"),
                                     value: $text.style.shadow.offsetY,
                                     range: -0.02...0.02,
-                                    display: String(format: "%+.3f", text.style.shadow.offsetY))
+                                    display: textPanelSignedPercent(text.style.shadow.offsetY / 0.02))
                 }
                 .padding(.leading, 12)
             }
@@ -993,20 +997,21 @@ struct EditorTextStylePanel: View {
                     EditorSliderRow(title: String(localized: "余白"),
                                     value: $text.style.backgroundPadding,
                                     range: 0...1,
-                                    display: String(format: "%.2f", text.style.backgroundPadding))
+                                    display: textPanelPercent(text.style.backgroundPadding))
                     EditorSliderRow(title: String(localized: "角丸"),
                                     value: $text.style.backgroundCornerRadius,
                                     range: 0...1,
-                                    display: String(format: "%.2f", text.style.backgroundCornerRadius))
+                                    display: textPanelPercent(text.style.backgroundCornerRadius))
                 }
                 .padding(.leading, 12)
             }
         }
     }
 
-    /// 配置: 行ぞろえ・字間・行間・縦書き・曲げる
+    /// 行ぞろえ・字間・行間・縦書き・曲げる
     private var layoutTab: some View {
         VStack(alignment: .leading, spacing: 14) {
+            TextPanelHint(text: String(localized: "文字の位置は「モーション」の「位置・サイズ」で変えられます。"))
             VStack(alignment: .leading, spacing: 6) {
                 EditorSectionTitle(title: String(localized: "行ぞろえ"))
                 HStack(spacing: 8) {
@@ -1021,18 +1026,18 @@ struct EditorTextStylePanel: View {
             EditorSliderRow(title: String(localized: "字間"),
                             value: $text.style.letterSpacing,
                             range: -0.1...0.5,
-                            display: String(format: "%+.2f", text.style.letterSpacing))
+                            display: textPanelSignedPercent(text.style.letterSpacing))
             EditorSliderRow(title: String(localized: "行間"),
                             value: $text.style.lineSpacing,
                             range: 0.8...2.0,
-                            display: String(format: "%.2f", text.style.lineSpacing))
+                            display: String(localized: "\(String(format: "%.2f", text.style.lineSpacing))倍"))
             Toggle("縦書き", isOn: $text.style.vertical)
                 .font(.subheadline)
                 .tint(.accentColor)
             EditorSliderRow(title: String(localized: "曲げる"),
                             value: $text.style.curveRadius,
                             range: 0...1,
-                            display: text.style.curveRadius <= 0.001 ? String(localized: "直線") : String(format: "%.2f", text.style.curveRadius))
+                            display: text.style.curveRadius <= 0.001 ? String(localized: "直線") : textPanelPercent(text.style.curveRadius))
         }
     }
 }
