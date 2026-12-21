@@ -238,7 +238,7 @@ struct PatternChoice: Codable {
             guard matched, let key = keys[f] else { continue }
             p.lastProject = item.projectID
             p.priorReversals = p.reversals
-            p.reversals =item.changedFields.contains(key) ? p.reversals + 1 : 0
+            p.reversals = item.changedFields.contains(key) ? p.reversals + 1 : 0
             if p.reversals >= 2 {
                 accepted.accept(PatternPreferences(), fields: [f])
                 p.stopped = true
