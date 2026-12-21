@@ -127803,7 +127803,7 @@
         }
       }
     },
-    "%1$lld か所・%2$@ 秒をカットしました": {
+    "%lld か所・%@ 秒をカットしました": {
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -127895,7 +127895,7 @@
         }
       }
     },
-    "%1$lld件を読み込めませんでした。残りの%2$lld件で作りますか？": {
+    "%lld件を読み込めませんでした。残りの%lld件で作りますか？": {
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -127918,7 +127918,7 @@
         }
       }
     },
-    "%1$lld件を追加しました。選んだうち %2$@ の%3$lld件は読み込めませんでした。": {
+    "%lld件を追加しました。選んだうち %@ の%lld件は読み込めませんでした。": {
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -128125,7 +128125,7 @@
         }
       }
     },
-    "1 回 %1$lldpt で使えますが、あと %2$lldpt 足りません(いま %3$lldpt)。毎日のボーナスや広告で増やせます。%4$@ なら何回でも使えます。": {
+    "1 回 %lldpt で使えますが、あと %lldpt 足りません(いま %lldpt)。毎日のボーナスや広告で増やせます。%@ なら何回でも使えます。": {
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -128493,7 +128493,7 @@
         }
       }
     },
-    "「%1$@」を「%2$@」に変更します。": {
+    "「%@」を「%@」に変更します。": {
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -128585,7 +128585,7 @@
         }
       }
     },
-    "「AI が中身を見る」には最大 %1$lldpt が必要です（残高 %2$lldpt）。今回のカットにはまだポイントを使っていません。「ポイントを増やす」で残高を確認できます。": {
+    "「AI が中身を見る」には最大 %lldpt が必要です（残高 %lldpt）。今回のカットにはまだポイントを使っていません。「ポイントを増やす」で残高を確認できます。": {
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -130517,7 +130517,7 @@
         }
       }
     },
-    "ポイントが %1$lldpt 足りません（残高 %2$lldpt・必要 %3$lldpt）": {
+    "ポイントが %lldpt 足りません（残高 %lldpt・必要 %lldpt）": {
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -133185,7 +133185,7 @@
         }
       }
     },
-    "横 %1$@・縦 %2$@": {
+    "横 %@・縦 %@": {
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -133599,7 +133599,7 @@
         }
       }
     },
-    "約 %1$lld分%2$lld秒を逆再生にします。作成に時間がかかり、約 %3$@ の空きを使います。": {
+    "約 %lld分%lld秒を逆再生にします。作成に時間がかかり、約 %@ の空きを使います。": {
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -134358,7 +134358,7 @@
         }
       }
     },
-    "離すと上の段(V%1$lld)に重ねます(%2$@ は外れます)": {
+    "離すと上の段(V%lld)に重ねます(%@ は外れます)": {
       "extractionState": "manual",
       "localizations": {
         "en": {
