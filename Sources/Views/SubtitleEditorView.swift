@@ -524,41 +524,42 @@ struct SubtitleEditorView: View {
         .overlay {
             if let count = captionDoneCount {
                 ZStack {
-                    Color.black.opacity(0.45)
+                    VM.Palette.preview.opacity(0.55)
                         .ignoresSafeArea()
-                    VStack(spacing: 12) {
+                    VStack(spacing: VM.Space.m) {
                         if !captionDoneIsPartial { RobotWorkshop(clip: .subtitlesComplete) }
                         Text(UX1CaptionFlow.resultTitle(count: count, partial: captionDoneIsPartial))
-                            .font(.headline)
+                            .font(VM.Font.heading)
+                            .foregroundStyle(captionDoneIsPartial ? VM.Palette.warning : VM.Palette.robot)
+                            .multilineTextAlignment(.center)
                         if count > 0 {
                             Text(String(localized: "\(count) 件の字幕を作りました"))
-                                .font(.subheadline)
-                                .foregroundStyle(.secondary)
+                                .font(VM.Font.caption)
+                                .foregroundStyle(VM.Palette.textSecondary)
                         }
                         if captionDoneIsPartial {
                             Text(String(localized: "「\(autoCaptionTitle)」を押すと、途中だったクリップからやり直せます。"))
-                                .font(.footnote)
-                                .foregroundStyle(.orange)
+                                .font(VM.Font.caption)
+                                .foregroundStyle(VM.Palette.warning)
                                 .multilineTextAlignment(.center)
                         }
                         if captionDoneRemoved > 0 {
                             Text(String(localized: "重複・誤認識 \(captionDoneRemoved) 件を取り除きました"))
-                                .font(.footnote)
-                                .foregroundStyle(.secondary)
+                                .font(VM.Font.caption)
+                                .foregroundStyle(VM.Palette.textSecondary)
                                 .multilineTextAlignment(.center)
                         }
                         // AI 仕上げがポイント不足・通信エラーなどで最後までできなかったとき(字幕は仕上げ前のまま。前は何も出なかった)
                         if let reason = captionDonePolishFailure {
                             Text(String(localized: "AI仕上げは最後までできませんでした。\(reason)"))
-                                .font(.footnote)
-                                .foregroundStyle(.orange)
+                                .font(VM.Font.caption)
+                                .foregroundStyle(VM.Palette.warning)
                                 .multilineTextAlignment(.center)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                     }
-                    .padding(24)
-                    .frame(width: 280)
-                    .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16))
+                    .frame(width: 232)
+                    .vmCard(padding: VM.Space.xl)
                 }
                 .contentShape(Rectangle())
                 .onTapGesture { captionDoneCount = nil }
@@ -614,6 +615,7 @@ struct SubtitleEditorView: View {
                 }
                 cueListSection
             }
+                .scrollContentBackground(.hidden)
                 .scrollDismissesKeyboard(.interactively)
                 .toolbar {
                     ToolbarItemGroup(placement: .keyboard) {
@@ -667,6 +669,7 @@ struct SubtitleEditorView: View {
                 }
             }
         }
+        .vmScreenBackground()
         // 文字起こし中は画面の自動ロックを止める(ロックで通信が切れて止まるため)
         .onChange(of: transcriber.isRunning) { _, running in
             IdleTimerGuard.set(running, for: "transcription")
@@ -722,14 +725,16 @@ struct SubtitleEditorView: View {
                 .containerRelativeFrame(.vertical) { length, _ in
                     UX1CaptionFlow.previewHeight(length: length, portrait: portrait, editing: editing)
                 }
-                .background(Color.black)
-            HStack(spacing: 16) {
+                .background(VM.Palette.preview)
+            HStack(spacing: VM.Space.l) {
                 Button {
                     player.togglePlay()
                 } label: {
                     Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
-                        .font(.title3)
+                        .font(VM.Font.heading)
+                        .foregroundStyle(VM.Palette.textPrimary)
                         .frame(width: 44, height: 44)
+                        .background(Circle().fill(VM.Palette.surfaceRaised))
                         .contentShape(Rectangle())
                 }
                 .accessibilityLabel(player.isPlaying ? String(localized: "一時停止") : String(localized: "再生"))
@@ -737,9 +742,11 @@ struct SubtitleEditorView: View {
                 SubtitlePlayheadTimeText(player: player)
                 Spacer()
             }
-            .padding(.horizontal)
+            .padding(.horizontal, VM.Space.l)
         }
-        .padding(.bottom, 4)
+        .padding(.bottom, VM.Space.xs)
+        .background(VM.Palette.surface)
+        .overlay(alignment: .bottom) { VM.Palette.hairline.frame(height: 1) }
     }
 
     // MARK: 自動文字起こし
@@ -772,13 +779,13 @@ struct SubtitleEditorView: View {
 
             if captionScope == .clip, focusClip != nil {
                 Text("選んだクリップの範囲だけ作り直します。言語はこのクリップに記憶します。")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .font(VM.Font.caption)
+                    .foregroundStyle(VM.Palette.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             } else if clipsWithOwnLanguage > 0 {
                 Text(String(localized: "\(clipsWithOwnLanguage) 本のクリップは、そのクリップで選んだ言語で作ります。"))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .font(VM.Font.caption)
+                    .foregroundStyle(VM.Palette.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
 
@@ -786,15 +793,15 @@ struct SubtitleEditorView: View {
             if captionChoice.translatesToEnglish != nil,
                SubtitlePolisher.resolveEngine(settings: AppSettings.shared) == .none {
                 Text("この端末では AI で訳を付けられないため、作ったあとに端末の翻訳で付けます。")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .font(VM.Font.caption)
+                    .foregroundStyle(VM.Palette.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
             // 日本語・英語以外の端末: 文字起こしできるのは日本語と英語の声だけ
             if !SubtitleEditorView.deviceUsesJapaneseOrEnglish {
                 Text("文字起こしできるのは、日本語と英語の声です。")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .font(VM.Font.caption)
+                    .foregroundStyle(VM.Palette.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
 
@@ -817,7 +824,7 @@ struct SubtitleEditorView: View {
                     Label("文字起こしとAI仕上げ", systemImage: "gearshape")
                     Spacer()
                     Text(AppSettings.shared.transcriptionEngine.shortName)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(VM.Palette.textSecondary)
                 }
             }
             .disabled(isTranscribing)
@@ -826,6 +833,7 @@ struct SubtitleEditorView: View {
                 Text("先に動画を追加")
             }
         }
+        .vmSubtitleRows()
         .onChange(of: captionScope) { oldScope, scope in
             if scope == .clip {
                 // 「選んだクリップだけ」にしたら、そのクリップで前に選んだ言語にする
@@ -856,11 +864,11 @@ struct SubtitleEditorView: View {
     private var lightestModelNote: some View {
         VStack(alignment: .leading, spacing: 8) {
             Label("base は日本語の聞き間違いが多くなります", systemImage: "exclamationmark.triangle")
-                .font(.subheadline)
-                .foregroundStyle(.orange)
+                .font(VM.Font.caption)
+                .foregroundStyle(VM.Palette.warning)
             Text("large-v3 turbo にすると精度が上がります。どのモデルも端末の中で動くので、ポイントは使いません(iPhone 15 Pro 以降がおすすめ)。")
-                .font(.caption)
-                .foregroundStyle(.secondary)
+                .font(VM.Font.caption)
+                .foregroundStyle(VM.Palette.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
             Button {
                 AppSettings.shared.whisperModel = AppSettings.largeWhisperModel
@@ -876,12 +884,12 @@ struct SubtitleEditorView: View {
     private var betterModelRedoRow: some View {
         VStack(alignment: .leading, spacing: 8) {
             Label("base で作ったので、聞き間違いが多いかもしれません", systemImage: "exclamationmark.triangle")
-                .font(.subheadline)
-                .foregroundStyle(.orange)
+                .font(VM.Font.caption)
+                .foregroundStyle(VM.Palette.warning)
                 .fixedSize(horizontal: false, vertical: true)
             Text("large-v3 turbo で作り直すと精度が上がります。端末の中で動くので、ポイントは使いません。")
-                .font(.caption)
-                .foregroundStyle(.secondary)
+                .font(VM.Font.caption)
+                .foregroundStyle(VM.Palette.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
             HStack {
                 Button {
@@ -897,7 +905,7 @@ struct SubtitleEditorView: View {
                 Spacer()
                 Button("閉じる") { suggestsBetterModel = false }
                     .buttonStyle(.borderless)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(VM.Palette.textSecondary)
             }
         }
         .padding(.vertical, 4)
@@ -973,10 +981,11 @@ struct SubtitleEditorView: View {
                 .resizable()
                 .scaledToFit()
                 .frame(width: 48, height: 64)
+                .background(Circle().fill(VM.Palette.robotSoft))
                 .accessibilityHidden(true)
             Text("声から字幕を作ります")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
+                .font(VM.Font.heading)
+                .foregroundStyle(VM.Palette.textPrimary)
                 .frame(maxWidth: .infinity, minHeight: 64, alignment: .leading)
         }
         .padding(.vertical, 6)
@@ -991,10 +1000,9 @@ struct SubtitleEditorView: View {
             requestTranscription()
         } label: {
             Label(autoCaptionTitle, systemImage: "waveform")
-                .font(isFirstTime ? Font.headline : Font.body)
-                .frame(maxWidth: .infinity, minHeight: 44)
+                .font(isFirstTime ? VM.Font.heading : VM.Font.body.weight(.semibold))
         }
-        .buttonStyle(.borderedProminent)
+        .buttonStyle(VMPrimaryButtonStyle(fullWidth: true))
         .disabled(project.isEmpty || isTranslating || isTranscribing)
         // 「選んだクリップだけ」で作り直す前の確認(その範囲のキャプションは、手で直したものも置き換わる)
         .confirmationDialog("このクリップの \(pendingClipReplaceCount ?? 0) 件の字幕を作り直しますか?",
@@ -1363,10 +1371,10 @@ struct SubtitleEditorView: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Label(job.isComplete ? String(localized: "前回の文字起こし結果があります") : String(localized: "前回の文字起こしが途中です"),
                           systemImage: "tray.and.arrow.down")
-                        .font(.subheadline.weight(.semibold))
+                        .font(VM.Font.heading)
                     Text(pendingCloudJobDetail(job))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .font(VM.Font.caption)
+                        .foregroundStyle(VM.Palette.textSecondary)
                 }
                 HStack {
                     Button {
@@ -1387,6 +1395,7 @@ struct SubtitleEditorView: View {
                      ? String(localized: "「取り込む」で前回の結果から字幕を作ります。")
                      : String(localized: "「取り込む」のとき、今ある字幕を置き換えるか追加するかを選べます。"))
             }
+            .vmSubtitleRows()
         }
     }
 
@@ -1485,9 +1494,9 @@ struct SubtitleEditorView: View {
         Section {
             if isAITranslating {
                 HStack(spacing: 12) {
-                    ProgressView()
+                    ProgressView().tint(VM.Palette.robot)
                     Text("AI翻訳中…")
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(VM.Palette.textSecondary)
                     Spacer()
                     Button("キャンセル", role: .destructive) {
                         cancelAITranslation()
@@ -1496,9 +1505,9 @@ struct SubtitleEditorView: View {
                 }
             } else if isTranslating {
                 HStack(spacing: 12) {
-                    ProgressView()
+                    ProgressView().tint(VM.Palette.robot)
                     Text("翻訳中…")
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(VM.Palette.textSecondary)
                 }
             } else {
                 Button {
@@ -1528,8 +1537,8 @@ struct SubtitleEditorView: View {
 
                 if translationClipID != nil {
                     Text("選んだクリップの字幕だけ訳します")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .font(VM.Font.caption)
+                        .foregroundStyle(VM.Palette.textSecondary)
                 }
 
                 // AI が使えるときだけ。ポイントを使うときは目安を添える
@@ -1548,6 +1557,7 @@ struct SubtitleEditorView: View {
                 }
             }
         }
+        .vmSubtitleRows()
     }
 
     /// AI 翻訳が使えるか(Apple Intelligence か、ポイント / API キーのクラウド)
@@ -1765,6 +1775,7 @@ struct SubtitleEditorView: View {
             }
             .disabled(isTranscribing || isTranslating)
         }
+        .vmSubtitleRows()
     }
 
     /// SRT を作って共有シートを開く
@@ -1967,8 +1978,8 @@ struct SubtitleEditorView: View {
                         Text("サイズ")
                         Spacer()
                         Text("\(Int((project.subtitleStyle.sizeRatio * 1000).rounded()))")
-                            .font(.caption.monospacedDigit())
-                            .foregroundStyle(.secondary)
+                            .font(VM.Font.time)
+                            .foregroundStyle(VM.Palette.textSecondary)
                     }
                     // 編集画面のパネル(EditorPanels.swift)と同じ範囲
                     Slider(value: $project.subtitleStyle.sizeRatio, in: SubtitleStyle.sizeRange)
@@ -2007,8 +2018,9 @@ struct SubtitleEditorView: View {
                 Label("細かく調整", systemImage: "slider.horizontal.3")
             }
         } header: {
-            Text("デザイン")
+            Text("デザイン").vmSubtitleHeading()
         }
+        .vmSubtitleRows()
     }
 
     // MARK: 操作列(自動作成 / 翻訳 / ファイル)
@@ -2025,6 +2037,7 @@ struct SubtitleEditorView: View {
             .padding(.vertical, 2)
             .id(SubtitleEditorView.toolRowID)
         }
+        .vmSubtitleRows()
     }
 
     private func toolChip(_ tool: CaptionTool, title: String, systemImage: String) -> some View {
@@ -2044,12 +2057,13 @@ struct SubtitleEditorView: View {
                 }
                 Text(title)
             }
-            .font(.subheadline.weight(.semibold))
+            .font(VM.Font.caption.weight(.semibold))
             .lineLimit(1)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
-            .background(Capsule().fill(isSelected ? Color.accentColor : Color(uiColor: .tertiarySystemFill)))
-            .foregroundStyle(isSelected ? Color.white : Color.primary)
+            .padding(.horizontal, VM.Space.s)
+            .padding(.vertical, VM.Space.s)
+            .background(isSelected ? VM.Palette.accentSoft : VM.Palette.surfaceRaised,
+                        in: RoundedRectangle(cornerRadius: VM.Radius.small, style: .continuous))
+            .foregroundStyle(isSelected ? VM.Palette.accent : VM.Palette.textPrimary)
         }
         .buttonStyle(.plain)
     }
@@ -2068,6 +2082,7 @@ struct SubtitleEditorView: View {
             } label: {
                 Label("字幕を手入力", systemImage: "plus.bubble")
             }
+            .vmSubtitleRows()
 
             if project.subtitles.isEmpty {
                 // キャプションがあるときは操作列の「ファイル」から読み込む
@@ -2077,6 +2092,7 @@ struct SubtitleEditorView: View {
                     Label("ファイルを読み込む", systemImage: "square.and.arrow.down")
                 }
                 .disabled(isTranscribing)
+                .vmSubtitleRows()
             }
 
             if !project.subtitles.isEmpty {
@@ -2086,6 +2102,7 @@ struct SubtitleEditorView: View {
                     project.subtitles = after
                     return true
                 }.disabled(isTranscribing || isTranslating)
+                .vmSubtitleRows()
             }
 
             if showsShiftTool && !project.subtitles.isEmpty {
@@ -2095,8 +2112,8 @@ struct SubtitleEditorView: View {
                             onDecrement: { shiftAllCues(by: -0.1) })
                     HStack {
                         Text(appliedShiftText)
-                            .font(.caption.monospacedDigit())
-                            .foregroundStyle(.secondary)
+                            .font(VM.Font.time)
+                            .foregroundStyle(VM.Palette.textSecondary)
                         Spacer()
                         Button("閉じる") {
                             showsShiftTool = false
@@ -2104,16 +2121,18 @@ struct SubtitleEditorView: View {
                             // 次に開いてずらす分は「元に戻す」の別の 1 手にする
                             cueUndoGroup = nil
                         }
-                        .font(.caption)
+                        .font(VM.Font.caption)
                         .buttonStyle(.borderless)
                     }
                 }
+                .vmSubtitleRows()
             }
 
             if project.subtitles.isEmpty {
                 Text("字幕はまだありません。")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
+                    .font(VM.Font.body)
+                    .foregroundStyle(VM.Palette.textSecondary)
+                    .vmSubtitleRows()
             } else {
                 let highlightedID = highlightedCueID
                 if showsIssuesOnly {
@@ -2121,14 +2140,16 @@ struct SubtitleEditorView: View {
                     let flagged = project.subtitles.filter { issuesOnlyIDs.contains($0.id) }
                     if flagged.isEmpty {
                         Text("要確認の字幕はありません。")
-                            .font(.callout)
-                            .foregroundStyle(.secondary)
+                            .font(VM.Font.body)
+                            .foregroundStyle(VM.Palette.textSecondary)
+                            .vmSubtitleRows()
                     }
                     let joinable = Self.visibleMergeSources(in: project.subtitles, visibleIDs: issuesOnlyIDs)
                     if flagged.contains(where: { $0.id != project.subtitles.last?.id && !joinable.contains($0.id) }) {
                         Text("次の字幕が隠れているときは、すべて表示してからつなげてください。")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .font(VM.Font.caption)
+                            .foregroundStyle(VM.Palette.textSecondary)
+                            .vmSubtitleRows()
                     }
                     ForEach(flagged) { cue in
                         cueRow(cue, isCurrent: cue.id == highlightedID, issue: issues[cue.id],
@@ -2148,6 +2169,7 @@ struct SubtitleEditorView: View {
         } header: {
             HStack {
                 Text("字幕一覧 \(project.subtitles.count)")
+                    .vmSubtitleHeading()
                     .id(Self.listHeaderID)
                 let issueCount = issues.count
                 if issueCount > 0 {
@@ -2156,7 +2178,7 @@ struct SubtitleEditorView: View {
                     } icon: {
                         Image(systemName: "exclamationmark.circle.fill")
                     }
-                    .foregroundStyle(.red)
+                    .foregroundStyle(VM.Palette.warning)
                         .accessibilityLabel(String(localized: "要確認 \(issueCount) 件"))
                 }
                 Spacer()
@@ -2188,7 +2210,7 @@ struct SubtitleEditorView: View {
                         }
                     } label: {
                         Image(systemName: "ellipsis.circle")
-                            .font(.body)
+                            .font(VM.Font.body)
                             .frame(width: 44, height: 32)
                             .contentShape(Rectangle())
                     }
@@ -2339,13 +2361,14 @@ struct SubtitleEditorView: View {
     /// 行の下の「削除」「問題なし」「分ける」「次とつなげる」(前は「時刻や分割を直す」の画面と、横へのスワイプに隠れていて見つけにくかった。
     /// 削除と問題なしもスワイプだけだったので並べる。間違えたらナビゲーションバーの「元に戻す」)
     private func cueActions(_ cue: SubtitleCue, issue: CaptionIssue?, canJoin: Bool) -> some View {
-        return HStack(spacing: 16) {
+        return HStack(spacing: VM.Space.m) {
             Button(role: .destructive) {
                 EditorHaptics.tap()
                 deleteCue(cue.id)
             } label: {
                 Label("削除", systemImage: "trash")
             }
+            .tint(VM.Palette.danger)
             Spacer(minLength: 0)
             if issue != nil {
                 Button {
@@ -2354,13 +2377,14 @@ struct SubtitleEditorView: View {
                 } label: {
                     Label("問題なし", systemImage: "checkmark.circle")
                 }
-                .tint(.green)
+                .tint(VM.Palette.success)
             }
             Button {
                 splitRequest = CaptionSplitRequest(id: cue.id)
             } label: {
                 Label("分ける", systemImage: "scissors")
             }
+            .tint(VM.Palette.textPrimary)
             .disabled(cue.duration < CaptionSplit.minimumLength * 2 || cue.text.count < 2)
             if canJoin {
                 Button {
@@ -2369,9 +2393,10 @@ struct SubtitleEditorView: View {
                 } label: {
                     Label("次とつなげる", systemImage: "arrow.down.to.line")
                 }
+                .tint(VM.Palette.textPrimary)
             }
         }
-        .font(.footnote.weight(.semibold))
+        .font(VM.Font.caption.weight(.semibold))
         .buttonStyle(.borderless)
         .padding(.vertical, 4)
     }
@@ -2433,7 +2458,15 @@ struct SubtitleEditorView: View {
         )
     }
 
-    /// issue: 要確認の理由(赤い背景と「!」。CaptionIssues.swift)
+    private func cueSurface(current: Bool, review: Bool) -> some View {
+        let mark = current ? VM.Palette.accent : VM.Palette.warning
+        return (current ? VM.Palette.surfaceRaised : VM.Palette.surface)
+            .overlay(alignment: .leading) {
+                if current || review { mark.frame(width: VM.Space.xs) }
+            }
+    }
+
+    /// issue: 要確認の理由(警告色と「!」。CaptionIssues.swift)
     @ViewBuilder
     private func cueRow(_ cue: SubtitleCue, isCurrent: Bool, issue: CaptionIssue?, canJoin: Bool) -> some View {
         if inlineEditing, let binding = project.subtitleBinding(id: cue.id) {
@@ -2452,18 +2485,18 @@ struct SubtitleEditorView: View {
                 } label: {
                     Label {
                         Text("\(subtitleTimeString(cue.start)) – \(subtitleTimeString(cue.end))")
-                            .font(.caption.monospacedDigit())
+                            .font(VM.Font.time)
                     } icon: {
                         Image(systemName: isCurrent ? "play.fill" : "play")
-                            .font(.caption)
+                            .font(VM.Font.caption)
                     }
-                    .foregroundStyle(isCurrent ? Color.accentColor : Color.secondary)
+                    .foregroundStyle(isCurrent ? VM.Palette.accent : VM.Palette.textSecondary)
                 }
                 .buttonStyle(.borderless)
                 if let issue {
                     Text(issue.message)
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.red)
+                        .font(VM.Font.caption.weight(.semibold))
+                        .foregroundStyle(VM.Palette.warning)
                         .lineLimit(2)
                 }
                 Spacer(minLength: 4)
@@ -2473,8 +2506,8 @@ struct SubtitleEditorView: View {
                     } label: {
                         Label("問題なし", systemImage: "checkmark.circle")
                             .labelStyle(.iconOnly)
-                            .font(.title3)
-                            .foregroundStyle(.green)
+                            .font(VM.Font.heading)
+                            .foregroundStyle(VM.Palette.success)
                             .frame(width: 44, height: 44)
                             .contentShape(Rectangle())
                     }
@@ -2485,7 +2518,7 @@ struct SubtitleEditorView: View {
                     openCueEditor(cue.id)
                 } label: {
                     Image(systemName: "slider.horizontal.3")
-                        .font(.title3)
+                        .font(VM.Font.heading)
                         .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
                 }
@@ -2495,22 +2528,25 @@ struct SubtitleEditorView: View {
             // 文を直したら単語ごとの時刻(カラオケ・ポップ・マーカー・タイプ)も合わせ直す(古いままだと直す前の言葉が出ていた)
             TextField("テキストを入力", text: inlineTextBinding(binding, cueID: cue.id), axis: .vertical)
                 .lineLimit(1...4)
+                .font(VM.Font.body)
+                .foregroundStyle(VM.Palette.textPrimary)
                 .textFieldStyle(.plain)
                 .focused($focusedInlineField, equals: InlineCueField(cueID: cue.id, isTranslation: false))
+                .vmSubtitleInput(active: focusedInlineField == InlineCueField(cueID: cue.id, isTranslation: false))
             if cue.translatedText != nil {
                 TextField("訳文", text: inlineTranslationBinding(binding, cueID: cue.id), axis: .vertical)
                     .lineLimit(1...3)
-                    .font(.subheadline)
-                    .foregroundStyle(Color.secondary)
+                    .font(VM.Font.caption)
+                    .foregroundStyle(VM.Palette.textSecondary)
                     .textFieldStyle(.plain)
                     .focused($focusedInlineField, equals: InlineCueField(cueID: cue.id, isTranslation: true))
+                    .vmSubtitleInput(active: focusedInlineField == InlineCueField(cueID: cue.id, isTranslation: true))
             }
             cueActions(cue, issue: issue, canJoin: canJoin)
         }
         .padding(.vertical, 2)
-        .listRowBackground(issue != nil
-                           ? Color.red.opacity(isCurrent ? 0.32 : 0.22)
-                           : (isCurrent ? Color.accentColor.opacity(0.15) : Color(uiColor: .secondarySystemGroupedBackground)))
+        .listRowBackground(cueSurface(current: isCurrent, review: issue != nil))
+        .listRowSeparatorTint(VM.Palette.hairline)
         .swipeActions(edge: .trailing) {
             Button(role: .destructive) {
                 deleteCue(cue.id)
@@ -2523,7 +2559,7 @@ struct SubtitleEditorView: View {
                 } label: {
                     Label("次とつなげる", systemImage: "arrow.triangle.merge")
                 }
-                .tint(.blue)
+                .tint(VM.Palette.surfaceRaised)
             }
         }
     }
@@ -2534,8 +2570,8 @@ struct SubtitleEditorView: View {
         HStack(spacing: 8) {
             if issue != nil {
                 Image(systemName: "exclamationmark.circle.fill")
-                    .font(.title3)
-                    .foregroundStyle(.red)
+                    .font(VM.Font.heading)
+                    .foregroundStyle(VM.Palette.warning)
                     .accessibilityLabel("要確認")
             }
             Button {
@@ -2543,20 +2579,21 @@ struct SubtitleEditorView: View {
             } label: {
                 VStack(alignment: .leading, spacing: 3) {
                     Text("\(subtitleTimeString(cue.start)) – \(subtitleTimeString(cue.end))")
-                        .font(.caption.monospacedDigit())
-                        .foregroundStyle(isCurrent ? Color.accentColor : Color.secondary)
+                        .font(VM.Font.time)
+                        .foregroundStyle(isCurrent ? VM.Palette.accent : VM.Palette.textSecondary)
                     if let issue {
                         Text(issue.message)
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(.red)
+                            .font(VM.Font.caption.weight(.semibold))
+                            .foregroundStyle(VM.Palette.warning)
                     }
                     Text(cue.text.isEmpty ? String(localized: "テキストなし") : cue.text)
-                        .foregroundStyle(cue.text.isEmpty ? Color.secondary : Color.primary)
+                        .font(VM.Font.body)
+                        .foregroundStyle(cue.text.isEmpty ? VM.Palette.textSecondary : VM.Palette.textPrimary)
                         .lineLimit(3)
                     if let translated = cue.translatedText, !translated.isEmpty {
                         Text(translated)
-                            .font(.subheadline)
-                            .foregroundStyle(Color.secondary)
+                            .font(VM.Font.caption)
+                            .foregroundStyle(VM.Palette.textSecondary)
                             .lineLimit(3)
                     }
                 }
@@ -2569,7 +2606,7 @@ struct SubtitleEditorView: View {
                 openCueEditor(cue.id)
             } label: {
                 Image(systemName: "pencil.circle")
-                    .font(.title3)
+                    .font(VM.Font.heading)
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
             }
@@ -2579,9 +2616,8 @@ struct SubtitleEditorView: View {
         cueActions(cue, issue: issue, canJoin: canJoin)
         }
         .padding(.vertical, 2)
-        .listRowBackground(issue != nil
-                           ? Color.red.opacity(isCurrent ? 0.32 : 0.22)
-                           : (isCurrent ? Color.accentColor.opacity(0.15) : Color(uiColor: .secondarySystemGroupedBackground)))
+        .listRowBackground(cueSurface(current: isCurrent, review: issue != nil))
+        .listRowSeparatorTint(VM.Palette.hairline)
         // 確認して問題なければ、左にスワイプして印を消す
         .swipeActions(edge: .leading) {
             if issue != nil {
@@ -2590,7 +2626,7 @@ struct SubtitleEditorView: View {
                 } label: {
                     Label("問題なし", systemImage: "checkmark")
                 }
-                .tint(.green)
+                .tint(VM.Palette.success)
             }
         }
         // 独自のスワイプを付けると onDelete の削除が出なくなることがあるので、削除も並べておく
@@ -2606,7 +2642,7 @@ struct SubtitleEditorView: View {
                 } label: {
                     Label("次とつなげる", systemImage: "arrow.triangle.merge")
                 }
-                .tint(.blue)
+                .tint(VM.Palette.surfaceRaised)
             }
         }
     }
@@ -2626,8 +2662,8 @@ private struct SubtitlePlayheadTimeText: View {
 
     var body: some View {
         Text("\(subtitleTimeString(player.currentTime)) / \(subtitleTimeString(player.duration))")
-            .font(.caption.monospacedDigit())
-            .foregroundStyle(.secondary)
+            .font(VM.Font.time)
+            .foregroundStyle(VM.Palette.textSecondary)
     }
 }
 
@@ -2674,7 +2710,7 @@ struct SubtitleCueEditView: View {
                 editor(binding)
             } else {
                 Text("この字幕は削除されました。")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(VM.Palette.textSecondary)
             }
         }
         .navigationTitle("字幕を編集")
@@ -2686,6 +2722,8 @@ struct SubtitleCueEditView: View {
             Section {
                 TextField("テキストを入力", text: cue.text, selection: $textSelection, axis: .vertical)
                     .lineLimit(1...6)
+                    .font(VM.Font.body)
+                    .foregroundStyle(VM.Palette.textPrimary)
                     .onChange(of: textSelection) { _, selection in
                         if let selection { lastSelection = selection }
                     }
@@ -2697,8 +2735,9 @@ struct SubtitleCueEditView: View {
                 }
                 .disabled(cue.wrappedValue.duration < minimumLength * 2 || cue.wrappedValue.text.count < 2)
             } header: {
-                Text("テキスト")
+                Text("テキスト").vmSubtitleHeading()
             }
+            .vmSubtitleRows()
 
             Section {
                 TextField("訳文", text: Binding(
@@ -2711,9 +2750,12 @@ struct SubtitleCueEditView: View {
                     }
                 ), axis: .vertical)
                 .lineLimit(1...6)
+                .font(VM.Font.body)
+                .foregroundStyle(VM.Palette.textPrimary)
             } header: {
-                Text("翻訳")
+                Text("翻訳").vmSubtitleHeading()
             }
+            .vmSubtitleRows()
 
             // タイミング: 帯のつまみをドラッグで直す(前は +/- と「再生位置にする」で、分かりづらく操作しづらかった)
             Section {
@@ -2738,8 +2780,9 @@ struct SubtitleCueEditView: View {
                                      }
                                  })
             } header: {
-                Text("タイミング")
+                Text("タイミング").vmSubtitleHeading()
             }
+            .vmSubtitleRows()
 
             Section {
                 Button(role: .destructive) {
@@ -2748,8 +2791,12 @@ struct SubtitleCueEditView: View {
                 } label: {
                     Label("この字幕を削除", systemImage: "trash")
                 }
+                .tint(VM.Palette.danger)
             }
+            .vmSubtitleRows()
         }
+        .scrollContentBackground(.hidden)
+        .vmScreenBackground()
         .sheet(isPresented: $showsSplit) {
             CaptionSplitSheet(cue: cue.wrappedValue, playheadTime: player.currentTime) { offset, time in
                 guard let i = project.subtitles.firstIndex(where: { $0.id == cueID }),
@@ -3079,4 +3126,25 @@ enum CaptionScope: Hashable {
     case all
     /// 選んだクリップだけ
     case clip
+}
+
+// 操作画面だけを装飾し、動画の字幕やデザイン見本には適用しない。
+private extension View {
+    func vmSubtitleRows() -> some View {
+        listRowBackground(VM.Palette.surface)
+            .listRowSeparatorTint(VM.Palette.hairline)
+    }
+
+    func vmSubtitleHeading() -> some View {
+        font(VM.Font.heading)
+            .foregroundStyle(VM.Palette.textPrimary)
+    }
+
+    func vmSubtitleInput(active: Bool) -> some View {
+        let frame = RoundedRectangle(cornerRadius: VM.Radius.small, style: .continuous)
+        return padding(.horizontal, VM.Space.s)
+            .padding(.vertical, VM.Space.xs)
+            .background(VM.Palette.background, in: frame)
+            .overlay(frame.strokeBorder(active ? VM.Palette.accent : VM.Palette.hairline).allowsHitTesting(false))
+    }
 }

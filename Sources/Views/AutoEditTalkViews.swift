@@ -57,7 +57,7 @@ struct AutoEditTalkView: View {
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
+                VStack(alignment: .leading, spacing: VM.Space.l) {
                     greeting
                     if talk.phase == .request {
                         requestCard
@@ -66,8 +66,8 @@ struct AutoEditTalkView: View {
                     }
                     Color.clear.frame(height: 1).id("end")
                 }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 14)
+                .padding(.horizontal, VM.Space.l)
+                .padding(.vertical, VM.Space.l)
             }
             .scrollDismissesKeyboard(.interactively)
             .onChange(of: talk) { old, new in
@@ -92,6 +92,7 @@ struct AutoEditTalkView: View {
             }
         }
         .safeAreaInset(edge: .bottom) { bottomBar }
+        .tint(VM.Palette.accent)
     }
 
     // MARK: 会話
@@ -103,24 +104,25 @@ struct AutoEditTalkView: View {
             if hasReport, talk.phase == .choosingMethod || (talk.phase == .request && !aiAvailable) {
                 Button(action: onReport) {
                     Label("前の仕上がりを見る・直す", systemImage: "arrow.uturn.backward.circle")
-                        .font(.subheadline.weight(.semibold))
+                        .font(VM.Font.caption.weight(.semibold))
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(VMSecondaryButtonStyle())
             }
         }
     }
 
     private var requestCard: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: VM.Space.m) {
             TextField(example, text: $request, axis: .vertical)
                 .lineLimit(3...8)
                 .focused($isTyping)
-                .foregroundStyle(.white)
-                .padding(12)
-                .background(BrandStyle.surface, in: RoundedRectangle(cornerRadius: BrandStyle.Radius.card, style: .continuous))
+                .font(VM.Font.body)
+                .foregroundStyle(VM.Palette.textPrimary)
+                .padding(VM.Space.l)
+                .background(VM.Palette.surface, in: RoundedRectangle(cornerRadius: VM.Radius.card, style: .continuous))
                 .overlay(
-                    RoundedRectangle(cornerRadius: BrandStyle.Radius.card, style: .continuous)
-                        .strokeBorder(Color.white.opacity(isTyping ? 0.35 : 0.1), lineWidth: 1)
+                    RoundedRectangle(cornerRadius: VM.Radius.card, style: .continuous)
+                        .strokeBorder(isTyping ? VM.Palette.accent : VM.Palette.hairline, lineWidth: 1)
                 )
                 .accessibilityLabel(Text("どんな動画にしたいか"))
             if request.isEmpty {
@@ -128,7 +130,12 @@ struct AutoEditTalkView: View {
                     request = example
                 } label: {
                     Label("この例を使う", systemImage: "text.insert")
-                        .font(.caption.weight(.semibold))
+                        .font(VM.Font.caption.weight(.semibold))
+                        .foregroundStyle(VM.Palette.accent)
+                        .padding(.horizontal, VM.Space.m)
+                        .padding(.vertical, VM.Space.s)
+                        .background(VM.Palette.accentSoft, in: Capsule())
+                        .frame(minHeight: 44)
                 }
                 .buttonStyle(.borderless)
             }
@@ -140,38 +147,38 @@ struct AutoEditTalkView: View {
     }
 
     private var methodSelection: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: VM.Space.l) {
             appBubble(talk.understandingText).id("methods")
 
             Text("作り方を選んでください")
-                .font(.headline)
-                .foregroundStyle(.white)
+                .font(VM.Font.title)
+                .foregroundStyle(VM.Palette.textPrimary)
 
             freeMethod
 
             if aiAvailable {
                 paidMethod
             } else if let notice {
-                Text(notice).font(.subheadline).foregroundStyle(.orange)
+                Text(notice).font(VM.Font.body).foregroundStyle(VM.Palette.warning)
             }
 
             Button("依頼を書き直す", action: onBack)
-                .buttonStyle(.bordered)
+                .buttonStyle(VMSecondaryButtonStyle())
         }
     }
 
     private var freeMethod: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: VM.Space.m) {
             Text("かんたん自動・無料")
-                .font(.headline)
-                .foregroundStyle(.white)
+                .font(VM.Font.heading)
+                .foregroundStyle(VM.Palette.textPrimary)
 
             caption(String(localized: "長さやテンポを調整し、映像の見どころを選びます。"))
 
             if !talk.understood.isEmpty {
                 Text(talk.understood.joined(separator: "・"))
-                    .font(.subheadline)
-                    .foregroundStyle(.white)
+                    .font(VM.Font.body)
+                    .foregroundStyle(VM.Palette.textPrimary)
                     .fixedSize(horizontal: false, vertical: true)
             }
 
@@ -181,24 +188,19 @@ struct AutoEditTalkView: View {
                 onMethod(false)
             } label: {
                 Text("無料で進む")
-                    .font(.headline)
-                    .frame(maxWidth: .infinity, minHeight: 46)
+                    .frame(maxWidth: .infinity)
             }
-                .buttonStyle(BrandProminentButtonStyle())
-                .disabled(!canBuild)
+            .buttonStyle(VMPrimaryButtonStyle(fullWidth: true))
+            .disabled(!canBuild)
         }
-            .padding(14)
-            .background(
-            BrandStyle.surface,
-            in: RoundedRectangle(cornerRadius: 14, style: .continuous)
-        )
+        .vmCard()
     }
 
     private var paidMethod: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: VM.Space.m) {
             Text("AI が中身を見る・ポイント")
-                .font(.headline)
-                .foregroundStyle(.white)
+                .font(VM.Font.heading)
+                .foregroundStyle(VM.Palette.robot)
 
             caption(String(localized: "長さやテンポに加え、映像や字幕から話の流れや出来事を読み取って編集します。"))
 
@@ -213,8 +215,8 @@ struct AutoEditTalkView: View {
             }
 
             Text(combinedPrice)
-                .font(.headline.monospacedDigit())
-                .foregroundStyle(.white)
+                .font(VM.Font.heading.monospacedDigit())
+                .foregroundStyle(VM.Palette.textPrimary)
 
             if askCost > 0 {
                 caption(String(localized: "質問の作成に最大 \(askCost)pt を含みます。質問がなければ質問分は使いません。"))
@@ -227,7 +229,9 @@ struct AutoEditTalkView: View {
             if let balance = AccountService.shared.points {
                 if balance < totalLimit {
                     Text("ポイントが \(totalLimit - balance)pt 足りません（残高 \(balance)pt・必要 \(totalLimit)pt）")
-                        .foregroundStyle(.orange)
+                        .font(VM.Font.caption.weight(.semibold))
+                        .foregroundStyle(VM.Palette.warning)
+                        .fixedSize(horizontal: false, vertical: true)
                 } else {
                     caption(String(localized: "残高 \(balance)pt"))
                 }
@@ -241,18 +245,19 @@ struct AutoEditTalkView: View {
                 }
                     .disabled(AccountService.shared.isRefreshing)
             }
+                .font(VM.Font.caption.weight(.semibold))
                 .buttonStyle(.bordered)
                 .sheet(isPresented: $showsPoints) { AccountPointsSheet() }
 
             if let methodWarning {
                 Text(methodWarning)
-                    .font(.caption)
-                    .foregroundStyle(.orange)
+                    .font(VM.Font.caption)
+                    .foregroundStyle(VM.Palette.warning)
                     .fixedSize(horizontal: false, vertical: true)
             }
 
             if let notice, !checkingBalance {
-                Text(notice).font(.subheadline).foregroundStyle(.orange)
+                Text(notice).font(VM.Font.body).foregroundStyle(VM.Palette.warning)
                     .fixedSize(horizontal: false, vertical: true)
             }
             Button {
@@ -260,52 +265,45 @@ struct AutoEditTalkView: View {
             } label: {
                 HStack {
                     if checkingBalance {
-                        ProgressView()
+                        ProgressView().tint(VM.Palette.robot)
                         Text("ポイント残高を確認しています")
                     } else {
                         Text("ポイントを確認してAIで進む")
                     }
                 }
-                .font(.headline)
-                .frame(maxWidth: .infinity, minHeight: 46)
+                .frame(maxWidth: .infinity)
             }
-                .buttonStyle(.borderedProminent)
-                    .disabled(!canBuild || methodWarning != nil || AccountService.shared.isRefreshing
-                        || (AccountService.shared.points.map { $0 < totalLimit } ?? false))
+            .buttonStyle(VMSecondaryButtonStyle(fullWidth: true))
+            .disabled(!canBuild || methodWarning != nil || AccountService.shared.isRefreshing
+                || (AccountService.shared.points.map { $0 < totalLimit } ?? false))
         }
-            .padding(14)
-            .background(
-            BrandStyle.surface,
-            in: RoundedRectangle(cornerRadius: 14, style: .continuous)
-        )
+        .vmCard()
     }
 
     private var summaryActions: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: VM.Space.s) {
             Button(action: onKeeps) {
                 Label("必ず残す場面を選ぶ", systemImage: "pin")
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .frame(minHeight: 44)
             }
-                .buttonStyle(.bordered)
+            .buttonStyle(VMSecondaryButtonStyle(fullWidth: true))
 
             Button(action: onSponsor) {
                 Label("案件の約束を確認", systemImage: "checklist")
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .frame(minHeight: 44)
             }
-                .buttonStyle(.bordered)
+            .buttonStyle(VMSecondaryButtonStyle(fullWidth: true))
 
             if aiAvailable {
                 Button("作り方を選び直す", action: onBack)
-                    .font(.subheadline)
-                    .buttonStyle(.bordered)
+                    .font(VM.Font.caption.weight(.semibold))
+                    .buttonStyle(.borderless).frame(minHeight: 44)
             }
 
             if talk.isFollowUp {
                 Text(AutoEditTalk.rebuildNotice(protecting: protecting))
-                    .font(.caption)
-                    .foregroundStyle(.orange)
+                    .font(VM.Font.caption)
+                    .foregroundStyle(VM.Palette.warning)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -332,14 +330,14 @@ struct AutoEditTalkView: View {
                 choices(question)
             }
         case .reading, .thinking:
-            HStack(spacing: 10) {
-                ProgressView().controlSize(.small)
+            HStack(spacing: VM.Space.s) {
+                ProgressView().controlSize(.small).tint(VM.Palette.robot)
                 Text(talk.isReading ? String(localized: "書いた内容を読み取っています…")
                                     : String(localized: "動画に合わせた質問を考えています…"))
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .font(VM.Font.caption.weight(.semibold))
+                    .foregroundStyle(VM.Palette.robot)
             }
-            .padding(.vertical, 6)
+            .padding(.vertical, VM.Space.s)
         case .summary:
             summary
         }
@@ -351,21 +349,21 @@ struct AutoEditTalkView: View {
         if let scene = question.scene {
             SceneThumbnail(clip: clips.first { $0.id == scene.clipID }, time: (scene.start + scene.end) / 2)
                 .frame(width: 168, height: 112)
-                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: VM.Radius.small, style: .continuous))
                 .overlay(alignment: .bottomTrailing) {
                     Text(verbatim: SponsorCheck.clock(scene.start))
-                        .font(.caption2.monospacedDigit())
-                        .foregroundStyle(.white)
+                        .font(VM.Font.time)
+                        .foregroundStyle(VM.Palette.textPrimary)
                         .padding(.horizontal, 6)
                         .padding(.vertical, 2)
-                        .background(Color.black.opacity(0.6), in: Capsule())
+                        .background(VM.Palette.preview.opacity(0.78), in: Capsule())
                         .padding(6)
                 }
         }
     }
 
     private func choices(_ question: AutoEditTalk.Question) -> some View {
-        VStack(spacing: 8) {
+        VStack(spacing: VM.Space.s) {
             ForEach(question.choices) { choice in
                 Button {
                     isTyping = false
@@ -373,24 +371,25 @@ struct AutoEditTalkView: View {
                     UISelectionFeedbackGenerator().selectionChanged()
                     onChoose(choice)
                 } label: {
-                    HStack(spacing: 8) {
+                    HStack(spacing: VM.Space.s) {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(choice.label)
-                                .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(.white)
+                                .font(VM.Font.heading)
+                                .foregroundStyle(VM.Palette.textPrimary)
                             if !choice.detail.isEmpty { caption(choice.detail) }
                         }
                         .multilineTextAlignment(.leading)
                         Spacer(minLength: 0)
                         Image(systemName: "chevron.right")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .font(VM.Font.caption)
+                            .foregroundStyle(VM.Palette.accent)
                     }
-                    .padding(.horizontal, 14)
+                    .padding(.horizontal, VM.Space.l)
+                    .padding(.vertical, VM.Space.s)
                     .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
-                    .background(Color.accentColor.opacity(0.16), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .strokeBorder(Color.accentColor.opacity(0.5), lineWidth: 1))
+                    .background(VM.Palette.surface, in: RoundedRectangle(cornerRadius: VM.Radius.button, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: VM.Radius.button, style: .continuous)
+                        .strokeBorder(VM.Palette.hairline))
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -399,33 +398,33 @@ struct AutoEditTalkView: View {
     }
 
     private var summary: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: VM.Space.m) {
             appBubble(talk.isFollowUp ? String(localized: "こう作り直します。合っていますか?") : String(localized: "こう作ります。合っていますか?"))
-            VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: VM.Space.s) {
                 ForEach(rows) { row in
-                    HStack(alignment: .top, spacing: 12) {
+                    HStack(alignment: .top, spacing: VM.Space.m) {
                         Text(row.title)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .font(VM.Font.caption)
+                            .foregroundStyle(VM.Palette.textSecondary)
                             .frame(width: 84, alignment: .leading)
+                            .fixedSize(horizontal: false, vertical: true)
                         Text(row.value)
-                            .font(.subheadline)
-                            .foregroundStyle(.white)
+                            .font(VM.Font.body)
+                            .foregroundStyle(VM.Palette.textPrimary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     .accessibilityElement(children: .combine)
                 }
                 if let notice {
                     Label(notice, systemImage: "exclamationmark.circle")
-                        .font(.caption)
-                        .foregroundStyle(.orange)
+                        .font(VM.Font.caption)
+                        .foregroundStyle(VM.Palette.warning)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            .padding(14)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(BrandStyle.surface, in: RoundedRectangle(cornerRadius: BrandStyle.Radius.card, style: .continuous))
-            HStack(spacing: 10) {
+            .vmCard()
+            HStack(spacing: VM.Space.s) {
                 Button(action: onRedo) {
                     Label(talk.isFollowUp || talk.questions.isEmpty ? String(localized: "書き直す") : String(localized: "答え直す"),
                           systemImage: "arrow.counterclockwise")
@@ -434,7 +433,7 @@ struct AutoEditTalkView: View {
                     Label("こだわり設定", systemImage: "slider.horizontal.3")
                 }
             }
-            .font(.subheadline.weight(.semibold))
+            .font(VM.Font.caption.weight(.semibold))
             .buttonStyle(.bordered)
             summaryActions
             if let disclosure { caption(disclosure) }
@@ -444,7 +443,7 @@ struct AutoEditTalkView: View {
     // MARK: 下のボタン
 
     private var bottomBar: some View {
-        VStack(spacing: 8) {
+        VStack(spacing: VM.Space.s) {
             switch talk.phase {
             case .reading, .choosingMethod:
             EmptyView()
@@ -455,25 +454,29 @@ struct AutoEditTalkView: View {
                 } label: {
                     Text(request.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                          ? String(localized: "おまかせで進む") : String(localized: "これでお願いする"))
-                        .font(.headline)
-                        .frame(maxWidth: .infinity, minHeight: 50)
+                        .frame(maxWidth: .infinity, minHeight: 26)
                 }
-                .buttonStyle(BrandProminentButtonStyle())
+                .buttonStyle(VMPrimaryButtonStyle(fullWidth: true))
                 .disabled(!canBuild)
             case .asking:
             if talk.current?.id != AutoEditTalk.purposeID
                 && talk.current?.id != AutoEditTalk.keepID {
-                HStack(spacing: 8) {
+                HStack(spacing: VM.Space.s) {
                     TextField("ほかの答えを書く", text: $answer)
                         .focused($isTyping)
                         .submitLabel(.send)
                         .onSubmit(sendAnswer)
-                        .padding(.horizontal, 12)
+                        .font(VM.Font.body)
+                        .foregroundStyle(VM.Palette.textPrimary)
+                        .padding(.horizontal, VM.Space.l)
                         .frame(minHeight: 44)
-                        .background(BrandStyle.surface, in: Capsule())
+                        .background(VM.Palette.surface, in: Capsule())
+                        .overlay(Capsule().strokeBorder(isTyping ? VM.Palette.accent : VM.Palette.hairline))
                     Button(action: sendAnswer) {
                         Image(systemName: "arrow.up.circle.fill")
-                            .font(.title)
+                            .font(VM.Font.title)
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
                     }
                     .disabled(answer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                         .accessibilityLabel(Text("答えを送る"))
@@ -486,24 +489,24 @@ struct AutoEditTalkView: View {
                 Button(action: onBuild) {
                     VStack(spacing: 1) {
                         Text(talk.isFollowUp ? String(localized: "これで作り直す") : String(localized: "これで作る"))
-                            .font(.headline)
+                            .font(VM.Font.heading)
                         Text(price)
-                            .font(.caption)
-                            .opacity(0.85)
+                            .font(VM.Font.time)
+                            .opacity(0.88)
                     }
-                    .frame(maxWidth: .infinity, minHeight: 54)
+                    .frame(maxWidth: .infinity, minHeight: 30)
                 }
-                .buttonStyle(BrandProminentButtonStyle())
+                .buttonStyle(VMPrimaryButtonStyle(fullWidth: true))
                 .disabled(!canBuild)
                 Text("できあがりは「元に戻す」でいつでも戻せます")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
+                    .font(VM.Font.caption)
+                    .foregroundStyle(VM.Palette.textSecondary)
             }
         }
-        .padding(.horizontal, 16)
-        .padding(.top, 10)
-        .padding(.bottom, 8)
-        .background(.bar)
+        .padding(.horizontal, VM.Space.l)
+        .padding(.top, VM.Space.s)
+        .padding(.bottom, VM.Space.s)
+        .background(VM.Palette.background)
     }
 
     private var skipRow: some View {
@@ -514,7 +517,7 @@ struct AutoEditTalkView: View {
             Spacer()
             Button(action: onSkip) { Text("あとはおまかせ").frame(minHeight: 44) }
         }
-        .font(.subheadline.weight(.semibold))
+        .font(VM.Font.caption.weight(.semibold))
         .frame(minHeight: 36)
     }
 
@@ -529,20 +532,23 @@ struct AutoEditTalkView: View {
     // MARK: 部品
 
     private func appBubble(_ text: String) -> some View {
-        HStack(alignment: .top, spacing: 8) {
+        HStack(alignment: .top, spacing: VM.Space.s) {
             Image(systemName: "sparkles")
-                .font(.footnote.weight(.bold))
-                .foregroundStyle(.white)
-                .frame(width: 28, height: 28)
-                .background(BrandStyle.gradient, in: Circle())
+                .font(VM.Font.heading)
+                .foregroundStyle(VM.Palette.robot)
+                .frame(width: VM.Space.xxl, height: VM.Space.xxl)
+                .background(VM.Palette.robotSoft, in: Circle())
                 .accessibilityHidden(true)
             Text(text)
-                .font(.body)
-                .foregroundStyle(.white)
+                .font(VM.Font.body)
+                .foregroundStyle(VM.Palette.textPrimary)
                 .fixedSize(horizontal: false, vertical: true)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 9)
-                .background(BrandStyle.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .padding(.horizontal, VM.Space.l)
+                .padding(.vertical, VM.Space.m)
+                .background(VM.Palette.surface, in: UnevenRoundedRectangle(
+                    topLeadingRadius: VM.Radius.small, bottomLeadingRadius: VM.Radius.card,
+                    bottomTrailingRadius: VM.Radius.card, topTrailingRadius: VM.Radius.card
+                ))
             Spacer(minLength: 20)
         }
     }
@@ -551,19 +557,22 @@ struct AutoEditTalkView: View {
         HStack {
             Spacer(minLength: 48)
             Text(text)
-                .font(.body)
-                .foregroundStyle(.white)
+                .font(VM.Font.body)
+                .foregroundStyle(VM.Palette.textPrimary)
                 .fixedSize(horizontal: false, vertical: true)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 9)
-                .background(Color.accentColor.opacity(0.45), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .padding(.horizontal, VM.Space.l)
+                .padding(.vertical, VM.Space.m)
+                .background(VM.Palette.accentSoft, in: UnevenRoundedRectangle(
+                    topLeadingRadius: VM.Radius.card, bottomLeadingRadius: VM.Radius.card,
+                    bottomTrailingRadius: VM.Radius.card, topTrailingRadius: VM.Radius.small
+                ))
         }
     }
 
     private func caption(_ text: String) -> some View {
         Text(text)
-            .font(.caption)
-            .foregroundStyle(.secondary)
+            .font(VM.Font.caption)
+            .foregroundStyle(VM.Palette.textSecondary)
             .fixedSize(horizontal: false, vertical: true)
     }
 }

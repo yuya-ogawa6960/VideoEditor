@@ -28,7 +28,7 @@ struct RootView: View {
 
     var body: some View {
         ZStack {
-            Color.black
+            VM.Palette.preview
                 .ignoresSafeArea()
 
             if let projectID = openProjectID {
@@ -266,7 +266,7 @@ struct ProjectLibraryView: View {
 
     /// iPhone の縦では 2 列。横向き・広い画面では列を増やす(カードは 16:9)
     private let columns = [
-        GridItem(.adaptive(minimum: 160), spacing: 12)
+        GridItem(.adaptive(minimum: 160), spacing: VM.Space.m)
     ]
 
     init(openedPackageURL: Binding<URL?>, onOpen: @escaping (ProjectMeta, Bool, MediaPickKind?) -> Void) {
@@ -287,25 +287,32 @@ struct ProjectLibraryView: View {
                 library.touch(id: meta.id, duration: Double(count) * SampleProject.sceneSeconds, clipCount: count)
                 onOpen(library.project(id: meta.id) ?? meta, false, nil)
             }
-            HStack(spacing: 10) { cameraProjectButton; scriptProjectButton }
+            .tint(VM.Palette.textPrimary)
+            .buttonBorderShape(.roundedRectangle(radius: VM.Radius.button))
+            HStack(spacing: VM.Space.s) { cameraProjectButton; scriptProjectButton }
         } else {
             VideoPatternHomeButton(onOpen: { meta, isNew in onOpen(meta, isNew, nil) })
             newProjectButton
             VM3SeriesButton()
-            HStack(spacing: 10) {
+                .tint(VM.Palette.accent)
+            HStack(spacing: VM.Space.s) {
                 cameraProjectButton
                 scriptProjectButton
             }
 
             HStack(alignment: .firstTextBaseline) {
                 Text("最近のプロジェクト")
-                    .font(.headline)
-                    .foregroundStyle(.white)
+                    .font(VM.Font.heading)
+                    .foregroundStyle(VM.Palette.textPrimary)
                 Spacer()
                 Text("\(library.projects.count) 件")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .font(VM.Font.time)
+                    .foregroundStyle(VM.Palette.textSecondary)
+                    .padding(.horizontal, VM.Space.s)
+                    .padding(.vertical, VM.Space.xs)
+                    .background(VM.Palette.surface, in: Capsule())
             }
+            .padding(.top, VM.Space.s)
             grid
         }
     }
@@ -313,12 +320,12 @@ struct ProjectLibraryView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 20) {
+                LazyVStack(alignment: .leading, spacing: VM.Space.m) {
                     homeList
                 }
-                .padding(.horizontal, 16)
-                .padding(.top, 8)
-                .padding(.bottom, 32)
+                .padding(.horizontal, VM.Space.l)
+                .padding(.top, VM.Space.s)
+                .padding(.bottom, VM.Space.xxl)
                 // ほかのお知らせ(ScrollView・NavigationStack に付けたもの)と別の View に付ける
                 .alert("共有で受け取った動画・写真が \(incomingPromptCount)件あります", isPresented: $showIncomingPrompt) {
                     Button("新しいプロジェクトで編集") {
@@ -364,7 +371,7 @@ struct ProjectLibraryView: View {
                     cameraClipURL = url
                 }
             }
-            .background(Color.black.ignoresSafeArea())
+            .vmScreenBackground()
             // ほかのアプリから動画・写真を落とすと、新しいプロジェクトを作って取り込む
             .onDrop(of: MediaDrop.types, isTargeted: $dropTargeted) { providers in
                 handleDrop(providers)
@@ -372,17 +379,17 @@ struct ProjectLibraryView: View {
             .overlay {
                 if dropTargeted, !isPackageBusy {
                     MediaDropHighlight(title: String(localized: "新しいプロジェクトで編集"))
-                        .padding(8)
+                        .padding(VM.Space.s)
                 }
             }
             // 受け取っている間は一覧を触れないようにする(途中でほかのプロジェクトを開かないように)
             .overlay {
                 if isLoadingDrop || isSavingTakesBeforeDelete {
                     ZStack {
-                        Color.black.opacity(0.5).ignoresSafeArea()
+                        VM.Palette.preview.opacity(0.5).ignoresSafeArea()
                         ProgressView()
                             .controlSize(.large)
-                            .tint(.white)
+                            .tint(VM.Palette.robot)
                     }
                 }
             }
@@ -412,6 +419,7 @@ struct ProjectLibraryView: View {
                 ExportProgressBanner()
                     .frame(maxWidth: .infinity)
             }
+            .toolbarBackground(VM.Palette.background, for: .navigationBar)
             .toolbarColorScheme(.dark, for: .navigationBar)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
@@ -424,7 +432,7 @@ struct ProjectLibraryView: View {
                             AccountPointsSummaryLabel(iconOnlyWhenSignedOut: true)
                                 .loadingPointsIfNeeded()
                                 .labelStyle(.titleAndIcon)
-                                .font(.subheadline)
+                                .font(VM.Font.time)
                         }
                         .accessibilityLabel("アカウントとポイント")
                         .accessibilityValue(AccountService.shared.points.map { "\($0)pt" } ?? "")
@@ -627,18 +635,16 @@ struct ProjectLibraryView: View {
             pickedAspect = nil
             showAspectPicker = true
         } label: {
-            HStack(spacing: 10) {
+            HStack(spacing: VM.Space.s) {
                 Image(systemName: "plus")
-                    .font(.title3.weight(.bold))
+                    .font(VM.Font.title)
                 Text("新しいプロジェクト")
-                    .font(.headline)
+                    .font(VM.Font.heading)
             }
-            .foregroundStyle(.white)
-            .frame(maxWidth: .infinity)
-            .frame(height: 64)
-            .background(FacetedBrandBackground())
+            .foregroundStyle(VM.Palette.onAccent)
+            .frame(maxWidth: .infinity, minHeight: 40)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(VMPrimaryButtonStyle(fullWidth: true))
         .accessibilityLabel("新しいプロジェクト")
         .task {
             // 書き出し中は片づけをしない(書き出している動画が使っている素材や作業中のファイルを消さないように)。
@@ -668,13 +674,10 @@ struct ProjectLibraryView: View {
             showCameraRecorder = true
         } label: {
             Label("カメラで撮る", systemImage: "camera")
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(.white)
+                .font(VM.Font.caption.weight(.semibold))
                 .frame(maxWidth: .infinity)
-                .frame(height: 44)
-                .background(BrandStyle.surface, in: RoundedRectangle(cornerRadius: BrandStyle.Radius.card, style: .continuous))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(VMSecondaryButtonStyle(fullWidth: true))
         .accessibilityLabel("カメラで撮る")
     }
 
@@ -686,13 +689,10 @@ struct ProjectLibraryView: View {
             createProject(mediaMode: NewProjectMediaMode.last, aspect: NewProjectAspect.last, startsWithScript: true)
         } label: {
             Label("台本から作る", systemImage: "text.badge.star")
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(.white)
+                .font(VM.Font.caption.weight(.semibold))
                 .frame(maxWidth: .infinity)
-                .frame(height: 44)
-                .background(BrandStyle.surface, in: RoundedRectangle(cornerRadius: BrandStyle.Radius.card, style: .continuous))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(VMSecondaryButtonStyle(fullWidth: true))
         .accessibilityLabel("台本から作る")
     }
 
@@ -789,25 +789,25 @@ struct ProjectLibraryView: View {
 
     /// 0 件のとき: ロボットと一言、そのすぐ下に「新しいプロジェクト」(別の端末から受け取るのは右上の「その他」)
     private var emptyHint: some View {
-        VStack(spacing: 16) {
+        VStack(spacing: VM.Space.l) {
             // カメラの横で手を振って誘うロボット(AIWorkingOverlay.swift)
             RobotWorkshop(clip: .emptyProjects)
             Text("最初の動画を作ろう")
-                .font(.title3.weight(.bold))
-                .foregroundStyle(.white)
+                .font(VM.Font.title)
+                .foregroundStyle(VM.Palette.textPrimary)
             newProjectButton
-                .padding(.top, 8)
-            HStack(spacing: 10) {
+                .padding(.top, VM.Space.s)
+            HStack(spacing: VM.Space.s) {
                 cameraProjectButton
                 scriptProjectButton
             }
         }
         .frame(maxWidth: .infinity)
-        .padding(.vertical, 32)
+        .padding(.vertical, VM.Space.xxl)
     }
 
     private var grid: some View {
-        LazyVGrid(columns: columns, alignment: .leading, spacing: 20) {
+        LazyVGrid(columns: columns, alignment: .leading, spacing: VM.Space.l) {
             ForEach(library.projects) { meta in
                 ProjectCardView(meta: meta,
                                 thumbnailRevision: library.thumbnailRevision,
@@ -827,24 +827,25 @@ struct ProjectLibraryView: View {
 
     private var packageProgressOverlay: some View {
         ZStack {
-            Color.black.opacity(0.55)
+            VM.Palette.preview.opacity(0.55)
                 .ignoresSafeArea()
-            VStack(spacing: 12) {
+            VStack(spacing: VM.Space.m) {
                 if let meta = exportingMeta {
                     ProgressView(value: min(max(exportProgress, 0), 1))
                     Text("「\(meta.name)」を送る準備中… \(Int((min(max(exportProgress, 0), 1) * 100).rounded()))%")
-                        .font(.callout)
-                        .monospacedDigit()
+                        .font(VM.Font.body.monospacedDigit())
                         .multilineTextAlignment(.center)
                 } else {
                     ProgressView()
                     Text("プロジェクトを受け取り中…")
-                        .font(.callout)
+                        .font(VM.Font.body)
                 }
             }
-            .padding(20)
+            .foregroundStyle(VM.Palette.textPrimary)
+            .tint(VM.Palette.robot)
+            .frame(maxWidth: .infinity)
+            .vmCard()
             .frame(width: 280)
-            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14))
         }
     }
 
@@ -1029,7 +1030,7 @@ private struct NewProjectAspectSheet: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     /// 1 行に 3 つずつ並べる(選べる形が増えても行が増えるだけ。1 行に詰めると下の説明が入らない)
-    private static let columns: [GridItem] = Array(repeating: GridItem(.flexible(), spacing: 6), count: 3)
+    private static let columns: [GridItem] = Array(repeating: GridItem(.flexible(), spacing: VM.Space.s), count: 3)
 
     var body: some View {
         // シートの高さ: タイルの行数 × 126pt + 置き場所の行(+ 注意)。大きな文字の設定では半分・全画面まで広げられるようにし、
@@ -1040,10 +1041,12 @@ private struct NewProjectAspectSheet: View {
             ? [.medium, .large]
             : [.height(sheetHeight)]
         ScrollView(.vertical) {
-            VStack(spacing: 6) {
+            VStack(spacing: VM.Space.s) {
                 Text("1. 画面の比率 \(Self.ratioText(selected))")
-                    .font(.headline)
-                LazyVGrid(columns: Self.columns, spacing: 6) {
+                    .font(VM.Font.heading.monospacedDigit())
+                    .foregroundStyle(VM.Palette.textPrimary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                LazyVGrid(columns: Self.columns, spacing: VM.Space.s) {
                     ForEach(NewProjectAspect.choices) { aspect in
                         Button {
                             selected = aspect
@@ -1056,44 +1059,52 @@ private struct NewProjectAspectSheet: View {
                     }
                 }
                 Text("2. 素材を選ぶ")
-                    .font(.headline)
-                HStack {
+                    .font(VM.Font.heading)
+                    .foregroundStyle(VM.Palette.textPrimary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.top, VM.Space.xs)
+                HStack(spacing: VM.Space.s) {
                     Button {
                         onPick(selected, .videos)
                     } label: {
                         Label("動画を選ぶ", systemImage: "video")
-                            .frame(maxWidth: .infinity, minHeight: 32)
+                            .frame(maxWidth: .infinity, minHeight: VM.Space.xl)
                     }
-                        .buttonStyle(.borderedProminent)
+                    .buttonStyle(VMPrimaryButtonStyle(fullWidth: true))
                     Button {
                         onPick(selected, .photos)
                     } label: {
                         Label("写真を選ぶ", systemImage: "photo")
-                            .frame(maxWidth: .infinity, minHeight: 32)
+                            .frame(maxWidth: .infinity, minHeight: VM.Space.xl)
                     }
-                        .buttonStyle(.bordered)
+                    .buttonStyle(VMSecondaryButtonStyle(fullWidth: true))
                 }
                 Button(EditorEntryPoints.mixedTitle) { onPick(selected, .both) }
+                    .font(VM.Font.body.weight(.medium))
+                    .tint(VM.Palette.accent)
                     .frame(minHeight: 44)
                 Button("次の画面でファイル・カメラなどを選ぶ") { onPick(selected, nil) }
+                    .font(VM.Font.body)
+                    .tint(VM.Palette.textPrimary)
                     .frame(minHeight: 44)
                 mediaModeRow
             }
-            .padding(.horizontal, 16)
-            .padding(.top, 28)
-            .padding(.bottom, 8)
+            .padding(.horizontal, VM.Space.l)
+            .padding(.top, VM.Space.xl)
+            .padding(.bottom, VM.Space.s)
         }
         .scrollBounceBehavior(.basedOnSize)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .presentationDetents(detents)
         .presentationDragIndicator(.visible)
-        .presentationBackground(Color(white: 0.08))
+        .presentationBackground(VM.Palette.background)
+        .presentationCornerRadius(VM.Radius.sheet)
         .preferredColorScheme(.dark)
     }
 
     /// 動画の置き場所(タップで変えられる)。保存方法に応じて説明を表示する
     private var mediaModeRow: some View {
-        VStack(spacing: 2) {
+        VStack(spacing: VM.Space.xs) {
             Menu {
                 Button {
                     onChangeMediaMode(.appCopy)
@@ -1108,16 +1119,16 @@ private struct NewProjectAspectSheet: View {
                           systemImage: mediaMode == .photoLibrary ? "checkmark" : "photo.on.rectangle")
                 }
             } label: {
-                HStack(spacing: 6) {
+                HStack(spacing: VM.Space.s) {
                     Image(systemName: mediaMode == .photoLibrary ? "photo.on.rectangle" : "square.and.arrow.down")
                     Text("動画の置き場所: \(mediaMode.displayName)")
                         .lineLimit(1)
                         .minimumScaleFactor(0.8)
                     Image(systemName: "chevron.up.chevron.down")
-                        .font(.caption2)
+                        .font(VM.Font.toolLabel)
                 }
-                .font(.footnote.weight(.medium))
-                .foregroundStyle(mediaMode == .photoLibrary ? Color.yellow : Color.white.opacity(0.75))
+                .font(VM.Font.caption.weight(.medium))
+                .foregroundStyle(mediaMode == .photoLibrary ? VM.Palette.warning : VM.Palette.textPrimary)
                 .frame(minHeight: 44)
                 .contentShape(Rectangle())
             }
@@ -1128,44 +1139,47 @@ private struct NewProjectAspectSheet: View {
                     Text("iPhoneの容量を使いますが、写真アプリで元の動画を消しても編集を続けられます。")
                 }
             }
-            .font(.caption2)
-            .foregroundStyle(.secondary)
+            .font(VM.Font.caption)
+            .foregroundStyle(VM.Palette.textSecondary)
             .multilineTextAlignment(.center)
             .fixedSize(horizontal: false, vertical: true)
         }
+        .frame(maxWidth: .infinity)
+        .vmCard(padding: VM.Space.s)
     }
 
     private func tile(_ aspect: CanvasAspect) -> some View {
         let isSelected: Bool = aspect == selected
-        return VStack(spacing: 6) {
-            RoundedRectangle(cornerRadius: 4, style: .continuous)
-                .fill(isSelected ? AnyShapeStyle(BrandStyle.gradient) : AnyShapeStyle(Color.white.opacity(0.18)))
+        return VStack(spacing: VM.Space.xs) {
+            RoundedRectangle(cornerRadius: VM.Radius.small / 2, style: .continuous)
+                .fill(isSelected ? VM.Palette.accent : VM.Palette.surfaceRaised)
                 .overlay(
-                    RoundedRectangle(cornerRadius: 4, style: .continuous)
-                        .strokeBorder(Color.white.opacity(isSelected ? 0.9 : 0.6), lineWidth: 2)
+                    RoundedRectangle(cornerRadius: VM.Radius.small / 2, style: .continuous)
+                        .strokeBorder(isSelected ? VM.Palette.accent : VM.Palette.textSecondary, lineWidth: 2)
                 )
                 .aspectRatio(aspect.ratio ?? 1, contentMode: .fit)
                 .frame(width: 44, height: 44)
             Text(verbatim: Self.ratioText(aspect))
-                .font(.headline.monospacedDigit())
-                .foregroundStyle(.white)
+                .font(VM.Font.heading.monospacedDigit())
+                .foregroundStyle(isSelected ? VM.Palette.accent : VM.Palette.textPrimary)
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
             // 形だけでは分かりにくいので、向きと主な使い道を言葉でも出す
             Text(Self.hintText(aspect))
-                .font(.caption2)
-                .foregroundStyle(Color.white.opacity(0.7))
+                .font(VM.Font.toolLabel)
+                .foregroundStyle(isSelected ? VM.Palette.textPrimary : VM.Palette.textSecondary)
                 .multilineTextAlignment(.center)
                 .lineLimit(2)
                 .minimumScaleFactor(0.8)
         }
-        .padding(.horizontal, 4)
-        .padding(.vertical, 8)
+        .padding(.horizontal, VM.Space.xs)
+        .padding(.vertical, VM.Space.s)
         .frame(maxWidth: .infinity)
         // 大きな文字の設定では、文字の分だけタイルが高くなる
         .frame(minHeight: 120)
-        .background(BrandStyle.surface, in: RoundedRectangle(cornerRadius: BrandStyle.Radius.card, style: .continuous))
-        .brandSelected(isSelected)
+        .background(isSelected ? VM.Palette.accentSoft : VM.Palette.surface,
+                    in: RoundedRectangle(cornerRadius: VM.Radius.card, style: .continuous))
+        .brandSelected(isSelected, cornerRadius: VM.Radius.card)
         .contentShape(Rectangle())
     }
 
@@ -1218,14 +1232,14 @@ private struct ProjectCardView: View {
     let onDelete: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: VM.Space.xs) {
             Button(action: onOpen) {
                 // 16:9(たての動画は切らずに全体を出し、まわりをぼかして埋める)
                 ProjectThumbnailView(projectID: meta.id, reloadKey: reloadKey)
                     .aspectRatio(16.0 / 9.0, contentMode: .fit)
-                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .clipShape(RoundedRectangle(cornerRadius: VM.Radius.card, style: .continuous))
                     // 切った外側(はみ出した画像)ではタップを受けない。受けると、隣のカードのタップを横取りしていた
-                    .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .contentShape(RoundedRectangle(cornerRadius: VM.Radius.card, style: .continuous))
                     .overlay(alignment: .bottomTrailing) {
                         durationBadge
                     }
@@ -1236,25 +1250,25 @@ private struct ProjectCardView: View {
                         }
                     }
                     .overlay(
-                        RoundedRectangle(cornerRadius: 12, style: .continuous)
-                            .strokeBorder(Color.white.opacity(0.08), lineWidth: 1)
+                        RoundedRectangle(cornerRadius: VM.Radius.card, style: .continuous)
+                            .strokeBorder(VM.Palette.hairline, lineWidth: 1)
                     )
             }
             .buttonStyle(.plain)
             .accessibilityLabel("\(meta.name) を開く")
 
-            HStack(alignment: .top, spacing: 4) {
-                VStack(alignment: .leading, spacing: 3) {
+            HStack(alignment: .center, spacing: VM.Space.xs) {
+                VStack(alignment: .leading, spacing: VM.Space.xs) {
                     Text(meta.name)
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.white)
+                        .font(VM.Font.body.weight(.semibold))
+                        .foregroundStyle(VM.Palette.textPrimary)
                         .lineLimit(1)
                     Text(subtitle)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
+                        .font(VM.Font.caption)
+                        .foregroundStyle(VM.Palette.textSecondary)
+                        .lineLimit(2)
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                 .contentShape(Rectangle())
                 .onTapGesture(perform: onOpen)
 
@@ -1262,16 +1276,17 @@ private struct ProjectCardView: View {
                     menuItems
                 } label: {
                     Image(systemName: "ellipsis")
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(Color.white.opacity(0.85))
+                        .font(VM.Font.heading)
+                        .foregroundStyle(VM.Palette.textPrimary)
                         .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
                 }
-                .padding(.top, -8)
-                .padding(.trailing, -8)
                 .accessibilityLabel("その他の操作")
             }
+            .padding(.leading, VM.Space.s)
+            .padding(.bottom, VM.Space.s)
         }
+        .vmCard(padding: 0)
         .contextMenu {
             menuItems
         }
@@ -1289,24 +1304,23 @@ private struct ProjectCardView: View {
     private var photoLibraryBadge: some View {
         Label("写真を参照", systemImage: "photo.on.rectangle")
             .labelStyle(.titleAndIcon)
-            .font(.caption2.weight(.semibold))
-            .foregroundStyle(.white)
-            .padding(.horizontal, 6)
-            .padding(.vertical, 3)
-            .background(Color.black.opacity(0.65), in: Capsule())
-            .padding(6)
+            .font(VM.Font.toolLabel)
+            .foregroundStyle(VM.Palette.textPrimary)
+            .padding(.horizontal, VM.Space.s)
+            .padding(.vertical, VM.Space.xs)
+            .background(VM.Palette.preview.opacity(0.72), in: Capsule())
+            .padding(VM.Space.s)
             .accessibilityLabel(Text("写真ライブラリから参照"))
     }
 
     private var durationBadge: some View {
         Text(ProjectDurationText.mss(meta.duration))
-            .font(.caption2.weight(.semibold))
-            .monospacedDigit()
-            .foregroundStyle(.white)
-            .padding(.horizontal, 6)
-            .padding(.vertical, 3)
-            .background(Color.black.opacity(0.65), in: Capsule())
-            .padding(6)
+            .font(VM.Font.time.weight(.semibold))
+            .foregroundStyle(VM.Palette.textPrimary)
+            .padding(.horizontal, VM.Space.s)
+            .padding(.vertical, VM.Space.xs)
+            .background(VM.Palette.preview.opacity(0.72), in: Capsule())
+            .padding(VM.Space.s)
     }
 
     @ViewBuilder
@@ -1336,7 +1350,7 @@ private struct ProjectThumbnailView: View {
     @State private var image: UIImage?
 
     var body: some View {
-        Color(white: 0.12)
+        VM.Palette.surfaceRaised
             .overlay {
                 if let image {
                     if image.size.width < image.size.height * 1.3 {
@@ -1358,8 +1372,8 @@ private struct ProjectThumbnailView: View {
                     }
                 } else {
                     Image(systemName: "film")
-                        .font(.system(size: 28))
-                        .foregroundStyle(Color.white.opacity(0.35))
+                        .font(VM.Font.title)
+                        .foregroundStyle(VM.Palette.textDisabled)
                 }
             }
             .clipped()

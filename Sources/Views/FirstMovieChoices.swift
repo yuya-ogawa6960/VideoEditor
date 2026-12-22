@@ -6,12 +6,16 @@ struct FirstMovieChoices<NewButton: View>: View {
     @State private var failed = false
 
     var body: some View {
-        VStack(spacing: 14) {
-            Text("どこから始めますか？").font(.title2.bold())
+        VStack(spacing: VM.Space.m) {
+            Text("どこから始めますか？")
+                .font(VM.Font.title)
+                .foregroundStyle(VM.Palette.textPrimary)
             newButton()
             ReferenceCaptionButton { pattern in
                 if let meta = create(pattern) { open(meta) } else { failed = true }
             }
+            .tint(VM.Palette.accent)
+            .buttonBorderShape(.roundedRectangle(radius: VM.Radius.button))
             if !VideoPatternStore.shared.items.isEmpty {
                 VideoPatternHomeButton(onOpen: { meta, _ in open(meta) })
             }
@@ -55,24 +59,37 @@ struct FirstMovieResult: View {
     let report: AutoEditReport
     let snapshot: ProjectSnapshot
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: VM.Space.s) {
             if let seconds = FirstMovieCheck.reduction(report.originalSeconds,
                                                        CompositionBuilder.totalDuration(for: snapshot)) {
                 Text("動画を\(MediaTimeText.mmss(seconds))短縮")
+                    .font(VM.Font.heading.monospacedDigit())
+                    .foregroundStyle(VM.Palette.robot)
             }
             if let id = report.recipe?.patternID, let item = VideoPatternStore.shared.item(id: id) {
-                Text("今の仕上がりといつもの型の比較").font(.headline)
+                Text("今の仕上がりといつもの型の比較")
+                    .font(VM.Font.heading)
+                    .foregroundStyle(VM.Palette.textPrimary)
                 row("画面の比率", snapshot.canvas.aspect == item.ratio)
                 row("字幕の基本デザイン", FirstMovieCheck.captionMatch(snapshot, style: item.subtitle.value))
                 if item.captionOnly != true {
                     row("色の設定", !snapshot.clips.isEmpty && VideoPattern.Tone(snapshot) == item.color)
                     row("BGMの有無と音量", VideoPattern.Music(snapshot) == item.music)
                 }
-                Text("丸印はいつもの型と一致、横線は設定が異なるか対象がありません。").font(.caption)
+                Text("丸印はいつもの型と一致、横線は設定が異なるか対象がありません。")
+                    .font(VM.Font.caption)
+                    .foregroundStyle(VM.Palette.textSecondary)
             }
         }.frame(maxWidth: .infinity, alignment: .leading)
     }
     private func row(_ title: LocalizedStringKey, _ same: Bool) -> some View {
-        Label(title, systemImage: same ? "checkmark.circle" : "minus")
+        Label {
+            Text(title)
+                .foregroundStyle(VM.Palette.textPrimary)
+        } icon: {
+            Image(systemName: same ? "checkmark.circle" : "minus")
+                .foregroundStyle(same ? VM.Palette.success : VM.Palette.textSecondary)
+        }
+        .font(VM.Font.body)
     }
 }

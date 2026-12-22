@@ -213,7 +213,7 @@ struct AutoEditSheetView: View {
                         conversation
                     }
                 }
-                .background(Color(white: 0.07).ignoresSafeArea())
+                .vmScreenBackground()
                 if let progress = analysis.progress {
                     ClipFXProgressOverlay(progress: Self.displayProgress(progress, ai: buildingWithAI)) {
                         if buildID != nil {
@@ -227,6 +227,7 @@ struct AutoEditSheetView: View {
             .navigationTitle(onlyClipID != nil ? String(localized: "このクリップをおまかせ編集")
                              : (showsDetails ? String(localized: "こだわり設定") : String(localized: "おまかせ編集")))
             .navigationBarTitleDisplayMode(.inline)
+            .toolbarBackground(VM.Palette.background, for: .navigationBar)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     if showsDetails {
@@ -703,7 +704,7 @@ struct AutoEditSheetView: View {
     /// 「こだわり設定」: 決めなくても作れるもの
     private var details: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 22) {
+            VStack(alignment: .leading, spacing: VM.Space.xl) {
                 lengthSection
                 if usesAICut { aiCutSourcePicker }
                 styleSection
@@ -716,21 +717,20 @@ struct AutoEditSheetView: View {
                     highlightsSection
                 }
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 14)
+            .padding(.horizontal, VM.Space.l)
+            .padding(.vertical, VM.Space.l)
         }
         .safeAreaInset(edge: .bottom) {
             Button {
                 showsDetails = false
             } label: {
                 Text("決定")
-                    .font(.headline)
-                    .frame(maxWidth: .infinity, minHeight: 50)
+                    .frame(minHeight: VM.Space.xl)
             }
-            .buttonStyle(BrandProminentButtonStyle())
-            .padding(.horizontal, 16)
-            .padding(.vertical, 8)
-            .background(.bar)
+            .buttonStyle(VMPrimaryButtonStyle(fullWidth: true))
+            .padding(.horizontal, VM.Space.l)
+            .padding(.vertical, VM.Space.s)
+            .background(VM.Palette.background)
         }
     }
 
@@ -738,7 +738,7 @@ struct AutoEditSheetView: View {
     @State private var window = VM3Window()
     private var clipSettings: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 22) {
+            VStack(alignment: .leading, spacing: VM.Space.xl) {
                 clipHeader
                 if let clip = onlyClip, VM3Window.supports(clip) {
                     VM3WindowControls(window: $window, clip: clip) { offset in
@@ -756,21 +756,21 @@ struct AutoEditSheetView: View {
                 orderSection
                 promisesSection
                 DisclosureGroup(isExpanded: $showsMore) {
-                    VStack(alignment: .leading, spacing: 22) {
+                    VStack(alignment: .leading, spacing: VM.Space.xl) {
                         styleSection
                         abilitiesSection
                         highlightsSection
                     }
-                    .padding(.top, 14)
+                    .padding(.top, VM.Space.l)
                 } label: {
                     Text("こだわり設定")
-                        .font(.headline)
-                        .foregroundStyle(.white)
+                        .font(VM.Font.heading)
+                        .foregroundStyle(VM.Palette.textPrimary)
                 }
             }
-            .padding(.horizontal, 16)
-            .padding(.top, 8)
-            .padding(.bottom, 24)
+            .padding(.horizontal, VM.Space.l)
+            .padding(.top, VM.Space.s)
+            .padding(.bottom, VM.Space.xl)
         }
         .scrollDismissesKeyboard(.interactively)
         .safeAreaInset(edge: .bottom) {
@@ -779,27 +779,17 @@ struct AutoEditSheetView: View {
     }
 
     private var clipHeader: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: VM.Space.m) {
             Text(window.active ? String(localized: "選んだ区間だけを編集します。下の長さはこの区間の目安です。")
                  : String(localized: "選んだクリップの見どころを残し、ほかの所を詰めます。ほかのクリップ・BGM・タイトルはそのままです"))
-                .font(.subheadline)
-                .foregroundStyle(Color.white.opacity(0.8))
+                .font(VM.Font.body)
+                .foregroundStyle(VM.Palette.textPrimary)
                 .fixedSize(horizontal: false, vertical: true)
             AutoEditCompressionView(source: sourceTotal, target: settings.targetDuration,
                                     styleName: settings.styleIsExplicit ? settings.style.displayName
                                                                         : String(localized: "おまかせ"))
         }
-        .padding(16)
-        .background(
-            RoundedRectangle(cornerRadius: BrandStyle.Radius.sheet, style: .continuous)
-                .fill(LinearGradient(colors: [BrandStyle.green.opacity(0.35), BrandStyle.blue.opacity(0.35),
-                                              BrandStyle.navy.opacity(0.6)],
-                                     startPoint: .topLeading, endPoint: .bottomTrailing))
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: BrandStyle.Radius.sheet, style: .continuous)
-                .strokeBorder(Color.white.opacity(0.12), lineWidth: 1)
-        )
+        .vmCard()
     }
 
     /// オーダー: やりたいことを文章で書く(入力例が入れ替わりで出る)。「動画を作る」で読み取って設定に入れる
@@ -807,27 +797,27 @@ struct AutoEditSheetView: View {
         VStack(alignment: .leading, spacing: 10) {
             VStack(alignment: .leading, spacing: 3) {
                 Label("どんな内容にしたい?", systemImage: "text.bubble.fill")
-                    .font(.headline)
-                    .foregroundStyle(.white)
+                    .font(VM.Font.heading)
+                    .foregroundStyle(VM.Palette.textPrimary)
                 Text("このクリップでは、長さと見どころの選び方だけを読み取ります")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .font(VM.Font.caption)
+                    .foregroundStyle(VM.Palette.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
             ZStack(alignment: .topLeading) {
                 TextEditor(text: $orderText)
                     .scrollContentBackground(.hidden)
-                    .font(.body)
-                    .foregroundStyle(.white)
+                    .font(VM.Font.body)
+                    .foregroundStyle(VM.Palette.textPrimary)
                     .frame(minHeight: 92)
                     .focused($orderFocused)
                 if orderText.isEmpty {
                     // 入力例をパッと入れ替えて見せる(ここを押しても入力欄に入る)
                     Text(currentExample)
-                        .font(.body)
-                        .foregroundStyle(Color.white.opacity(0.42))
+                        .font(VM.Font.body)
+                        .foregroundStyle(VM.Palette.textSecondary)
                         .padding(.horizontal, 5)
-                        .padding(.vertical, 8)
+                        .padding(.vertical, VM.Space.s)
                         .id(exampleIndex)
                         .transition(.asymmetric(insertion: .move(edge: .bottom).combined(with: .opacity),
                                                 removal: .move(edge: .top).combined(with: .opacity)))
@@ -835,14 +825,14 @@ struct AutoEditSheetView: View {
                 }
             }
             .padding(10)
-            .clipShape(RoundedRectangle(cornerRadius: BrandStyle.Radius.card, style: .continuous))
-            .background(BrandStyle.surface, in: RoundedRectangle(cornerRadius: BrandStyle.Radius.card, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: VM.Radius.card, style: .continuous))
+            .background(VM.Palette.surface, in: RoundedRectangle(cornerRadius: VM.Radius.card, style: .continuous))
             .overlay(
-                RoundedRectangle(cornerRadius: BrandStyle.Radius.card, style: .continuous)
-                    .strokeBorder(orderFocused ? AnyShapeStyle(BrandStyle.gradient) : AnyShapeStyle(Color.white.opacity(0.1)),
+                RoundedRectangle(cornerRadius: VM.Radius.card, style: .continuous)
+                    .strokeBorder(orderFocused ? VM.Palette.accent : VM.Palette.hairline,
                                   lineWidth: orderFocused ? 2 : 1)
             )
-            HStack(spacing: 12) {
+            HStack(spacing: VM.Space.m) {
                 if orderText.isEmpty {
                     Button {
                         orderText = currentExample
@@ -869,22 +859,22 @@ struct AutoEditSheetView: View {
                         .controlSize(.small)
                 }
             }
-            .font(.caption.weight(.semibold))
+            .font(VM.Font.caption.weight(.semibold))
             .buttonStyle(.borderless)
             if !orderSummary.isEmpty {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("AI が読み取った内容")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .font(VM.Font.caption)
+                        .foregroundStyle(VM.Palette.textSecondary)
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 6) {
                             ForEach(orderSummary, id: \.self) { item in
                                 Label(item, systemImage: "checkmark")
-                                    .font(.caption.weight(.semibold))
-                                    .foregroundStyle(.white)
+                                    .font(VM.Font.caption.weight(.semibold))
+                                    .foregroundStyle(VM.Palette.robot)
                                     .padding(.horizontal, 10)
                                     .padding(.vertical, 6)
-                                    .background(BrandStyle.gradient, in: Capsule())
+                                    .background(VM.Palette.robotSoft, in: Capsule())
                             }
                         }
                     }
@@ -921,10 +911,10 @@ struct AutoEditSheetView: View {
         let videoOK = AICutEditor.canUseVideo(snapshot)
         let video = AICutEditor.estimate(snapshot: snapshot, source: .video)
         let stills = AICutEditor.estimate(snapshot: snapshot, source: .stills)
-        return VStack(alignment: .leading, spacing: 8) {
+        return VStack(alignment: .leading, spacing: VM.Space.s) {
             Text("AI に見せるもの")
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(.white)
+                .font(VM.Font.body.weight(.semibold))
+                .foregroundStyle(VM.Palette.textPrimary)
             Picker("AI に見せるもの", selection: $aiCutSourceRaw) {
                 Text("動画(精度重視)").tag(AICutSource.video.rawValue)
                 Text("静止画(安い)").tag(AICutSource.stills.rawValue)
@@ -941,21 +931,20 @@ struct AutoEditSheetView: View {
                     Text(String(localized: "1 秒おきの静止画と字幕で決めます。約 \(stills.typical)pt(多くても \(stills.maximum)pt)"))
                 }
             }
-            .font(.caption)
-            .foregroundStyle(.secondary)
+            .font(VM.Font.caption)
+            .foregroundStyle(VM.Palette.textSecondary)
             .fixedSize(horizontal: false, vertical: true)
         }
-        .padding(12)
-        .background(BrandStyle.surface, in: RoundedRectangle(cornerRadius: BrandStyle.Radius.card, style: .continuous))
+        .vmCard(padding: VM.Space.m)
     }
 
     private var styleSection: some View {
         VStack(alignment: .leading, spacing: 10) {
             Label("スタイル", systemImage: "paintpalette.fill")
-                .font(.headline)
-                .foregroundStyle(.white)
+                .font(VM.Font.heading)
+                .foregroundStyle(VM.Palette.textPrimary)
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 12) {
+                HStack(spacing: VM.Space.m) {
                     // おまかせ: 縦の動画はショート、話が中心なら解説、それ以外は Vlog に(作るときに素材を見て決める)
                     AutoEditAutoStyleCard(isSelected: !settings.styleIsExplicit) {
                         withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) {
@@ -982,8 +971,8 @@ struct AutoEditSheetView: View {
     private var lengthSection: some View {
         VStack(alignment: .leading, spacing: 10) {
             Label("長さ", systemImage: "timer")
-                .font(.headline)
-                .foregroundStyle(.white)
+                .font(VM.Font.heading)
+                .foregroundStyle(VM.Palette.textPrimary)
             // 3 つとも横に流さずに見えるようにする(前は「自由に決める」が右端に隠れていた)
             Picker("長さ", selection: lengthModeBinding) {
                 Text("おまかせ").tag(LengthMode.automatic)
@@ -1003,8 +992,8 @@ struct AutoEditSheetView: View {
                 }
             }
             Text(lengthCaption)
-                .font(.footnote)
-                .foregroundStyle(.secondary)
+                .font(VM.Font.caption)
+                .foregroundStyle(VM.Palette.textSecondary)
         }
     }
 
@@ -1064,32 +1053,32 @@ struct AutoEditSheetView: View {
     private var promisesSection: some View {
         VStack(alignment: .leading, spacing: 10) {
             Label("守ってほしいこと", systemImage: "hand.raised.fill")
-                .font(.headline)
-                .foregroundStyle(.white)
+                .font(VM.Font.heading)
+                .foregroundStyle(VM.Palette.textPrimary)
             VStack(spacing: 0) {
                 Button {
                     player.pause()
                     showsKeepPicker = true
                 } label: {
-                    HStack(spacing: 12) {
+                    HStack(spacing: VM.Space.m) {
                         Image(systemName: userKeeps.isEmpty ? "pin" : "pin.fill")
-                            .foregroundStyle(Color.accentColor)
+                            .foregroundStyle(VM.Palette.accent)
                             .frame(width: 26)
                         VStack(alignment: .leading, spacing: 2) {
                             Text("必ず残す場面")
-                                .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(.white)
+                                .font(VM.Font.body.weight(.semibold))
+                                .foregroundStyle(VM.Palette.textPrimary)
                             Text(keepCaption)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
+                                .font(VM.Font.caption)
+                                .foregroundStyle(VM.Palette.textSecondary)
                                 .multilineTextAlignment(.leading)
                         }
                         Spacer(minLength: 4)
                         Image(systemName: "chevron.right")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .font(VM.Font.caption)
+                            .foregroundStyle(VM.Palette.textSecondary)
                     }
-                    .padding(12)
+                    .padding(VM.Space.m)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -1100,13 +1089,13 @@ struct AutoEditSheetView: View {
                         showsSponsor = true
                     } label: {
                         SponsorSummaryRow(project: project)
-                            .padding(12)
+                            .padding(VM.Space.m)
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                 }
             }
-            .background(BrandStyle.surface, in: RoundedRectangle(cornerRadius: BrandStyle.Radius.card, style: .continuous))
+            .vmCard(padding: 0)
         }
     }
 
@@ -1136,57 +1125,56 @@ struct AutoEditSheetView: View {
     private var bgmSection: some View {
         VStack(alignment: .leading, spacing: 10) {
             Label("音楽", systemImage: "music.note")
-                .font(.headline)
-                .foregroundStyle(.white)
+                .font(VM.Font.heading)
+                .foregroundStyle(VM.Palette.textPrimary)
             if let storedName = project.audio.bgmName, project.audio.bgmURL != nil {
                 let name = BGMTrack.displayName(forStoredName: storedName)
-                HStack(spacing: 12) {
+                HStack(spacing: VM.Space.m) {
                     Image(systemName: "music.note")
-                        .font(.title3)
-                        .foregroundStyle(.white)
+                        .font(VM.Font.title)
+                        .foregroundStyle(VM.Palette.accent)
                         .frame(width: 44, height: 44)
-                        .background(BrandStyle.gradient, in: RoundedRectangle(cornerRadius: BrandStyle.Radius.card, style: .continuous))
+                        .background(VM.Palette.accentSoft, in: RoundedRectangle(cornerRadius: VM.Radius.small, style: .continuous))
                     Text(name)
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.white)
+                        .font(VM.Font.body.weight(.semibold))
+                        .foregroundStyle(VM.Palette.textPrimary)
                         .lineLimit(2)
                     Spacer(minLength: 8)
                     Button {
                         isBGMImporterPresented = true
                     } label: {
                         Text("別の曲に変更")
-                            .font(.caption.weight(.semibold))
+                            .font(VM.Font.caption.weight(.semibold))
                     }
                     .buttonStyle(.bordered)
+                    .tint(VM.Palette.accent)
                 }
-                .padding(12)
-                .background(BrandStyle.surface, in: RoundedRectangle(cornerRadius: BrandStyle.Radius.card, style: .continuous))
+                .vmCard(padding: VM.Space.m)
             } else {
                 Button {
                     isBGMImporterPresented = true
                 } label: {
-                    HStack(spacing: 12) {
+                    HStack(spacing: VM.Space.m) {
                         Image(systemName: "music.note.list")
-                            .font(.title3)
-                            .foregroundStyle(Color.accentColor)
+                            .font(VM.Font.title)
+                            .foregroundStyle(VM.Palette.accent)
                             .frame(width: 44, height: 44)
-                            .background(BrandStyle.surfaceStrong, in: RoundedRectangle(cornerRadius: BrandStyle.Radius.card, style: .continuous))
+                            .background(VM.Palette.accentSoft, in: RoundedRectangle(cornerRadius: VM.Radius.small, style: .continuous))
                         VStack(alignment: .leading, spacing: 2) {
                             Text("BGMを選ぶ")
-                                .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(.white)
+                                .font(VM.Font.body.weight(.semibold))
+                                .foregroundStyle(VM.Palette.textPrimary)
                             Text(settings.wantsMusic == false || EditMusic.hasMusic(source)
                                  ? String(localized: "曲を入れると、ビートに合わせて切り替えます")
                                  : String(localized: "選ばなければ、動画に合う曲を AI が選んでビートに合わせます"))
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
+                                .font(VM.Font.caption)
+                                .foregroundStyle(VM.Palette.textSecondary)
                         }
                         Spacer(minLength: 0)
                         Image(systemName: "chevron.right")
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(VM.Palette.textSecondary)
                     }
-                    .padding(12)
-                    .background(BrandStyle.surface, in: RoundedRectangle(cornerRadius: BrandStyle.Radius.card, style: .continuous))
+                    .vmCard(padding: VM.Space.m)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -1199,12 +1187,12 @@ struct AutoEditSheetView: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .firstTextBaseline) {
                 Label("自動でやること", systemImage: "sparkles")
-                    .font(.headline)
-                    .foregroundStyle(.white)
+                    .font(VM.Font.heading)
+                    .foregroundStyle(VM.Palette.textPrimary)
                 Spacer()
                 Text("タップでオン・オフ")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .font(VM.Font.caption)
+                    .foregroundStyle(VM.Palette.textSecondary)
             }
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 10)], spacing: 10) {
                 AutoEditAbilityTile(icon: "face.smiling", title: String(localized: "顔が映っている場面を優先"),
@@ -1244,8 +1232,7 @@ struct AutoEditSheetView: View {
             if onlyClipID == nil, settings.addTitleCard {
                 TextField("タイトル", text: $settings.titleText)
                     .textFieldStyle(.plain)
-                    .padding(12)
-                    .background(BrandStyle.surface, in: RoundedRectangle(cornerRadius: BrandStyle.Radius.card, style: .continuous))
+                    .vmCard(padding: VM.Space.m)
             }
         }
     }
@@ -1258,17 +1245,15 @@ struct AutoEditSheetView: View {
             } label: {
                 Label(highlights == nil ? String(localized: "見どころを先に見てみる") : String(localized: "もう一度探す"),
                       systemImage: "sparkle.magnifyingglass")
-                    .font(.subheadline.weight(.semibold))
-                    .frame(maxWidth: .infinity, minHeight: 44)
             }
-            .buttonStyle(.bordered)
+            .buttonStyle(VMSecondaryButtonStyle(fullWidth: true))
             .disabled(project.isEmpty || analysis.isRunning)
 
             if let highlights {
                 if highlights.isEmpty {
                     Text("見どころは見つかりませんでした")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .font(VM.Font.caption)
+                        .foregroundStyle(VM.Palette.textSecondary)
                 } else {
                     // 一覧は閉じておく(開くと長くなるため)。行を押すとその場面へ移る
                     DisclosureGroup(isExpanded: $showsHighlights) {
@@ -1280,10 +1265,9 @@ struct AutoEditSheetView: View {
                         .padding(.top, 6)
                     } label: {
                         Text(String(localized: "\(highlights.count) 件の見どころ"))
-                            .font(.subheadline)
+                            .font(VM.Font.body)
                     }
-                    .padding(12)
-                    .background(BrandStyle.surface, in: RoundedRectangle(cornerRadius: BrandStyle.Radius.card, style: .continuous))
+                    .vmCard(padding: VM.Space.m)
                 }
             }
         }
@@ -1294,8 +1278,8 @@ struct AutoEditSheetView: View {
         VStack(alignment: .leading, spacing: 3) {
             Toggle(title, isOn: isOn)
             Text(footer)
-                .font(.caption)
-                .foregroundStyle(.secondary)
+                .font(VM.Font.caption)
+                .foregroundStyle(VM.Palette.textSecondary)
         }
     }
 
@@ -1307,28 +1291,28 @@ struct AutoEditSheetView: View {
         Button {
             seek(to: segment)
         } label: {
-            VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: VM.Space.xs) {
                 HStack {
                     Text(clipName(for: segment.clipID))
-                        .font(.subheadline)
+                        .font(VM.Font.body)
                         .lineLimit(1)
                     Spacer()
                     Text("\(MediaTimeText.precise(segment.start)) – \(MediaTimeText.precise(segment.end))")
-                        .font(.caption.monospacedDigit())
-                        .foregroundStyle(.secondary)
+                        .font(VM.Font.time)
+                        .foregroundStyle(VM.Palette.textSecondary)
                 }
-                HStack(spacing: 8) {
+                HStack(spacing: VM.Space.s) {
                     ProgressView(value: min(max(segment.score, 0), 1))
                         .tint(scoreColor(segment.score))
                     Text(autoEditPercent(segment.score))
-                        .font(.caption.monospacedDigit())
-                        .foregroundStyle(.secondary)
+                        .font(VM.Font.time)
+                        .foregroundStyle(VM.Palette.textSecondary)
                         .frame(width: 44, alignment: .trailing)
                 }
                 if !segment.reason.isEmpty {
                     Text(segment.reason)
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
+                        .font(VM.Font.toolLabel)
+                        .foregroundStyle(VM.Palette.textSecondary)
                         .lineLimit(2)
                 }
             }
@@ -1338,9 +1322,9 @@ struct AutoEditSheetView: View {
     }
 
     private func scoreColor(_ score: Double) -> Color {
-        if score >= 0.7 { return .green }
-        if score >= 0.4 { return .yellow }
-        return .gray
+        if score >= 0.7 { return VM.Palette.success }
+        if score >= 0.4 { return VM.Palette.warning }
+        return VM.Palette.textSecondary
     }
 
     /// 画面下に固定した「このクリップを編集」(オーダーがあれば、先に読み取って設定に入れてから確かめる)
@@ -1354,29 +1338,28 @@ struct AutoEditSheetView: View {
                     readOrder(thenBuild: true)
                 }
             } label: {
-                HStack(spacing: 8) {
+                HStack(spacing: VM.Space.s) {
                     if isReadingOrder {
                         ProgressView()
-                            .tint(.white)
+                            .tint(VM.Palette.onAccent)
                     } else {
                         Image(systemName: "wand.and.stars")
                             .symbolEffect(.pulse, options: .repeating, isActive: !project.isEmpty && !analysis.isRunning)
                     }
                     Text(isReadingOrder ? String(localized: "オーダーを読み取り中") : String(localized: "このクリップを編集"))
                 }
-                .font(.headline)
-                .frame(maxWidth: .infinity, minHeight: 50)
+                .frame(minHeight: VM.Space.xl)
             }
-            .buttonStyle(BrandProminentButtonStyle())
+            .buttonStyle(VMPrimaryButtonStyle(fullWidth: true))
             .disabled(project.isEmpty || analysis.isRunning || isReadingOrder)
             Text("できあがりは「元に戻す」でいつでも戻せます")
-                .font(.caption2)
-                .foregroundStyle(.secondary)
+                .font(VM.Font.toolLabel)
+                .foregroundStyle(VM.Palette.textSecondary)
         }
-        .padding(.horizontal, 16)
+        .padding(.horizontal, VM.Space.l)
         .padding(.top, 10)
-        .padding(.bottom, 8)
-        .background(.bar)
+        .padding(.bottom, VM.Space.s)
+        .background(VM.Palette.background)
     }
 
     /// オーダーの文章を読み取って設定に入れる。thenBuild なら続けて作る前の確認を出す
@@ -2742,11 +2725,14 @@ private struct AutoEditBGMPickerSheet: View {
                 }
                 BGMLibrarySection(project: project, player: bgmPreview)
             }
+            .scrollContentBackground(.hidden)
+            .vmScreenBackground()
             // 曲の一覧の読み込みと試聴の停止は、行ごとではなく画面全体で(BGMLibrarySection.swift)
             .task { await BGMTrackStore.shared.loadCatalog() }
             .onDisappear { bgmPreview.stop() }
             .navigationTitle("BGMを選ぶ")
             .navigationBarTitleDisplayMode(.inline)
+            .toolbarBackground(VM.Palette.background, for: .navigationBar)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("完了") { dismiss() }
@@ -2790,12 +2776,12 @@ private struct AutoEditCompressionView: View {
                 Text(MediaTimeText.precise(source))
                     .monospacedDigit()
             }
-            .font(.caption)
-            .foregroundStyle(Color.white.opacity(0.7))
+            .font(VM.Font.time)
+            .foregroundStyle(VM.Palette.textSecondary)
             Capsule()
-                .fill(Color.white.opacity(0.18))
+                .fill(VM.Palette.textDisabled)
                 .frame(height: 8)
-            HStack(spacing: 4) {
+            HStack(spacing: VM.Space.xs) {
                 Image(systemName: "sparkles")
                 Text("完成")
                 Text(verbatim: "・\(styleName)")
@@ -2803,12 +2789,12 @@ private struct AutoEditCompressionView: View {
                 Text(autoEditSeconds(target))
                     .monospacedDigit()
             }
-            .font(.caption.weight(.semibold))
-            .foregroundStyle(.white)
-            .padding(.top, 4)
+            .font(VM.Font.time.weight(.semibold))
+            .foregroundStyle(VM.Palette.robot)
+            .padding(.top, VM.Space.xs)
             GeometryReader { geo in
                 Capsule()
-                    .fill(BrandStyle.gradient)
+                    .fill(VM.Palette.robot)
                     .frame(width: max(12, geo.size.width * CGFloat(ratio)))
             }
             .frame(height: 8)
@@ -2840,27 +2826,27 @@ private struct AutoEditStyleCard: View {
             VStack(alignment: .leading, spacing: 6) {
                 AutoEditStylePreview(style: style)
                     .frame(width: Self.width, height: 138)
-                    .clipShape(RoundedRectangle(cornerRadius: BrandStyle.Radius.card, style: .continuous))
+                    .clipShape(RoundedRectangle(cornerRadius: VM.Radius.card, style: .continuous))
                     .overlay(
-                        RoundedRectangle(cornerRadius: BrandStyle.Radius.card, style: .continuous)
-                            .strokeBorder(isSelected ? AnyShapeStyle(BrandStyle.gradient) : AnyShapeStyle(Color.white.opacity(0.1)),
+                        RoundedRectangle(cornerRadius: VM.Radius.card, style: .continuous)
+                            .strokeBorder(isSelected ? VM.Palette.accent : VM.Palette.hairline,
                                           lineWidth: isSelected ? 3 : 1)
                     )
                     .overlay(alignment: .topTrailing) {
                         if isSelected {
                             Image(systemName: "checkmark.circle.fill")
-                                .font(.title3)
-                                .foregroundStyle(.white, BrandStyle.green)
+                                .font(VM.Font.title)
+                                .foregroundStyle(VM.Palette.onAccent, VM.Palette.accent)
                                 .padding(6)
                         }
                     }
                 Text(style.displayName)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.white)
+                    .font(VM.Font.caption.weight(.semibold))
+                    .foregroundStyle(VM.Palette.textPrimary)
                     .lineLimit(1)
                 Text(tagline)
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
+                    .font(VM.Font.toolLabel)
+                    .foregroundStyle(VM.Palette.textSecondary)
                     .lineLimit(2)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -2885,35 +2871,34 @@ private struct AutoEditAutoStyleCard: View {
         Button(action: action) {
             VStack(alignment: .leading, spacing: 6) {
                 ZStack {
-                    RoundedRectangle(cornerRadius: BrandStyle.Radius.card, style: .continuous)
-                        .fill(BrandStyle.gradient)
-                        .opacity(0.55)
+                    RoundedRectangle(cornerRadius: VM.Radius.card, style: .continuous)
+                        .fill(VM.Palette.robotSoft)
                     Image(systemName: "sparkles")
-                        .font(.system(size: 34, weight: .semibold))
-                        .foregroundStyle(.white)
+                        .font(VM.Font.largeTitle)
+                        .foregroundStyle(VM.Palette.robot)
                 }
                 .frame(width: Self.width, height: 138)
-                .clipShape(RoundedRectangle(cornerRadius: BrandStyle.Radius.card, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: VM.Radius.card, style: .continuous))
                 .overlay(
-                    RoundedRectangle(cornerRadius: BrandStyle.Radius.card, style: .continuous)
-                        .strokeBorder(isSelected ? AnyShapeStyle(BrandStyle.gradient) : AnyShapeStyle(Color.white.opacity(0.1)),
+                    RoundedRectangle(cornerRadius: VM.Radius.card, style: .continuous)
+                        .strokeBorder(isSelected ? VM.Palette.accent : VM.Palette.hairline,
                                       lineWidth: isSelected ? 3 : 1)
                 )
                 .overlay(alignment: .topTrailing) {
                     if isSelected {
                         Image(systemName: "checkmark.circle.fill")
-                            .font(.title3)
-                            .foregroundStyle(.white, BrandStyle.green)
+                            .font(VM.Font.title)
+                            .foregroundStyle(VM.Palette.onAccent, VM.Palette.accent)
                             .padding(6)
                     }
                 }
                 Text("おまかせ")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.white)
+                    .font(VM.Font.caption.weight(.semibold))
+                    .foregroundStyle(VM.Palette.textPrimary)
                     .lineLimit(1)
                 Text("動画に合わせて AI が選ぶ")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
+                    .font(VM.Font.toolLabel)
+                    .foregroundStyle(VM.Palette.textSecondary)
                     .lineLimit(2)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -2943,32 +2928,32 @@ private struct AutoEditAbilityTile: View {
         } label: {
             HStack(alignment: .top, spacing: 10) {
                 Image(systemName: icon)
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(isOn ? Color.white : Color.white.opacity(0.5))
+                    .font(VM.Font.caption.weight(.semibold))
+                    .foregroundStyle(isOn ? VM.Palette.accent : VM.Palette.textSecondary)
                     .frame(width: 32, height: 32)
-                    .background(isOn ? AnyShapeStyle(BrandStyle.gradient) : AnyShapeStyle(BrandStyle.surfaceStrong), in: Circle())
+                    .background(isOn ? VM.Palette.accentSoft : VM.Palette.surfaceRaised, in: Circle())
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title)
-                        .font(.footnote.weight(.semibold))
-                        .foregroundStyle(isOn ? Color.white : Color.white.opacity(0.6))
+                        .font(VM.Font.caption.weight(.semibold))
+                        .foregroundStyle(isOn ? VM.Palette.textPrimary : VM.Palette.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                     if let detail {
                         Text(detail)
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
+                            .font(VM.Font.toolLabel)
+                            .foregroundStyle(VM.Palette.textSecondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
                 Spacer(minLength: 0)
                 Image(systemName: isOn ? "checkmark.circle.fill" : "circle")
-                    .foregroundStyle(isOn ? BrandStyle.green : Color.white.opacity(0.3))
+                    .foregroundStyle(isOn ? VM.Palette.accent : VM.Palette.textDisabled)
             }
             .padding(10)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .background(BrandStyle.surface, in: RoundedRectangle(cornerRadius: BrandStyle.Radius.card, style: .continuous))
+            .background(VM.Palette.surface, in: RoundedRectangle(cornerRadius: VM.Radius.card, style: .continuous))
             .overlay(
-                RoundedRectangle(cornerRadius: BrandStyle.Radius.card, style: .continuous)
-                    .strokeBorder(isOn ? BrandStyle.green.opacity(0.6) : Color.clear, lineWidth: 1)
+                RoundedRectangle(cornerRadius: VM.Radius.card, style: .continuous)
+                    .strokeBorder(isOn ? VM.Palette.accent : VM.Palette.hairline, lineWidth: 1)
             )
             .contentShape(Rectangle())
         }
