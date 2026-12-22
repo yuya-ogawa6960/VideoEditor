@@ -74,7 +74,7 @@ struct EditorColorRow: View {
     var body: some View {
         HStack {
             Text(title)
-                .font(.caption)
+                .font(VM.Font.caption)
             Spacer()
             ColorPicker("", selection: $color, supportsOpacity: false)
                 .labelsHidden()
@@ -89,8 +89,8 @@ private struct TextPanelHint: View {
     let text: String
     var body: some View {
         Text(text)
-            .font(.caption)
-            .foregroundStyle(.secondary)
+            .font(VM.Font.caption)
+            .foregroundStyle(VM.Palette.textSecondary)
             .fixedSize(horizontal: false, vertical: true)
     }
 }
@@ -271,17 +271,17 @@ struct EditorFontPickerRow: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
                 Text(title)
-                    .font(.caption)
+                    .font(VM.Font.caption)
                 Spacer()
                 Text(currentLabel)
                     .font(currentFont)
-                    .foregroundStyle(Color.white.opacity(0.7))
+                    .foregroundStyle(VM.Palette.textSecondary)
                     .lineLimit(1)
             }
             // 各フォントの名前を、そのフォントで表示する(見ながら選べるように)
             ScrollViewReader { proxy in
                 ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 8) {
+                    HStack(spacing: VM.Space.s) {
                         ForEach(entries) { entry in
                             let selected: Bool = fontName == entry.name
                             Button {
@@ -294,12 +294,12 @@ struct EditorFontPickerRow: View {
                                         .font(Self.sampleFont(entry.name, size: 11))
                                         .lineLimit(1)
                                 }
-                                .foregroundStyle(selected ? Color.black : Color.white)
-                                .padding(.horizontal, 12)
+                                .foregroundStyle(selected ? VM.Palette.accent : VM.Palette.textPrimary)
+                                .padding(.horizontal, VM.Space.m)
                                 .padding(.vertical, 6)
                                 .frame(minWidth: 72, minHeight: 52)
-                                .background(selected ? Color.white : Color.white.opacity(0.12),
-                                            in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                .background(selected ? VM.Palette.accentSoft : VM.Palette.surfaceRaised,
+                                            in: RoundedRectangle(cornerRadius: VM.Radius.small, style: .continuous))
                             }
                             .buttonStyle(.plain)
                             .id(entry.id)
@@ -309,16 +309,16 @@ struct EditorFontPickerRow: View {
                         } label: {
                             VStack(spacing: 2) {
                                 Image(systemName: "magnifyingglass")
-                                    .font(.system(size: 18))
+                                    .font(VM.Font.heading)
                                 Text("もっと探す")
-                                    .font(.system(size: 11))
+                                    .font(VM.Font.toolLabel)
                             }
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 12)
+                            .foregroundStyle(VM.Palette.accent)
+                            .padding(.horizontal, VM.Space.m)
                             .padding(.vertical, 6)
                             .frame(minWidth: 72, minHeight: 52)
-                            .background(BrandStyle.coral.opacity(0.35),
-                                        in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            .background(VM.Palette.surfaceRaised,
+                                        in: RoundedRectangle(cornerRadius: VM.Radius.small, style: .continuous))
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel("Google Fonts からフォントを探す")
@@ -327,16 +327,16 @@ struct EditorFontPickerRow: View {
                         } label: {
                             VStack(spacing: 2) {
                                 Image(systemName: "square.and.arrow.down")
-                                    .font(.system(size: 18))
+                                    .font(VM.Font.heading)
                                 Text("読み込む")
-                                    .font(.system(size: 11))
+                                    .font(VM.Font.toolLabel)
                             }
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 12)
+                            .foregroundStyle(VM.Palette.textPrimary)
+                            .padding(.horizontal, VM.Space.m)
                             .padding(.vertical, 6)
                             .frame(minWidth: 72, minHeight: 52)
-                            .background(Color.white.opacity(0.12),
-                                        in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            .background(VM.Palette.surfaceRaised,
+                                        in: RoundedRectangle(cornerRadius: VM.Radius.small, style: .continuous))
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel("フォントを読み込む(.ttf / .otf)")
@@ -351,8 +351,8 @@ struct EditorFontPickerRow: View {
             }
             if let errorText {
                 Text(errorText)
-                    .font(.caption2)
-                    .foregroundStyle(.red)
+                    .font(VM.Font.caption)
+                    .foregroundStyle(VM.Palette.danger)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -416,7 +416,7 @@ struct EditorStickerPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
+                HStack(spacing: VM.Space.s) {
                     EditorChip(title: String(localized: "絵文字"), isSelected: category == nil) {
                         category = nil
                     }
@@ -449,7 +449,7 @@ struct EditorStickerPanel: View {
                             .font(.system(size: 28))
                             .frame(maxWidth: .infinity)
                             .frame(height: 40)
-                            .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
+                            .background(VM.Palette.surfaceRaised, in: RoundedRectangle(cornerRadius: VM.Radius.small))
                             .frame(minHeight: 44)
                             .contentShape(Rectangle())
                     }
@@ -535,7 +535,7 @@ struct EditorTextStylePanel: View {
                 if kind.hasText {
                     textField(title: String(localized: "文字"))
                 }
-                VStack(alignment: .leading, spacing: 4) {
+                VStack(alignment: .leading, spacing: VM.Space.xs) {
                     EditorSectionTitle(title: String(localized: "色"))
                     DrawingColorChips(colorHex: $text.style.colorHex)
                 }
@@ -547,7 +547,7 @@ struct EditorTextStylePanel: View {
                 durationRow
             } else {
                 ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 8) {
+                    HStack(spacing: VM.Space.s) {
                         ForEach(Tab.allCases) { item in
                             EditorChip(title: item.title, isSelected: tab == item) {
                                 tab = item
@@ -607,7 +607,7 @@ struct EditorTextStylePanel: View {
 
     /// 文字の入力。入力中は右上の「完了」でキーボードを閉じられる
     private func textField(title: String) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: VM.Space.xs) {
             HStack {
                 EditorSectionTitle(title: title)
                 Spacer()
@@ -617,8 +617,8 @@ struct EditorTextStylePanel: View {
                         insertAccentBracket()
                     } label: {
                         Text(verbatim: "【】")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(.white)
+                            .font(VM.Font.caption.weight(.semibold))
+                            .foregroundStyle(VM.Palette.textPrimary)
                             .padding(.horizontal, 10)
                             .frame(minHeight: 44)
                             .contentShape(Rectangle())
@@ -632,8 +632,8 @@ struct EditorTextStylePanel: View {
                         textFocused = false
                     } label: {
                         Text("完了")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(.white)
+                            .font(VM.Font.caption.weight(.semibold))
+                            .foregroundStyle(VM.Palette.accent)
                             .padding(.horizontal, 10)
                             .frame(minHeight: 44)
                             .contentShape(Rectangle())
@@ -652,13 +652,13 @@ struct EditorTextStylePanel: View {
             }
             .focused($textFocused)
             .textFieldStyle(.plain)
-            .padding(8)
-            .background(Color.white.opacity(0.1), in: RoundedRectangle(cornerRadius: 8))
+            .padding(VM.Space.s)
+            .background(VM.Palette.surfaceRaised, in: RoundedRectangle(cornerRadius: VM.Radius.small))
             // 強調色がオンのデザインでは【】は描かれない(中の文字の色が変わる)。【速報】のように【】を見せたいときに迷わないよう知らせる
             if text.style.accentColorHex != nil, !text.isSticker, text.text.contains("【") || text.text.contains("】") {
                 Text("【】は色を変える印として隠れます(「色」タブで切れます)")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .font(VM.Font.caption)
+                    .foregroundStyle(VM.Palette.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -703,7 +703,8 @@ struct EditorTextStylePanel: View {
                     Button("変更前の見た目に戻す") {
                         restoreDesign(openingDesign)
                     }
-                        .buttonStyle(.bordered)
+                    .buttonStyle(.bordered)
+                    .tint(VM.Palette.accent)
                 }
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 6) {
@@ -765,7 +766,7 @@ struct EditorTextStylePanel: View {
         VStack(alignment: .leading, spacing: 14) {
             EditorFontPickerRow(title: String(localized: "フォント"), fontName: $text.style.fontName)
 
-            HStack(spacing: 8) {
+            HStack(spacing: VM.Space.s) {
                 EditorChip(title: String(localized: "太字"), isSelected: text.style.bold) {
                     text.style.bold.toggle()
                 }
@@ -781,19 +782,19 @@ struct EditorTextStylePanel: View {
 
     /// 色: 文字色(よく使う色のチップ + 自由な色)
     private var colorTab: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: VM.Space.m) {
+            VStack(alignment: .leading, spacing: VM.Space.xs) {
                 EditorSectionTitle(title: String(localized: "文字色"))
                 DrawingColorChips(colorHex: $text.style.colorHex)
             }
             Toggle("【】で囲んだ文字の色を変える", isOn: accentEnabled)
-                .font(.subheadline)
-                .tint(.accentColor)
+                .font(VM.Font.body)
+                .tint(VM.Palette.accent)
             if text.style.accentColorHex != nil {
                 DrawingColorChips(colorHex: accentColor)
                 Text("例: 外から【スマホで指示】")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .font(VM.Font.caption)
+                    .foregroundStyle(VM.Palette.textSecondary)
             }
         }
     }
@@ -947,8 +948,8 @@ struct EditorTextStylePanel: View {
     private var decorationTab: some View {
         VStack(alignment: .leading, spacing: 14) {
             Toggle("縁取り", isOn: strokeEnabled)
-                .font(.subheadline)
-                .tint(.accentColor)
+                .font(VM.Font.body)
+                .tint(VM.Palette.accent)
             if text.style.strokeColorHex != nil {
                 Group {
                     EditorColorRow(title: String(localized: "色"),
@@ -958,12 +959,12 @@ struct EditorTextStylePanel: View {
                                     range: 0...0.3,
                                     display: textPanelPercent(text.style.strokeWidth))
                 }
-                .padding(.leading, 12)
+                .padding(.leading, VM.Space.m)
             }
 
             Toggle("影", isOn: $text.style.shadow.enabled)
-                .font(.subheadline)
-                .tint(.accentColor)
+                .font(VM.Font.body)
+                .tint(VM.Palette.accent)
             if text.style.shadow.enabled {
                 Group {
                     EditorColorRow(title: String(localized: "色"), color: EditorColorHex.binding($text.style.shadow.colorHex))
@@ -980,12 +981,12 @@ struct EditorTextStylePanel: View {
                                     range: -0.02...0.02,
                                     display: textPanelSignedPercent(text.style.shadow.offsetY / 0.02))
                 }
-                .padding(.leading, 12)
+                .padding(.leading, VM.Space.m)
             }
 
             Toggle("背景", isOn: backgroundEnabled)
-                .font(.subheadline)
-                .tint(.accentColor)
+                .font(VM.Font.body)
+                .tint(VM.Palette.accent)
             if text.style.backgroundColorHex != nil {
                 Group {
                     EditorColorRow(title: String(localized: "色"),
@@ -1003,7 +1004,7 @@ struct EditorTextStylePanel: View {
                                     range: 0...1,
                                     display: textPanelPercent(text.style.backgroundCornerRadius))
                 }
-                .padding(.leading, 12)
+                .padding(.leading, VM.Space.m)
             }
         }
     }
@@ -1014,7 +1015,7 @@ struct EditorTextStylePanel: View {
             TextPanelHint(text: String(localized: "文字の位置は「モーション」の「位置・サイズ」で変えられます。"))
             VStack(alignment: .leading, spacing: 6) {
                 EditorSectionTitle(title: String(localized: "行ぞろえ"))
-                HStack(spacing: 8) {
+                HStack(spacing: VM.Space.s) {
                     ForEach(TextAlignment2.allCases) { alignment in
                         EditorChip(title: alignment.displayName, isSelected: text.style.alignment == alignment) {
                             text.style.alignment = alignment
@@ -1032,8 +1033,8 @@ struct EditorTextStylePanel: View {
                             range: 0.8...2.0,
                             display: String(localized: "\(String(format: "%.2f", text.style.lineSpacing))倍"))
             Toggle("縦書き", isOn: $text.style.vertical)
-                .font(.subheadline)
-                .tint(.accentColor)
+                .font(VM.Font.body)
+                .tint(VM.Palette.accent)
             EditorSliderRow(title: String(localized: "曲げる"),
                             value: $text.style.curveRadius,
                             range: 0...1,
@@ -1346,8 +1347,8 @@ struct EditorKeyframePanel: View {
                     }
                 } label: {
                     Image(systemName: atPlayhead == nil ? "plus.diamond" : "diamond.fill")
-                        .font(.system(size: 24, weight: .semibold))
-                        .foregroundStyle(atPlayhead == nil ? Color.white : BrandStyle.coral)
+                        .font(VM.Font.title)
+                        .foregroundStyle(atPlayhead == nil ? VM.Palette.textPrimary : VM.Palette.accent)
                         .frame(width: 52, height: 44)
                         .contentShape(Rectangle())
                 }
@@ -1356,9 +1357,8 @@ struct EditorKeyframePanel: View {
                 navigationButton(systemImage: "chevron.right", target: nextKeyframe,
                                  label: String(localized: "次のキーフレーム"))
                 Text(verbatim: String(format: "%.2fs", playheadRelative))
-                    .font(.caption)
-                    .monospacedDigit()
-                    .foregroundStyle(.secondary)
+                    .font(VM.Font.time)
+                    .foregroundStyle(VM.Palette.textSecondary)
                 Spacer()
                 if !keyframes.isEmpty {
                     Button(role: .destructive) {
@@ -1367,11 +1367,11 @@ struct EditorKeyframePanel: View {
                         selectedID = nil
                     } label: {
                         Text("すべて削除")
-                            .font(.caption)
+                            .font(VM.Font.caption)
                             .frame(minHeight: 44)
                     }
                     .buttonStyle(.plain)
-                    .foregroundStyle(Color.red.opacity(0.85))
+                    .foregroundStyle(VM.Palette.danger)
                 }
             }
 
@@ -1380,7 +1380,7 @@ struct EditorKeyframePanel: View {
 
             if !sorted.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 8) {
+                    HStack(spacing: VM.Space.s) {
                         ForEach(sorted) { keyframe in
                             chip(keyframe)
                         }
@@ -1393,7 +1393,7 @@ struct EditorKeyframePanel: View {
                 VStack(alignment: .leading, spacing: 6) {
                     EditorSectionTitle(title: String(localized: "イージング"))
                     ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 8) {
+                        HStack(spacing: VM.Space.s) {
                             ForEach(KeyframeEasing.allCases) { easing in
                                 EditorChip(title: easing.displayName, isSelected: selected.easing == easing) {
                                     setEasing(easing, for: selected.id)
@@ -1433,9 +1433,8 @@ struct EditorKeyframePanel: View {
                 if canMove {
                     // どのキーがどこへ移るか(選んだキーの時刻 → 再生位置)
                     Text(verbatim: String(format: "%.2fs → %.2fs", selected.time, target))
-                        .font(.caption)
-                        .monospacedDigit()
-                        .foregroundStyle(.secondary)
+                        .font(VM.Font.time)
+                        .foregroundStyle(VM.Palette.textSecondary)
                 }
                 Spacer()
             }
@@ -1443,8 +1442,8 @@ struct EditorKeyframePanel: View {
                 Text(inside
                      ? String(localized: "再生位置を動かしてから押すと、選んだキーフレームがその位置へ移ります")
                      : String(localized: "再生位置がこの部品の表示範囲の外にあります。範囲の中へ動かしてください"))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .font(VM.Font.caption)
+                    .foregroundStyle(VM.Palette.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -1477,12 +1476,12 @@ struct EditorKeyframePanel: View {
             player.seek(to: start + target.time)
         } label: {
             Image(systemName: systemImage)
-                .font(.system(size: 17, weight: .semibold))
+                .font(VM.Font.heading)
                 .frame(width: 36, height: 44)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .foregroundStyle(target == nil ? Color.white.opacity(0.25) : Color.white)
+        .foregroundStyle(target == nil ? VM.Palette.textDisabled : VM.Palette.textPrimary)
         .disabled(target == nil)
         .accessibilityLabel(label)
     }
@@ -1497,15 +1496,14 @@ struct EditorKeyframePanel: View {
         } label: {
             HStack(spacing: 6) {
                 Image(systemName: "diamond.fill")
-                    .font(.system(size: 9))
+                    .font(VM.Font.toolLabel)
                 Text(verbatim: String(format: "%.2fs", keyframe.time))
-                    .font(.caption)
-                    .monospacedDigit()
+                    .font(VM.Font.time)
             }
-            .foregroundStyle(isSelected ? Color.black : Color.white)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
-            .background(isSelected ? Color.white : Color.white.opacity(0.1), in: Capsule())
+            .foregroundStyle(isSelected ? VM.Palette.accent : VM.Palette.textPrimary)
+            .padding(.horizontal, VM.Space.m)
+            .padding(.vertical, VM.Space.s)
+            .background(isSelected ? VM.Palette.accentSoft : VM.Palette.surfaceRaised, in: Capsule())
             .frame(minHeight: 44)
             .contentShape(Rectangle())
         }
@@ -1557,7 +1555,7 @@ struct EditorOverlayBlendPanel: View {
 
 
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
+                HStack(spacing: VM.Space.s) {
                     ForEach(modes, id: \.title) { mode in
                         EditorChip(title: mode.title, isSelected: overlay.blendMode == mode.filter) {
                             overlay.blendMode = mode.filter
@@ -1599,10 +1597,10 @@ private struct DrawingColorChips: View {
                     Circle()
                         .fill(EditorColorHex.color(hex))
                         .frame(width: 26, height: 26)
-                        .overlay(Circle().stroke(Color.white.opacity(0.5), lineWidth: 1))
+                        .overlay(Circle().stroke(VM.Palette.textSecondary, lineWidth: 1))
                         .overlay(
                             Circle()
-                                .stroke(isSelected ? Color.accentColor : Color.clear, lineWidth: 3)
+                                .stroke(isSelected ? VM.Palette.accent : Color.clear, lineWidth: 3)
                                 .padding(-4)
                         )
                         .frame(maxWidth: .infinity, minHeight: 44)
@@ -1616,7 +1614,7 @@ private struct DrawingColorChips: View {
                 .frame(minWidth: 44, minHeight: 44)
                 .contentShape(Rectangle())
         }
-        .padding(.vertical, 4)
+        .padding(.vertical, VM.Space.xs)
     }
 }
 
@@ -1635,14 +1633,14 @@ struct EditorDrawingToolsPanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: VM.Space.xs) {
                 EditorSectionTitle(title: String(localized: "色"))
                 DrawingColorChips(colorHex: $colorHex)
             }
 
             VStack(alignment: .leading, spacing: 6) {
                 EditorSectionTitle(title: String(localized: "太さ"))
-                HStack(spacing: 8) {
+                HStack(spacing: VM.Space.s) {
                     EditorChip(title: String(localized: "細"), isSelected: abs(width - 0.006) < 0.0005) { width = 0.006 }
                     EditorChip(title: String(localized: "中"), isSelected: abs(width - 0.012) < 0.0005) { width = 0.012 }
                     EditorChip(title: String(localized: "太"), isSelected: abs(width - 0.024) < 0.0005) { width = 0.024 }
@@ -1650,11 +1648,10 @@ struct EditorDrawingToolsPanel: View {
                 }
                 HStack(spacing: 10) {
                     Slider(value: $width, in: 0.003...0.04)
-                        .tint(.white)
+                        .tint(VM.Palette.accent)
                     Text(String(format: "%.1f", width * 1000))
-                        .font(.caption)
-                        .monospacedDigit()
-                        .foregroundStyle(.secondary)
+                        .font(VM.Font.time)
+                        .foregroundStyle(VM.Palette.textSecondary)
                         .frame(minWidth: 32, alignment: .trailing)
                 }
             }
@@ -1671,7 +1668,7 @@ struct EditorDrawingToolsPanel: View {
                 }
                 .disabled(!canStepBack)
                 .opacity(canStepBack ? 1 : 0.4)
-                EditorPillButton(title: String(localized: "全部消す"), systemImage: "trash", tint: .red) {
+                EditorPillButton(title: String(localized: "全部消す"), systemImage: "trash", tint: VM.Palette.danger) {
                     // 押し間違えても「1つ戻す」で戻せるように、消す前の線を取っておく
                     clearedStrokes = strokes
                     strokes.removeAll()
@@ -1728,7 +1725,7 @@ struct EditorDrawingStylePanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
 
-            VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: VM.Space.xs) {
                 EditorSectionTitle(title: String(localized: "色"))
                 DrawingColorChips(colorHex: colorBinding)
             }
@@ -1807,17 +1804,16 @@ struct EditorMarkerNamePanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 8) {
+            HStack(spacing: VM.Space.s) {
                 Image(systemName: EditorMarkerKindPanel.icon(marker.kind))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .font(VM.Font.caption)
+                    .foregroundStyle(VM.Palette.textSecondary)
                 Text(marker.kind.displayName)
-                    .font(.subheadline)
+                    .font(VM.Font.body)
                 Spacer(minLength: 0)
                 Text(MediaTimeText.precise(marker.time))
-                    .font(.caption)
-                    .monospacedDigit()
-                    .foregroundStyle(.secondary)
+                    .font(VM.Font.time)
+                    .foregroundStyle(VM.Palette.textSecondary)
             }
 
             EditorTextFieldRow(title: String(localized: "名前"), placeholder: marker.kind == .chapter ? String(localized: "例: オープニング") : String(localized: "メモ"), text: $marker.name)
@@ -1841,12 +1837,11 @@ struct EditorMarkerNamePanel: View {
             }
 
             if marker.kind == .chapter {
-                VStack(alignment: .leading, spacing: 4) {
+                VStack(alignment: .leading, spacing: VM.Space.xs) {
                     EditorSectionTitle(title: String(localized: "チャプター一覧"))
                     Text(chapterPreview)
-                        .font(.caption2)
-                        .monospacedDigit()
-                        .foregroundStyle(.secondary)
+                        .font(VM.Font.time)
+                        .foregroundStyle(VM.Palette.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -1868,7 +1863,7 @@ struct EditorMarkerKindPanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 8) {
+            HStack(spacing: VM.Space.s) {
                 ForEach(MarkerKind.allCases) { kind in
                     let selected = marker.kind == kind
                     Button {
@@ -1876,13 +1871,13 @@ struct EditorMarkerKindPanel: View {
                         marker.kind = kind
                     } label: {
                         Label(kind.displayName, systemImage: Self.icon(kind))
-                            .font(.system(size: 13, weight: selected ? .semibold : .regular))
+                            .font(VM.Font.caption.weight(selected ? .semibold : .regular))
                             .lineLimit(1)
                             .fixedSize()
-                            .foregroundStyle(selected ? Color.black : Color.white)
-                            .padding(.horizontal, 12)
+                            .foregroundStyle(selected ? VM.Palette.accent : VM.Palette.textPrimary)
+                            .padding(.horizontal, VM.Space.m)
                             .padding(.vertical, 7)
-                            .background(selected ? Color.white : Color.white.opacity(0.12), in: Capsule())
+                            .background(selected ? VM.Palette.accentSoft : VM.Palette.surfaceRaised, in: Capsule())
                             .padding(.vertical, 7)
                             .contentShape(Rectangle())
                             .padding(.vertical, -7)
@@ -1893,8 +1888,8 @@ struct EditorMarkerKindPanel: View {
             }
             if marker.kind == .note {
                 Text("書き出しには映りません")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .font(VM.Font.caption)
+                    .foregroundStyle(VM.Palette.textSecondary)
             }
         }
         .padding(.top, 6)
@@ -1932,15 +1927,15 @@ struct EditorWatermarkPanel: View {
                             .resizable()
                             .scaledToFit()
                             .frame(width: 56, height: 56)
-                            .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
+                            .background(VM.Palette.surfaceRaised, in: RoundedRectangle(cornerRadius: VM.Radius.small))
                     }
                     PhotosPicker(selection: $pickerItem, matching: .images, preferredItemEncoding: .current) {
                         Label(project.watermark.imageURL == nil ? String(localized: "画像を選ぶ") : String(localized: "画像を変える"), systemImage: "photo")
-                            .font(.footnote.weight(.semibold))
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 8)
-                            .background(Color.white.opacity(0.15), in: Capsule())
+                            .font(VM.Font.caption.weight(.semibold))
+                            .foregroundStyle(VM.Palette.textPrimary)
+                            .padding(.horizontal, VM.Space.m)
+                            .padding(.vertical, VM.Space.s)
+                            .background(VM.Palette.surfaceRaised, in: Capsule())
                             .frame(minWidth: 44, minHeight: 44)
                             .contentShape(Rectangle())
                     }
@@ -1955,22 +1950,22 @@ struct EditorWatermarkPanel: View {
                     if isLoading {
                         ProgressView()
                             .controlSize(.small)
-                            .tint(.white)
+                            .tint(VM.Palette.robot)
                     }
                     Spacer()
                 }
                 if let errorText {
                     Text(errorText)
-                        .font(.caption2)
-                        .foregroundStyle(.red)
+                        .font(VM.Font.caption)
+                        .foregroundStyle(VM.Palette.danger)
                 }
             }
 
             Toggle(isOn: $project.watermark.enabled) {
                 Label("ロゴ・透かしを入れる", systemImage: "seal")
-                    .font(.subheadline)
+                    .font(VM.Font.body)
             }
-            .tint(.accentColor)
+            .tint(VM.Palette.accent)
 
             Group {
                 VStack(alignment: .leading, spacing: 6) {
@@ -2014,7 +2009,7 @@ struct EditorWatermarkPanel: View {
             VStack(alignment: .leading, spacing: 6) {
                 EditorSectionTitle(title: String(localized: "保存したロゴ"))
                 ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 8) {
+                    HStack(spacing: VM.Space.s) {
                         ForEach(presetStore.presets) { preset in
                             Button {
                                 EditorHaptics.tap()
@@ -2095,24 +2090,24 @@ private struct WatermarkPresetTile: View {
 
     var body: some View {
         ZStack {
-            RoundedRectangle(cornerRadius: 8)
-                .fill(Color.white.opacity(0.08))
+            RoundedRectangle(cornerRadius: VM.Radius.small)
+                .fill(VM.Palette.surfaceRaised)
             if let image {
                 Image(uiImage: image)
                     .resizable()
                     .scaledToFit()
-                    .padding(4)
+                    .padding(VM.Space.xs)
             } else {
                 Text(preset.text.isEmpty ? "Aa" : preset.text)
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(.white)
+                    .font(VM.Font.toolLabel)
+                    .foregroundStyle(VM.Palette.textPrimary)
                     .lineLimit(2)
                     .multilineTextAlignment(.center)
-                    .padding(4)
+                    .padding(VM.Space.xs)
             }
         }
         .frame(width: 56, height: 56)
-        .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.white.opacity(0.2), lineWidth: 1))
+        .overlay(RoundedRectangle(cornerRadius: VM.Radius.small).stroke(VM.Palette.hairline, lineWidth: 1))
         .contentShape(Rectangle())
     }
 }
@@ -2152,14 +2147,13 @@ struct EditorFormatKitPanel: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: VM.Space.l) {
             // 今の範囲を保存(いつも見えるように先頭に。名前を入れて Return でも保存できる)
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: VM.Space.s) {
                 EditorSectionTitle(title: String(localized: "今の範囲を保存"))
                 Text("\(MediaTimeText.precise(saveRange.lowerBound)) – \(MediaTimeText.precise(saveRange.upperBound))" + (selectedClipID != nil ? String(localized: "(選択中のクリップ)") : String(localized: "(先頭から再生位置まで)")))
-                    .font(.caption2)
-                    .monospacedDigit()
-                    .foregroundStyle(.secondary)
+                    .font(VM.Font.time)
+                    .foregroundStyle(VM.Palette.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
                 EditorTextFieldRow(title: String(localized: "名前"), placeholder: String(localized: "例: いつものオープニング"), text: $saveName)
                     .onSubmit { save() }
@@ -2182,8 +2176,8 @@ struct EditorFormatKitPanel: View {
 
             if let message {
                 Text(message)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .font(VM.Font.caption)
+                    .foregroundStyle(VM.Palette.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
 
@@ -2191,7 +2185,7 @@ struct EditorFormatKitPanel: View {
             ForEach(FormatKind.allCases) { kind in
                 let blocks = store.blocks.filter { $0.kind == kind }
                 if !blocks.isEmpty {
-                    VStack(alignment: .leading, spacing: 8) {
+                    VStack(alignment: .leading, spacing: VM.Space.s) {
                         EditorSectionTitle(title: kind.displayName)
                         ForEach(blocks) { block in
                             blockRow(block)
@@ -2202,8 +2196,8 @@ struct EditorFormatKitPanel: View {
 
             if store.blocks.isEmpty {
                 Text("保存したパーツはまだありません")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .font(VM.Font.caption)
+                    .foregroundStyle(VM.Palette.textSecondary)
             }
         }
         .padding(.top, 6)
@@ -2225,13 +2219,12 @@ struct EditorFormatKitPanel: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
                 Text(block.name)
-                    .font(.subheadline)
+                    .font(VM.Font.body)
                     .lineLimit(1)
                 Spacer()
                 Text(textPanelSeconds(block.duration))
-                    .font(.caption)
-                    .monospacedDigit()
-                    .foregroundStyle(.secondary)
+                    .font(VM.Font.time)
+                    .foregroundStyle(VM.Palette.textSecondary)
                 Menu {
                     Button(role: .destructive) {
                         deleteTarget = block
@@ -2240,8 +2233,8 @@ struct EditorFormatKitPanel: View {
                     }
                 } label: {
                     Image(systemName: "ellipsis.circle")
-                        .font(.body)
-                        .foregroundStyle(.secondary)
+                        .font(VM.Font.body)
+                        .foregroundStyle(VM.Palette.textSecondary)
                         .frame(width: 28, height: 28)
                         .frame(minWidth: 44, minHeight: 44)
                         .contentShape(Rectangle())
@@ -2260,8 +2253,7 @@ struct EditorFormatKitPanel: View {
                 }
             }
         }
-        .padding(10)
-        .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 10))
+        .vmCard(padding: 10)
     }
 
     private func insert(_ block: FormatBlock, at time: Double) {
@@ -2392,30 +2384,30 @@ struct EditorTextToSpeechPanel: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: VM.Space.l) {
             EditorTextFieldRow(title: String(localized: "読み上げる文章"), placeholder: String(localized: "ここに入力"), text: $text, multiline: true)
 
             voiceSection
 
             // 作る(いちばん大事な操作なので、文章と声のすぐ下に大きく)
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: VM.Space.s) {
                 Button {
                     render()
                 } label: {
-                    HStack(spacing: 8) {
+                    HStack(spacing: VM.Space.s) {
                         if isRendering {
                             ProgressView()
                                 .controlSize(.small)
-                                .tint(.white)
+                                .tint(VM.Palette.onAccent)
                         } else {
                             Image(systemName: "waveform.badge.plus")
                         }
                         Text(renderTitle)
                     }
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(.white)
+                    .font(VM.Font.heading)
+                    .foregroundStyle(VM.Palette.onAccent)
                     .frame(maxWidth: .infinity, minHeight: 48)
-                    .background(BrandStyle.coral, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .background(FacetedBrandBackground())
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -2424,8 +2416,8 @@ struct EditorTextToSpeechPanel: View {
 
                 if let errorText {
                     Text(errorText)
-                        .font(.caption)
-                        .foregroundStyle(.red)
+                        .font(VM.Font.caption)
+                        .foregroundStyle(VM.Palette.danger)
                         .fixedSize(horizontal: false, vertical: true)
                     if needsAccount {
                         EditorPillButton(title: String(localized: "アカウントとポイント"), systemImage: "person.crop.circle") {
@@ -2434,8 +2426,8 @@ struct EditorTextToSpeechPanel: View {
                     }
                 } else if let resultText {
                     Label(resultText, systemImage: "checkmark.circle.fill")
-                        .font(.caption)
-                        .foregroundStyle(.green)
+                        .font(VM.Font.caption)
+                        .foregroundStyle(VM.Palette.success)
                 }
             }
 
@@ -2470,7 +2462,7 @@ struct EditorTextToSpeechPanel: View {
 
     /// 声: 端末の声(無料)・OpenAI・Google。右上で声を選ぶ
     private var voiceSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: VM.Space.s) {
             HStack {
                 EditorSectionTitle(title: String(localized: "声"))
                 Spacer()
@@ -2491,15 +2483,15 @@ struct EditorTextToSpeechPanel: View {
                 } label: {
                     HStack(spacing: 6) {
                         Text(currentVoiceName)
-                            .font(.system(size: 13))
+                            .font(VM.Font.caption)
                             .lineLimit(1)
                         Image(systemName: "chevron.up.chevron.down")
-                            .font(.caption2)
+                            .font(VM.Font.toolLabel)
                     }
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 12)
+                    .foregroundStyle(VM.Palette.textPrimary)
+                    .padding(.horizontal, VM.Space.m)
                     .padding(.vertical, 7)
-                    .background(Color.white.opacity(0.12), in: Capsule())
+                    .background(VM.Palette.surfaceRaised, in: Capsule())
                     .frame(minWidth: 44, minHeight: 44)
                     .contentShape(Rectangle())
                 }
@@ -2539,12 +2531,12 @@ struct EditorTextToSpeechPanel: View {
 
     /// 細かい調整(言語・声の雰囲気・速さ・高さ・読み方)
     private var adjustmentSection: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: VM.Space.m) {
             EditorSectionTitle(title: String(localized: "細かい調整"))
 
             // 端末の声の言語(「標準の声」もこの言語の声で読む)
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
+                HStack(spacing: VM.Space.s) {
                     ForEach(TTSLanguage.codes, id: \.self) { code in
                         EditorChip(title: TTSLanguage.displayName(code), isSelected: language == code) {
                             language = code
@@ -2556,7 +2548,7 @@ struct EditorTextToSpeechPanel: View {
 
             // 声の雰囲気(作ったナレーションにかける音声効果)
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
+                HStack(spacing: VM.Space.s) {
                     ForEach(VoicePreset.allCases) { preset in
                         EditorChip(title: preset == .none ? String(localized: "そのまま") : preset.displayName,
                                    isSelected: voiceEffect == preset) {
@@ -2714,13 +2706,13 @@ struct EditorOverlayOpacityPanel: View {
     @Binding var overlay: OverlayClip
 
     var body: some View {
-        HStack(spacing: 16) {
+        HStack(spacing: VM.Space.l) {
             Slider(value: $overlay.keyedOpacity, in: 0...1)
-                .tint(.white)
+                .tint(VM.Palette.accent)
             Text(verbatim: "\(Int((overlay.opacity * 100).rounded()))")
-                .font(.system(size: 20, weight: .semibold))
+                .font(VM.Font.title)
                 .monospacedDigit()
-                .foregroundStyle(.white)
+                .foregroundStyle(VM.Palette.textPrimary)
                 .frame(minWidth: 44, alignment: .trailing)
         }
         .padding(.top, 20)

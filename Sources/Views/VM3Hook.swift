@@ -63,39 +63,55 @@ struct VM3HookPanel: View {
     @State private var pending: Replacement?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: VM.Space.m) {
             Button("冒頭のテロップを3案から選ぶ") {
                 let show = VM3Hook.shouldOpen(opened: opened, sameSubtitles: source == project.subtitles)
                 source = project.subtitles
                 choices = VM3Hook.ideas(source.sorted { $0.start < $1.start }.map(\.text))
                 opened = show
             }
+            .font(VM.Font.body.weight(.semibold))
+            .tint(VM.Palette.accent)
             if opened && source == project.subtitles {
                 let slot = VM3Hook.slot(in: project.textClips, choices: choices, selected: selected)
                 if choices.isEmpty {
                     Text("3〜42文字の字幕が必要です。")
+                        .font(VM.Font.caption)
+                        .foregroundStyle(VM.Palette.warning)
                 } else if slot == .occupied {
                     Text("冒頭の同じ位置に別のテロップがあります。編集画面で位置をずらしてから選んでください。")
+                        .font(VM.Font.caption)
+                        .foregroundStyle(VM.Palette.warning)
                 } else {
                     Text("字幕から選んだ案を冒頭に最長3秒表示します。選び直すと差し替わります。")
+                        .font(VM.Font.caption)
+                        .foregroundStyle(VM.Palette.textSecondary)
                     ForEach(choices, id: \.self) { line in
                         let checked = currentText(slot) == line
                         Button {
                             apply(line)
                         } label: {
-                            HStack {
+                            HStack(spacing: VM.Space.s) {
                                 Text(verbatim: line)
                                 if checked { Image(systemName: "checkmark") }
                             }
+                            .font(VM.Font.body)
+                            .foregroundStyle(checked ? VM.Palette.accent : VM.Palette.textPrimary)
+                            .padding(.horizontal, VM.Space.s)
                             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                            .background(checked ? VM.Palette.accentSoft : VM.Palette.surfaceRaised,
+                                        in: RoundedRectangle(cornerRadius: VM.Radius.small, style: .continuous))
                             .contentShape(Rectangle())
                         }
+                        .buttonStyle(.plain)
                         .disabled(checked)
                         .accessibilityAddTraits(checked ? .isSelected : [])
                     }
                 }
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .vmCard(padding: VM.Space.m)
         .confirmationDialog("冒頭のテロップを差し替えますか？", isPresented: Binding(
             get: { pending != nil }, set: { if !$0 { pending = nil } }
         ), titleVisibility: .visible, presenting: pending) { request in

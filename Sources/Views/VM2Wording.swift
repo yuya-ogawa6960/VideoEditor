@@ -74,29 +74,48 @@ struct VM2WordingButton: View {
             stale = false
             open = true
         }
+        .tint(VM.Palette.accent)
         .sheet(isPresented: $open) {
             NavigationStack {
                 List {
                     Text("英字の大小と英数字・カタカナの全角半角を調べます。訳文は変更しません。")
-                    if stale { Text("字幕が変わりました。閉じてもう一度確認してください。") }
-                    else if groups.isEmpty { Text("表記ゆれの候補はありません。") }
-                    else {
+                        .font(VM.Font.caption)
+                        .foregroundStyle(VM.Palette.textSecondary)
+                        .listRowBackground(VM.Palette.surface)
+                    if stale {
+                        Text("字幕が変わりました。閉じてもう一度確認してください。")
+                            .foregroundStyle(VM.Palette.warning)
+                            .listRowBackground(VM.Palette.surface)
+                    } else if groups.isEmpty {
+                        Text("表記ゆれの候補はありません。")
+                            .foregroundStyle(VM.Palette.success)
+                            .listRowBackground(VM.Palette.surface)
+                    } else {
                         ForEach(groups) { group in
                             Section("残す表記を選択") {
                                 ForEach(group.variants,id: \.self) { word in
                                     Button { choice = word } label: {
                                         HStack {
                                             Text(verbatim: word)
+                                                .font(VM.Font.body.weight(.semibold))
+                                                .foregroundStyle(VM.Palette.accent)
                                             Spacer()
                                             Text("\(group.counts[word] ?? 0)件")
+                                                .font(VM.Font.time)
+                                                .foregroundStyle(VM.Palette.textSecondary)
                                         }
                                     }
                                 }
                             }
+                            .listRowBackground(VM.Palette.surface)
                         }
                     }
                 }
+                .scrollContentBackground(.hidden)
+                .vmScreenBackground()
+                .tint(VM.Palette.accent)
                 .navigationTitle("字幕の表記ゆれを確認")
+                .toolbarBackground(VM.Palette.background, for: .navigationBar)
                 .toolbar { Button("閉じる") { open = false } }
                 .alert("字幕の原文を「\(choice ?? "")」にそろえますか？",
                        isPresented: Binding(get: { choice != nil }, set: { if !$0 { choice = nil } }),

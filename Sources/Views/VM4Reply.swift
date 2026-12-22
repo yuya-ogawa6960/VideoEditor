@@ -47,14 +47,20 @@ struct VM4ReplyButton: View {
         }
         .sheet(isPresented: $showing) {
             NavigationStack {
-                VStack(alignment: .leading, spacing: 12) {
+                VStack(alignment: .leading, spacing: VM.Space.m) {
                     Text("依頼文を含みます。社内メモや不要な情報を削ってからコピーしてください。自動送信はしません。")
-                        .font(.caption)
+                        .font(VM.Font.caption)
+                        .foregroundStyle(VM.Palette.textSecondary)
                     if initial != rows {
                         Text("修正状況が変わりました。下書きを開き直してください。")
-                            .foregroundStyle(.orange)
+                            .font(VM.Font.body)
+                            .foregroundStyle(VM.Palette.warning)
                     }
                     TextEditor(text: $draft)
+                        .font(VM.Font.body)
+                        .foregroundStyle(VM.Palette.textPrimary)
+                        .scrollContentBackground(.hidden)
+                        .vmCard(padding: VM.Space.s)
                         .onChange(of: draft) { _, _ in copied = false }
                     Button {
                         UIPasteboard.general.string = draft
@@ -62,10 +68,13 @@ struct VM4ReplyButton: View {
                     } label: {
                         Text(copied ? String(localized: "コピーしました") : String(localized: "返信文をコピー"))
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(VMPrimaryButtonStyle(fullWidth: true))
                     .disabled(initial != rows || draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
-                .padding()
+                .padding(VM.Space.l)
+                .vmScreenBackground()
+                .tint(VM.Palette.accent)
+                .toolbarBackground(VM.Palette.background, for: .navigationBar)
                 .navigationTitle("企業への返信下書き")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar { Button("閉じる") { showing = false } }

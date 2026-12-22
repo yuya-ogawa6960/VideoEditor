@@ -63,13 +63,15 @@ struct VM2SoundBar: View {
         let all = VM2SoundBank.read(data)
         if !all.isEmpty || open {
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack {
+                HStack(spacing: VM.Space.s) {
                     EditorChip(title: String(localized: "一覧"), isSelected: selected == nil) { selected = nil }
                     ForEach(all) { bank in
                         let title = bank.name == String(localized: "一覧") ? "★ " + bank.name : bank.name
                         EditorChip(title: title, isSelected: selected == bank.id) { selected = bank.id }
                     }
                     Button("お気に入りを管理") { open = true }
+                        .font(VM.Font.caption.weight(.semibold))
+                        .tint(VM.Palette.accent)
                         .frame(minHeight: 44)
                 }
             }
@@ -90,15 +92,31 @@ struct VM2SoundManager: View {
         NavigationStack {
             List {
                 TextField("お気に入りの名前", text: $name)
+                    .font(VM.Font.body)
+                    .foregroundStyle(VM.Palette.textPrimary)
+                    .listRowBackground(VM.Palette.surface)
                 Button("お気に入りを作る") {
                     save(all + [VM2SoundBank(name: trimmed)])
                     selected = nil
                     dismiss()
-                }.disabled(issue != nil)
-                if let issue { Text(issue).font(.caption).foregroundStyle(.secondary) }
+                }
+                .buttonStyle(VMPrimaryButtonStyle(fullWidth: true))
+                .listRowBackground(VM.Palette.surface)
+                .disabled(issue != nil)
+                if let issue {
+                    Text(issue)
+                        .font(VM.Font.caption)
+                        .foregroundStyle(VM.Palette.textSecondary)
+                        .listRowBackground(VM.Palette.surface)
+                }
                 Text("一覧で効果音の星を押すと、お気に入りに登録できます。")
+                    .font(VM.Font.caption)
+                    .foregroundStyle(VM.Palette.textSecondary)
+                    .listRowBackground(VM.Palette.surface)
                 ForEach(all) { bank in
                     LabeledContent(bank.name, value: String(bank.ids.count))
+                        .font(VM.Font.body.monospacedDigit())
+                        .listRowBackground(VM.Palette.surface)
                 }.onDelete { offsets in
                     var next = all
                     next.remove(atOffsets: offsets)
@@ -106,7 +124,11 @@ struct VM2SoundManager: View {
                     save(next)
                 }
             }
+            .scrollContentBackground(.hidden)
+            .vmScreenBackground()
+            .tint(VM.Palette.accent)
             .navigationTitle("お気に入りの効果音")
+            .toolbarBackground(VM.Palette.background, for: .navigationBar)
             .toolbar { Button("閉じる") { dismiss() } }
         }
     }

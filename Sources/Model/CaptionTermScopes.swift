@@ -94,12 +94,18 @@ struct CaptionScopePicker: View {
                     } label: { Label("別のプロジェクトと案件辞書を共有", systemImage: "books.vertical") }
                     if let id = job ?? context.linked, id != project {
                         Text("共有中の辞書を変更すると、共有先にも反映されます。")
+                            .font(VM.Font.caption)
+                            .foregroundStyle(VM.Palette.warning)
                         if let meta = ProjectLibrary.shared.project(id: id) { Text(verbatim: meta.name) }
                     }
                 }
             } footer: {
                 Text("同じ用語は、このプロジェクト、この案件、いつもの型、すべてのプロジェクトの順で優先します。")
+                    .font(VM.Font.caption)
+                    .foregroundStyle(VM.Palette.textSecondary)
             }
+            .listRowBackground(VM.Palette.surface)
+            .listRowSeparatorTint(VM.Palette.hairline)
         }
     }
 

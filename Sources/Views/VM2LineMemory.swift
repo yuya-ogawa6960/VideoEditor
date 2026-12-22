@@ -92,14 +92,23 @@ struct VM2LineControls: View {
     @AppStorage(VM2LineMemory.key) private var data = Data()
     var body: some View {
         Toggle("改行の好みを覚える", isOn: $enabled)
+            .tint(VM.Palette.accent)
         if enabled {
             if let width = VM2LineMemory.read(data).width {
-                Text("次の自動字幕は、一覧で1行約\(width)文字にします。").font(.caption)
+                Text("次の自動字幕は、一覧で1行約\(width)文字にします。")
+                    .font(VM.Font.caption)
+                    .foregroundStyle(VM.Palette.textSecondary)
             } else {
-                Text("一覧か詳細で、本文を変えずに字幕を2行に分けてください。1行目が4〜40文字で、同じくらいの長さの改行が3件以上そろうと学習します。").font(.caption)
+                Text("一覧か詳細で、本文を変えずに字幕を2行に分けてください。1行目が4〜40文字で、同じくらいの長さの改行が3件以上そろうと学習します。")
+                    .font(VM.Font.caption)
+                    .foregroundStyle(VM.Palette.textSecondary)
             }
-            Text("動画では画面に合わせて折り返すため、一覧と改行位置が異なることがあります。").font(.caption)
-            Button("改行の記録を消す") { data = Data() }.disabled(data.isEmpty)
+            Text("動画では画面に合わせて折り返すため、一覧と改行位置が異なることがあります。")
+                .font(VM.Font.caption)
+                .foregroundStyle(VM.Palette.textSecondary)
+            Button("改行の記録を消す") { data = Data() }
+                .tint(VM.Palette.danger)
+                .disabled(data.isEmpty)
         }
     }
 }

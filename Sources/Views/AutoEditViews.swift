@@ -2722,7 +2722,10 @@ private struct AutoEditBGMPickerSheet: View {
                     }
                 } footer: {
                     Text("Apple Music の曲は使えません")
+                        .font(VM.Font.caption)
+                        .foregroundStyle(VM.Palette.textSecondary)
                 }
+                .listRowBackground(VM.Palette.surface)
                 BGMLibrarySection(project: project, player: bgmPreview)
             }
             .scrollContentBackground(.hidden)
@@ -2995,8 +2998,8 @@ struct EditorAutoEditTemplatePanel: View {
         VStack(alignment: .leading, spacing: 10) {
             if project.isEmpty {
                 Text("クリップを追加してから使えます。")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .font(VM.Font.caption)
+                    .foregroundStyle(VM.Palette.textSecondary)
             } else {
                 ForEach(AutoEditor.templates) { template in
                     templateRow(template)
@@ -3005,13 +3008,13 @@ struct EditorAutoEditTemplatePanel: View {
 
             if let errorText {
                 Text(errorText)
-                    .font(.caption)
-                    .foregroundStyle(.red)
+                    .font(VM.Font.caption)
+                    .foregroundStyle(VM.Palette.danger)
                     .fixedSize(horizontal: false, vertical: true)
             } else if let message {
                 Text(message)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .font(VM.Font.caption)
+                    .foregroundStyle(VM.Palette.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -3074,20 +3077,20 @@ struct EditorAutoEditTemplatePanel: View {
         HStack(alignment: .center) {
             VStack(alignment: .leading, spacing: 3) {
                 Text(template.name)
-                    .font(.subheadline.weight(.semibold))
+                    .font(VM.Font.heading)
+                    .foregroundStyle(VM.Palette.textPrimary)
                 Text(summary(template))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .font(VM.Font.caption)
+                    .foregroundStyle(VM.Palette.textSecondary)
             }
-            Spacer(minLength: 8)
+            Spacer(minLength: VM.Space.s)
             EditorPillButton(title: String(localized: "適用"), systemImage: "wand.and.stars", prominent: true) {
                 pending = template
             }
             .disabled(analysis.isRunning)
             .opacity(analysis.isRunning ? 0.5 : 1)
         }
-        .padding(10)
-        .background(BrandStyle.surface, in: RoundedRectangle(cornerRadius: BrandStyle.Radius.card, style: .continuous))
+        .vmCard(padding: VM.Space.m)
     }
 
     /// このテンプレートが言いよどみを詰めるか(キャプションがあるときだけ詰める)
@@ -3272,6 +3275,8 @@ struct SlideshowSheetView: View {
                         modeSection
                     }
                 }
+                .scrollContentBackground(.hidden)
+                .vmScreenBackground()
                 .safeAreaInset(edge: .bottom) {
                     createBar
                 }
@@ -3283,6 +3288,7 @@ struct SlideshowSheetView: View {
             }
             .navigationTitle("スライドショー")
             .navigationBarTitleDisplayMode(.inline)
+            .toolbarBackground(VM.Palette.background, for: .navigationBar)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("閉じる") {
@@ -3312,6 +3318,7 @@ struct SlideshowSheetView: View {
                 Text(errorText ?? "")
             }
         }
+        .tint(VM.Palette.accent)
         .preferredColorScheme(.dark)
         .task {
             // クリップがあるプロジェクトでは、消さずに後ろへ足すのを既定にする
@@ -3343,59 +3350,62 @@ struct SlideshowSheetView: View {
     private var photosSection: some View {
         Section {
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
+                HStack(spacing: VM.Space.s) {
                     ForEach(images, id: \.self) { url in
                         ZStack {
-                            Color.white.opacity(0.08)
+                            VM.Palette.surfaceRaised
                             if let image = thumbnails[url] {
                                 Image(uiImage: image)
                                     .resizable()
                                     .scaledToFill()
                             } else {
                                 Image(systemName: "photo")
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(VM.Palette.textSecondary)
                             }
                         }
                         .frame(width: 48, height: 80)
-                        .clipShape(RoundedRectangle(cornerRadius: BrandStyle.Radius.card, style: .continuous))
+                        .clipShape(RoundedRectangle(cornerRadius: VM.Radius.small, style: .continuous))
                     }
                 }
-                .padding(.vertical, 4)
+                .padding(.vertical, VM.Space.xs)
             }
         } header: {
             Text("写真 \(images.count) 枚")
         } footer: {
             if skippedCount > 0 {
                 Text("選んだ写真のうち \(skippedCount) 枚は読み込めなかったので、入っていません。")
+                    .foregroundStyle(VM.Palette.warning)
             }
         }
+        .listRowBackground(VM.Palette.surface)
     }
 
     private var timingSection: some View {
         Section {
-            VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: VM.Space.xs) {
                 HStack {
                     Text("1 枚あたり")
                     Spacer()
                     Text("\(String(format: "%.1f", perImageSeconds)) 秒")
-                        .font(.callout.monospacedDigit())
-                        .foregroundStyle(.secondary)
+                        .font(VM.Font.time)
+                        .foregroundStyle(VM.Palette.textSecondary)
                 }
                 // 0.1 秒まで選べる(コマ撮り)。細かい値は下の早見から選ぶ
                 Slider(value: $perImageSeconds, in: 0.1...8, step: 0.1)
                 HStack(spacing: 6) {
                     ForEach(Self.perImageChoices, id: \.self) { choice in
+                        let selected = abs(perImageSeconds - choice) < 0.05
                         Button {
                             perImageSeconds = choice
                         } label: {
                             Text(verbatim: String(format: choice < 1 ? "%.1f" : "%.0f", choice))
-                                .font(.footnote.monospacedDigit())
+                                .font(VM.Font.time)
+                                .foregroundStyle(selected ? VM.Palette.onAccent : VM.Palette.textPrimary)
                                 .frame(maxWidth: .infinity, minHeight: 32)
-                                .background(Color.white.opacity(abs(perImageSeconds - choice) < 0.05 ? 0.28 : 0.1),
-                                            in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                                .background(selected ? VM.Palette.accent : VM.Palette.surfaceRaised,
+                                            in: RoundedRectangle(cornerRadius: VM.Radius.small, style: .continuous))
                         }
                         .buttonStyle(.borderless)
-                        .foregroundStyle(.white)
                     }
                 }
             }
@@ -3410,12 +3420,13 @@ struct SlideshowSheetView: View {
                 Text("全体 約 \(MediaTimeText.precise(estimatedTotal))")
             }
         }
+        .listRowBackground(VM.Palette.surface)
     }
 
     private var styleSection: some View {
         Section {
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
+                HStack(spacing: VM.Space.s) {
                     ForEach(AutoEditStyle.allCases) { style in
                         EditorVisualTile(title: style.displayName, isSelected: settings.style == style) {
                             settings.style = style
@@ -3424,7 +3435,7 @@ struct SlideshowSheetView: View {
                         }
                     }
                 }
-                .padding(.vertical, 4)
+                .padding(.vertical, VM.Space.xs)
                 .padding(.horizontal, 2)
             }
             Toggle("スタイルに合った色味にする", isOn: $settings.applyLook)
@@ -3435,6 +3446,7 @@ struct SlideshowSheetView: View {
         } header: {
             Text("スタイル")
         }
+        .listRowBackground(VM.Palette.surface)
     }
 
     private var bgmSection: some View {
@@ -3445,15 +3457,15 @@ struct SlideshowSheetView: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("プロジェクトの BGM を使う")
                         Text(name)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .font(VM.Font.caption)
+                            .foregroundStyle(VM.Palette.textSecondary)
                             .lineLimit(1)
                     }
                 }
             } else if let name = pickedBGMName, pickedBGM != nil {
                 HStack(spacing: 10) {
                     Image(systemName: "music.note")
-                        .foregroundStyle(Color.accentColor)
+                        .foregroundStyle(VM.Palette.accent)
                     Text(name)
                         .lineLimit(1)
                     Spacer()
@@ -3462,7 +3474,7 @@ struct SlideshowSheetView: View {
                         pickedBGMName = nil
                     } label: {
                         Image(systemName: "xmark.circle.fill")
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(VM.Palette.textSecondary)
                     }
                     .buttonStyle(.borderless)
                     .accessibilityLabel("BGMを外す")
@@ -3482,6 +3494,7 @@ struct SlideshowSheetView: View {
         } header: {
             Text("BGM")
         }
+        .listRowBackground(VM.Palette.surface)
     }
 
     private var modeSection: some View {
@@ -3497,8 +3510,10 @@ struct SlideshowSheetView: View {
         } footer: {
             if mode == .replace {
                 Text("いまのクリップと字幕は消えます。「元に戻す」で戻せます。")
+                    .foregroundStyle(VM.Palette.warning)
             }
         }
+        .listRowBackground(VM.Palette.surface)
     }
 
     /// 画面下に固定した「スライドショーを作成」(書き出し画面の「書き出す」と同じ形。ExportView.swift)
@@ -3507,15 +3522,14 @@ struct SlideshowSheetView: View {
             create()
         } label: {
             Label("スライドショーを作成", systemImage: "photo.stack")
-                .font(.headline)
-                .frame(maxWidth: .infinity, minHeight: 44)
+                .frame(maxWidth: .infinity, minHeight: VM.Space.xxl)
         }
-        .buttonStyle(BrandProminentButtonStyle())
+        .buttonStyle(VMPrimaryButtonStyle(fullWidth: true))
         .disabled(images.isEmpty || analysis.isRunning)
-        .padding(.horizontal, 16)
+        .padding(.horizontal, VM.Space.l)
         .padding(.top, 10)
-        .padding(.bottom, 8)
-        .background(.bar)
+        .padding(.bottom, VM.Space.s)
+        .background(VM.Palette.background)
     }
 
     // MARK: 処理

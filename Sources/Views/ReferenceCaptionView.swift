@@ -18,19 +18,20 @@ struct ReferenceCaptionButton: View {
         } label: {
             HStack(spacing: 10) {
                 Image(systemName: "photo.on.rectangle.angled")
+                    .foregroundStyle(VM.Palette.accent)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 3) {
                     Text("写真アプリの完成動画から読み取る")
-                        .font(.subheadline.weight(.semibold))
+                        .font(VM.Font.body.weight(.semibold))
                     Text("字幕の見た目をお手本にします（ポイント不要）")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .font(VM.Font.caption)
+                        .foregroundStyle(VM.Palette.textSecondary)
                 }
                 .multilineTextAlignment(.leading)
             }
             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
         }
-            .buttonStyle(.bordered)
+            .buttonStyle(VMSecondaryButtonStyle(fullWidth: true))
             .sheet(
             isPresented: $showing,
             onDismiss: {
@@ -93,8 +94,11 @@ struct ReferenceCaptionView: View {
                 }
                     .padding()
             }
+                .vmScreenBackground()
+                .tint(VM.Palette.accent)
                 .navigationTitle("完成動画から読み取る")
                 .navigationBarTitleDisplayMode(.inline)
+                .toolbarBackground(VM.Palette.background, for: .navigationBar)
                 .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("閉じる") {
@@ -142,31 +146,34 @@ struct ReferenceCaptionView: View {
     private var introduction: some View {
         VStack(spacing: 22) {
             Image(systemName: "captions.bubble.fill")
-                .font(.system(size: 52))
-                .foregroundStyle(.cyan)
+                .font(VM.Font.largeTitle)
+                .imageScale(.large)
+                .foregroundStyle(VM.Palette.accent)
 
             Text("いつもの字幕を見つけます")
-                .font(.title2.bold())
+                .font(VM.Font.title)
+                .foregroundStyle(VM.Palette.textPrimary)
 
             Text("以前に作った動画を1本選んでください。字幕の位置・大きさ・色を調べて、新しい動画に使えるようにします。")
-                .font(.body)
+                .font(VM.Font.body)
                 .multilineTextAlignment(.center)
 
             Label(
                 "動画の分析はこのiPhoneの中で行います",
                 systemImage: "lock.shield"
             )
-                .font(.subheadline)
+                .font(VM.Font.caption)
 
             Text("ポイントは使いません")
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(.green)
+                .font(VM.Font.body.weight(.semibold))
+                .foregroundStyle(VM.Palette.success)
 
             picker
+                .buttonStyle(VMPrimaryButtonStyle(fullWidth: true))
 
             Text("字幕が何度か変わる動画がおすすめです。フォントやアニメーションは完全には再現できません。")
-                .font(.caption)
-                .foregroundStyle(.secondary)
+                .font(VM.Font.caption)
+                .foregroundStyle(VM.Palette.textSecondary)
                 .multilineTextAlignment(.center)
         }
             .frame(maxWidth: .infinity)
@@ -187,7 +194,6 @@ struct ReferenceCaptionView: View {
             )
                 .frame(maxWidth: .infinity, minHeight: 44)
         }
-            .buttonStyle(.borderedProminent)
             .disabled(busy || saving)
     }
 
@@ -195,27 +201,29 @@ struct ReferenceCaptionView: View {
         VStack(spacing: 18) {
             if loadingMovie {
                 ProgressView()
+                    .tint(VM.Palette.robot)
 
                 Text("動画を読み込んでいます")
 
                 Text("iCloudにある動画は時間がかかることがあります")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .font(VM.Font.caption)
+                    .foregroundStyle(VM.Palette.textSecondary)
             } else {
                 ProgressView(value: progress)
+                    .tint(VM.Palette.robot)
 
                 Text(progress < 0.5 ? String(localized:"字幕の位置と色を調べています") :
                     String(localized:"場面の切り替わり・色合い・音量を調べています"))
 
                 Text("\(Int((progress * 100).rounded()))%")
                     .monospacedDigit()
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(VM.Palette.textSecondary)
             }
 
             Button("やめる") {
                 stop()
             }
-                .buttonStyle(.bordered)
+                .buttonStyle(VMSecondaryButtonStyle())
         }
             .frame(maxWidth: .infinity)
             .padding(.vertical, 48)
@@ -231,42 +239,42 @@ struct ReferenceCaptionView: View {
                     "字幕の候補が見つかりました",
                     systemImage: "checkmark.circle.fill"
                 )
-                    .font(.headline)
-                    .foregroundStyle(.green)
+                    .font(VM.Font.heading)
+                    .foregroundStyle(VM.Palette.success)
             } else {
                 Label(
                     "字幕の候補を確認してください",
                     systemImage: "exclamationmark.circle"
                 )
-                    .font(.headline)
-                    .foregroundStyle(.orange)
+                    .font(VM.Font.heading)
+                    .foregroundStyle(VM.Palette.warning)
             }
 
             Text("\(found.frameCount) コマで似た位置に文字がありました")
-                .font(.caption)
-                .foregroundStyle(.secondary)
+                .font(VM.Font.caption)
+                .foregroundStyle(VM.Palette.textSecondary)
 
             if found.color == nil {
                 Text("文字の色は判断できなかったため、白を仮に選んでいます。")
-                    .font(.caption)
-                    .foregroundStyle(.orange)
+                    .font(VM.Font.caption)
+                    .foregroundStyle(VM.Palette.warning)
             }
         } else {
             Label(
                 "繰り返し出る字幕を見つけられませんでした",
                 systemImage: "exclamationmark.triangle"
             )
-                .foregroundStyle(.orange)
+                .foregroundStyle(VM.Palette.warning)
 
             Text("お手本を見ながら、下の設定で自分で合わせられます。")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
+                .font(VM.Font.caption)
+                .foregroundStyle(VM.Palette.textSecondary)
         }
 
-        HStack(alignment: .top, spacing: 12) {
+        HStack(alignment: .top, spacing: VM.Space.m) {
             VStack(spacing: 6) {
                 Text("お手本")
-                    .font(.caption.bold())
+                    .font(VM.Font.caption.bold())
 
                 Image(uiImage: result.image)
                     .resizable()
@@ -278,7 +286,7 @@ struct ReferenceCaptionView: View {
 
             VStack(spacing: 6) {
                 Text("新しい字幕の見本")
-                    .font(.caption.bold())
+                    .font(VM.Font.caption.bold())
 
                 ReferenceCaptionPreview(
                     style: style,
@@ -293,7 +301,7 @@ struct ReferenceCaptionView: View {
         Divider()
 
         Text("字幕の見た目")
-            .font(.headline)
+            .font(VM.Font.heading)
 
         Picker("文字の色", selection: $style.color) {
             ForEach(SubtitleColor.allCases) { color in
@@ -383,7 +391,7 @@ struct ReferenceCaptionView: View {
         }
 
         if let r = result.rhythm {
-            Text("冒頭から約 \(Int(ceil(r.seconds))) 秒を分析").font(.headline)
+            Text("冒頭から約 \(Int(ceil(r.seconds))) 秒を分析").font(VM.Font.heading)
             if let first = r.cuts.first {
                 Text("最初の大きな画面変化は約 \(String(format:"%.1f",first)) 秒後")
             }
@@ -399,7 +407,8 @@ struct ReferenceCaptionView: View {
                 Text("音声全体の平均レベル \(Int(db.rounded())) dBFS（RMS）")
             }
             Text("画面の動きもカットに含まれることがあります。曲と声の元の音量は分からないため、音楽は選んでください。")
-                .font(.caption)
+                .font(VM.Font.caption)
+                .foregroundStyle(VM.Palette.textSecondary)
         }
         Picker("新しい動画のBGM",selection:$musicLevel) {
             Text("おまかせ").tag(Float(-1))
@@ -413,10 +422,10 @@ struct ReferenceCaptionView: View {
             save()
         } label: {
             Text("この見た目を保存して使う")
-                .font(.headline)
+                .font(VM.Font.heading)
                 .frame(maxWidth: .infinity, minHeight: 44)
         }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(VMPrimaryButtonStyle(fullWidth: true))
             .disabled(
             saving ||
             VideoPattern.validName(name) == nil ||
@@ -425,8 +434,8 @@ struct ReferenceCaptionView: View {
 
         if store.unavailable {
             Text("保存した型を読み込めませんでした。元のファイルは変更していません。")
-                .font(.caption)
-                .foregroundStyle(.red)
+                .font(VM.Font.caption)
+                .foregroundStyle(VM.Palette.danger)
 
             Button("もう一度読み込む") {
                 store.reload()
@@ -434,6 +443,7 @@ struct ReferenceCaptionView: View {
         }
 
         picker
+            .buttonStyle(VMSecondaryButtonStyle(fullWidth: true))
     }
 
     private func start(_ item: PhotosPickerItem) {

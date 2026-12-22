@@ -50,12 +50,14 @@ struct VM4VoiceButton: View {
     @State private var generation = UUID()
 
     var body: some View {
-        VStack(alignment: .leading) {
+        VStack(alignment: .leading, spacing: VM.Space.s) {
             if work != nil {
                 ProgressView("声を測定中：\(position) / \(project.clips.count)")
+                    .font(VM.Font.body.monospacedDigit())
+                    .tint(VM.Palette.robot)
                 Text("このパネルを閉じると測定は止まります。")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .font(VM.Font.caption)
+                    .foregroundStyle(VM.Palette.textSecondary)
                 EditorPillButton(title: String(localized: "キャンセル"), systemImage: "xmark") { stop() }
             } else {
                 EditorPillButton(title: String(localized: "場面ごとの声の音量をそろえる"), systemImage: "waveform") { run() }
@@ -68,7 +70,11 @@ struct VM4VoiceButton: View {
                     }
                 }
             }
-            if !note.isEmpty { Text(note).font(.caption) }
+            if !note.isEmpty {
+                Text(note)
+                    .font(VM.Font.caption)
+                    .foregroundStyle(VM.Palette.textPrimary)
+            }
         }
         .onDisappear { stop() }
     }

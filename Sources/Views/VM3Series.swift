@@ -11,8 +11,11 @@ struct VM3SeriesButton: View {
                 }
             } label: {
                 Label("シリーズをまとめて作る", systemImage: "square.stack.3d.up")
+                    .font(VM.Font.heading)
+                    .foregroundStyle(VM.Palette.textPrimary)
                     .frame(maxWidth: .infinity, minHeight: 44)
-                    .background(BrandStyle.surface, in: RoundedRectangle(cornerRadius: BrandStyle.Radius.card))
+                    .background(FacetedBrandBackground(dark: true))
+                    .overlay(RoundedRectangle(cornerRadius: VM.Radius.button, style: .continuous).strokeBorder(VM.Palette.hairline))
             }
             .sheet(item: $pattern) { VM3Series(pattern: $0) }
         }
@@ -47,12 +50,20 @@ struct VM3Series: View {
         NavigationStack {
             Form {
                 Text(verbatim: pattern.name)
+                    .font(VM.Font.heading)
+                    .foregroundStyle(VM.Palette.textPrimary)
+                    .listRowBackground(VM.Palette.surface)
                 Text("動画1本につき1つのプロジェクトを端末内で作ります。途中で中止しても作成済みのプロジェクトは残ります。")
+                    .font(VM.Font.caption)
+                    .foregroundStyle(VM.Palette.textSecondary)
+                    .listRowBackground(VM.Palette.surface)
                 VM4SeriesSettings(enabled: $captions, language: $language).disabled(job != nil)
                 if job == nil {
                     PhotosPicker(selection: $picks, maxSelectionCount: 0, selectionBehavior: .ordered, matching: .videos) {
                         Text("動画を順番に選ぶ")
+                            .font(VM.Font.body.weight(.semibold))
                     }
+                    .listRowBackground(VM.Palette.surface)
                     Button("選んだ動画から作る（\(picks.count)本）") {
                         let queue = picks
                         saved = 0
@@ -74,25 +85,49 @@ struct VM3Series: View {
                                 }
                             }
                         }
-                    }.disabled(picks.isEmpty)
+                    }
+                    .buttonStyle(VMPrimaryButtonStyle(fullWidth: true))
+                    .listRowBackground(VM.Palette.surface)
+                    .disabled(picks.isEmpty)
                     Button("閉じる") { dismiss() }
+                        .listRowBackground(VM.Palette.surface)
                 } else {
                     ProgressView(value: Double(saved + failed.count), total: Double(max(1, picks.count)))
+                        .tint(VM.Palette.robot)
+                        .listRowBackground(VM.Palette.surface)
                     Text("作成中：\(current) / \(picks.count)")
+                        .font(VM.Font.heading.monospacedDigit())
+                        .foregroundStyle(VM.Palette.textPrimary)
+                        .listRowBackground(VM.Palette.surface)
                     if recognizing {
                         ProgressView("端末内で字幕を作成中…", value: speech.progress, total: 1)
-                        Text(speech.statusText).font(.caption)
+                            .tint(VM.Palette.robot)
+                            .listRowBackground(VM.Palette.surface)
+                        Text(speech.statusText)
+                            .font(VM.Font.caption)
+                            .foregroundStyle(VM.Palette.textSecondary)
+                            .listRowBackground(VM.Palette.surface)
                     }
                     Button("中止") { job?.cancel(); speech.cancel() }
+                        .tint(VM.Palette.danger)
+                        .listRowBackground(VM.Palette.surface)
                 }
                 if job != nil {
                     Text("保存済み：\(saved)本")
+                        .font(VM.Font.time)
+                        .foregroundStyle(VM.Palette.textSecondary)
+                        .listRowBackground(VM.Palette.surface)
                 } else if saved > 0 {
                     Text("\(saved)本できました。閉じるとプロジェクトの一覧に表示されます。")
+                        .foregroundStyle(VM.Palette.success)
+                        .listRowBackground(VM.Palette.surface)
                 }
                 ForEach(incomplete, id: \.self) { number in
                     Text("\(number)本目は字幕がないか、一部不足しています。プロジェクトを開いて確認してください。")
                 }
+                .font(VM.Font.body)
+                .foregroundStyle(VM.Palette.warning)
+                .listRowBackground(VM.Palette.surface)
                 ForEach(failed, id: \.self) { number in
                     if writeFailures.contains(number) {
                         Text("\(number)本目を保存できませんでした。空き容量を確認して、この動画を選び直してください。")
@@ -100,8 +135,15 @@ struct VM3Series: View {
                         Text("\(number)本目を作成できませんでした。写真アプリで再生できるか確認して、この動画を選び直してください。")
                     }
                 }
+                .font(VM.Font.body)
+                .foregroundStyle(VM.Palette.danger)
+                .listRowBackground(VM.Palette.surface)
             }
+            .scrollContentBackground(.hidden)
+            .vmScreenBackground()
+            .tint(VM.Palette.accent)
             .navigationTitle("シリーズをまとめて作る")
+            .toolbarBackground(VM.Palette.background, for: .navigationBar)
         }
         .interactiveDismissDisabled(job != nil)
         .onDisappear { job?.cancel() }

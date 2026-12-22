@@ -21,10 +21,10 @@ struct CaptionTermListView: View {
             CaptionScopePicker(context: context, selected: $selected)
                 .onChange(of: selected) { _, value in terms = value.load() }
             Section {
-                HStack(spacing: 8) {
+                HStack(spacing: VM.Space.s) {
                     TextField("変える前", text: $newFrom)
                     Image(systemName: "arrow.right")
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(VM.Palette.textSecondary)
                     TextField("変えた後", text: $newTo)
                 }
                 .autocorrectionDisabled()
@@ -37,23 +37,27 @@ struct CaptionTermListView: View {
                 }
                 .disabled(!canAdd)
             }
+            .listRowBackground(VM.Palette.surface)
+            .listRowSeparatorTint(VM.Palette.hairline)
 
             Section {
                 if terms.isEmpty {
                     Text("登録した用語はありません")
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(VM.Palette.textSecondary)
                 }
                 ForEach(terms) { term in
-                    HStack(spacing: 8) {
+                    HStack(spacing: VM.Space.s) {
                         Text(verbatim: term.from)
+                            .foregroundStyle(VM.Palette.textSecondary)
                         Image(systemName: "arrow.right")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .font(VM.Font.caption)
+                            .foregroundStyle(VM.Palette.textSecondary)
                         if term.to.isEmpty {
                             Text("削除")
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(VM.Palette.danger)
                         } else {
                             Text(verbatim: term.to)
+                                .foregroundStyle(VM.Palette.textPrimary)
                         }
                     }
                 }
@@ -63,9 +67,17 @@ struct CaptionTermListView: View {
                 }
             } footer: {
                 Text("文字起こしのあとに自動で置き換えます。")
+                    .font(VM.Font.caption)
+                    .foregroundStyle(VM.Palette.textSecondary)
             }
+            .listRowBackground(VM.Palette.surface)
+            .listRowSeparatorTint(VM.Palette.hairline)
         }
+        .scrollContentBackground(.hidden)
+        .vmScreenBackground()
+        .tint(VM.Palette.accent)
         .navigationTitle("用語の登録")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbarBackground(VM.Palette.background, for: .navigationBar)
     }
 }

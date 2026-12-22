@@ -61,6 +61,8 @@ struct VM2TelopMenu: View {
         if VM2Telop.eligible(current) {
             Button("定型テロップ") { feedback = nil; open = true }
                 .buttonStyle(.bordered)
+                .buttonBorderShape(.roundedRectangle(radius: VM.Radius.button))
+                .tint(VM.Palette.accent)
                 .sheet(isPresented: $open) {
                     NavigationStack {
                         List {
@@ -68,14 +70,24 @@ struct VM2TelopMenu: View {
                                 saveSection()
                                 if items.isEmpty {
                                     Text("保存した定型テロップはまだありません。")
+                                        .font(VM.Font.body)
+                                        .foregroundStyle(VM.Palette.textSecondary)
+                                        .listRowBackground(VM.Palette.surface)
                                 } else {
                                     presets(items)
                                 }
                             } else {
                                 Text("定型テロップを読み込めません。アプリを開き直してください。")
+                                    .font(VM.Font.body)
+                                    .foregroundStyle(VM.Palette.danger)
+                                    .listRowBackground(VM.Palette.surface)
                             }
                         }
+                        .scrollContentBackground(.hidden)
+                        .vmScreenBackground()
+                        .tint(VM.Palette.accent)
                         .navigationTitle("定型テロップ")
+                        .toolbarBackground(VM.Palette.background, for: .navigationBar)
                         .toolbar { Button("閉じる") { open = false } }
                     }
                 }
@@ -92,15 +104,21 @@ struct VM2TelopMenu: View {
                 }
                 save([item] + currentList, message: String(localized: "定型テロップを保存しました。"))
             }
+            .buttonStyle(VMPrimaryButtonStyle(fullWidth: true))
             .disabled(item == nil)
             if item == nil {
-                Text("保存するには、先に文字を入力してください。").font(.caption)
+                Text("保存するには、先に文字を入力してください。")
+                    .font(VM.Font.caption)
+                    .foregroundStyle(VM.Palette.textSecondary)
             } else if let feedback {
-                Text(feedback).font(.caption)
+                Text(feedback).font(VM.Font.caption).foregroundStyle(VM.Palette.textPrimary)
             }
         } footer: {
             Text("定型テロップには文字と位置も残ります。見た目だけ残すには「スタイル」の「保存…」を使います。")
+                .font(VM.Font.caption)
+                .foregroundStyle(VM.Palette.textSecondary)
         }
+        .listRowBackground(VM.Palette.surface)
     }
 
     private func presets(_ items: [VM2Telop]) -> some View {
@@ -112,9 +130,14 @@ struct VM2TelopMenu: View {
                         open = false
                     }
                 } label: {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(verbatim: preset.saved.text).lineLimit(3)
-                        Text(verbatim: preset.placement).font(.caption).foregroundStyle(.secondary)
+                    VStack(alignment: .leading, spacing: VM.Space.xs) {
+                        Text(verbatim: preset.saved.text)
+                            .font(VM.Font.body.weight(.semibold))
+                            .foregroundStyle(VM.Palette.accent)
+                            .lineLimit(3)
+                        Text(verbatim: preset.placement)
+                            .font(VM.Font.caption)
+                            .foregroundStyle(VM.Palette.textSecondary)
                     }
                 }
             }.onDelete { offsets in
@@ -126,7 +149,10 @@ struct VM2TelopMenu: View {
             Text("選択中の文字を置き換えます。表示時間は変わりません。")
         } footer: {
             Text("左にスワイプすると削除できます。")
+                .font(VM.Font.caption)
+                .foregroundStyle(VM.Palette.textSecondary)
         }
+        .listRowBackground(VM.Palette.surface)
     }
 
     private func save(_ items: [VM2Telop], message: String?) {

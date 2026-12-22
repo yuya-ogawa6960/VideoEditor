@@ -2,6 +2,7 @@ import Foundation
 import AVFoundation
 import NaturalLanguage
 import UIKit
+import SwiftUI
 
 // =====================================================================
 // クラウド音声認識(OpenAI Audio Transcriptions API)
@@ -576,6 +577,7 @@ final class CloudTranscriber: @unchecked Sendable {
             })
         }
         alert.addAction(UIAlertAction(title: String(localized: "OK"), style: .cancel))
+        alert.view.tintColor = UIColor(VM.Palette.accent)
         presenter.present(alert, animated: true)
     }
 

@@ -130,7 +130,7 @@ struct EditorSoundEffectsPanel: View {
 
     var body: some View {
         let favorites = VM2SoundBank.read(banks)
-        return VStack(alignment: .leading, spacing: 10) {
+        return VStack(alignment: .leading, spacing: VM.Space.s) {
             VM2SoundBar(data: $banks, selected: $selectedBank)
                 .onChange(of: selectedBank) { _, _ in preview.stop(); query = "" }
                 .sheet(isPresented: $managingBanks) {
@@ -142,7 +142,7 @@ struct EditorSoundEffectsPanel: View {
             if activeBank == nil {
             // 分類のチップ(多いので横に流す)。名前で探しているあいだは、どのチップも選んでいない表示にする
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
+                HStack(spacing: VM.Space.s) {
                     if usesBundled {
                         ForEach(bundledCategories) { c in
                             EditorChip(title: c.title, isSelected: trimmedQuery.isEmpty && browse == .bundled(c)) {
@@ -170,15 +170,19 @@ struct EditorSoundEffectsPanel: View {
 
             }
             ScrollView {
-                VStack(spacing: 6) {
-                    if let activeBank, activeBank.items.isEmpty { Text("一覧で効果音の星を押すと、お気に入りに登録できます。") }
+                VStack(spacing: VM.Space.s) {
+                    if let activeBank, activeBank.items.isEmpty {
+                        Text("一覧で効果音の星を押すと、お気に入りに登録できます。")
+                            .font(VM.Font.caption)
+                            .foregroundStyle(VM.Palette.textSecondary)
+                    }
                     ForEach(items) { item in
                         row(item, favorites: favorites)
                     }
                     if items.isEmpty && !trimmedQuery.isEmpty {
                         Text("合う効果音はありません。別の言葉にするか、上の分類から選んでください。")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
+                            .font(VM.Font.caption)
+                            .foregroundStyle(VM.Palette.textSecondary)
                             .frame(maxWidth: .infinity, minHeight: 48)
                     }
                 }
@@ -186,19 +190,20 @@ struct EditorSoundEffectsPanel: View {
 
             if let errorText {
                 Text(errorText)
-                    .font(.caption)
-                    .foregroundStyle(.red)
+                    .font(VM.Font.caption)
+                    .foregroundStyle(VM.Palette.danger)
             } else if let resultText {
                 Text(resultText)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .font(VM.Font.caption)
+                    .foregroundStyle(VM.Palette.success)
             } else {
                 Text("▶︎ で試聴、「追加」で再生位置に入れます")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .font(VM.Font.caption)
+                    .foregroundStyle(VM.Palette.textSecondary)
             }
         }
-        .padding(.top, 6)
+        .padding(.top, VM.Space.s)
+        .tint(VM.Palette.accent)
         .onAppear {
             // 前の合成の効果音を出すときは、まだ作っていない音を先に作っておく(試聴・追加ですぐ鳴るように)。
             // 同梱の音はファイルがあるので作らない
@@ -251,11 +256,13 @@ struct EditorSoundEffectsPanel: View {
 
     /// 名前で探す欄
     private var searchField: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: VM.Space.s) {
             Image(systemName: "magnifyingglass")
-                .foregroundStyle(.secondary)
+                .foregroundStyle(VM.Palette.textSecondary)
                 .accessibilityHidden(true)
             TextField("効果音を探す", text: $query)
+                .font(VM.Font.body)
+                .foregroundStyle(VM.Palette.textPrimary)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
                 .submitLabel(.search)
@@ -264,7 +271,7 @@ struct EditorSoundEffectsPanel: View {
                     query = ""
                 } label: {
                     Image(systemName: "xmark.circle.fill")
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(VM.Palette.textSecondary)
                         .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
                 }
@@ -272,9 +279,9 @@ struct EditorSoundEffectsPanel: View {
                 .accessibilityLabel(Text("クリア"))
             }
         }
-        .padding(.horizontal, 10)
+        .padding(.horizontal, VM.Space.m)
         .frame(minHeight: 44)
-        .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
+        .background(VM.Palette.surfaceRaised, in: RoundedRectangle(cornerRadius: VM.Radius.button, style: .continuous))
     }
 
     /// 選んだ場面のレシピをまとめて作っておく
@@ -289,6 +296,7 @@ struct EditorSoundEffectsPanel: View {
     private func favoriteButton(_ item: SoundEffectItem, favorites: [VM2SoundBank]) -> some View {
         let starred = favorites.contains { $0.ids.contains(item.id) }
         let icon = Image(systemName: starred ? "star.fill" : "star")
+            .foregroundStyle(starred ? VM.Palette.accent : VM.Palette.textSecondary)
             .frame(width: 44, height: 44)
             .contentShape(Rectangle())
         if favorites.count < 2 {
@@ -320,12 +328,14 @@ struct EditorSoundEffectsPanel: View {
 
     private func row(_ item: SoundEffectItem, favorites: [VM2SoundBank]) -> some View {
         let isPlaying = preview.playingID == item.id
-        return HStack(spacing: 4) {
+        return HStack(spacing: VM.Space.xs) {
             Button {
                 togglePreview(item)
             } label: {
                 Image(systemName: isPlaying ? "stop.circle.fill" : "play.circle.fill")
-                    .font(.system(size: 28))
+                    .font(VM.Font.title)
+                    .imageScale(.large)
+                    .foregroundStyle(isPlaying ? VM.Palette.accent : VM.Palette.textPrimary)
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
             }
@@ -334,9 +344,10 @@ struct EditorSoundEffectsPanel: View {
 
             favoriteButton(item, favorites: favorites)
             Text(item.name)
-                .font(.subheadline)
+                .font(VM.Font.body)
+                .foregroundStyle(VM.Palette.textPrimary)
                 .lineLimit(1)
-            Spacer(minLength: 4)
+            Spacer(minLength: VM.Space.xs)
             Button {
                 add(item)
             } label: {
@@ -347,13 +358,16 @@ struct EditorSoundEffectsPanel: View {
                         Label("追加", systemImage: "plus")
                     }
                 }
-                .font(.subheadline.weight(.semibold))
+                .font(VM.Font.caption.weight(.semibold))
             }
             .buttonStyle(.bordered)
+            .buttonBorderShape(.roundedRectangle(radius: VM.Radius.small))
+            .tint(recent?.soundID == item.id ? VM.Palette.success : VM.Palette.accent)
         }
-        .padding(.horizontal, 6)
+        .padding(.horizontal, VM.Space.s)
         .frame(minHeight: 48)
-        .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 10))
+        .background(isPlaying ? VM.Palette.accentSoft : VM.Palette.surface,
+                    in: RoundedRectangle(cornerRadius: VM.Radius.button, style: .continuous))
     }
 
     private func togglePreview(_ item: SoundEffectItem) {

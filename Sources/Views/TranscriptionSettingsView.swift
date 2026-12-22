@@ -77,14 +77,18 @@ struct TranscriptionSettingsView: View {
             // ポイントのサーバーが無いビルド(準備中)では出さない(「設定」・一覧と同じ)
             if account.isAvailable {
                 AccountPointsSection()
+                    .vmTranscriptionRows()
             }
             cloudSection
             polishSection
             termSection
             transcriptCacheSection
         }
+        .scrollContentBackground(.hidden)
+        .vmScreenBackground()
         .navigationTitle("文字起こしとAI仕上げ")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbarBackground(VM.Palette.background, for: .navigationBar)
         // 設定アプリで Apple Intelligence をオンにして戻ってきたら、表示を見直す
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { availabilityCheck += 1 }
@@ -192,6 +196,7 @@ struct TranscriptionSettingsView: View {
                 }
             }
         }
+        .vmTranscriptionRows()
     }
 
     // MARK: - 前回の文字起こし結果
@@ -205,7 +210,7 @@ struct TranscriptionSettingsView: View {
                     Text("前回の文字起こし結果を消す")
                     Spacer()
                     Text(verbatim: "\(cachedTranscriptCount)")
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(VM.Palette.textSecondary)
                         .monospacedDigit()
                 }
             }
@@ -224,11 +229,14 @@ struct TranscriptionSettingsView: View {
                 Text("次に同じ動画を文字起こしすると、最初からやり直します。クラウドAIでは再び音声を送信し、ポイントがもう一度かかります。自分のキーを使う場合は OpenAI から再び料金が請求されます。")
             }
             if let cacheDeleteNotice {
-                Text(cacheDeleteNotice).font(.footnote)
+                Text(cacheDeleteNotice)
+                    .font(VM.Font.caption)
+                    .foregroundStyle(VM.Palette.textSecondary)
             }
         } footer: {
             Text("同じクリップは前回の結果を使い、音声を送り直しません。")
         }
+        .vmTranscriptionRows()
     }
 
     // MARK: - エンジン
@@ -244,18 +252,19 @@ struct TranscriptionSettingsView: View {
             .labelsHidden()
 
             EngineDescriptionView(engine: settings.transcriptionEngine)
-                .padding(.vertical, 4)
+                .padding(.vertical, VM.Space.xs)
 
             if settings.transcriptionEngine == .cloud, !settings.isCloudConfigured {
                 Label(cloudNotConfiguredHint, systemImage: "key")
-                    .font(.footnote)
-                    .foregroundStyle(.orange)
+                    .font(VM.Font.caption)
+                    .foregroundStyle(VM.Palette.warning)
             }
         } header: {
             Text("文字起こしの方式")
         } footer: {
             Text("迷ったら Apple で十分です。")
         }
+        .vmTranscriptionRows()
     }
 
     /// 選べる方式(Whisper が入っていないビルドでは出さない)
@@ -293,23 +302,24 @@ struct TranscriptionSettingsView: View {
                 if settings.whisperModel == AppSettings.largeWhisperModel {
                     Label("この端末はメモリが少ないため、large-v3 turbo は途中で止まったりアプリが落ちたりすることがあります。small をおすすめします。",
                           systemImage: "exclamationmark.triangle")
-                        .font(.footnote)
-                        .foregroundStyle(.orange)
+                        .font(VM.Font.caption)
+                        .foregroundStyle(VM.Palette.warning)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             } else if settings.whisperModel == WhisperModelOption.lightestID {
                 Text("日本語の動画では聞き間違いが多くなります。日本語には large-v3 turbo をおすすめします。どのモデルも端末の中で動くので、ポイントは使いません。")
-                    .font(.footnote)
-                    .foregroundStyle(.orange)
+                    .font(VM.Font.caption)
+                    .foregroundStyle(VM.Palette.warning)
                     .fixedSize(horizontal: false, vertical: true)
             }
 
             if let progress = downloadProgress {
                 VStack(alignment: .leading, spacing: 6) {
                     ProgressView(value: min(max(progress, 0), 1))
+                        .tint(VM.Palette.robot)
                     Text(downloadStatus.isEmpty ? String(localized: "ダウンロード中…") : downloadStatus)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .font(VM.Font.caption)
+                        .foregroundStyle(VM.Palette.textSecondary)
                 }
                 Button("キャンセル", role: .destructive) { cancelDownload() }
             } else {
@@ -327,7 +337,7 @@ struct TranscriptionSettingsView: View {
                     Text("保存領域")
                     Spacer()
                     Text(ByteCountFormatter.string(fromByteCount: downloadedSize, countStyle: .file))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(VM.Palette.textSecondary)
                 }
                 Button("ダウンロード済みモデルを削除", role: .destructive) {
                     showsDeleteConfirmation = true
@@ -339,6 +349,7 @@ struct TranscriptionSettingsView: View {
         } footer: {
             Text("初回は文字起こしの開始時に自動でダウンロードします。Wi-Fi 推奨。")
         }
+        .vmTranscriptionRows()
     }
 
     // MARK: - クラウドAI
@@ -352,8 +363,8 @@ struct TranscriptionSettingsView: View {
                     }
                 }
                 Text(settings.cloudQuality.detail)
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
+                    .font(VM.Font.caption)
+                    .foregroundStyle(VM.Palette.textSecondary)
             }
 
             // 自分のキーはいつも折りたたむ(サインインしてポイントで使う人には要らないため。サインインは上の「アカウントとポイント」)
@@ -369,6 +380,7 @@ struct TranscriptionSettingsView: View {
                 Text("音声と字幕は OpenAI に送られ、自分のキーでは OpenAI から請求されます。")
             }
         }
+        .vmTranscriptionRows()
     }
 
     /// 自分の OpenAI キー(入力・変更・削除・取得のリンク)
@@ -376,8 +388,8 @@ struct TranscriptionSettingsView: View {
     private var ownKeyRows: some View {
         if usesPoints {
             Text("今はポイントで使っています。キーを保存しても自動では切り替わりません。")
-                .font(.footnote)
-                .foregroundStyle(.orange)
+                .font(VM.Font.caption)
+                .foregroundStyle(VM.Palette.warning)
         }
         if settings.hasOpenAIKey, !isEditingKey {
             HStack {
@@ -385,10 +397,10 @@ struct TranscriptionSettingsView: View {
                 Spacer()
                 if UX1TranscriptionKey.normalized(settings.openAIKey) != nil {
                     Text(settings.openAIKeyHint)
-                        .font(.system(.body, design: .monospaced))
-                        .foregroundStyle(.secondary)
+                        .font(VM.Font.body.monospaced())
+                        .foregroundStyle(VM.Palette.textSecondary)
                 } else {
-                    Text("キーの形式を確認してください").foregroundStyle(.orange)
+                    Text("キーの形式を確認してください").foregroundStyle(VM.Palette.warning)
                 }
             }
             Button("キーを変更") {
@@ -441,6 +453,7 @@ struct TranscriptionSettingsView: View {
     private var polishSection: some View {
         Section {
             Toggle("AI で字幕を仕上げる", isOn: $settings.polishSubtitles)
+                .tint(VM.Palette.accent)
 
             Picker("仕上げに使うAI", selection: $settings.polishEngine) {
                 ForEach(PolishEngine.allCases) { engine in
@@ -452,15 +465,15 @@ struct TranscriptionSettingsView: View {
             // お金・ポイントがかかるクラウドだけ説明を残す
             if settings.polishEngine == .cloud {
                 Text(settings.polishEngine.detail)
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
+                    .font(VM.Font.caption)
+                    .foregroundStyle(VM.Palette.textSecondary)
             }
 
             // 選んだものと実際に使うものが違うときだけ出す(Apple Intelligence が使えないときは、その理由)
             if let note = polishResolvedNote {
                 Text(note)
-                    .font(.footnote)
-                    .foregroundStyle(.orange)
+                    .font(VM.Font.caption)
+                    .foregroundStyle(VM.Palette.warning)
                     .fixedSize(horizontal: false, vertical: true)
                     .id(availabilityCheck)
             }
@@ -469,6 +482,7 @@ struct TranscriptionSettingsView: View {
         } footer: {
             Text("句読点・言いよどみ・長い字幕の分割を AI が直します。")
         }
+        .vmTranscriptionRows()
     }
 
     /// 「仕上げに使うAI」と実際に使われる AI が違うときの 1 行(自動のときは何が使われるか)。同じなら nil
@@ -579,6 +593,13 @@ struct TranscriptionSettingsView: View {
 
 // MARK: - 部品
 
+private extension View {
+    func vmTranscriptionRows() -> some View {
+        listRowBackground(VM.Palette.surface)
+            .listRowSeparatorTint(VM.Palette.hairline)
+    }
+}
+
 private struct EngineDescriptionView: View {
     let engine: TranscriptionEngine
 
@@ -586,13 +607,13 @@ private struct EngineDescriptionView: View {
         VStack(alignment: .leading, spacing: 6) {
             ForEach(engine.pros, id: \.self) { item in
                 Label(item, systemImage: "checkmark.circle")
-                    .font(.footnote)
-                    .foregroundStyle(.green)
+                    .font(VM.Font.caption)
+                    .foregroundStyle(VM.Palette.success)
             }
             ForEach(engine.cons, id: \.self) { item in
                 Label(item, systemImage: "exclamationmark.triangle")
-                    .font(.footnote)
-                    .foregroundStyle(.orange)
+                    .font(VM.Font.caption)
+                    .foregroundStyle(VM.Palette.warning)
             }
         }
     }
@@ -603,18 +624,19 @@ private struct WhisperModelDetailView: View {
     let isDownloaded: Bool
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: VM.Space.xs) {
             if let option {
                 Text("\(option.displayName) ・ \(option.sizeHint)")
-                    .font(.subheadline)
+                    .font(VM.Font.caption.weight(.semibold))
+                    .foregroundStyle(VM.Palette.textPrimary)
                 Text(option.detail)
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
+                    .font(VM.Font.caption)
+                    .foregroundStyle(VM.Palette.textSecondary)
             }
             Label(isDownloaded ? String(localized: "ダウンロード済み") : String(localized: "未ダウンロード"),
                   systemImage: isDownloaded ? "checkmark.circle.fill" : "icloud.and.arrow.down")
-                .font(.footnote)
-                .foregroundStyle(isDownloaded ? Color.green : Color.secondary)
+                .font(VM.Font.caption)
+                .foregroundStyle(isDownloaded ? VM.Palette.success : VM.Palette.textSecondary)
         }
     }
 }

@@ -79,8 +79,11 @@ struct TranscriptEditView: View {
                     transcript
                 }
             }
+            .vmScreenBackground()
+            .tint(VM.Palette.accent)
             .navigationTitle(onlyCueIDs == nil ? String(localized: "文字起こし編集") : String(localized: "このクリップの文字起こし"))
             .navigationBarTitleDisplayMode(.inline)
+            .toolbarBackground(VM.Palette.background, for: .navigationBar)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("閉じる") { dismiss() }
@@ -109,9 +112,9 @@ struct TranscriptEditView: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 14) {
                 Text("選んだ言葉と一緒に、その部分の映像と声もカットされます。単語をタップして選び、別の単語をタップすると範囲になります。左の○で行ごと選べます。長押しでその場所から再生します。")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .padding(.bottom, 4)
+                    .font(VM.Font.caption)
+                    .foregroundStyle(VM.Palette.textSecondary)
+                    .padding(.bottom, VM.Space.xs)
                 ForEach(lines) { line in
                     TranscriptLineRow(line: line,
                                       selected: selected.intersection(line.items.map { $0.id }),
@@ -120,21 +123,21 @@ struct TranscriptEditView: View {
                                       onPlay: { play(from: $0) })
                 }
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 12)
+            .padding(.horizontal, VM.Space.l)
+            .padding(.vertical, VM.Space.m)
         }
     }
 
     private var emptyState: some View {
-        VStack(spacing: 16) {
+        VStack(spacing: VM.Space.l) {
             Image(systemName: "text.bubble")
-                .font(.largeTitle)
-                .foregroundStyle(.secondary)
+                .font(VM.Font.largeTitle)
+                .foregroundStyle(VM.Palette.accent)
             Text("字幕がありません")
-                .font(.headline)
+                .font(VM.Font.heading)
             Text("先に「自動字幕」で字幕を作ると、文字を読みながら不要な部分を消せます。")
-                .font(.footnote)
-                .foregroundStyle(.secondary)
+                .font(VM.Font.caption)
+                .foregroundStyle(VM.Palette.textSecondary)
                 .multilineTextAlignment(.center)
             Button("自動字幕") {
                 dismiss()
@@ -143,29 +146,29 @@ struct TranscriptEditView: View {
                     onOpenCaptions()
                 }
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(VMPrimaryButtonStyle())
         }
-        .padding(32)
+        .padding(VM.Space.xxl)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     // MARK: 下の操作列
 
     private var bottomBar: some View {
-        VStack(spacing: 8) {
+        VStack(spacing: VM.Space.s) {
             if let notice {
                 HStack {
                     Text(notice)
-                        .font(.footnote)
+                        .font(VM.Font.caption)
                     Spacer()
                     Button("元に戻す") { undoLast() }
-                        .font(.footnote.bold())
+                        .font(VM.Font.caption.bold())
                 }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 8)
-                .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 10))
+                .padding(.horizontal, VM.Space.m)
+                .padding(.vertical, VM.Space.s)
+                .background(VM.Palette.surfaceRaised, in: RoundedRectangle(cornerRadius: VM.Radius.button, style: .continuous))
             }
-            HStack(spacing: 8) {
+            HStack(spacing: VM.Space.s) {
                 Button {
                     selectAllFillers()
                 } label: {
@@ -190,11 +193,11 @@ struct TranscriptEditView: View {
                     }
                 }
             }
-            .font(.subheadline)
-            HStack(spacing: 12) {
+            .font(VM.Font.caption)
+            HStack(spacing: VM.Space.m) {
                 Text(selectionSummary)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .font(VM.Font.caption)
+                    .foregroundStyle(VM.Palette.textSecondary)
                     .lineLimit(2)
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer()
@@ -204,15 +207,17 @@ struct TranscriptEditView: View {
                     deleteSelection()
                 } label: {
                     Label("カット", systemImage: "scissors")
+                        .foregroundStyle(VM.Palette.onAccent)
                 }
                 .buttonStyle(.borderedProminent)
-                .tint(.red)
+                .tint(VM.Palette.danger)
                 .disabled(selected.isEmpty)
             }
         }
-        .padding(.horizontal, 16)
+        .padding(.horizontal, VM.Space.l)
         .padding(.vertical, 10)
-        .background(.bar)
+        .background(VM.Palette.surface)
+        .overlay(alignment: .top) { VM.Palette.hairline.frame(height: 1).allowsHitTesting(false) }
     }
 
     private var selectionSummary: String {
@@ -399,14 +404,14 @@ private struct TranscriptLineRow: View {
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
             Button(action: onTapLine) {
-                VStack(spacing: 4) {
+                VStack(spacing: VM.Space.xs) {
                     Image(systemName: line.isAllDeleted ? "xmark.circle" : (isAllSelected ? "checkmark.circle.fill" : "circle"))
-                        .font(.body)
-                        .foregroundStyle(isAllSelected ? Color.accentColor : Color.secondary)
+                        .font(VM.Font.body)
+                        .foregroundStyle(isAllSelected ? VM.Palette.accent : VM.Palette.textSecondary)
                     Text(transcriptTimeString(line.start))
-                        .font(.caption2)
+                        .font(VM.Font.toolLabel)
                         .monospacedDigit()
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(VM.Palette.textSecondary)
                 }
                 .frame(width: 44)
                 .contentShape(Rectangle())
@@ -430,24 +435,25 @@ private struct TranscriptLineRow: View {
             } else if let item = line.items.first {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(item.text)
-                        .font(.body)
-                        .strikethrough(item.isDeleted, color: .secondary)
-                        .underline(item.isSuspicious && !item.isDeleted, pattern: .dot, color: .orange)
-                        .foregroundStyle(item.isDeleted ? Color.secondary.opacity(0.6)
-                                         : (selected.contains(item.id) ? Color.white : Color.primary))
+                        .font(VM.Font.body)
+                        .strikethrough(item.isDeleted, color: VM.Palette.textSecondary)
+                        .underline(item.isSuspicious && !item.isDeleted, pattern: .dot,
+                                   color: selected.contains(item.id) ? VM.Palette.onAccent : VM.Palette.warning)
+                        .foregroundStyle(item.isDeleted ? VM.Palette.textDisabled
+                                         : (selected.contains(item.id) ? VM.Palette.onAccent : VM.Palette.textPrimary))
                         .padding(.horizontal, 6)
-                        .padding(.vertical, 4)
+                        .padding(.vertical, VM.Space.xs)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(selected.contains(item.id) ? Color.accentColor.opacity(0.85) : Color.clear,
-                                    in: RoundedRectangle(cornerRadius: 6))
+                        .background(selected.contains(item.id) ? VM.Palette.accent : Color.clear,
+                                    in: RoundedRectangle(cornerRadius: VM.Radius.small, style: .continuous))
                         .contentShape(Rectangle())
                         .onTapGesture { onTapItem(item) }
                         .onLongPressGesture(minimumDuration: 0.4) { onPlay(item) }
                     // 単語の時刻が推定の行は、単語ごとに切るとずれるので行ごとにだけ消せる
                     if line.wordsEstimated && !item.isDeleted {
                         Text("単語の時刻が推定のため、この行は行ごとに消します")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
+                            .font(VM.Font.toolLabel)
+                            .foregroundStyle(VM.Palette.textSecondary)
                             .padding(.horizontal, 6)
                     }
                 }
@@ -473,14 +479,15 @@ private struct TranscriptWordChip: View {
 
     var body: some View {
         Text(trailingSpace ? item.text + " " : item.text)
-            .font(.body)
-            .strikethrough(item.isDeleted, color: .secondary)
-            .underline(item.isSuspicious && !item.isDeleted, pattern: .dot, color: .orange)
-            .foregroundStyle(item.isDeleted ? Color.secondary.opacity(0.6) : (isSelected ? Color.white : Color.primary))
+            .font(VM.Font.body)
+            .strikethrough(item.isDeleted, color: VM.Palette.textSecondary)
+            .underline(item.isSuspicious && !item.isDeleted, pattern: .dot,
+                       color: isSelected ? VM.Palette.onAccent : VM.Palette.warning)
+            .foregroundStyle(item.isDeleted ? VM.Palette.textDisabled : (isSelected ? VM.Palette.onAccent : VM.Palette.textPrimary))
             .padding(.horizontal, 1)
             .padding(.vertical, 5)
-            .background(isSelected ? Color.accentColor.opacity(0.85) : Color.clear,
-                        in: RoundedRectangle(cornerRadius: 4))
+            .background(isSelected ? VM.Palette.accent : Color.clear,
+                        in: RoundedRectangle(cornerRadius: VM.Radius.small, style: .continuous))
             .contentShape(Rectangle())
     }
 }

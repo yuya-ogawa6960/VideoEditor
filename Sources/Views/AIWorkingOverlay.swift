@@ -299,7 +299,7 @@ struct WorkingCardWithAd<Card: View>: View {
     private func scrollable(_ content: Card) -> some View {
         ScrollView(.vertical, showsIndicators: true) {
             content
-                .padding(.vertical, 12)
+                .padding(.vertical, VM.Space.m)
                 .frame(maxWidth: .infinity)
         }
         .scrollBounceBehavior(.basedOnSize)
@@ -332,7 +332,7 @@ struct PlainPeekFrame: View {
             .resizable()
             .aspectRatio(contentMode: .fit)
             .frame(width: size.width, height: size.height)
-            .clipShape(RoundedRectangle(cornerRadius: 10))
+            .clipShape(RoundedRectangle(cornerRadius: VM.Radius.small, style: .continuous))
     }
 }
 

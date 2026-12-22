@@ -42,8 +42,10 @@ struct VM3WindowControls: View {
     @State private var preview: Double?
     @State private var pending: Double?
     var body: some View {
-        VStack(alignment: .leading) {
+        VStack(alignment: .leading, spacing: VM.Space.s) {
             Toggle("このクリップの一部だけを編集", isOn: $window.active)
+                .font(VM.Font.body.weight(.semibold))
+                .foregroundStyle(VM.Palette.textPrimary)
             if window.active {
                 SceneThumbnail(clip: clip, time: clip.shownSourceTime(atOutputOffset: preview ?? window.offsets(seconds).lowerBound))
                     .frame(width: 144, height: 90)
@@ -55,12 +57,16 @@ struct VM3WindowControls: View {
                         seek(pending)
                     }
                 Text("開始 \(window.lower * seconds, specifier: "%.1f")秒")
+                    .font(VM.Font.time)
+                    .foregroundStyle(VM.Palette.textPrimary)
                 Slider(value: $window.lower, in: 0...1)
                     .onChange(of: window.lower) { _, v in
                         if v > window.upper - 1 / seconds { window.lower = window.upper - 1 / seconds }
                         pending = window.previewOffset(length: seconds, end: false)
                     }
                 Text("終了 \(window.upper * seconds, specifier: "%.1f")秒")
+                    .font(VM.Font.time)
+                    .foregroundStyle(VM.Palette.textPrimary)
                 Slider(value: $window.upper, in: 0...1)
                     .onChange(of: window.upper) { _, v in
                         if v < window.lower + 1 / seconds { window.upper = window.lower + 1 / seconds }
@@ -68,5 +74,6 @@ struct VM3WindowControls: View {
                     }
             }
         }
+        .tint(VM.Palette.accent)
     }
 }

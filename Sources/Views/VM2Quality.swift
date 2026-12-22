@@ -157,23 +157,45 @@ struct VM2QualityButton: View {
                 NavigationStack {
                     List {
                         Text("動画ごとに黒いコマは1秒以上離れた候補を最大5件、音割れと字幕はそれぞれ最初の候補を表示します。音声はモノラル、映像は各コマの一部、字幕は表示中間の位置で判定します。")
-                        ForEach(results.indices, id: \.self) { i in Text(verbatim: results[i]) }
+                            .font(VM.Font.caption)
+                            .foregroundStyle(VM.Palette.textSecondary)
+                            .listRowBackground(VM.Palette.surface)
+                        ForEach(results.indices, id: \.self) { i in
+                            Text(verbatim: results[i])
+                                .font(VM.Font.body)
+                                .foregroundStyle(VM.Palette.textPrimary)
+                        }
+                        .listRowBackground(VM.Palette.surface)
                         if !finished {
-                            if urls.count > 1 { Text(verbatim: "\(fileNumber) / \(urls.count)") }
-                            if percent == 100 {
-                                ProgressView("音声を検査中…")
-                            } else if percent >= 0 {
-                                ProgressView(value: Double(percent), total: 100) {
-                                    Text("映像を検査中…")
-                                } currentValueLabel: {
-                                    Text(verbatim: "\(percent)%")
-                                }
-                            } else {
-                                ProgressView("検査中…")
+                            if urls.count > 1 {
+                                Text(verbatim: "\(fileNumber) / \(urls.count)")
+                                    .font(VM.Font.time)
+                                    .foregroundStyle(VM.Palette.textSecondary)
+                                    .listRowBackground(VM.Palette.surface)
                             }
+                            Group {
+                                if percent == 100 {
+                                    ProgressView("音声を検査中…")
+                                } else if percent >= 0 {
+                                    ProgressView(value: Double(percent), total: 100) {
+                                        Text("映像を検査中…")
+                                    } currentValueLabel: {
+                                        Text(verbatim: "\(percent)%")
+                                            .font(VM.Font.time)
+                                    }
+                                } else {
+                                    ProgressView("検査中…")
+                                }
+                            }
+                            .tint(VM.Palette.robot)
+                            .listRowBackground(VM.Palette.surface)
                         }
                     }
+                    .scrollContentBackground(.hidden)
+                    .vmScreenBackground()
+                    .tint(VM.Palette.accent)
                     .navigationTitle("納品前の品質チェック")
+                    .toolbarBackground(VM.Palette.background, for: .navigationBar)
                     .toolbar { Button("閉じる") { showing = false } }
                     .task {
                         results = []

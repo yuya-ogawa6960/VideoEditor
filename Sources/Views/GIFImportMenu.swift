@@ -32,11 +32,12 @@ struct GIFImportMenu: View {
                     Image(systemName: "photo.stack")
                     Text("GIF を読み込む")
                 }
-                .font(.system(size: 13, weight: .semibold))
+                .font(VM.Font.caption.weight(.semibold))
+                .foregroundStyle(VM.Palette.accent)
                 .lineLimit(1)
-                .padding(.horizontal, 12)
+                .padding(.horizontal, VM.Space.m)
                 .padding(.vertical, 7)
-                .background(Color.white.opacity(0.12), in: Capsule())
+                .background(VM.Palette.accentSoft, in: Capsule())
                 .frame(minHeight: 44)
                 .contentShape(Rectangle())
             }
@@ -44,8 +45,8 @@ struct GIFImportMenu: View {
             .accessibilityLabel(String(localized: "GIF を読み込む"))
 
             Text("動く画像を重ねます。位置や大きさはあとで変えられます")
-                .font(.caption)
-                .foregroundStyle(.secondary)
+                .font(VM.Font.caption)
+                .foregroundStyle(VM.Palette.textSecondary)
                 .lineLimit(2)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)

@@ -43,22 +43,28 @@ struct VM3SpeakerPicker: View {
     @State private var revision = 0
     @State private var confirmingReset = false
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: VM.Space.s) {
             Picker("話す人", selection: $speaker) {
                 Text("学習しない").tag(0)
                 ForEach(1...8, id: \.self) { i in Text("話す人 \(i)").tag(i) }
             }
+            .tint(VM.Palette.accent)
             Text("同じ人には同じ番号を選んでください。言い直しの切り方の好みを人ごとに覚えます。")
-                .font(.caption)
-                .foregroundStyle(.secondary)
+                .font(VM.Font.caption)
+                .foregroundStyle(VM.Palette.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
             if speaker > 0 {
                 let level = VM3Retake.level(VM3Retake.votes(speaker))
                 let strength = level < 0 ? String(localized: "控えめ") : level > 0 ? String(localized: "強め") : String(localized: "標準")
-                Text("言い直しを切る強さ：\(strength)").id(revision)
+                Text("言い直しを切る強さ：\(strength)")
+                    .font(VM.Font.caption.weight(.semibold))
+                    .foregroundStyle(VM.Palette.textPrimary)
+                    .id(revision)
                 Button("この人の学習を消す", role: .destructive) {
                     confirmingReset = true
                 }
+                .font(VM.Font.caption.weight(.semibold))
+                .tint(VM.Palette.danger)
                 .confirmationDialog("話す人 \(speaker) の学習を消しますか？", isPresented: $confirmingReset, titleVisibility: .visible) {
                     Button("この人の学習を消す", role: .destructive) {
                         UserDefaults.standard.removeObject(forKey: VM3Retake.path(speaker))
@@ -67,10 +73,13 @@ struct VM3SpeakerPicker: View {
                     Button("キャンセル", role: .cancel) {}
                 }
                 if revision > 0 && VM3Retake.votes(speaker).isEmpty {
-                    Text("学習を消しました。").font(.caption)
+                    Text("学習を消しました。")
+                        .font(VM.Font.caption)
+                        .foregroundStyle(VM.Palette.success)
                 }
             }
         }
+        .vmCard(padding: VM.Space.s)
         .onChange(of: speaker) { _, _ in revision = 0 }
     }
 }
@@ -83,7 +92,8 @@ struct VM3RetakeVote: View {
         let vote = VM3Retake.votes(speaker).first { $0.id == report.id }
         if VM3Retake.showsAcknowledgement(reportID: report.id, votedID: votedID, vote: vote) {
             Label("覚えました。次回から言い直しの切り方の参考にします。", systemImage: "checkmark.circle")
-                .font(.subheadline)
+                .font(VM.Font.body)
+                .foregroundStyle(VM.Palette.success)
         } else if vote == nil {
             Button {
                 VM3Retake.record(report, restored: false)
@@ -93,9 +103,11 @@ struct VM3RetakeVote: View {
                     .frame(minHeight: 44)
             }
             .buttonStyle(.bordered)
+            .buttonBorderShape(.roundedRectangle(radius: VM.Radius.button))
+            .tint(VM.Palette.accent)
             Text("言い直しのカットがちょうどよければ押してください。次回からの参考にします。")
-                .font(.caption)
-                .foregroundStyle(.secondary)
+                .font(VM.Font.caption)
+                .foregroundStyle(VM.Palette.textSecondary)
         }
     }
 }
