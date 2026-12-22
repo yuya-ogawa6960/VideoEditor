@@ -1047,7 +1047,7 @@ struct ContentView: View {
             } label: {
                 Text("書き出し")
                     .font(.subheadline.weight(.bold))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(VM.Palette.onAccent)
                     // 幅の狭い画面(iPhone Duo を開いたたて持ちなど)でも 2 行に折り返さない
                     .lineLimit(1)
                     .fixedSize()
@@ -1097,7 +1097,7 @@ struct ContentView: View {
             } label: {
                 Label("動画・写真を追加", systemImage: "plus.circle.fill")
                     .font(.title2.bold())
-                    .foregroundStyle(.white)
+                    .foregroundStyle(VM.Palette.onAccent)
                     .padding(.horizontal, 32)
                     .padding(.vertical, 16)
                     .background(FacetedBrandBackground())
@@ -1456,7 +1456,7 @@ struct ContentView: View {
                 } label: {
                     Text(String(localized: "前回の状態に戻す"))
                         .font(.headline)
-                        .foregroundStyle(.white)
+                        .foregroundStyle(VM.Palette.onAccent)
                         .padding(.horizontal, 28)
                         .padding(.vertical, 14)
                         .background(FacetedBrandBackground())

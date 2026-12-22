@@ -29,17 +29,17 @@ enum BrandStyle {
 extension BrandStyle {
     enum Radius {
         /// チップ・小さいボタン
-        static let chip: CGFloat = 8
+        static let chip: CGFloat = VM.Radius.small
         /// カード・見本タイル・パネル内の箱
-        static let card: CGFloat = 12
+        static let card: CGFloat = VM.Radius.card
         /// 大きい面
-        static let sheet: CGFloat = 16
+        static let sheet: CGFloat = VM.Radius.sheet
     }
 
     /// カードやチップの面(暗い背景の上)
-    static let surface = Color.white.opacity(0.08)
+    static let surface = VM.Palette.surface
     /// 押せる面・強めの面
-    static let surfaceStrong = Color.white.opacity(0.14)
+    static let surfaceStrong = VM.Palette.surfaceRaised
 }
 
 extension View {
@@ -47,7 +47,7 @@ extension View {
     func brandSelected(_ isSelected: Bool, cornerRadius: CGFloat = BrandStyle.Radius.card) -> some View {
         overlay {
             RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                .strokeBorder(Color.white, lineWidth: 2)
+                .strokeBorder(VM.Palette.accent, lineWidth: 2)
                 .opacity(isSelected ? 1 : 0)
                 // アニメーションは枠だけにかける(中の文字の太さなどまで動かさない)
                 .animation(.easeOut(duration: 0.15), value: isSelected)
@@ -62,7 +62,7 @@ struct BrandProminentButtonStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .foregroundStyle(Color.white)
+            .foregroundStyle(VM.Palette.onAccent)
             .padding(.vertical, 6)
             .background(FacetedBrandBackground())
             .opacity(isEnabled ? (configuration.isPressed ? 0.8 : 1) : 0.4)
@@ -184,7 +184,14 @@ struct FacetedBrandBackground: View {
     /// ガラスごとの明るさ(明暗を交互に)
     private static let shades: [Double] = [1.18, 0.82, 1.06, 0.9, 1.22, 0.78, 1.0, 0.88, 1.14, 0.8, 1.1, 0.86, 1.2, 0.84, 1.04, 0.92]
 
+    // 2026-12 リニューアル: ステンドグラス模様をやめ、コーラル 1 色の塗りにした(文字は VM.Palette.onAccent)
     var body: some View {
+        RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous)
+            .fill(VM.Palette.accent)
+    }
+
+    // 以前のステンドグラス模様(今は使っていない。戻すときのために残す)
+    var facetedBody: some View {
         Canvas { context, size in
             let rect = CGRect(origin: .zero, size: size)
             let corners = [CGPoint(x: rect.minX, y: rect.minY), CGPoint(x: rect.maxX, y: rect.minY),
