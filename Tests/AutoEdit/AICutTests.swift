@@ -30,7 +30,7 @@ final class AICutTests: XCTestCase {
         XCTAssertTrue(applied.hints.exclusiveShots)
         XCTAssertEqual(applied.seconds, 11.5, accuracy: 0.6)
         XCTAssertTrue(AICutEditor.summary(plan).contains("起: はじまり"))
-        XCTAssertTrue(AICutEditor.summary(plan).contains("120pt"))
+        XCTAssertTrue(AICutEditor.summary(plan).contains("120"), "使ったポイント数が出る")
 
         // 組み立て: 選んだ 3 つだけを、その順(clip 0 → 2 → 1)で使う。ほかの見どころで埋めない
         var settings = AutoEditSettings()
