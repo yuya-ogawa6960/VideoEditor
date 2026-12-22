@@ -134656,6 +134656,1961 @@
           }
         }
       }
+    },
+    "%lld か所を戻し、約 %lld 秒長くしました(ポイントは使っていません)。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restored %1$lld spots and made it about %2$lld s longer (no points used)."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se restauraron %1$lld partes y ahora dura unos %2$lld s más (sin usar puntos)."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld trechos restaurados, cerca de %2$lld s a mais (nenhum ponto usado)."
+          }
+        }
+      }
+    },
+    "%@ポイントで使う": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use for %@ points"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usar por %@ puntos"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usar por %@ pontos"
+          }
+        }
+      }
+    },
+    "%lld分を超えました(このプランの上限)": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Over %lld min (this plan's limit)"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Supera %lld min (límite de este plan)"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Passou de %lld min (limite deste plano)"
+          }
+        }
+      }
+    },
+    "%lld文字 1ポイント": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld characters per point"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld caracteres por punto"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld caracteres por ponto"
+          }
+        }
+      }
+    },
+    "1 秒おきの写真と字幕で決めます。約 %lldポイント(多くても %lldポイント)": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Decides from a photo every second plus captions. About %1$lld points (at most %2$lld)."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Decide con una foto por segundo y los subtítulos. Unos %1$lld puntos (como máximo %2$lld)."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Decide com uma foto por segundo e as legendas. Cerca de %1$lld pontos (no máximo %2$lld)."
+          }
+        }
+      }
+    },
+    "1分 %lldポイント": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld points per minute"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld puntos por minuto"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld pontos por minuto"
+          }
+        }
+      }
+    },
+    "1回 %lldポイント(いま %lldポイント)。%@なら回数の制限なし。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld points per use (you have %2$lld). Unlimited with %3$@."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld puntos por uso (tienes %2$lld). Sin límite con %3$@."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld pontos por uso (você tem %2$lld). Sem limite no %3$@."
+          }
+        }
+      }
+    },
+    "1回 %lldポイント(いま %lldポイント、あと %lldポイント)。毎日のボーナスや広告で増やせます。%@なら回数の制限なし。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld points per use (you have %2$lld, %3$lld short). Get more from the daily bonus or ads. Unlimited with %4$@."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld puntos por uso (tienes %2$lld, faltan %3$lld). Consigue más con el bono diario o anuncios. Sin límite con %4$@."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld pontos por uso (você tem %2$lld, faltam %3$lld). Ganhe mais com o bônus diário ou anúncios. Sem limite no %4$@."
+          }
+        }
+      }
+    },
+    "1回 %lldポイント。%@なら回数の制限なし。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld points per use. Unlimited with %2$@."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld puntos por uso. Sin límite con %2$@."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld pontos por uso. Sem limite no %2$@."
+          }
+        }
+      }
+    },
+    "1年分を一度にお支払い。ポイントは毎月付きます。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pay for a year at once. Points are added monthly."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pagas un año de una vez. Los puntos se añaden cada mes."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pague um ano de uma vez. Os pontos chegam todo mês."
+          }
+        }
+      }
+    },
+    "Apple でサインインすると、今月の %@ポイントがすぐに付きます。サインインするまで、毎月のポイントは付きません(有料の機能はこのまま使えます)。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sign in with Apple to get this month's %@ points right away. Monthly points aren't added until you sign in (paid features still work)."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inicia sesión con Apple para recibir ya los %@ puntos de este mes. Hasta entonces no se añaden los puntos mensuales (las funciones de pago siguen disponibles)."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Entre com a Apple para receber agora os %@ pontos deste mês. Até lá, os pontos mensais não são adicionados (os recursos pagos continuam funcionando)."
+          }
+        }
+      }
+    },
+    "OpenAI 側の残高が足りないかもしれません。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your OpenAI balance may be too low."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Puede que tu saldo de OpenAI no sea suficiente."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seu saldo na OpenAI pode estar baixo."
+          }
+        }
+      }
+    },
+    "Pro で使えます。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Available with Pro."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Disponible con Pro."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Disponível no Pro."
+          }
+        }
+      }
+    },
+    "Pro は広告がいっさい出ません": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pro has no ads at all"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pro no tiene ningún anuncio"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Pro não tem nenhum anúncio"
+          }
+        }
+      }
+    },
+    "Standard 1080p・10 分まで/Pro 4K・長さの制限なし(無料プランは 720p・5 分まで)": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Standard: 1080p, up to 10 min / Pro: 4K, no length limit (Free plan: 720p, up to 5 min)"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Standard: 1080p, hasta 10 min / Pro: 4K, sin límite de duración (Plan gratis: 720p, hasta 5 min)"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Standard: 1080p, até 10 min / Pro: 4K, sem limite de duração (Plano grátis: 720p, até 5 min)"
+          }
+        }
+      }
+    },
+    "Standard 毎月 %@ポイント・Pro 毎月 %@ポイント(受け取りには Apple でサインイン。翌月に繰り越しません)": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Standard %1$@ points/month · Pro %2$@ points/month (sign in with Apple to receive; no rollover)"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Standard %1$@ puntos/mes · Pro %2$@ puntos/mes (inicia sesión con Apple para recibirlos; no se acumulan)"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Standard %1$@ pontos/mês · Pro %2$@ pontos/mês (entre com a Apple para receber; não acumulam)"
+          }
+        }
+      }
+    },
+    "Standard: 全画面広告なし / Pro: 広告なし": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Standard: no full-screen ads / Pro: no ads"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Standard: sin anuncios a pantalla completa / Pro: sin anuncios"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Standard: sem anúncios em tela cheia / Pro: sem anúncios"
+          }
+        }
+      }
+    },
+    "iPhoneの中だけで動く機能は無料です。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Features that run only on your iPhone are free."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Las funciones que funcionan solo en tu iPhone son gratis."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Os recursos que rodam só no seu iPhone são grátis."
+          }
+        }
+      }
+    },
+    "○=いつもと同じ / ー=違う・なし": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "○ = same as usual / ー = different or none"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "○ = igual que siempre / ー = distinto o nada"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "○ = igual ao normal / ー = diferente ou nenhum"
+          }
+        }
+      }
+    },
+    "「%@」を使う": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use \"%@\""
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usar \"%@\""
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usar \"%@\""
+          }
+        }
+      }
+    },
+    "「中身を見て編集」で %lldポイント使いました": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Edit by content used %lld points"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Editar por contenido usó %lld puntos"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Editar pelo conteúdo usou %lld pontos"
+          }
+        }
+      }
+    },
+    "「中身を見て編集」でうまく作れませんでした": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Edit by content couldn't make the edit"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Editar por contenido no pudo crear la edición"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Editar pelo conteúdo não conseguiu criar a edição"
+          }
+        }
+      }
+    },
+    "「中身を見て編集」には最大 %lldポイント必要です(今のポイント数 %lld)。ポイントはまだ使っていません。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Edit by content needs up to %1$lld points (you have %2$lld). No points have been used."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Editar por contenido necesita hasta %1$lld puntos (tienes %2$lld). Aún no se han usado puntos."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Editar pelo conteúdo precisa de até %1$lld pontos (você tem %2$lld). Nenhum ponto foi usado."
+          }
+        }
+      }
+    },
+    "「中身を見て編集」は、まだ使えません。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Edit by content isn't available yet."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Editar por contenido aún no está disponible."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Editar pelo conteúdo ainda não está disponível."
+          }
+        }
+      }
+    },
+    "「中身を見て編集」は、クリップが %lld 個までのプロジェクトで使えます。クリップを減らすか、かんたん自動(無料)を使ってください。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Edit by content works with projects of up to %lld clips. Remove some clips or use Quick auto (free)."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Editar por contenido funciona en proyectos de hasta %lld clips. Quita clips o usa Auto rápido (gratis)."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Editar pelo conteúdo funciona em projetos com até %lld clipes. Remova clipes ou use Auto rápido (grátis)."
+          }
+        }
+      }
+    },
+    "「中身を見て編集」を続けて使いすぎました。少し時間をおいてから使ってください。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Edit by content was used too many times in a row. Please wait a bit and try again."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Has usado Editar por contenido demasiadas veces seguidas. Espera un poco y vuelve a intentarlo."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Editar pelo conteúdo foi usado muitas vezes seguidas. Espere um pouco e tente de novo."
+          }
+        }
+      }
+    },
+    "いい場面を選んでいます(数分かかります)": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Picking the best scenes (takes a few minutes)"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eligiendo las mejores escenas (tarda unos minutos)"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Escolhendo as melhores cenas (leva alguns minutos)"
+          }
+        }
+      }
+    },
+    "いまはポイントを使えません。時間をおいて開き直してください。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Points can't be used right now. Please reopen later."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ahora no se pueden usar puntos. Vuelve a abrir más tarde."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não é possível usar pontos agora. Abra de novo mais tarde."
+          }
+        }
+      }
+    },
+    "いまは広告がありません": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No ads available right now"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No hay anuncios disponibles ahora"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nenhum anúncio disponível agora"
+          }
+        }
+      }
+    },
+    "うまくいかなかったときは、ポイントを戻します。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "If it doesn't work, your points are refunded."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Si no funciona, te devolvemos los puntos."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se não der certo, os pontos são devolvidos."
+          }
+        }
+      }
+    },
+    "かんたん自動（無料）で作ります。「中身を見て編集」は使えません。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Making it with Quick auto (free). Edit by content isn't available."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se hará con Auto rápido (gratis). Editar por contenido no está disponible."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Será feito com Auto rápido (grátis). Editar pelo conteúdo não está disponível."
+          }
+        }
+      }
+    },
+    "きれいに、長く書き出す": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Export in higher quality and longer"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Exporta con más calidad y más duración"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Exporte com mais qualidade e duração"
+          }
+        }
+      }
+    },
+    "このAIはポイントで使います。設定の「アカウントとポイント」で Apple でサインインしてください。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This AI uses points. Sign in with Apple in Settings > Account & Points."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta IA usa puntos. Inicia sesión con Apple en Ajustes > Cuenta y puntos."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta IA usa pontos. Entre com a Apple em Ajustes > Conta e pontos."
+          }
+        }
+      }
+    },
+    "このプランは %lld 分まで書き出せます。短くするか、プランを変えてください。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This plan exports up to %lld min. Shorten the video or change your plan."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este plan exporta hasta %lld min. Acorta el video o cambia de plan."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este plano exporta até %lld min. Encurte o vídeo ou mude de plano."
+          }
+        }
+      }
+    },
+    "この声はポイントで使います。設定の「アカウントとポイント」で Apple でサインインしてください。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This voice uses points. Sign in with Apple in Settings > Account & Points."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta voz usa puntos. Inicia sesión con Apple en Ajustes > Cuenta y puntos."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta voz usa pontos. Entre com a Apple em Ajustes > Conta e pontos."
+          }
+        }
+      }
+    },
+    "この声はポイントで使います。設定の「アカウントとポイント」でサインインし、「ポイントで使う」を選んでください。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This voice uses points. Sign in under Settings > Account & Points, then choose \"Use with points\"."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta voz usa puntos. Inicia sesión en Ajustes > Cuenta y puntos y elige \"Usar con puntos\"."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta voz usa pontos. Entre em Ajustes > Conta e pontos e escolha \"Usar com pontos\"."
+          }
+        }
+      }
+    },
+    "この注文は、かんたん自動では反映できません。「中身を見て編集」なら、内容に合わせてカットします。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quick auto can't apply this request. Edit by content will cut based on what's in the video."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Auto rápido no puede aplicar esta petición. Editar por contenido corta según lo que hay en el video."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Auto rápido não consegue aplicar este pedido. Editar pelo conteúdo corta de acordo com o que há no vídeo."
+          }
+        }
+      }
+    },
+    "この端末では Apple Intelligence が使えません。設定の「アカウントとポイント」でサインインすると、ポイントで使えます。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apple Intelligence isn't available on this device. Sign in under Settings > Account & Points to use it with points."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apple Intelligence no está disponible en este dispositivo. Inicia sesión en Ajustes > Cuenta y puntos para usarlo con puntos."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Apple Intelligence não está disponível neste aparelho. Entre em Ajustes > Conta e pontos para usar com pontos."
+          }
+        }
+      }
+    },
+    "どこから始めますか?": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Where do you want to start?"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "¿Por dónde quieres empezar?"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Por onde você quer começar?"
+          }
+        }
+      }
+    },
+    "サインインすると %lldポイントもらえます。字幕づくりや読み上げに使えます。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sign in to get %lld points. Use them for captions or read-aloud."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inicia sesión y recibe %lld puntos. Úsalos para subtítulos o lectura en voz alta."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Entre e ganhe %lld pontos. Use para legendas ou leitura em voz alta."
+          }
+        }
+      }
+    },
+    "サインインすると 1回 %lldポイントで使えます。%@なら回数の制限なし。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sign in to use it for %1$lld points each time. Unlimited with %2$@."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inicia sesión para usarlo por %1$lld puntos cada vez. Sin límite con %2$@."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Entre para usar por %1$lld pontos cada vez. Sem limite no %2$@."
+          }
+        }
+      }
+    },
+    "ポイントが使われたか確認できませんでした。もう一度作る前に、ポイント数を確かめてください。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn't confirm whether points were used. Check your points before trying again."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo confirmar si se usaron puntos. Revisa tus puntos antes de volver a intentarlo."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível confirmar se pontos foram usados. Confira seus pontos antes de tentar de novo."
+          }
+        }
+      }
+    },
+    "ポイントが足りません": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not enough points"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No tienes suficientes puntos"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pontos insuficientes"
+          }
+        }
+      }
+    },
+    "ポイントが足りません。「ポイントを増やす」でポイント数を確かめてください。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not enough points. Check your points under \"Get more points\"."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No tienes suficientes puntos. Revisa tus puntos en \"Conseguir más puntos\"."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pontos insuficientes. Confira seus pontos em \"Ganhar mais pontos\"."
+          }
+        }
+      }
+    },
+    "ポイントが足りません。設定の「アカウントとポイント」で増やせます。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not enough points. You can get more in Settings > Account & Points."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No tienes suficientes puntos. Puedes conseguir más en Ajustes > Cuenta y puntos."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pontos insuficientes. Você pode ganhar mais em Ajustes > Conta e pontos."
+          }
+        }
+      }
+    },
+    "ポイントの反映を確認中です。しばらくしてポイント数を更新してください": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Checking your points. Refresh your points in a moment"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Comprobando tus puntos. Actualiza tus puntos en un momento"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verificando seus pontos. Atualize seus pontos daqui a pouco"
+          }
+        }
+      }
+    },
+    "ポイントは、ネットを使うAIと王冠の機能(1回 %lldポイント)に使います。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Points are used for online AI and crown features (%lld points per use)."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Los puntos se usan para la IA en línea y las funciones con corona (%lld puntos por uso)."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Os pontos são usados na IA online e nos recursos com coroa (%lld pontos por uso)."
+          }
+        }
+      }
+    },
+    "ポイント数を確認しています": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Checking your points"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Comprobando tus puntos"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verificando seus pontos"
+          }
+        }
+      }
+    },
+    "ポイント数を確認できませんでした。ポイントは使っていません。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn't check your points. No points were used."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudieron comprobar tus puntos. No se usaron puntos."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível verificar seus pontos. Nenhum ponto foi usado."
+          }
+        }
+      }
+    },
+    "下の「Apple でサインイン」をすると、今月の %@ポイントがすぐに付きます。サインインするまで、毎月のポイントは付きません。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tap \"Sign in with Apple\" below to get this month's %@ points right away. Monthly points aren't added until you sign in."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Toca \"Iniciar sesión con Apple\" abajo para recibir ya los %@ puntos de este mes. Hasta entonces no se añaden los puntos mensuales."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Toque em \"Entrar com a Apple\" abaixo para receber agora os %@ pontos deste mês. Até lá, os pontos mensais não são adicionados."
+          }
+        }
+      }
+    },
+    "中身を見て編集": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Edit by content"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Editar por contenido"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Editar pelo conteúdo"
+          }
+        }
+      }
+    },
+    "中身を見て編集・ポイント": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Edit by content · points"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Editar por contenido · puntos"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Editar pelo conteúdo · pontos"
+          }
+        }
+      }
+    },
+    "作成を止めて閉じますか?": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stop creating and close?"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "¿Detener la creación y cerrar?"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Parar a criação e fechar?"
+          }
+        }
+      }
+    },
+    "使える場面が返ってきませんでした。ポイントが使われた場合があります。もう一度作る前に、ポイント数を確かめてください。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No usable scenes came back. Points may have been used. Check your points before trying again."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se recibieron escenas útiles. Es posible que se hayan usado puntos. Revisa tus puntos antes de volver a intentarlo."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nenhuma cena utilizável voltou. Pontos podem ter sido usados. Confira seus pontos antes de tentar de novo."
+          }
+        }
+      }
+    },
+    "使った分だけポイントを引きます。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Only the points you use are deducted."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Solo se descuentan los puntos que uses."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Só são descontados os pontos que você usar."
+          }
+        }
+      }
+    },
+    "写真(ポイント少なめ)": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Photos (fewer points)"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fotos (menos puntos)"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fotos (menos pontos)"
+          }
+        }
+      }
+    },
+    "動きと音まで見て決めます。約 %lldポイント(多くても %lldポイント)・送る量 約 %lldMB。Wi-Fi をおすすめします": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Decides using motion and sound too. About %1$lld points (at most %2$lld) · uploads about %3$lld MB. Wi-Fi recommended"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Decide también con el movimiento y el sonido. Unos %1$lld puntos (como máximo %2$lld) · envía unos %3$lld MB. Se recomienda Wi-Fi"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Decide também pelo movimento e pelo som. Cerca de %1$lld pontos (no máximo %2$lld) · envia cerca de %3$lld MB. Recomendamos Wi-Fi"
+          }
+        }
+      }
+    },
+    "動画(仕上がり重視)": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Video (best result)"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Video (mejor resultado)"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vídeo (melhor resultado)"
+          }
+        }
+      }
+    },
+    "動画に合わせて選ぶ": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pick to fit the video"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Elegir según el video"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Escolher conforme o vídeo"
+          }
+        }
+      }
+    },
+    "動画の合計が 12 分を超えるため、写真で見せます。約 %lldポイント": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Videos total over 12 min, so photos are sent instead. About %lld points"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Los videos suman más de 12 min, así que se envían fotos. Unos %lld puntos"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Os vídeos somam mais de 12 min, então serão enviadas fotos. Cerca de %lld pontos"
+          }
+        }
+      }
+    },
+    "受け取った注文の内容": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Request received"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Petición recibida"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pedido recebido"
+          }
+        }
+      }
+    },
+    "合う曲を選んでつける": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add a matching song"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Añadir una canción que encaje"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Adicionar uma música que combine"
+          }
+        }
+      }
+    },
+    "場面の前後に余裕を持たせ、約 %lld 秒長くしました(ポイントは使っていません)。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Added room before and after scenes, about %lld s longer (no points used)."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se dio margen antes y después de las escenas; unos %lld s más (sin usar puntos)."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mais folga antes e depois das cenas, cerca de %lld s a mais (nenhum ponto usado)."
+          }
+        }
+      }
+    },
+    "字幕80行ごとに %lldポイント": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld points per 80 caption lines"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld puntos cada 80 líneas de subtítulos"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld pontos a cada 80 linhas de legenda"
+          }
+        }
+      }
+    },
+    "必要なポイントと、今のポイント数を確かめてください。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Check the points needed and how many you have."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Revisa los puntos necesarios y los que tienes."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Confira os pontos necessários e quantos você tem."
+          }
+        }
+      }
+    },
+    "有料プラン: 高画質・長い動画・王冠の機能・広告が減る・毎月ポイント": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Paid plans: higher quality, longer videos, crown features, fewer ads, monthly points"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Planes de pago: más calidad, videos más largos, funciones con corona, menos anuncios, puntos cada mes"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Planos pagos: mais qualidade, vídeos mais longos, recursos com coroa, menos anúncios, pontos todo mês"
+          }
+        }
+      }
+    },
+    "毎月 %@ポイント付きます(受け取りには Apple でサインイン)。使い切れなかった分は翌月に繰り越しません。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You get %@ points every month (sign in with Apple to receive). Unused points don't roll over."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recibes %@ puntos cada mes (inicia sesión con Apple para recibirlos). Los puntos no usados no se acumulan."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Você recebe %@ pontos por mês (entre com a Apple para receber). Pontos não usados não acumulam."
+          }
+        }
+      }
+    },
+    "無料の自動編集では「残す場面」だけ反映します。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Free auto edit applies only \"Scenes to keep\"."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La edición automática gratis solo aplica \"Escenas que conservar\"."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A edição automática grátis aplica só \"Cenas para manter\"."
+          }
+        }
+      }
+    },
+    "無料プラン": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Free plan"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Plan gratis"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Plano grátis"
+          }
+        }
+      }
+    },
+    "王冠の機能は Standard から。Pro は4K・長さの制限なし・マルチカメラ。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Crown features start with Standard. Pro adds 4K, no length limit and multi-camera."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Las funciones con corona empiezan en Standard. Pro añade 4K, sin límite de duración y multicámara."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Os recursos com coroa começam no Standard. O Pro tem 4K, sem limite de duração e multicâmera."
+          }
+        }
+      }
+    },
+    "約 %lld 秒短くしました(ポイントは使っていません)。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Made it about %lld s shorter (no points used)."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ahora dura unos %lld s menos (sin usar puntos)."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ficou cerca de %lld s mais curto (nenhum ponto usado)."
+          }
+        }
+      }
+    },
+    "約 %lldポイント(多くても %lldポイント)": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "About %1$lld points (at most %2$lld)"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unos %1$lld puntos (como máximo %2$lld)"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cerca de %1$lld pontos (no máximo %2$lld)"
+          }
+        }
+      }
+    },
+    "約 %lldポイント。声のある部分 %lld分%lld秒を文字起こしします(1分 %lldポイント、秒単位)。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "About %1$lld points. Transcribes %2$lld min %3$lld s of speech (%4$lld points per min, billed by the second)."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unos %1$lld puntos. Transcribe %2$lld min %3$lld s de voz (%4$lld puntos por min, por segundos)."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cerca de %1$lld pontos. Transcreve %2$lld min %3$lld s de fala (%4$lld pontos por min, cobrado por segundo)."
+          }
+        }
+      }
+    },
+    "約 %lldポイント使います(いま %lldポイント)。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uses about %1$lld points (you have %2$lld)."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usa unos %1$lld puntos (tienes %2$lld)."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usa cerca de %1$lld pontos (você tem %2$lld)."
+          }
+        }
+      }
+    },
+    "約 %lldポイント使います。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uses about %lld points."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usa unos %lld puntos."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usa cerca de %lld pontos."
+          }
+        }
+      }
+    },
+    "素材の中身を見て、ちょうどよい長さにします": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Looks at your footage and picks a good length"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Revisa tu material y elige una duración adecuada"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Analisa seu material e escolhe uma boa duração"
+          }
+        }
+      }
+    },
+    "素材を準備しています": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Preparing your media"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Preparando el material"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Preparando o material"
+          }
+        }
+      }
+    },
+    "見せる素材": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Media to send"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Material que se envía"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Material enviado"
+          }
+        }
+      }
+    },
+    "見つからない動画があるため、「中身を見て編集」を始められません。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Some videos are missing, so Edit by content can't start."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Faltan algunos videos, así que Editar por contenido no puede empezar."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alguns vídeos estão faltando, então Editar pelo conteúdo não pode começar."
+          }
+        }
+      }
+    },
+    "話の間や言い直しを自動でカット": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Auto-cut pauses and retakes"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corta automáticamente pausas y repeticiones"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corta pausas e repetições automaticamente"
+          }
+        }
+      }
+    },
+    "話の間を詰めて、約 %lld 秒短くしました(ポイントは使っていません)。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tightened pauses, about %lld s shorter (no points used)."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se acortaron las pausas; unos %lld s menos (sin usar puntos)."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pausas encurtadas, cerca de %lld s a menos (nenhum ponto usado)."
+          }
+        }
+      }
+    },
+    "質問への答え": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your answers"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tus respuestas"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Suas respostas"
+          }
+        }
+      }
+    },
+    "送ったあとに止めても、ポイントは使われます。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Points are used even if you stop after sending."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Los puntos se usan aunque lo detengas después de enviar."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Os pontos são usados mesmo se você parar depois de enviar."
+          }
+        }
+      }
+    },
+    "送ったあとに止めても、ポイントは使われます。もう一度作る前に、ポイント数を確かめてください。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Points are used even if you stop after sending. Check your points before trying again."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Los puntos se usan aunque lo detengas después de enviar. Revisa tus puntos antes de volver a intentarlo."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Os pontos são usados mesmo se você parar depois de enviar. Confira seus pontos antes de tentar de novo."
+          }
+        }
+      }
+    },
+    "選ばなければ、動画に合う曲を選んでビートに合わせます": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "If you don't pick one, a song that fits is chosen and synced to the beat"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Si no eliges, se escoge una canción que encaje y se ajusta al ritmo"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se você não escolher, uma música que combine é escolhida e sincronizada com a batida"
+          }
+        }
+      }
     }
   },
   "version": "1.0"
