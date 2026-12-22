@@ -92,6 +92,7 @@ struct AutoEditTalkView: View {
             }
         }
         .safeAreaInset(edge: .bottom) { bottomBar }
+        .sheet(isPresented: $showsPoints) { AccountPointsSheet() }
         .tint(VM.Palette.accent)
     }
 
@@ -100,7 +101,7 @@ struct AutoEditTalkView: View {
     @ViewBuilder
     private var greeting: some View {
         if !talk.isFollowUp {
-            appBubble(String(localized: "どんな動画にしますか? ひとことで大丈夫です。足りないことは、こちらから聞きます。"))
+            appBubble(String(localized: "どんな動画にしたいですか？"))
             if hasReport, talk.phase == .choosingMethod || (talk.phase == .request && !aiAvailable) {
                 Button(action: onReport) {
                     Label("前の仕上がりを見る・直す", systemImage: "arrow.uturn.backward.circle")
@@ -139,9 +140,9 @@ struct AutoEditTalkView: View {
                 }
                 .buttonStyle(.borderless)
             }
-            caption(String(localized: "何も書かずに進めます。次の画面で希望を選べます。"))
+            caption(String(localized: "空欄でも進めます。長さや残したい場面はあとで選べます。"))
             if aiAvailable {
-                caption(String(localized: "無料で作れます。依頼を読んだあと、ポイントを使う編集も選べます。"))
+                caption(String(localized: "次に、無料で作るかポイントを使うかを選びます。"))
             }
         }
     }
@@ -150,7 +151,7 @@ struct AutoEditTalkView: View {
         VStack(alignment: .leading, spacing: VM.Space.l) {
             appBubble(talk.understandingText).id("methods")
 
-            Text("作り方を選んでください")
+            Text("作り方を選ぶ")
                 .font(VM.Font.title)
                 .foregroundStyle(VM.Palette.textPrimary)
 
@@ -182,7 +183,7 @@ struct AutoEditTalkView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
 
-            caption(String(localized: "話の意味や特定の出来事を自動で見分けることはできません。残したい場面は自分で選べます。"))
+            caption(String(localized: "話の内容は判別しません。残したい場面は自分で選べます。"))
 
             Button {
                 onMethod(false)
@@ -198,20 +199,20 @@ struct AutoEditTalkView: View {
 
     private var paidMethod: some View {
         VStack(alignment: .leading, spacing: VM.Space.m) {
-            Text("中身を見て編集・ポイント")
+            Text("中身を見て編集（ポイント）")
                 .font(VM.Font.heading)
                 .foregroundStyle(VM.Palette.robot)
 
-            caption(String(localized: "長さやテンポに加え、映像や字幕から話の流れや出来事を読み取って編集します。"))
+            caption(String(localized: "映像や字幕から話の流れを読み取り、残す場面を選びます。"))
 
             if canSendVideo {
-                Picker("AI に見せるもの", selection: $sourceChoice) {
+                Picker("送る素材", selection: $sourceChoice) {
                     Text("動画").tag(AICutSource.video.rawValue)
-                    Text("静止画で見せる").tag(AICutSource.stills.rawValue)
+                    Text("写真（ポイント少なめ）").tag(AICutSource.stills.rawValue)
                 }
                     .pickerStyle(.segmented)
             } else {
-                caption(String(localized: "静止画で見せます"))
+                caption(String(localized: "動画の代わりに、場面ごとの写真を送ります。"))
             }
 
             Text(combinedPrice)
@@ -219,24 +220,24 @@ struct AutoEditTalkView: View {
                 .foregroundStyle(VM.Palette.textPrimary)
 
             if askCost > 0 {
-                caption(String(localized: "質問の作成に最大 \(askCost)pt を含みます。質問がなければ質問分は使いません。"))
+                caption(String(localized: "質問の作成分（最大\(askCost)ポイント）を含みます。質問がなければ、この分はかかりません。"))
 
-                caption(String(localized: "依頼と場面の情報、話している言葉の一部をAIに送ります。質問を飛ばしても、作成済みの質問のポイントは使います。"))
+                caption(String(localized: "依頼と場面の情報、会話の一部をAIに送ります。質問ができたあとは、回答を飛ばしても質問分のポイントがかかります。"))
             } else if !talk.isFollowUp {
-                caption(String(localized: "同じ依頼の質問を再利用します。質問に追加のポイントは使いません。"))
+                caption(String(localized: "前と同じ質問を使うので、質問分はかかりません。"))
             }
 
             if let balance = AccountService.shared.points {
                 if balance < totalLimit {
-                    Text("ポイントが \(totalLimit - balance)pt 足りません（残高 \(balance)pt・必要 \(totalLimit)pt）")
+                    Text("あと\(totalLimit - balance)ポイント必要です（残高\(balance)ポイント）。無料でも進めます。")
                         .font(VM.Font.caption.weight(.semibold))
                         .foregroundStyle(VM.Palette.warning)
                         .fixedSize(horizontal: false, vertical: true)
                 } else {
-                    caption(String(localized: "残高 \(balance)pt"))
+                    caption(String(localized: "残高 \(balance)ポイント"))
                 }
             } else {
-                caption(String(localized: "AIで進む前に残高を確認します"))
+                caption(String(localized: "次にポイント残高を確認します。"))
             }
             HStack {
                 Button("ポイントを増やす") { showsPoints = true }
@@ -247,7 +248,6 @@ struct AutoEditTalkView: View {
             }
                 .font(VM.Font.caption.weight(.semibold))
                 .buttonStyle(.bordered)
-                .sheet(isPresented: $showsPoints) { AccountPointsSheet() }
 
             if let methodWarning {
                 Text(methodWarning)
@@ -268,7 +268,8 @@ struct AutoEditTalkView: View {
                         ProgressView().tint(VM.Palette.robot)
                         Text("ポイント残高を確認しています")
                     } else {
-                        Text("ポイントを確認してAIで進む")
+                        Text(askCost > 0 ? String(localized: "質問を作る（最大\(askCost)ポイント）")
+                             : String(localized: "編集内容を確認する"))
                     }
                 }
                 .frame(maxWidth: .infinity)
@@ -318,6 +319,7 @@ struct AutoEditTalkView: View {
         }
         if let notice, talk.phase != .summary, talk.phase != .choosingMethod {
             caption(notice).id("requestNote")
+            if usesAI { pointsLink }
         }
         switch talk.phase {
             case .request:
@@ -399,7 +401,7 @@ struct AutoEditTalkView: View {
 
     private var summary: some View {
         VStack(alignment: .leading, spacing: VM.Space.m) {
-            appBubble(talk.isFollowUp ? String(localized: "こう作り直します。合っていますか?") : String(localized: "こう作ります。合っていますか?"))
+            appBubble(talk.isFollowUp ? String(localized: "作り直す内容を確認してください。") : String(localized: "編集内容を確認してください。"))
             VStack(alignment: .leading, spacing: VM.Space.s) {
                 ForEach(rows) { row in
                     HStack(alignment: .top, spacing: VM.Space.m) {
@@ -437,7 +439,22 @@ struct AutoEditTalkView: View {
             .buttonStyle(.bordered)
             summaryActions
             if let disclosure { caption(disclosure) }
+            if usesAI { pointsLink }
         }
+    }
+
+    private var pointsLink: some View {
+        Button {
+            showsPoints = true
+        } label: {
+            if let balance = AccountService.shared.points {
+                Text("残高\(balance)ポイント・ポイントを増やす")
+            } else {
+                Text("ポイントを確認")
+            }
+        }
+        .buttonStyle(.bordered)
+        .font(VM.Font.caption.weight(.semibold))
     }
 
     // MARK: 下のボタン
@@ -453,7 +470,7 @@ struct AutoEditTalkView: View {
                     onStart()
                 } label: {
                     Text(request.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                         ? String(localized: "おまかせで進む") : String(localized: "これでお願いする"))
+                         ? String(localized: "おまかせで進む") : String(localized: "この内容で進む"))
                         .frame(maxWidth: .infinity, minHeight: 26)
                 }
                 .buttonStyle(VMPrimaryButtonStyle(fullWidth: true))
@@ -498,7 +515,7 @@ struct AutoEditTalkView: View {
                 }
                 .buttonStyle(VMPrimaryButtonStyle(fullWidth: true))
                 .disabled(!canBuild)
-                Text("できあがりは「元に戻す」でいつでも戻せます")
+                Text("編集結果は「元に戻す」で取り消せます。")
                     .font(VM.Font.caption)
                     .foregroundStyle(VM.Palette.textSecondary)
             }

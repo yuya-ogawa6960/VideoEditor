@@ -2,6 +2,26 @@ import XCTest
 @testable import VideoEditor
 
 final class GrowthRulesTests: XCTestCase {
+    func testPointEstimateOnlyReportsKnownShortfalls() {
+        XCTAssertEqual(PointEstimate(20, balance: nil).shortfall, 0)
+        XCTAssertEqual(PointEstimate(20, balance: 0).shortfall, 20)
+        XCTAssertEqual(PointEstimate(20, balance: 19).shortfall, 1)
+        XCTAssertEqual(PointEstimate(20, balance: 20).shortfall, 0)
+        XCTAssertEqual(PointEstimate(20, balance: 21).shortfall, 0)
+        XCTAssertEqual(PointEstimate(0, balance: 0).shortfall, 0)
+    }
+
+    func testPointsRecoveryIsSeparateFromAuthenticationAndNetworkFailures() {
+        let lack = AccountError.server("", status: 402, code: "insufficient_points")
+        let expired = AccountError.server("", status: 401, code: "unauthorized")
+        let unavailable = AccountError.server("", status: 503, code: "")
+        XCTAssertEqual(CloudAIGateway.recovery(for: lack), .points)
+        XCTAssertEqual(CloudAIGateway.recovery(for: expired), .signIn)
+        XCTAssertEqual(CloudAIGateway.recovery(for: unavailable), .none)
+        XCTAssertEqual(CloudAIGateway.recovery(for: SubtitlePolisherError.insufficientPoints), .points)
+        XCTAssertNotEqual(CloudAIRecovery.points.accountButtonTitle, CloudAIRecovery.signIn.accountButtonTitle)
+    }
+
     @MainActor
     func testStoreProducts() {
         XCTAssertEqual(Set(PlanStore.productIDs).count, 4)

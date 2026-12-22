@@ -100,7 +100,8 @@ struct PointsPageMeasure: ViewModifier {
 
 struct YearOffer: Identifiable {
     let id: String
-    let label: String
+    let total: String
+    let comparison: String
 
     struct Quote {
         let monthly: Decimal
@@ -133,12 +134,13 @@ struct YearOffer: Identifiable {
                 sameCurrency: m.priceFormatStyle.currencyCode == y.priceFormatStyle.currencyCode)
             else { continue }
             let price = q.monthly.formatted(y.priceFormatStyle)
-            var text = String(localized: "\(tier.displayName) 年額 \(y.displayPrice)（1か月あたり約\(price)）")
+            let total = String(localized: "\(tier.displayName) 年額 \(y.displayPrice)")
+            var text = String(localized: "1か月あたり約\(price)")
             if q.tenths > 0 {
                 let n = (Decimal(q.tenths) / 10).formatted()
                 text += String(localized: "・月払いより約\(n)か月分お得")
             }
-            result.append(YearOffer(id: id, label: text))
+            result.append(YearOffer(id: id, total: total, comparison: text))
         }
         return result
     }

@@ -174,17 +174,17 @@ enum AICutEditor {
     static func disclosure(snapshot: ProjectSnapshot, source: AICutSource, wishes: Wishes) -> String {
         var detail: String
         if source == .video && canUseVideo(snapshot) {
-            detail = String(localized: "小さくした動画(約 \(videoUploadMB(snapshot))MB)と字幕の言葉を AI(OpenAI の GPT-6.3 Astra)に送ります。動画は使い終わるとすぐ消します。Wi-Fi をおすすめします。")
+            detail = String(localized: "圧縮した動画（約\(videoUploadMB(snapshot))MB）と字幕をOpenAIのGPT-6.3 Astraに送ります。処理後すぐに動画を削除します。Wi-Fiをおすすめします。")
         } else {
-            detail = String(localized: "1 秒おきの小さな静止画と、字幕の言葉を AI(OpenAI の GPT-6.3 Astra)に送ります。動画そのものは送りません。")
+            detail = String(localized: "場面ごとの写真と字幕をOpenAIのGPT-6.3 Astraに送ります。動画自体は送りません。")
         }
         if !wishes.order.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !wishes.must.isEmpty || !wishes.avoid.isEmpty {
-            detail += "\n" + String(localized: "オーダーの文と、案件の「必ず入れる言葉」「使わない言葉」も送ります。")
+            detail += "\n" + String(localized: "依頼文と、案件の「必ず入れる言葉」「使わない言葉」も送ります。")
         }
         detail += "\n" + String(localized: "モザイクをかけた所は塗りつぶし、音を消したクリップは音を抜いて送ります。")
         detail += "\n" + String(localized: "使った分だけポイントを引きます。")
         if snapshot.subtitles.isEmpty && !(source == .video && canUseVideo(snapshot)) {
-            detail += "\n" + String(localized: "字幕が無いため、話の中身は見ずに画で決めます。先に字幕を作ると、話の中身でも選べます。")
+            detail += "\n" + String(localized: "字幕がないため、写真だけで場面を選びます。会話も考慮するには先に字幕を作ってください。")
         }
         return detail
     }

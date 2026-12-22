@@ -25,8 +25,14 @@ struct PlanPaywallView: View {
 
     var entry: PlanEntry = .export
     @State private var yearly = false
-    @State private var offers: [YearOffer] = []
+    @State private var loadedOffers: [YearOffer] = []
     @State private var seen = false
+
+    // マルチカメラから開いた場合は、比較表示と購入欄の両方をProにそろえる。
+    private var offers: [YearOffer] {
+        guard feature?.requiredTier == .pro else { return loadedOffers }
+        return loadedOffers.filter { PlanStore.tier(forProductID: $0.id) == .pro }
+    }
 
     private var origin: String {
         feature?.rawValue ?? entry.rawValue
@@ -56,9 +62,12 @@ struct PlanPaywallView: View {
                             .pickerStyle(.segmented)
                         if yearly {
                             ForEach(offers) { offer in
-                                Text(offer.label).font(.footnote)
+                                VStack(spacing: 3) {
+                                    Text(offer.total).font(.headline)
+                                    Text(offer.comparison).font(.caption).foregroundStyle(.secondary)
+                                }
                             }
-                            Text("1年分を一度にお支払い。ポイントは毎月付きます。")
+                            Text("1年分をまとめて支払います。ポイントは毎月受け取れます。")
                                 .font(.caption)
                         }
                     }
@@ -101,9 +110,9 @@ struct PlanPaywallView: View {
                 .task {
                 // Keep recognition/restoration intact. Enable sales only after the
                 // server verifies yearly purchases and grants monthly credits.
-                guard GrowthRules.yearlySalesReady, offers.isEmpty else { return }
+                guard GrowthRules.yearlySalesReady, loadedOffers.isEmpty else { return }
                 let loaded = await YearOffer.load()
-                if !Task.isCancelled { offers = loaded }
+                if !Task.isCancelled { loadedOffers = loaded }
             }
                 .navigationTitle("プラン")
             .navigationBarTitleDisplayMode(.inline)
@@ -172,7 +181,7 @@ enum PlanSignInGuide {
             let points = PlanTerms.terms(for: PlanStore.shared.tier).monthlyPoints
             let alert = UIAlertController(
                 title: String(localized: "毎月のポイントを受け取るには"),
-                message: String(localized: "Apple でサインインすると、今月の \(points.formatted())ポイントがすぐに付きます。サインインするまで、毎月のポイントは付きません(有料の機能はこのまま使えます)。"),
+                message: String(localized: "毎月の\(points.formatted())ポイントを受け取るには、Appleでサインインしてください。書き出しや王冠の機能は、このまま使えます。"),
                 preferredStyle: .alert
             )
             let signIn = UIAlertAction(title: String(localized: "サインインする"), style: .default) { _ in
@@ -220,7 +229,9 @@ enum PlanTrial {
         let known: Int? = canSpend ? account.points : nil
         let lacksPoints: Bool = (known ?? cost) < cost
         let message: String
-        if !canSpend {
+        if !account.isAvailable {
+            message = String(localized: "今はポイントを使えません。\(plan)ではこの機能を使えます。")
+        } else if !canSpend {
             message = String(localized: "サインインすると 1回 \(cost)ポイントで使えます。\(plan)なら回数の制限なし。")
         } else if let have = account.points, have < cost {
             let missing: Int = cost - have
@@ -231,9 +242,14 @@ enum PlanTrial {
             message = String(localized: "1回 \(cost)ポイント。\(plan)なら回数の制限なし。")
         }
         // 結果を使わなかったときは返すことを、払う前に伝える
-        let fullMessage = canSpend && !lacksPoints
+        var fullMessage = canSpend && !lacksPoints
             ? message + "\n" + String(localized: "うまくいかなかったときは、ポイントを戻します。")
             : message
+        if feature == .editCheck, canSpend, !lacksPoints,
+           UserDefaults.standard.bool(forKey: "pacing.useAI"),
+           CloudAIGateway.usesPoints, ScriptWriter.resolveEngine(settings: AppSettings.shared) == .cloud {
+            fullMessage += "\n" + String(localized: "話の内容をクラウドで調べる場合は別途ポイントがかかります。送信前に目安を確認できます。")
+        }
         let alert = UIAlertController(title: String(localized: "「\(feature.displayName)」を使う"),
                                       message: fullMessage, preferredStyle: .alert)
         if canSpend && lacksPoints {
@@ -334,65 +350,63 @@ enum PlanTrial {
     /// ポイントを引けなかった(足りない・通信エラーなど)。実行はしない
     private static func showFailure(_ error: Error, feature: PlanFeature) {
         guard let presenter = AdsManager.presentingViewController() else { return }
-        let alert = UIAlertController(title: String(localized: "ポイントが足りません"),
-                                      message: error.localizedDescription, preferredStyle: .alert)
-        // ポイントが足りないときは、増やす画面(毎日のボーナス・広告)へ行けるようにする
-        if CloudAIGateway.recovery(for: error) == .points {
-            let earn = UIAlertAction(title: String(localized: "ポイントを増やす"), style: .default) { _ in
-                Task { @MainActor in AccountPointsPresenter.present() }
-            }
-            alert.addAction(earn)
-            alert.preferredAction = earn
+        let recovery = CloudAIGateway.recovery(for: error)
+        let title: String
+        switch recovery {
+        case .points: title = String(localized: "ポイントが足りません")
+        case .signIn: title = String(localized: "もう一度サインインしてください")
+        default: title = String(localized: "ポイントを確認できませんでした")
         }
-        alert.addAction(UIAlertAction(title: String(localized: "プランを見る"), style: .default) { _ in
-            Task { @MainActor in PlanPaywall.present(for: feature) }
-        })
+        let alert = UIAlertController(title: title, message: error.localizedDescription, preferredStyle: .alert)
+        if recovery == .points || recovery == .signIn {
+            let action = UIAlertAction(title: recovery.accountButtonTitle, style: .default) { [weak presenter] _ in
+                guard let presenter else { return }
+                AccountPointsPresenter.presentAfterAlert(from: presenter)
+            }
+            alert.addAction(action)
+            alert.preferredAction = action
+        }
+        if recovery == .points {
+            alert.addAction(UIAlertAction(title: String(localized: "プランを見る"), style: .default) { _ in
+                Task { @MainActor in PlanPaywall.present(for: feature) }
+            })
+        }
         alert.addAction(UIAlertAction(title: String(localized: "閉じる"), style: .cancel))
         presenter.present(alert, animated: true)
     }
 }
 
-/// 購入ボタンの上: 有料プランで変わること。ほかのアプリにない機能(言いよどみカット・編集チェック・吹き替え など)を目立たせる
+/// 購入前にプランの差、ポイントの受け取り条件、更新と解約の方法を示す。
 private struct PlanMarketingHeader: View {
     var feature: PlanFeature?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            VStack(alignment: .leading, spacing: 6) {
-                Image(systemName: "crown.fill")
-                    .font(.system(size: 34))
-                    .foregroundStyle(BrandStyle.coral)
-                if let feature {
-                    Text("「\(feature.displayName)」は \(feature.requiredTier.displayName) で使えます")
-                        .font(.title3.weight(.bold))
-                    if feature.requiredTier == .pro {
-                        Text("Pro で使えます。")
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(VM.Palette.warning)
-                    }
-                } else {
-                    Text("きれいに、長く書き出す")
-                        .font(.title2.weight(.bold))
-                }
-                Text("王冠の機能は Standard から。Pro は4K・長さの制限なし・マルチカメラ。")
-                    .font(.subheadline)
+        VStack(alignment: .leading, spacing: 14) {
+            if let feature {
+                Text("「\(feature.displayName)」は\(feature.requiredTier.displayName)で使えます")
+                    .font(.title3.weight(.bold))
+            } else {
+                Text("書き出し画質とプランの違い")
+                    .font(.title3.weight(.bold))
+            }
+            if feature?.requiredTier != .pro {
+                row("video", String(localized: "Standard"),
+                    String(localized: "1080p・10分まで。全画面広告なし。毎月\(PlanTerms.terms(for: .standard).monthlyPoints.formatted())ポイント。"))
+            }
+            row("crown.fill", String(localized: "Pro"),
+                String(localized: "4K・長さの制限なし。マルチカメラ対応。広告なし。毎月\(PlanTerms.terms(for: .pro).monthlyPoints.formatted())ポイント。"))
+            if feature?.requiredTier != .pro {
+                Text("無料プランの書き出しは720p・5分までです。")
+                    .font(.footnote)
                     .foregroundStyle(.secondary)
             }
-            VStack(alignment: .leading, spacing: 10) {
-                row("wand.and.stars",
-                    String(localized: "話の間や言い直しを自動でカット"),
-                    String(localized: "言いよどみカット・編集チェック・被写体フラッシュ・画質補正"))
-                row("person.and.background.dotted",
-                    String(localized: "プロの仕上げ"),
-                    String(localized: "背景を消す・クロマキー・LUT・音声効果・音量そろえ・モザイク・テレプロンプター"))
-                row("sparkles.tv",
-                    String(localized: "きれいに、長く書き出せる"),
-                    String(localized: "Standard 1080p・10 分まで/Pro 4K・長さの制限なし(無料プランは 720p・5 分まで)"))
-                row("nosign", String(localized: "Standard: 全画面広告なし / Pro: 広告なし"), String(localized: "Pro は広告がいっさい出ません"))
-                row("star.circle.fill",
-                    String(localized: "毎月ポイントが付く"),
-                    String(localized: "Standard 毎月 \(PlanTerms.terms(for: .standard).monthlyPoints.formatted())ポイント・Pro 毎月 \(PlanTerms.terms(for: .pro).monthlyPoints.formatted())ポイント(受け取りには Apple でサインイン。翌月に繰り越しません)"))
-            }
+            Text("有料プランでは、言いよどみカット・背景を消す・画質補正などにポイントはかかりません。クラウド文字起こしなどにはポイントを使います。")
+                .font(.footnote)
+            Text("毎月のポイントは、Appleでサインインした1アカウントに付きます。翌月への繰り越しはできません。")
+                .font(.footnote)
+            Text("解約するまで自動更新されます。変更・解約はiPhoneの「設定」→自分の名前→「サブスクリプション」から。")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 20)

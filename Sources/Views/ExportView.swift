@@ -1271,8 +1271,8 @@ struct ExportView: View {
     }
 
     private var finishedText: String {
-        if exporter.savedToPhotos { return String(localized: "保存しました") }
-        return lastOutputIsVideo ? String(localized: "できました") : String(localized: "音声ができました")
+        if exporter.savedToPhotos { return String(localized: "写真アプリに保存しました") }
+        return lastOutputIsVideo ? String(localized: "動画をアプリ内に書き出しました") : String(localized: "音声を書き出しました")
     }
 
     @ViewBuilder

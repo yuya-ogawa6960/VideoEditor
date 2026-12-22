@@ -86,6 +86,20 @@ struct EditorDubbingPanel: View {
         return total
     }
 
+    private var dubbingCostMessage: String {
+        let estimate = PointEstimate(pendingPoints ?? estimatedPoints)
+        let translation = translatesWithAI && aiEngine == .cloud && CloudAIGateway.usesPoints
+            ? SubtitlePolisher.estimatedPoints(lineCount: missingCount) : 0
+        var lines = [estimate.message]
+        if translation > 0 {
+            lines.append(String(localized: "翻訳分は約\(translation)ポイントです。標準の声でも翻訳分はかかります。"))
+        }
+        if let cloudVoice, cloudVoice.isGoogle || CloudAIGateway.prefersPoints {
+            lines.append(String(localized: "次の字幕までに収まらない音声は速めに作り直すため、ポイントが追加でかかることがあります。"))
+        }
+        return lines.joined(separator: "\n")
+    }
+
     private var currentVoiceName: String {
         if let cloudVoice { return cloudVoice.displayName }
         guard let deviceVoiceID, let voice = voices.first(where: { $0.id == deviceVoiceID }) else {
@@ -107,7 +121,7 @@ struct EditorDubbingPanel: View {
 
     private var startTitle: String {
         let points = estimatedPoints
-        if points > 0 { return String(localized: "吹き替えを作成 ・ \(points)pt") }
+        if points > 0 { return String(localized: "吹き替えを作成（約\(points)ポイント）") }
         return String(localized: "吹き替えを作成")
     }
 
@@ -141,7 +155,7 @@ struct EditorDubbingPanel: View {
                             .foregroundStyle(VM.Palette.textSecondary)
                         if aiEngine != .none {
                             Toggle(isOn: $useAITranslation) {
-                                Text("AIで自然に訳す")
+                                Text("AI翻訳を使う")
                                     .font(.subheadline)
                             }
                             .tint(VM.Palette.accent)
@@ -163,10 +177,13 @@ struct EditorDubbingPanel: View {
         .translationTask(translator.configuration) { session in
             await translator.perform(session: session)
         }
-        .confirmationDialog(String(localized: "約 \(pendingPoints ?? 0)pt 使います"),
+        .confirmationDialog("吹き替えを作成しますか？",
                             isPresented: Binding(get: { pendingPoints != nil },
                                                  set: { if !$0 { pendingPoints = nil } }),
                             titleVisibility: .visible) {
+            if let pendingPoints, PointEstimate(pendingPoints).shortfall > 0 {
+                Button("ポイントを増やす") { showsAccount = true }
+            }
             Button("作成する") {
                 pendingPoints = nil
                 run()
@@ -175,9 +192,7 @@ struct EditorDubbingPanel: View {
                 pendingPoints = nil
             }
         } message: {
-            // 収まらない行は 1 回だけ速めに作り直すので、その分は目安より増える(DubbingRenderer.speak)
-            Text(String(localized: "字幕 1 件ごとに声を作ります。「標準」の声ならポイントは使いません。")
-                 + (cloudVoice != nil ? String(localized: "次の字幕までに収まらない行は速めに作り直すため、目安より少し増えることがあります。") : ""))
+            Text(dubbingCostMessage)
         }
         .sheet(isPresented: $showsAccount) {
             AccountPointsSheet()
@@ -299,7 +314,7 @@ struct EditorDubbingPanel: View {
                     .foregroundStyle(VM.Palette.danger)
                     .fixedSize(horizontal: false, vertical: true)
                 if needsAccount {
-                    EditorPillButton(title: String(localized: "アカウントとポイント"), systemImage: "person.crop.circle") {
+                    EditorPillButton(title: recovery.accountButtonTitle, systemImage: "person.crop.circle") {
                         showsAccount = true
                     }
                 }

@@ -128,12 +128,12 @@ struct AccountPointsView: View {
                     .foregroundStyle(VM.Palette.warning)
             } else if plans.pointsWaitForSignIn {
                 // 買ったのにサインインしていない: 毎月のポイントがまだ付いていないことを知らせる
-                Text("下の「Apple でサインイン」をすると、今月の \(PlanTerms.terms(for: plans.tier).monthlyPoints.formatted())ポイントがすぐに付きます。サインインするまで、毎月のポイントは付きません。")
+                Text("毎月の\(PlanTerms.terms(for: plans.tier).monthlyPoints.formatted())ポイントを受け取るには、下の「Appleでサインイン」を押してください。")
                     .foregroundStyle(VM.Palette.warning)
             } else if plans.isPaid {
-                Text("毎月 \(PlanTerms.terms(for: plans.tier).monthlyPoints.formatted())ポイント付きます(受け取りには Apple でサインイン)。使い切れなかった分は翌月に繰り越しません。")
+                Text("毎月\(PlanTerms.terms(for: plans.tier).monthlyPoints.formatted())ポイント。プラン分から先に使い、残りは翌月に繰り越しません。ボーナス分は残ります。")
             } else {
-                Text("有料プラン: 高画質・長い動画・王冠の機能・広告が減る・毎月ポイント")
+                Text("プランごとに書き出せる画質や長さ、毎月のポイントを比較できます。")
             }
         }
     }
@@ -146,9 +146,9 @@ struct AccountPointsView: View {
                 Image(systemName: "star.circle.fill")
                     .font(.system(size: 40))
                     .foregroundStyle(BrandStyle.coral)
-                Text("ポイントでクラウド AI を使う")
+                Text("ポイントで字幕や音声を作る")
                     .font(.title3.weight(.bold))
-                Text("サインインすると \(AccountPrices.signup)ポイントもらえます。字幕づくりや読み上げに使えます。")
+                Text("初回のサインインで\(AccountPrices.signup)ポイントもらえます。")
                     .font(.subheadline)
                     .foregroundStyle(VM.Palette.textSecondary)
             }
@@ -180,7 +180,7 @@ struct AccountPointsView: View {
                     HStack(alignment: .firstTextBaseline, spacing: 4) {
                         Text(points.formatted())
                             .font(.system(size: 48, weight: .bold).monospacedDigit())
-                        Text(verbatim: "pt")
+                        Text("ポイント")
                             .font(.title3.weight(.semibold))
                             .foregroundStyle(VM.Palette.textSecondary)
                     }
@@ -198,7 +198,7 @@ struct AccountPointsView: View {
             .padding(.vertical, 8)
         } footer: {
             // ポイントが何に使えるかは、数字のすぐ下で伝える
-            Text("ポイントは、ネットを使うAIと王冠の機能(1回 \(PlanFeature.trialPoints)ポイント)に使います。")
+            Text("クラウドでの文字起こしや読み上げなどに使えます。")
         }
     }
 
@@ -264,12 +264,19 @@ struct AccountPointsView: View {
     private var pricesSection: some View {
         Section {
             priceRow(String(localized: "クラウド文字起こし"), String(localized: "1分 \(account.price("transcribePerMinute", default: 10))ポイント"))
-            priceRow(String(localized: "AI 仕上げ・翻訳・台本"), String(localized: "字幕80行ごとに \(account.price("chat", default: 20))ポイント"))
+            let chat = account.price("chat", default: 20)
+            priceRow(String(localized: "字幕の仕上げ・翻訳（各）"), String(localized: "\(SubtitlePolisher.cloudBatchSize)行ごとに\(chat)ポイント"))
+            priceRow(String(localized: "台本・構成案（各）"), String(localized: "1回\(chat)ポイント"))
             priceRow(String(localized: "クラウドの読み上げ"), String(localized: "\(account.speechCharsPerPoint)文字 1ポイント"))
         } header: {
-            Text("使うポイント")
+            Text("クラウドで使うポイントの目安")
         } footer: {
-            Text("iPhoneの中だけで動く機能は無料です。")
+            if plans.effectiveTier == .free {
+                let names = PlanFeature.allCases.filter(\.allowsTrial).map(\.displayName).joined(separator: "・")
+                Text("無料プランでは、\(names)も1回\(PlanFeature.trialPoints)ポイントで使えます。")
+            } else {
+                Text("プランに含まれる王冠の機能は、ポイントを使わずに利用できます。")
+            }
         }
     }
 
@@ -387,6 +394,20 @@ struct AccountPointsSheet: View {
 /// 閉じたときにサインインしていれば onSignedIn を呼ぶ(試用の確認に戻るため)
 @MainActor
 enum AccountPointsPresenter {
+    /// アラートを閉じてから表示する。別の画面に移った場合は重ねない。
+    static func presentAfterAlert(from host: UIViewController) {
+        Task { @MainActor [weak host] in
+            // アラートの閉じるアニメーションが終わるまで待つ。閉じなければ打ち切る。
+            for _ in 0..<20 {
+                guard host?.presentedViewController is UIAlertController else { break }
+                try? await Task.sleep(nanoseconds: 50_000_000)
+            }
+            guard let host, host.viewIfLoaded?.window != nil, host.presentedViewController == nil,
+                  AdsManager.presentingViewController() === host else { return }
+            present()
+        }
+    }
+
     static func present(onSignedIn: (() -> Void)? = nil) {
         guard let presenter = AdsManager.presentingViewController() else { return }
         let sheet = AccountPointsSheet()
@@ -399,6 +420,23 @@ enum AccountPointsPresenter {
                 }
             }
         presenter.present(UIHostingController(rootView: sheet), animated: true)
+    }
+}
+
+/// 確認ダイアログのない読み上げ操作では、実行ボタンの手前で不足を知らせる。
+struct PointShortfallRow: View {
+    let cost: Int
+    @Binding var showsAccount: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: VM.Space.s) {
+            Text(PointEstimate(cost).message)
+                .font(VM.Font.caption)
+                .foregroundStyle(VM.Palette.warning)
+                .fixedSize(horizontal: false, vertical: true)
+            Button("ポイントを増やす") { showsAccount = true }
+                .buttonStyle(.bordered)
+        }
     }
 }
 
@@ -420,8 +458,12 @@ struct AccountPointsSummaryLabel: View {
     var body: some View {
         if account.isSignedIn, let points = account.points {
             Label {
-                Text(verbatim: "\(points.formatted())pt")
-                    .monospacedDigit()
+                ViewThatFits(in: .horizontal) {
+                    Text("\(points.formatted())ポイント")
+                    Text(points.formatted())
+                        .accessibilityLabel(Text("\(points.formatted())ポイント"))
+                }
+                .monospacedDigit()
             } icon: {
                 Image(systemName: "star.circle.fill")
                     .foregroundStyle(BrandStyle.coral)

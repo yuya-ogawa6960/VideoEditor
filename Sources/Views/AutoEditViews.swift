@@ -148,6 +148,7 @@ struct AutoEditSheetView: View {
 
     /// AI カットができなかった理由(いつもの自動で作るかを聞く)
     @State private var aiCutFailure: String?
+    @State private var cutRecovery: CloudAIRecovery = .none
     /// AI カットで見せるもの("video" = 動画、"stills" = 静止画。前回の選択を覚える)
     @AppStorage("vm.autoEdit.aiCutSource") private var aiCutSourceRaw = "video"
 
@@ -282,8 +283,12 @@ struct AutoEditSheetView: View {
                 Text(errorText ?? "")
             }
             // AI カットができなかったときは、黙って別の作り方にせずに聞く
-            .alert("「中身を見て編集」でうまく作れませんでした", isPresented: aiCutFailureIsPresented) {
-                Button("ポイントを増やす") { showFailurePoints = true }
+            .alert("「中身を見て編集」を完了できませんでした", isPresented: aiCutFailureIsPresented) {
+                if cutRecovery == .points || cutRecovery == .signIn {
+                    Button(cutRecovery.accountButtonTitle) { showFailurePoints = true }
+                } else {
+                    Button("残高を確認") { showFailurePoints = true }
+                }
                 Button("かんたん自動(無料)で作る") {
                     guard !analysis.isRunning, !isConfirming else { return }
                     cutEngine = "standard"
@@ -552,7 +557,7 @@ struct AutoEditSheetView: View {
             rows: summaryRows(snapshot),
             notice: summaryNotice ?? talkNotice,
             disclosure: wishes.map { AICutEditor.disclosure(snapshot: snapshot, source: aiCutSource, wishes: $0) },
-            price: cost.map { String(localized: "約 \($0.typical)ポイント(多くても \($0.maximum)ポイント)") }
+            price: cost.map { String(localized: "カット分 約\($0.typical)ポイント（最大\($0.maximum)ポイント）") }
                 ?? String(localized: "無料(ポイントは使いません)"),
             canBuild: !snapshot.clips.isEmpty && !analysis.isRunning && !isConfirming,
             hasReport: project.autoEditReport != nil,
@@ -863,7 +868,7 @@ struct AutoEditSheetView: View {
             .buttonStyle(.borderless)
             if !orderSummary.isEmpty {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("受け取った注文の内容")
+                    Text("編集の希望")
                         .font(VM.Font.caption)
                         .foregroundStyle(VM.Palette.textSecondary)
                     ScrollView(.horizontal, showsIndicators: false) {
@@ -905,17 +910,17 @@ struct AutoEditSheetView: View {
         return examples[exampleIndex % examples.count]
     }
 
-    /// AI カットで AI に見せるもの: 動画(精度重視)か静止画(安い)
+    /// AI カットで 送る素材: 動画(精度重視)か静止画(安い)
     private var aiCutSourcePicker: some View {
         let snapshot = source
         let videoOK = AICutEditor.canUseVideo(snapshot)
         let video = AICutEditor.estimate(snapshot: snapshot, source: .video)
         let stills = AICutEditor.estimate(snapshot: snapshot, source: .stills)
         return VStack(alignment: .leading, spacing: VM.Space.s) {
-            Text("見せる素材")
+            Text("送る素材")
                 .font(VM.Font.body.weight(.semibold))
                 .foregroundStyle(VM.Palette.textPrimary)
-            Picker("AI に見せるもの", selection: $aiCutSourceRaw) {
+            Picker("送る素材", selection: $aiCutSourceRaw) {
                 Text("動画(仕上がり重視)").tag(AICutSource.video.rawValue)
                 Text("写真(ポイント少なめ)").tag(AICutSource.stills.rawValue)
             }
@@ -925,10 +930,10 @@ struct AutoEditSheetView: View {
                     if videoOK {
                         Text(String(localized: "動きと音まで見て決めます。約 \(video.typical)ポイント(多くても \(video.maximum)ポイント)・送る量 約 \(AICutEditor.videoUploadMB(snapshot))MB。Wi-Fi をおすすめします"))
                     } else {
-                        Text(String(localized: "動画の合計が 12 分を超えるため、写真で見せます。約 \(stills.typical)ポイント"))
+                        Text(String(localized: "動画の代わりに写真を送ります。約\(stills.typical)ポイント（最大\(stills.maximum)ポイント）"))
                     }
                 } else {
-                    Text(String(localized: "1 秒おきの写真と字幕で決めます。約 \(stills.typical)ポイント(多くても \(stills.maximum)ポイント)"))
+                    Text(String(localized: "動画から抜き出した写真と字幕で決めます。約 \(stills.typical)ポイント(多くても \(stills.maximum)ポイント)"))
                 }
             }
             .font(VM.Font.caption)
@@ -1481,7 +1486,7 @@ struct AutoEditSheetView: View {
         let typical = estimate.typical + question
         let maximum = estimate.maximum + question
 
-        return String(localized: "約 \(typical)ポイント(多くても \(maximum)ポイント)")
+        return String(localized: "合計 約\(typical)ポイント（最大\(maximum)ポイント）")
     }
 
     private func methodWarning(_ snapshot: ProjectSnapshot) -> String? {
@@ -1704,7 +1709,7 @@ struct AutoEditSheetView: View {
                 return
             }
             guard EditBudget.allows(balance, question: ask, cut: cost) else {
-                talkNotice = String(localized: "質問とカットの上限分が足りません。ポイントは使っていません。")
+                talkNotice = String(localized: "今回はポイントを使っていません。「無料で進む」も選べます。")
                 return
             }
             beginMethod(true)
@@ -1774,7 +1779,7 @@ struct AutoEditSheetView: View {
 
             guard consent else {
                 returnToMethods()
-                talkNotice = String(localized: "AIへの送信を見送りました。ポイントは使っていません。")
+                talkNotice = String(localized: "送信をキャンセルしました。ポイントは使っていません。")
                 return
             }
 
@@ -1818,7 +1823,7 @@ struct AutoEditSheetView: View {
             } catch {
                 if Task.isCancelled { return }
                 asked = nil
-                talkNotice = String(localized: "AI の質問は作れませんでした。このまま作れます。") + " " + Self.aiCutFailureNote(error)
+                talkNotice = String(localized: "追加の質問は作れませんでした。今の内容で進めます。") + " " + Self.aiCutFailureNote(error)
             }
             talk.isThinking = false
         }
@@ -1827,7 +1832,7 @@ struct AutoEditSheetView: View {
     /// かんたん自動では読み取れない依頼だったとき
     private var unreadNote: String {
         canUseCutAI
-            ? String(localized: "この注文は、かんたん自動では反映できません。「中身を見て編集」なら、内容に合わせてカットします。")
+            ? String(localized: "この希望を反映するには「中身を見て編集」を選んでください。")
             : String(localized: "この依頼は、かんたん自動では反映できません。長さや雰囲気は選べます。")
     }
 
@@ -2278,7 +2283,8 @@ struct AutoEditSheetView: View {
 
         if let have = AccountService.shared.points, have < maximum {
             GrowthRules.blocked(.cut)
-            aiCutFailure = String(localized: "「中身を見て編集」には最大 \(maximum)ポイント必要です(今のポイント数 \(have))。ポイントはまだ使っていません。")
+            cutRecovery = .points
+            aiCutFailure = String(localized: "カットには最大\(maximum)ポイントが必要です。残高は\(have)ポイントで、あと\(maximum - have)ポイント必要です。今回のカット分は引いていません。")
             return
         }
         isConfirming = true
@@ -2386,7 +2392,7 @@ struct AutoEditSheetView: View {
                         input = try await AICutEditor.collect(snapshot: snapshot, source: .stills) { fraction in
                             report(0.04 + 0.16 * fraction)
                         }
-                        aiNotes.append(String(localized: "動画を送れなかったため、静止画で AI に見せました"))
+                        aiNotes.append(String(localized: "動画を送れなかったため、代わりに写真を送りました"))
                     }
                     try Task.checkCancellation()
                     report(0.22)
@@ -2406,7 +2412,7 @@ struct AutoEditSheetView: View {
                             return shown
                         }
                         if requests.isEmpty, !wishes.order.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                            aiNotes.append(String(localized: "オーダーがどうなったかの答えは届きませんでした。できあがりを見て確かめてください"))
+                            aiNotes.append(String(localized: "希望どおりに編集できたか、プレビューで確認してください。"))
                         }
                         reasons = (cutPlan.removed ?? []).map {
                             AutoEditReport.Reason(
@@ -2420,13 +2426,15 @@ struct AutoEditSheetView: View {
                         let summary = AICutEditor.summary(cutPlan)
                         if !summary.isEmpty { aiNotes.append(summary) }
                     } else {
-                        aiCutFailure = String(localized: "使える場面が返ってきませんでした。ポイントが使われた場合があります。もう一度作る前に、ポイント数を確かめてください。")
+                        cutRecovery = .none
+                        aiCutFailure = String(localized: "使える場面が見つかりませんでした。ポイントが引かれた可能性があります。作り直す前に残高を確認してください。")
                         return
                     }
                 } catch is CancellationError {
                     throw CancellationError()
                 } catch {
                     if Task.isCancelled { throw CancellationError() }
+                    cutRecovery = CloudAIGateway.recovery(for: error)
                     aiCutFailure = Self.aiCutFailureNote(error)
                     return
                 }
@@ -2642,7 +2650,7 @@ struct AutoEditSheetView: View {
         if let script = error as? ScriptWriterError {
             switch script {
             case .insufficientPoints:
-                return String(localized: "ポイントが足りません。「ポイントを増やす」でポイント数を確かめてください。")
+                return String(localized: "ポイントが足りません。残高を確認してください。")
             case .sessionExpired:
                 return String(localized: "ログインの期限が切れました。もう一度サインインしてください。")
             default:

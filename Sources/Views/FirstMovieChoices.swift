@@ -7,10 +7,14 @@ struct FirstMovieChoices<NewButton: View>: View {
 
     var body: some View {
         VStack(spacing: VM.Space.m) {
-            Text("どこから始めますか?")
+            Text("動画や写真から始める")
                 .font(VM.Font.title)
                 .foregroundStyle(VM.Palette.textPrimary)
             newButton()
+            Text("素材を選んだら、編集画面の「字幕・おまかせ」から「おまかせ編集」を選べます。")
+                .font(VM.Font.caption)
+                .foregroundStyle(VM.Palette.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
             ReferenceCaptionButton { pattern in
                 if let meta = create(pattern) { open(meta) } else { failed = true }
             }
