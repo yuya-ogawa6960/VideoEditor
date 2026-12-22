@@ -100,7 +100,7 @@ struct VMPrimaryButtonStyle: ButtonStyle {
             .padding(.horizontal, VM.Space.l)
             .padding(.vertical, VM.Space.m)
             .frame(maxWidth: fullWidth ? .infinity : nil, minHeight: 44)
-            .background(VM.Palette.accent, in: RoundedRectangle(cornerRadius: VM.Radius.button, style: .continuous))
+            .background(FacetedBrandBackground())
             .opacity(isEnabled ? (configuration.isPressed ? 0.82 : 1) : 0.4)
             .scaleEffect(configuration.isPressed ? 0.98 : 1)
     }

@@ -184,14 +184,8 @@ struct FacetedBrandBackground: View {
     /// ガラスごとの明るさ(明暗を交互に)
     private static let shades: [Double] = [1.18, 0.82, 1.06, 0.9, 1.22, 0.78, 1.0, 0.88, 1.14, 0.8, 1.1, 0.86, 1.2, 0.84, 1.04, 0.92]
 
-    // 2026-12 リニューアル: ステンドグラス模様をやめ、コーラル 1 色の塗りにした(文字は VM.Palette.onAccent)
+    //     // オーナー希望(2026-12-23): ステンドグラス模様は残し、色だけコーラル系に
     var body: some View {
-        RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous)
-            .fill(VM.Palette.accent)
-    }
-
-    // 以前のステンドグラス模様(今は使っていない。戻すときのために残す)
-    var facetedBody: some View {
         Canvas { context, size in
             let rect = CGRect(origin: .zero, size: size)
             let corners = [CGPoint(x: rect.minX, y: rect.minY), CGPoint(x: rect.maxX, y: rect.minY),
@@ -254,9 +248,9 @@ struct FacetedBrandBackground: View {
     }
 
     private static func color(x: Double, light: Double) -> Color {
-        // 左の緑 → 右の青(ガラスごとの明暗は shades で付ける)
-        let a = BrandStyle.greenRGB
-        let b = BrandStyle.blueRGB
+        // 左の明るいオレンジ → 右のコーラルピンク(ガラスごとの明暗は shades で付ける)
+        let a: (Double, Double, Double) = (1.0, 0.62, 0.42)
+        let b: (Double, Double, Double) = (0.98, 0.45, 0.47)
         let t = min(max(x, 0), 1)
         func channel(_ from: Double, _ to: Double) -> Double {
             min(max((from + (to - from) * t) * light, 0), 1)
