@@ -267,6 +267,8 @@ struct EditorToolbar: View {
     /// .horizontal: 下の横並び(いつもの形)。.vertical: iPhone Duo を開いたときに右の列(時刻などが出る列)に縦に並べる
     var axis: Axis = .horizontal
     var shortcuts: [EditorToolItem] = []
+    /// 横並びの最上段で「設定」を出さない(右の空いた列に出しているとき)
+    var hidesSettings: Bool = false
 
     @ViewBuilder
     private var shortcutMenu: some View {
@@ -352,8 +354,11 @@ struct EditorToolbar: View {
         let state = resolved
         let showsBack = !groupPath.isEmpty || onBack != nil
         // 最上段では「その他」「設定」をスクロールの外(右端)に固定する(項目が多いと画面の外に出て見つからないため)
-        let pinnedItems: [EditorToolItem] = groupPath.isEmpty ? state.items.filter { $0.isPinnedAtRoot } : []
-        let scrolledItems: [EditorToolItem] = pinnedItems.isEmpty ? state.items : state.items.filter { !$0.isPinnedAtRoot }
+        // hidesSettings: 右の空いた列(EditorSideColumn)に「設定」を出しているので、最上段ではここに出さない
+        let rootItems: [EditorToolItem] = groupPath.isEmpty && hidesSettings
+            ? state.items.filter { $0.id != EditorToolItem.settingsID } : state.items
+        let pinnedItems: [EditorToolItem] = groupPath.isEmpty ? rootItems.filter { $0.isPinnedAtRoot } : []
+        let scrolledItems: [EditorToolItem] = pinnedItems.isEmpty ? rootItems : rootItems.filter { !$0.isPinnedAtRoot }
 
         return HStack(spacing: 0) {
             if showsBack {

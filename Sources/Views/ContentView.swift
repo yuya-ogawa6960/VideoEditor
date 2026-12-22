@@ -1780,6 +1780,9 @@ struct ContentView: View {
             // 右の列にパネルを開いても、タイムラインを残せるだけの高さがあるか
             let keepsTimeline: Bool = splitPortrait && fullHeight - 44 - timelineHeight >= 240
             let splitPanelMax: CGFloat = keepsTimeline ? max(160, fullHeight - 44 - timelineHeight - 8) : panelMax
+            // ツールを下に置いた iPhone Duo のたて持ちでは、プレビューの右(右端のセーフエリア)が空いたままになるので、
+            // そこに ↶ ↷ ⤢・選んだクリップの操作・「設定」を出す(EditorSideColumn)。ふつうの iPhone は右の列が狭いので出ない
+            let quickColumn: Bool = sideColumn && !sideToolbar && !splitPortrait && !panelOpen && !isKeyboardVisible
 
             HStack(spacing: 0) {
                 if splitPortrait {
@@ -1803,6 +1806,16 @@ struct ContentView: View {
                             .frame(maxWidth: .infinity, minHeight: 100, maxHeight: previewMax)
                             // プレビューのタップは PreviewGestureOverlay が選択に使う(何もない所のタップは選択を外す。選択していなければ再生・一時停止)
                             .layoutPriority(1)
+                            // 右の空いた列はこの行の右の外側(セーフエリア)。プレビューの高さの分だけ出す
+                            .overlay(alignment: .topTrailing) {
+                                if quickColumn {
+                                    editorSideColumn
+                                        .padding(.top, sideTop)
+                                        .frame(width: sideWidth)
+                                        .frame(maxHeight: .infinity, alignment: .top)
+                                        .offset(x: sideWidth)
+                                }
+                            }
 
                         if !isKeyboardVisible {
                             if panelOpen {
@@ -1817,7 +1830,8 @@ struct ContentView: View {
                         if !sideToolbar {
                             // パネルの上端(いちばん高いとき)が右の列の時刻などより下なら、パネルも右の列の下まで使う
                             bottomArea(maxPanelHeight: panelMax,
-                                       panelUsesSideColumn: geo.size.height - panelMax > sideTop + 12)
+                                       panelUsesSideColumn: geo.size.height - panelMax > sideTop + 12,
+                                       hidesSettings: quickColumn && sideColumnSettingsItem != nil)
                         }
                     }
                     .frame(width: geo.size.width, height: geo.size.height)
@@ -2077,6 +2091,43 @@ struct ContentView: View {
         guard let scene = scenes.first(where: { $0.activationState == .foregroundActive }) ?? scenes.first,
               let window = scene.keyWindow ?? scene.windows.first else { return false }
         return window.safeAreaInsets.right >= sideColumnMinInset
+    }
+
+    /// 下のツールバーの最上段にある「設定」グループ(いまの列に無ければ nil)
+    private var sideColumnSettingsItem: EditorToolItem? {
+        toolbarItems.first(where: { $0.id == EditorToolItem.settingsID })
+    }
+
+    /// ツールを下に置いた iPhone Duo のたて持ちで、プレビューの右の空いた列に出すもの(EditorSideColumn.swift)
+    private var editorSideColumn: some View {
+        let items: [EditorToolItem] = toolbarItems
+        var quick: [EditorToolItem] = []
+        if case .clip(_)? = selection, !timeline.isMultiSelecting {
+            // 下のツールバーの同じ項目をそのまま使う(分割 / 複製 / 削除 / 速度(写真は長さ) / 音量)
+            quick = EditorSideColumn.items(withIDs: [String(localized: "分割"),
+                                                     String(localized: "複製"),
+                                                     String(localized: "削除"),
+                                                     String(localized: "速度"),
+                                                     "still-length",
+                                                     String(localized: "音量")],
+                                           in: items)
+        }
+        let settings: EditorToolItem? = items.first(where: { $0.id == EditorToolItem.settingsID })
+        return EditorSideColumn(canUndo: history.canUndo,
+                                canRedo: history.canRedo,
+                                canOpenFullScreen: player.duration > 0,
+                                onUndo: { undoFromButton() },
+                                onRedo: { redoFromButton() },
+                                quickItems: quick,
+                                settingsItem: settings,
+                                onSettings: { toolbarGroupPath = [EditorToolItem.settingsID] },
+                                onDisabledTap: { reason in showToast(reason, style: .warning) })
+            .background {
+                ZStack {
+                    Color.black
+                    BrandStyle.surface
+                }
+            }
     }
 
     /// iPhone Duo を開いたときの右の列のツール(下のツールバーと同じ項目を縦に並べる)
@@ -2435,14 +2486,16 @@ struct ContentView: View {
     // MARK: - 下部(ツールバー or パネル)
 
     /// panelUsesSideColumn: パネルをいちばん高くしても右の列の時刻などに届かないので、パネルも右の列の下まで伸ばす
-    private func bottomArea(maxPanelHeight: CGFloat, panelUsesSideColumn: Bool = false) -> some View {
-        toolConfirmationDialogs(bottomAreaContent(maxPanelHeight: maxPanelHeight))
+    /// hidesSettings: プレビューの右の空いた列(EditorSideColumn)に「設定」を出しているので、下のツールバーには出さない
+    private func bottomArea(maxPanelHeight: CGFloat, panelUsesSideColumn: Bool = false,
+                            hidesSettings: Bool = false) -> some View {
+        toolConfirmationDialogs(bottomAreaContent(maxPanelHeight: maxPanelHeight, hidesSettings: hidesSettings))
             // 右側(時刻などが縦に並ぶ列)の下までツールバーを伸ばす。時刻などは列の上のほうにしか出ないので、下は空けない
             // (パネルは、高くすると列の上の時刻などに届くときだけ伸ばさない)
             .ignoresSafeArea(.container, edges: activePanel == nil || panelUsesSideColumn ? .trailing : [])
     }
 
-    private func bottomAreaContent(maxPanelHeight: CGFloat) -> some View {
+    private func bottomAreaContent(maxPanelHeight: CGFloat, hidesSettings: Bool) -> some View {
         ZStack(alignment: .bottom) {
             if let panel = activePanel {
                 let cancelAction: (() -> Void)? = panel.supportsCancel ? { cancelPanel(panel) } : nil
@@ -2467,7 +2520,8 @@ struct ContentView: View {
                               replacePickerItem: $replacePickerItem,
                               extractAudioPickerItem: $extractAudioPickerItem,
                               slideshowPickerItems: $slideshowPickerItems,
-                              shortcuts: entryShortcuts)
+                              shortcuts: entryShortcuts,
+                              hidesSettings: hidesSettings)
                     // 隙間をなくしたので、タイムラインの「+ 追加」に重ならないよう中央に出す
                     .overlay(alignment: .top) {
                         EditorModeBadge(title: toolbarModeTitle)
@@ -9050,6 +9104,11 @@ struct EditorTransportRow: View {
                 // 開こうとしている途中でたてに戻した・出せなかった: すぐ元に戻す
                 closeFullScreen()
             }
+        }
+        // 右の列(EditorSideColumn)の ⤢ から: この行の ⤢ と同じ開き方
+        .onReceive(NotificationCenter.default.publisher(for: EditorFullScreenRequest.notification)) { _ in
+            guard player.duration > 0, !isFullScreen else { return }
+            openFullScreen(isPortraitCanvas ? nil : .landscapeRight)
         }
         .fullScreenCover(isPresented: $isFullScreen) {
             LandscapePreviewView(player: player) {
