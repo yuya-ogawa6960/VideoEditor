@@ -143,9 +143,9 @@ enum AutoEditFreeVerification {
 
         if ignoredAIAnswers {
             result.append(Request(
-                    request: String(localized: "AIの質問への回答"),
+                    request: String(localized: "質問への答え"),
                     result: .notMine,
-                    note: String(localized: "残す場面以外の回答は、無料編集では反映していません。")
+                    note: String(localized: "無料の自動編集では「残す場面」だけ反映します。")
                 ))
         }
 

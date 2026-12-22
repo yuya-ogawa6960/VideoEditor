@@ -70,7 +70,7 @@ enum AICutError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .unavailable:
-            return String(localized: "「AI が中身を見る」は、まだ使えません。")
+            return String(localized: "「中身を見て編集」は、まだ使えません。")
         case .noFrames:
             return String(localized: "動画から静止画を取り出せませんでした。")
         case .videoExportFailed:
@@ -78,7 +78,7 @@ enum AICutError: LocalizedError {
         case .videoTooLarge:
             return String(localized: "クリップが長すぎて、動画では送れませんでした。")
         case .tooManyClips:
-            return String(localized: "「AI が中身を見る」は、クリップが \(AICutEditor.maxClips) 個までのプロジェクトで使えます。クリップを減らすか、かんたん自動（無料）を使ってください。")
+            return String(localized: "「中身を見て編集」は、クリップが \(AICutEditor.maxClips) 個までのプロジェクトで使えます。クリップを減らすか、かんたん自動(無料)を使ってください。")
         }
     }
 }
@@ -182,7 +182,7 @@ enum AICutEditor {
             detail += "\n" + String(localized: "オーダーの文と、案件の「必ず入れる言葉」「使わない言葉」も送ります。")
         }
         detail += "\n" + String(localized: "モザイクをかけた所は塗りつぶし、音を消したクリップは音を抜いて送ります。")
-        detail += "\n" + String(localized: "ポイントは、実際に AI が使った分だけ引きます。")
+        detail += "\n" + String(localized: "使った分だけポイントを引きます。")
         if snapshot.subtitles.isEmpty && !(source == .video && canUseVideo(snapshot)) {
             detail += "\n" + String(localized: "字幕が無いため、話の中身は見ずに画で決めます。先に字幕を作ると、話の中身でも選べます。")
         }
@@ -489,7 +489,7 @@ enum AICutEditor {
             case 403 where errorBody.code == "ai_cut_unavailable":
                 throw AICutError.unavailable
             case 429:
-                throw ScriptWriterError.requestFailed(String(localized: "「AI が中身を見る」を続けて使いすぎました。しばらくしてからお試しください。"))
+                throw ScriptWriterError.requestFailed(String(localized: "「中身を見て編集」を続けて使いすぎました。少し時間をおいてから使ってください。"))
             default:
                 if errorBody.code == "content_blocked" {
                     throw ScriptWriterError.requestFailed(String(localized: "この字幕の内容は AI で扱えません。"))
@@ -564,7 +564,7 @@ enum AICutEditor {
             lines.append(notes.count > 120 ? String(notes.prefix(120)) + "…" : notes)
         }
         if let spent = plan.spent, spent > 0 {
-            lines.append(String(localized: "「AI が中身を見る」で \(spent)pt を使いました"))
+            lines.append(String(localized: "「中身を見て編集」で \(spent)ポイント使いました"))
         }
         return lines.joined(separator: "\n")
     }

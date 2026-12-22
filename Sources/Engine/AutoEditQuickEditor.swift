@@ -473,9 +473,9 @@ enum AutoEditQuickEditor {
         let seconds = max(1, Int((oldDuration - newDuration).rounded()))
         let message: String
         if change == .faster {
-            message = String(localized: "話の間を詰めて、約 \(seconds) 秒短くしました。0ポイントです。")
+            message = String(localized: "話の間を詰めて、約 \(seconds) 秒短くしました(ポイントは使っていません)。")
         } else {
-            message = String(localized: "約 \(seconds) 秒短くしました。0ポイントです。")
+            message = String(localized: "約 \(seconds) 秒短くしました(ポイントは使っていません)。")
         }
 
         let seek = max(0, (cuts.first?.start ?? 0) - 0.5)
@@ -663,9 +663,9 @@ enum AutoEditQuickEditor {
 
         var message: String
         if change == .slower {
-            message = String(localized: "場面の前後に余裕を持たせ、約 \(seconds) 秒長くしました。0ポイントです。")
+            message = String(localized: "場面の前後に余裕を持たせ、約 \(seconds) 秒長くしました(ポイントは使っていません)。")
         } else {
-            message = String(localized: "\(restoredCount) か所を戻し、約 \(seconds) 秒長くしました。0ポイントです。")
+            message = String(localized: "\(restoredCount) か所を戻し、約 \(seconds) 秒長くしました(ポイントは使っていません)。")
         }
 
         if snapshot.textClips.contains(where: { $0.isMosaic }) {

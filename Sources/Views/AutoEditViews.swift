@@ -240,12 +240,12 @@ struct AutoEditSheetView: View {
                                 closeEditor()
                             }
                         }
-                        .alert("作成を止めて閉じますか？", isPresented: $confirmStop) {
+                        .alert("作成を止めて閉じますか?", isPresented: $confirmStop) {
                             Button("止めて閉じる", role: .destructive) { stopBuild(close: true) }
                             Button("続ける", role: .cancel) {}
                         } message: {
                             if buildingWithAI {
-                                Text("AIに送信したあとは、作成を止めてもポイントを使う場合があります。")
+                                Text("送ったあとに止めても、ポイントは使われます。")
                             }
                         }
                     }
@@ -282,7 +282,7 @@ struct AutoEditSheetView: View {
                 Text(errorText ?? "")
             }
             // AI カットができなかったときは、黙って別の作り方にせずに聞く
-            .alert("「AI が中身を見る」で編集できませんでした", isPresented: aiCutFailureIsPresented) {
+            .alert("「中身を見て編集」でうまく作れませんでした", isPresented: aiCutFailureIsPresented) {
                 Button("ポイントを増やす") { showFailurePoints = true }
                 Button("かんたん自動(無料)で作る") {
                     guard !analysis.isRunning, !isConfirming else { return }
@@ -432,7 +432,7 @@ struct AutoEditSheetView: View {
         buildID = nil
         var message = String(localized: "作成が止まりました。プロジェクトは変更していません。もう一度作成できます。")
         if buildingWithAI {
-            message += "\n" + String(localized: "AIに送信したあとはポイントを使う場合があります。再試行の前に残高を確認してください。")
+            message += "\n" + String(localized: "送ったあとに止めても、ポイントは使われます。もう一度作る前に、ポイント数を確かめてください。")
             Task { await AccountService.shared.refresh() }
         }
         errorText = message
@@ -444,9 +444,9 @@ struct AutoEditSheetView: View {
         guard ai, let fraction = progress.fraction, fraction < 0.4 else { return progress }
         var shown = progress
         if fraction < 0.22 {
-            shown.title = String(localized: "AIに見せる場面を準備しています")
+            shown.title = String(localized: "素材を準備しています")
         } else {
-            shown.title = String(localized: "AIが場面を選んでいます。数分かかることがあります。")
+            shown.title = String(localized: "いい場面を選んでいます(数分かかります)")
             shown.fraction = nil
         }
         return shown
@@ -552,7 +552,7 @@ struct AutoEditSheetView: View {
             rows: summaryRows(snapshot),
             notice: summaryNotice ?? talkNotice,
             disclosure: wishes.map { AICutEditor.disclosure(snapshot: snapshot, source: aiCutSource, wishes: $0) },
-            price: cost.map { String(localized: "約 \($0.typical)pt(多くても \($0.maximum)pt)") }
+            price: cost.map { String(localized: "約 \($0.typical)ポイント(多くても \($0.maximum)ポイント)") }
                 ?? String(localized: "無料(ポイントは使いません)"),
             canBuild: !snapshot.clips.isEmpty && !analysis.isRunning && !isConfirming,
             hasReport: project.autoEditReport != nil,
@@ -621,7 +621,7 @@ struct AutoEditSheetView: View {
     }
 
     private static var aiOnlyAnswersNote: String {
-        String(localized: "AI の質問への答えのうち、「残す」以外は、かんたん自動では反映できません。")
+        String(localized: "無料の自動編集では「残す場面」だけ反映します。")
     }
 
     /// 「こう作ります」に並べる行
@@ -694,7 +694,7 @@ struct AutoEditSheetView: View {
         rows.append(AutoEditTalkRow(
                 title: String(localized: "作り方"),
                 value: usesAICut
-                    ? String(localized: "AI が中身を見る")
+                    ? String(localized: "中身を見て編集")
                     : String(localized: "かんたん自動")
             ))
 
@@ -863,7 +863,7 @@ struct AutoEditSheetView: View {
             .buttonStyle(.borderless)
             if !orderSummary.isEmpty {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("AI が読み取った内容")
+                    Text("受け取った注文の内容")
                         .font(VM.Font.caption)
                         .foregroundStyle(VM.Palette.textSecondary)
                     ScrollView(.horizontal, showsIndicators: false) {
@@ -912,23 +912,23 @@ struct AutoEditSheetView: View {
         let video = AICutEditor.estimate(snapshot: snapshot, source: .video)
         let stills = AICutEditor.estimate(snapshot: snapshot, source: .stills)
         return VStack(alignment: .leading, spacing: VM.Space.s) {
-            Text("AI に見せるもの")
+            Text("見せる素材")
                 .font(VM.Font.body.weight(.semibold))
                 .foregroundStyle(VM.Palette.textPrimary)
             Picker("AI に見せるもの", selection: $aiCutSourceRaw) {
-                Text("動画(精度重視)").tag(AICutSource.video.rawValue)
-                Text("静止画(安い)").tag(AICutSource.stills.rawValue)
+                Text("動画(仕上がり重視)").tag(AICutSource.video.rawValue)
+                Text("写真(ポイント少なめ)").tag(AICutSource.stills.rawValue)
             }
             .pickerStyle(.segmented)
             Group {
                 if aiCutSource == .video {
                     if videoOK {
-                        Text(String(localized: "動きと音まで見て決めます。約 \(video.typical)pt(多くても \(video.maximum)pt)・送る量 約 \(AICutEditor.videoUploadMB(snapshot))MB。Wi-Fi をおすすめします"))
+                        Text(String(localized: "動きと音まで見て決めます。約 \(video.typical)ポイント(多くても \(video.maximum)ポイント)・送る量 約 \(AICutEditor.videoUploadMB(snapshot))MB。Wi-Fi をおすすめします"))
                     } else {
-                        Text(String(localized: "動画の合計が 12 分を超えるため、静止画で見せます。約 \(stills.typical)pt"))
+                        Text(String(localized: "動画の合計が 12 分を超えるため、写真で見せます。約 \(stills.typical)ポイント"))
                     }
                 } else {
-                    Text(String(localized: "1 秒おきの静止画と字幕で決めます。約 \(stills.typical)pt(多くても \(stills.maximum)pt)"))
+                    Text(String(localized: "1 秒おきの写真と字幕で決めます。約 \(stills.typical)ポイント(多くても \(stills.maximum)ポイント)"))
                 }
             }
             .font(VM.Font.caption)
@@ -1113,7 +1113,7 @@ struct AutoEditSheetView: View {
     private var lengthCaption: String {
         let target = settings.targetDuration
         if settings.automaticLength {
-            return usesAICut ? String(localized: "素材の中身を見て、ちょうどよい長さを AI が決めます")
+            return usesAICut ? String(localized: "素材の中身を見て、ちょうどよい長さにします")
                              : String(localized: "素材の長さから決めます(約 \(autoEditSeconds(target)))")
         }
         if target <= 0, usesAICut { return String(localized: "場面はすべて残し、間・言い直し・失敗した所だけを削ります") }
@@ -1166,7 +1166,7 @@ struct AutoEditSheetView: View {
                                 .foregroundStyle(VM.Palette.textPrimary)
                             Text(settings.wantsMusic == false || EditMusic.hasMusic(source)
                                  ? String(localized: "曲を入れると、ビートに合わせて切り替えます")
-                                 : String(localized: "選ばなければ、動画に合う曲を AI が選んでビートに合わせます"))
+                                 : String(localized: "選ばなければ、動画に合う曲を選んでビートに合わせます"))
                                 .font(VM.Font.caption)
                                 .foregroundStyle(VM.Palette.textSecondary)
                         }
@@ -1224,7 +1224,7 @@ struct AutoEditSheetView: View {
                                         isOn: $settings.useBGMBeats)
             } else if onlyClipID == nil, !EditMusic.hasMusic(source) {
                 // 曲が無いときは、用意された曲から AI が選ぶ(オフなら BGM なしで作る)
-                    AutoEditAbilityTile(icon: "music.note", title: String(localized: "合う曲を AI が選んでつける"),
+                    AutoEditAbilityTile(icon: "music.note", title: String(localized: "合う曲を選んでつける"),
                                         detail: String(localized: "用意された曲から選び、ビートに合わせて切り替えます"),
                                         isOn: autoMusicBinding)
                 }
@@ -1481,7 +1481,7 @@ struct AutoEditSheetView: View {
         let typical = estimate.typical + question
         let maximum = estimate.maximum + question
 
-        return String(localized: "合計の目安 \(typical)pt・上限 \(maximum)pt")
+        return String(localized: "約 \(typical)ポイント(多くても \(maximum)ポイント)")
     }
 
     private func methodWarning(_ snapshot: ProjectSnapshot) -> String? {
@@ -1497,7 +1497,7 @@ struct AutoEditSheetView: View {
         }
 
         if snapshot.clips.contains(where: { ProjectStore.isMissingMedia($0) }) {
-            return String(localized: "見つからない動画があるため、「AI が中身を見る」で編集を開始できません。")
+            return String(localized: "見つからない動画があるため、「中身を見て編集」を始められません。")
         }
 
         if !talk.isFollowUp && talk.request.count > 500 {
@@ -1685,7 +1685,7 @@ struct AutoEditSheetView: View {
         let choice = aiCutSource
         let generation = UUID()
         methodGeneration = generation
-        talkNotice = String(localized: "ポイント残高を確認しています")
+        talkNotice = String(localized: "ポイント数を確認しています")
         isConfirming = true
         talkTask = Task { @MainActor in
             await account.refresh()
@@ -1694,7 +1694,7 @@ struct AutoEditSheetView: View {
             guard talk.phase == .choosingMethod else { return }
             guard owner == account.userID, canUseCutAI,
             account.lastError == nil, let balance = account.points else {
-                talkNotice = String(localized: "残高を確認できません。ポイントは使っていません。")
+                talkNotice = String(localized: "ポイント数を確認できませんでした。ポイントは使っていません。")
                 return
             }
             let cost = cutEstimate(source).maximum
@@ -1798,7 +1798,7 @@ struct AutoEditSheetView: View {
                 EditBudget.allows(AccountService.shared.points,
                     question: questionCost(snapshot), cut: cut) else {
                     returnToMethods()
-                    talkNotice = String(localized: "必要なポイントと残高をもう一度確認してください。")
+                    talkNotice = String(localized: "必要なポイントと、今のポイント数を確かめてください。")
                     return
                 }
                 asked?.task.cancel()
@@ -1827,7 +1827,7 @@ struct AutoEditSheetView: View {
     /// かんたん自動では読み取れない依頼だったとき
     private var unreadNote: String {
         canUseCutAI
-            ? String(localized: "この依頼は、かんたん自動では反映できません。「AI が中身を見る」なら、内容に合わせてカットします。")
+            ? String(localized: "この注文は、かんたん自動では反映できません。「中身を見て編集」なら、内容に合わせてカットします。")
             : String(localized: "この依頼は、かんたん自動では反映できません。長さや雰囲気は選べます。")
     }
 
@@ -2278,7 +2278,7 @@ struct AutoEditSheetView: View {
 
         if let have = AccountService.shared.points, have < maximum {
             GrowthRules.blocked(.cut)
-            aiCutFailure = String(localized: "「AI が中身を見る」には最大 \(maximum)pt が必要です（残高 \(have)pt）。今回のカットにはまだポイントを使っていません。「ポイントを増やす」で残高を確認できます。")
+            aiCutFailure = String(localized: "「中身を見て編集」には最大 \(maximum)ポイント必要です(今のポイント数 \(have))。ポイントはまだ使っていません。")
             return
         }
         isConfirming = true
@@ -2420,7 +2420,7 @@ struct AutoEditSheetView: View {
                         let summary = AICutEditor.summary(cutPlan)
                         if !summary.isEmpty { aiNotes.append(summary) }
                     } else {
-                        aiCutFailure = String(localized: "AI の答えに使える場面がありませんでした。ポイントを使用した可能性があります。再試行の前に「ポイントを増やす」で残高を確認してください。")
+                        aiCutFailure = String(localized: "使える場面が返ってきませんでした。ポイントが使われた場合があります。もう一度作る前に、ポイント数を確かめてください。")
                         return
                     }
                 } catch is CancellationError {
@@ -2642,14 +2642,14 @@ struct AutoEditSheetView: View {
         if let script = error as? ScriptWriterError {
             switch script {
             case .insufficientPoints:
-                return String(localized: "ポイントが足りません。「ポイントを増やす」で残高を確認してください。")
+                return String(localized: "ポイントが足りません。「ポイントを増やす」でポイント数を確かめてください。")
             case .sessionExpired:
                 return String(localized: "ログインの期限が切れました。もう一度サインインしてください。")
             default:
                 break
             }
         }
-        return error.localizedDescription + "\n" + String(localized: "ポイントの使用状況を確認できません。再試行の前に「ポイントを増やす」で残高を確認してください。")
+        return error.localizedDescription + "\n" + String(localized: "ポイントが使われたか確認できませんでした。もう一度作る前に、ポイント数を確かめてください。")
     }
 }
 
@@ -2899,7 +2899,7 @@ private struct AutoEditAutoStyleCard: View {
                     .font(VM.Font.caption.weight(.semibold))
                     .foregroundStyle(VM.Palette.textPrimary)
                     .lineLimit(1)
-                Text("動画に合わせて AI が選ぶ")
+                Text("動画に合わせて選ぶ")
                     .font(VM.Font.toolLabel)
                     .foregroundStyle(VM.Palette.textSecondary)
                     .lineLimit(2)

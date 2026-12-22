@@ -198,7 +198,7 @@ struct AutoEditTalkView: View {
 
     private var paidMethod: some View {
         VStack(alignment: .leading, spacing: VM.Space.m) {
-            Text("AI が中身を見る・ポイント")
+            Text("中身を見て編集・ポイント")
                 .font(VM.Font.heading)
                 .foregroundStyle(VM.Palette.robot)
 

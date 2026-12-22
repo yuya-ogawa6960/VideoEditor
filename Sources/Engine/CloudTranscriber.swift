@@ -521,7 +521,7 @@ final class CloudTranscriber: @unchecked Sendable {
         let perMinute = AccountService.shared.price("transcribePerMinute", default: 10)
         let points = max(1, Int((seconds * Double(perMinute) / 60).rounded(.up)))
         let total = Int(seconds.rounded(.up))
-        let detail = String(localized: "声のある部分 \(total / 60) 分 \(total % 60) 秒を文字起こしします(1 分 \(perMinute)pt。秒単位で数えます)。")
+        let detail = String(localized: "約 \(points)ポイント。声のある部分 \(total / 60)分\(total % 60)秒を文字起こしします(1分 \(perMinute)ポイント、秒単位)。")
         // 確認を出せないとき(画面が無い)は、利用者が始めた文字起こしを止めずに進める
         let canAsk = await MainActor.run { AdsManager.presentingViewController() != nil }
         guard canAsk else { return true }
@@ -1023,7 +1023,7 @@ final class CloudTranscriber: @unchecked Sendable {
                 }
                 let detail: String
                 if quotaExhausted {
-                    detail = String(localized: "OpenAI の残高(クレジット)が不足している可能性があります。")
+                    detail = String(localized: "OpenAI 側の残高が足りないかもしれません。")
                 } else {
                     detail = String(localized: "しばらく待ってからもう一度お試しください。")
                 }
@@ -1209,7 +1209,7 @@ final class CloudTranscriber: @unchecked Sendable {
             let quotaExhausted = apiError.code.contains("insufficient_quota")
                 || apiError.message.lowercased().contains("quota")
             if quotaExhausted {
-                return .fail(.rateLimited(String(localized: "OpenAI の残高(クレジット)が不足している可能性があります。")))
+                return .fail(.rateLimited(String(localized: "OpenAI 側の残高が足りないかもしれません。")))
             }
             if attempt < maxAttempts {
                 // 同時に送っているピースが一斉に再送しないよう、少しずらす

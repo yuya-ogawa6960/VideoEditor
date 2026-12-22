@@ -7,7 +7,7 @@ struct FirstMovieChoices<NewButton: View>: View {
 
     var body: some View {
         VStack(spacing: VM.Space.m) {
-            Text("どこから始めますか？")
+            Text("どこから始めますか?")
                 .font(VM.Font.title)
                 .foregroundStyle(VM.Palette.textPrimary)
             newButton()
@@ -76,7 +76,7 @@ struct FirstMovieResult: View {
                     row("色の設定", !snapshot.clips.isEmpty && VideoPattern.Tone(snapshot) == item.color)
                     row("BGMの有無と音量", VideoPattern.Music(snapshot) == item.music)
                 }
-                Text("丸印はいつもの型と一致、横線は設定が異なるか対象がありません。")
+                Text("○=いつもと同じ / ー=違う・なし")
                     .font(VM.Font.caption)
                     .foregroundStyle(VM.Palette.textSecondary)
             }
