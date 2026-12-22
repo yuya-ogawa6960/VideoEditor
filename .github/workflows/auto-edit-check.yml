@@ -125,6 +125,21 @@ jobs:
             2>&1 | tee "$AUTO_EDIT_OUT/xcodebuild-test.log"
           STATUS=${PIPESTATUS[0]}
           echo "xcodebuild test exit code: $STATUS"
+          # デザイン確認用の画面写真を日本語でも撮る(結果には影響させない)
+          export TEST_RUNNER_AUTO_EDIT_OUTPUT_DIR="$AUTO_EDIT_OUT/ja"
+          mkdir -p "$AUTO_EDIT_OUT/ja"
+          xcodebuild test \
+            -project VideoEditor.xcodeproj \
+            -scheme AutoEditTests \
+            -configuration Debug \
+            -destination "id=$UDID" \
+            -derivedDataPath build-tests \
+            -parallel-testing-enabled NO \
+            -only-testing:VideoEditorTests/DesignSnapshotTests \
+            -testLanguage ja -testRegion JP \
+            -quiet \
+            CODE_SIGNING_ALLOWED=NO \
+            > "$AUTO_EDIT_OUT/ja/xcodebuild-design-ja.log" 2>&1 || echo "::warning::Japanese design snapshots failed"
           exit $STATUS
 
       # 結果の表をログと Summary に出し、シミュレータを止める(この後のアーカイブにメモリを残さない)
