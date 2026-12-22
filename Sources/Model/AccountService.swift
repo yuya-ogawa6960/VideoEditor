@@ -449,7 +449,7 @@ final class AccountService {
                 await refresh()
                 // SSV(AdMob のサーバー側検証)がまだ届いていない。refresh は lastError を消すので、その後に入れる
                 if (json["granted"] as? Bool) == false, (points ?? 0) <= before {
-                    lastError = String(localized: "ポイントの反映を確認中です。しばらくして残高を更新してください")
+                    lastError = String(localized: "ポイントの反映を確認中です。しばらくしてポイント数を更新してください")
                 }
             }
         } catch {
@@ -748,7 +748,7 @@ enum CloudAIGateway {
 
     /// ポイント不足(402)
     static var insufficientPointsMessage: String {
-        String(localized: "ポイントが足りません。「アカウントとポイント」でポイントを増やしてください。")
+        String(localized: "ポイントが足りません。設定の「アカウントとポイント」で増やせます。")
     }
 
     /// 自分の OpenAI キーが正しくない(OpenAI の 401)
@@ -759,14 +759,14 @@ enum CloudAIGateway {
     /// 認証が無い(ポイントで使う設定ならサインイン、そうでなければ API キーの入力を案内する)
     static var notConfiguredMessage: String {
         prefersPoints
-            ? String(localized: "クラウドAIを使うには、「アカウントとポイント」で Apple でサインインしてください。")
+            ? String(localized: "このAIはポイントで使います。設定の「アカウントとポイント」で Apple でサインインしてください。")
             : String(localized: "OpenAI の API キーが設定されていません。「文字起こしとAI仕上げ」でキーを入力してください。")
     }
 
     /// 使える AI が無い(Apple Intelligence が使えず、サインインも API キーも無い)
     static var noEngineMessage: String {
         prefersPoints
-            ? String(localized: "この端末では Apple Intelligence が使えません。「アカウントとポイント」で Apple でサインインすると、ポイントで AI を使えます。")
+            ? String(localized: "この端末では Apple Intelligence が使えません。設定の「アカウントとポイント」でサインインすると、ポイントで使えます。")
             : String(localized: "この端末では Apple Intelligence が使えません。「文字起こしとAI仕上げ」で OpenAI の API キーを設定すると使えます。")
     }
 
@@ -867,12 +867,12 @@ extension CloudAIGateway {
         var lines: [String] = []
         if let detail, !detail.isEmpty { lines.append(detail) }
         if let have = AccountService.shared.points {
-            lines.append(String(localized: "約 \(points)pt を使います(いま \(have)pt)。"))
+            lines.append(String(localized: "約 \(points)ポイント使います(いま \(have)ポイント)。"))
             if have < points {
                 lines.append(String(localized: "ポイントが足りないため、途中で止まります。止まるまでにできた分は残ります。"))
             }
         } else {
-            lines.append(String(localized: "約 \(points)pt を使います。"))
+            lines.append(String(localized: "約 \(points)ポイント使います。"))
         }
         // いちばん上に出ている画面から出す(シートの上でも出せるように)
         var top: UIViewController = presenter

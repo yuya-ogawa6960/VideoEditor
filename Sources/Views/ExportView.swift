@@ -278,6 +278,8 @@ struct ExportView: View {
                         startExport()
                     }
                 }
+                // 書き出せる画質で続けるのを太字(既定)にする。プランを見るはふつうのボタン
+                .keyboardShortcut(.defaultAction)
             }
             Button("プランを見る") {
                 planBlock = nil
@@ -333,7 +335,7 @@ struct ExportView: View {
         case .resolution:
             return String(localized: "いまのプラン(\(plans.tier.displayName))では \(plans.terms.maxResolution.displayName) まで書き出せます。")
         case .length(let minutes):
-            return String(localized: "いまのプラン(\(plans.tier.displayName))で書き出せるのは \(minutes) 分までです。編集画面で短くするか、\(PlanTerms.lowestTier(allowingDuration: timelineDuration).displayName) にすると書き出せます。")
+            return String(localized: "このプランは \(minutes) 分まで書き出せます。短くするか、プランを変えてください。")
         }
     }
 

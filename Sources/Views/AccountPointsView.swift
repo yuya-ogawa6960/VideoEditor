@@ -27,7 +27,7 @@ struct AccountPointsView: View {
             planSection
             if !account.isAvailable {
                 Section {
-                    Text("ポイントで AI を使う機能は準備中です。今は自分の OpenAI キーで使えます。")
+                    Text("いまはポイントを使えません。時間をおいて開き直してください。")
                         .foregroundStyle(VM.Palette.textSecondary)
                 }
                 errorSection
@@ -78,7 +78,7 @@ struct AccountPointsView: View {
         }
     }
 
-    /// 直近の失敗の文(サインイン・残高の更新・ボーナス・広告)
+    /// 直近の失敗の文(サインイン・ポイント数の更新・ボーナス・広告)
     @ViewBuilder
     private var errorSection: some View {
         if let message = account.lastError {
@@ -128,12 +128,12 @@ struct AccountPointsView: View {
                     .foregroundStyle(VM.Palette.warning)
             } else if plans.pointsWaitForSignIn {
                 // 買ったのにサインインしていない: 毎月のポイントがまだ付いていないことを知らせる
-                Text("下の「Apple でサインイン」をすると、今月の \(PlanTerms.terms(for: plans.tier).monthlyPoints.formatted())pt がすぐに付きます。サインインするまで、毎月のポイントは付きません。")
+                Text("下の「Apple でサインイン」をすると、今月の \(PlanTerms.terms(for: plans.tier).monthlyPoints.formatted())ポイントがすぐに付きます。サインインするまで、毎月のポイントは付きません。")
                     .foregroundStyle(VM.Palette.warning)
             } else if plans.isPaid {
-                Text("毎月 \(PlanTerms.terms(for: plans.tier).monthlyPoints.formatted())pt が付きます(サインインが必要です)。使い切れなかった分は翌月に繰り越しません。")
+                Text("毎月 \(PlanTerms.terms(for: plans.tier).monthlyPoints.formatted())ポイント付きます(受け取りには Apple でサインイン)。使い切れなかった分は翌月に繰り越しません。")
             } else {
-                Text("有料プランでは、高い画質・長い動画で書き出せ、王冠の付いた機能が使え、全画面広告が出ず(Pro は広告がいっさい出ません)、毎月ポイントが付きます。")
+                Text("有料プラン: 高画質・長い動画・王冠の機能・広告が減る・毎月ポイント")
             }
         }
     }
@@ -148,7 +148,7 @@ struct AccountPointsView: View {
                     .foregroundStyle(BrandStyle.coral)
                 Text("ポイントでクラウド AI を使う")
                     .font(.title3.weight(.bold))
-                Text("文字起こし・AI 仕上げ・読み上げを、自分の API キーなしで使えます。はじめてのサインインで \(AccountPrices.signup)pt もらえます。")
+                Text("サインインすると \(AccountPrices.signup)ポイントもらえます。字幕づくりや読み上げに使えます。")
                     .font(.subheadline)
                     .foregroundStyle(VM.Palette.textSecondary)
             }
@@ -196,6 +196,9 @@ struct AccountPointsView: View {
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, 8)
+        } footer: {
+            // ポイントが何に使えるかは、数字のすぐ下で伝える
+            Text("ポイントは、ネットを使うAIと王冠の機能(1回 \(PlanFeature.trialPoints)ポイント)に使います。")
         }
     }
 
@@ -240,7 +243,7 @@ struct AccountPointsView: View {
                                 .foregroundStyle(VM.Palette.textSecondary)
                         } else if !ads.isRewardedReady {
                             // 広告をまだ読み込めていない(押せない理由がわかるように)
-                            Text("準備中")
+                            Text("いまは広告がありません")
                                 .font(.subheadline)
                                 .foregroundStyle(VM.Palette.textSecondary)
                         } else {
@@ -254,23 +257,19 @@ struct AccountPointsView: View {
             }
         } header: {
             Text("ポイントを増やす")
-        } footer: {
-            if !plans.isPaid {
-                Text("ポイントは、クラウド AI(文字起こし・翻訳・AI台本・クラウドの声など)と、王冠の付いた一部の機能(1 回 \(PlanFeature.trialPoints)pt)に使えます。有料プランに入ると、毎月ポイントが付きます。")
-            }
         }
     }
 
     /// 使うポイント(サーバーの値)
     private var pricesSection: some View {
         Section {
-            priceRow(String(localized: "クラウド文字起こし"), String(localized: "1分 \(account.price("transcribePerMinute", default: 10))pt"))
-            priceRow(String(localized: "AI 仕上げ・翻訳・台本"), String(localized: "80行ごと \(account.price("chat", default: 20))pt"))
-            priceRow(String(localized: "クラウドの読み上げ"), String(localized: "\(account.speechCharsPerPoint)文字 1pt"))
+            priceRow(String(localized: "クラウド文字起こし"), String(localized: "1分 \(account.price("transcribePerMinute", default: 10))ポイント"))
+            priceRow(String(localized: "AI 仕上げ・翻訳・台本"), String(localized: "字幕80行ごとに \(account.price("chat", default: 20))ポイント"))
+            priceRow(String(localized: "クラウドの読み上げ"), String(localized: "\(account.speechCharsPerPoint)文字 1ポイント"))
         } header: {
             Text("使うポイント")
         } footer: {
-            Text("iPhone の中で動く AI(Apple の文字起こし・Whisper・端末の声など)はポイントを使いません。")
+            Text("iPhoneの中だけで動く機能は無料です。")
         }
     }
 

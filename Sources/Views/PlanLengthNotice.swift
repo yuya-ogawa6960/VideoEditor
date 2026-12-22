@@ -40,7 +40,7 @@ struct PlanLengthNotice: View {
         .onChange(of: minutes) { _, now in
             guard let now, !didWarn else { return }
             didWarn = true
-            onFirstExceed(String(localized: "\(now) 分を超えました。いまのプランで書き出せるのは \(now) 分までです"))
+            onFirstExceed(String(localized: "\(now)分を超えました(このプランの上限)"))
         }
     }
 
@@ -54,7 +54,7 @@ struct PlanLengthNotice: View {
                 Image(systemName: "exclamationmark.triangle.fill")
                     .font(.footnote)
                     .foregroundStyle(VM.Palette.warning)
-                Text(String(localized: "いまのプラン(\(plans.tier.displayName))で書き出せるのは \(minutes) 分までです。短くするか、プランを変えると書き出せます"))
+                Text(String(localized: "このプランは \(minutes) 分まで書き出せます。短くするか、プランを変えてください。"))
                     .font(.caption.weight(.medium))
                     .foregroundStyle(.white)
                     .multilineTextAlignment(.leading)

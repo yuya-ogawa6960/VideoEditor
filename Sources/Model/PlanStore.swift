@@ -32,7 +32,7 @@ enum PlanTier: String, CaseIterable, Comparable {
 
     var displayName: String {
         switch self {
-        case .free: return String(localized: "Starter(無料)")
+        case .free: return String(localized: "無料プラン")
         case .standard: return "Standard"
         case .pro: return "Pro"
         }

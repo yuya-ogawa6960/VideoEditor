@@ -293,7 +293,7 @@ enum CloudTextToSpeechError: LocalizedError {
         case .notConfigured:
             // ポイントで使う設定ならサインイン、そうでなければ API キーを案内する
             return CloudAIGateway.prefersPoints
-                ? String(localized: "クラウドの声を使うには、「アカウントとポイント」で Apple でサインインしてください。")
+                ? String(localized: "この声はポイントで使います。設定の「アカウントとポイント」で Apple でサインインしてください。")
                 : String(localized: "クラウドの声を使うには、「文字起こしとAI仕上げ」で OpenAI の API キーを設定してください。")
         case .insufficientPoints(let detail):
             return detail.isEmpty ? CloudAIGateway.insufficientPointsMessage : detail
@@ -302,7 +302,7 @@ enum CloudTextToSpeechError: LocalizedError {
         case .sessionExpired:
             return CloudAIGateway.sessionExpiredMessage
         case .googleNeedsPoints:
-            return String(localized: "Google の声はポイントで使います。「アカウントとポイント」で Apple でサインインし、「ポイントで使う」を選んでください。")
+            return String(localized: "この声はポイントで使います。設定の「アカウントとポイント」でサインインし、「ポイントで使う」を選んでください。")
         case .server(let status, let detail):
             return String(localized: "クラウドの声を作れませんでした(\(status)): \(detail)")
         }

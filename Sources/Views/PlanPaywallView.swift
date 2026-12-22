@@ -58,7 +58,7 @@ struct PlanPaywallView: View {
                             ForEach(offers) { offer in
                                 Text(offer.label).font(.footnote)
                             }
-                            Text("年額は1年分をまとめてお支払い。ポイントは毎月付きます。")
+                            Text("1年分を一度にお支払い。ポイントは毎月付きます。")
                                 .font(.caption)
                         }
                     }
@@ -172,7 +172,7 @@ enum PlanSignInGuide {
             let points = PlanTerms.terms(for: PlanStore.shared.tier).monthlyPoints
             let alert = UIAlertController(
                 title: String(localized: "毎月のポイントを受け取るには"),
-                message: String(localized: "Apple でサインインすると、今月の \(points.formatted())pt がすぐに付きます。サインインするまで、毎月のポイントは付きません(有料の機能はこのまま使えます)。"),
+                message: String(localized: "Apple でサインインすると、今月の \(points.formatted())ポイントがすぐに付きます。サインインするまで、毎月のポイントは付きません(有料の機能はこのまま使えます)。"),
                 preferredStyle: .alert
             )
             let signIn = UIAlertAction(title: String(localized: "サインインする"), style: .default) { _ in
@@ -221,20 +221,20 @@ enum PlanTrial {
         let lacksPoints: Bool = (known ?? cost) < cost
         let message: String
         if !canSpend {
-            message = String(localized: "サインインすると 1 回 \(cost)pt で使えます(「アカウントとポイント」から)。\(plan) なら何回でも使えます。")
+            message = String(localized: "サインインすると 1回 \(cost)ポイントで使えます。\(plan)なら回数の制限なし。")
         } else if let have = account.points, have < cost {
             let missing: Int = cost - have
-            message = String(localized: "1 回 \(cost)pt で使えますが、あと \(missing)pt 足りません(いま \(have)pt)。毎日のボーナスや広告で増やせます。\(plan) なら何回でも使えます。")
+            message = String(localized: "1回 \(cost)ポイント(いま \(have)ポイント、あと \(missing)ポイント)。毎日のボーナスや広告で増やせます。\(plan)なら回数の制限なし。")
         } else if let have = account.points {
-            message = String(localized: "1 回 \(cost)pt で使えます(いま \(have)pt)。\(plan) なら何回でも使えます。")
+            message = String(localized: "1回 \(cost)ポイント(いま \(have)ポイント)。\(plan)なら回数の制限なし。")
         } else {
-            message = String(localized: "1 回 \(cost)pt で使えます。\(plan) なら何回でも使えます。")
+            message = String(localized: "1回 \(cost)ポイント。\(plan)なら回数の制限なし。")
         }
         // 結果を使わなかったときは返すことを、払う前に伝える
         let fullMessage = canSpend && !lacksPoints
-            ? message + "\n" + String(localized: "結果を使わなかったとき(見つからない・キャンセル・失敗)は、ポイントを戻します。")
+            ? message + "\n" + String(localized: "うまくいかなかったときは、ポイントを戻します。")
             : message
-        let alert = UIAlertController(title: String(localized: "「\(feature.displayName)」は \(plan) の機能です"),
+        let alert = UIAlertController(title: String(localized: "「\(feature.displayName)」を使う"),
                                       message: fullMessage, preferredStyle: .alert)
         if canSpend && lacksPoints {
             // 足りない: 「アカウントとポイント」を開き、閉じたらこの確認に戻る(増えていれば「○pt で使う」が出る)
@@ -246,7 +246,7 @@ enum PlanTrial {
             alert.addAction(earn)
             alert.preferredAction = earn
         } else if canSpend {
-            let use = UIAlertAction(title: String(localized: "\(cost)pt で使う"), style: .default) { _ in
+            let use = UIAlertAction(title: String(localized: "\(cost)ポイントで使う"), style: .default) { _ in
                 Task { @MainActor in
                     guard !isSpending else { return }
                     isSpending = true
@@ -334,7 +334,7 @@ enum PlanTrial {
     /// ポイントを引けなかった(足りない・通信エラーなど)。実行はしない
     private static func showFailure(_ error: Error, feature: PlanFeature) {
         guard let presenter = AdsManager.presentingViewController() else { return }
-        let alert = UIAlertController(title: String(localized: "ポイントで使えませんでした"),
+        let alert = UIAlertController(title: String(localized: "ポイントが足りません"),
                                       message: error.localizedDescription, preferredStyle: .alert)
         // ポイントが足りないときは、増やす画面(毎日のボーナス・広告)へ行けるようにする
         if CloudAIGateway.recovery(for: error) == .points {
@@ -366,32 +366,32 @@ private struct PlanMarketingHeader: View {
                     Text("「\(feature.displayName)」は \(feature.requiredTier.displayName) で使えます")
                         .font(.title3.weight(.bold))
                     if feature.requiredTier == .pro {
-                        Text("この機能は Standard では使えません。")
+                        Text("Pro で使えます。")
                             .font(.subheadline.weight(.semibold))
                             .foregroundStyle(VM.Palette.warning)
                     }
                 } else {
-                    Text("もっと自由に、もっときれいに")
+                    Text("きれいに、長く書き出す")
                         .font(.title2.weight(.bold))
                 }
-                Text("Standard で王冠の付いた機能が使えます。Pro はさらに 4K・長さの制限なし・マルチカメラが使え、毎月のポイントも多くなります。")
+                Text("王冠の機能は Standard から。Pro は4K・長さの制限なし・マルチカメラ。")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
             }
             VStack(alignment: .leading, spacing: 10) {
                 row("wand.and.stars",
-                    String(localized: "ほかのアプリにない AI 編集"),
+                    String(localized: "話の間や言い直しを自動でカット"),
                     String(localized: "言いよどみカット・編集チェック・被写体フラッシュ・画質補正"))
                 row("person.and.background.dotted",
                     String(localized: "プロの仕上げ"),
                     String(localized: "背景を消す・クロマキー・LUT・音声効果・音量そろえ・モザイク・テレプロンプター"))
                 row("sparkles.tv",
                     String(localized: "きれいに、長く書き出せる"),
-                    String(localized: "Standard 1080p・10 分まで/Pro 4K・長さの制限なし(無料は 720p・5 分まで)"))
-                row("nosign", String(localized: "広告が減る・出ない"), String(localized: "Standard は全画面広告なし/Pro は広告がいっさい出ない"))
+                    String(localized: "Standard 1080p・10 分まで/Pro 4K・長さの制限なし(無料プランは 720p・5 分まで)"))
+                row("nosign", String(localized: "Standard: 全画面広告なし / Pro: 広告なし"), String(localized: "Pro は広告がいっさい出ません"))
                 row("star.circle.fill",
                     String(localized: "毎月ポイントが付く"),
-                    String(localized: "Standard \(PlanTerms.terms(for: .standard).monthlyPoints.formatted())pt・Pro \(PlanTerms.terms(for: .pro).monthlyPoints.formatted())pt(Apple でサインインしたアカウントに付きます。翌月に繰り越しません)"))
+                    String(localized: "Standard 毎月 \(PlanTerms.terms(for: .standard).monthlyPoints.formatted())ポイント・Pro 毎月 \(PlanTerms.terms(for: .pro).monthlyPoints.formatted())ポイント(受け取りには Apple でサインイン。翌月に繰り越しません)"))
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
