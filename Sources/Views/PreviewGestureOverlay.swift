@@ -607,8 +607,8 @@ struct PreviewGestureOverlay: View {
 
             if let r = dragRect {
                 Rectangle()
-                    .fill(Color.yellow.opacity(0.15))
-                    .overlay { Rectangle().stroke(Color.yellow, lineWidth: 2) }
+                    .fill(VM.Palette.accent.opacity(0.15))
+                    .overlay { Rectangle().stroke(VM.Palette.accent, lineWidth: 2) }
                     .frame(width: max(r.width, 1), height: max(r.height, 1))
                     .offset(x: r.minX, y: r.minY)
                     .allowsHitTesting(false)
@@ -1273,7 +1273,7 @@ struct PreviewGestureOverlay: View {
                     .allowsHitTesting(false)
             }
             RoundedRectangle(cornerRadius: 4)
-                .stroke(Color.yellow, lineWidth: 2)
+                .stroke(VM.Palette.accent, lineWidth: 2)
                 .shadow(color: Color.black.opacity(0.5), radius: 1)
         }
         .background(Color.white.opacity(0.001))
@@ -1282,7 +1282,7 @@ struct PreviewGestureOverlay: View {
                 .font(.system(size: Self.badgeIconSize, weight: .bold))
                 .foregroundStyle(.black)
                 .padding(5)
-                .background(Color.yellow, in: Circle())
+                .background(VM.Palette.accent, in: Circle())
                 .offset(x: -12, y: -12)
                 .allowsHitTesting(false)
         }
@@ -2077,7 +2077,7 @@ struct PreviewGestureOverlay: View {
 
     /// 隠れやすい範囲を薄く塗る(中心が入ると少し濃く、黄色寄りにする)
     private func safeAreaBands(size: CGSize) -> some View {
-        let fill: Color = safeAreaWarning ? Color.yellow.opacity(0.22) : Color.white.opacity(0.10)
+        let fill: Color = safeAreaWarning ? VM.Palette.warning.opacity(0.22) : Color.white.opacity(0.10)
         let top: CGFloat = CGFloat(VerticalSafeArea.topEdge) * size.height
         let bottom: CGFloat = CGFloat(VerticalSafeArea.bottomEdge) * size.height
         let right: CGFloat = CGFloat(VerticalSafeArea.rightEdge) * size.width

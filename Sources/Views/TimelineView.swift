@@ -436,10 +436,10 @@ struct TimelineView: View {
             if let trackDropHint {
                 Text(trackDropHint)
                     .font(.caption.weight(.semibold))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(VM.Palette.onAccent)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 5)
-                    .background(Color.accentColor, in: Capsule())
+                    .background(VM.Palette.accent, in: Capsule())
                     .padding(.top, 4)
                     .allowsHitTesting(false)
                     .transition(.opacity)
@@ -645,10 +645,10 @@ struct TimelineView: View {
                 Text("追加")
                     .font(.system(size: 12, weight: .semibold))
             }
-            .foregroundStyle(Color.white.opacity(0.85))
+            .foregroundStyle(VM.Palette.textPrimary.opacity(0.85))
             .padding(.horizontal, 12)
             .frame(height: 26)
-            .background(Color.white.opacity(0.12), in: Capsule())
+            .background(VM.Palette.surfaceRaised, in: Capsule())
             .frame(minWidth: 44, minHeight: h)
             .contentShape(Rectangle())
         }
@@ -1042,7 +1042,7 @@ struct TimelineView: View {
             if let target = timeline.targetOverlayLane, target < laneCount {
                 let laneTop: CGFloat = CGFloat(laneCount - 1 - target) * laneStep
                 Rectangle()
-                    .fill(Color.accentColor.opacity(0.16))
+                    .fill(VM.Palette.accentSoft)
                     .frame(width: width, height: h)
                     .offset(y: laneTop)
                     .allowsHitTesting(false)
@@ -1053,10 +1053,10 @@ struct TimelineView: View {
                     Label("動画・写真を追加", systemImage: "plus")
                         .font(.system(size: 11, weight: .semibold))
                         .labelStyle(.titleAndIcon)
-                        .foregroundStyle(.white)
+                        .foregroundStyle(VM.Palette.onAccent)
                         .padding(.horizontal, 8)
                         .frame(height: max(20, h - 8))
-                        .background(Color.accentColor, in: Capsule())
+                        .background(VM.Palette.accent, in: Capsule())
                 }
                 .buttonStyle(.plain)
                 .offset(x: width / 2 + 6, y: laneTop + (h - max(20, h - 8)) / 2)
@@ -1259,7 +1259,7 @@ struct TimelineView: View {
                 if isEmpty {
                     Text("動画・写真を追加")
                         .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(Color.white.opacity(0.45))
+                        .foregroundStyle(VM.Palette.textSecondary)
                         .frame(height: h)
                         .offset(x: tileX + tileW + 8)
                         .allowsHitTesting(false)
@@ -1538,10 +1538,10 @@ struct TimelineView: View {
                 .font(.system(size: 10, weight: .semibold))
                 .lineLimit(1)
         }
-        .foregroundStyle(Color.white)
+        .foregroundStyle(VM.Palette.onAccent)
         .padding(.horizontal, 5)
         .frame(width: width, height: height, alignment: .leading)
-        .background(Color.teal.opacity(0.75), in: RoundedRectangle(cornerRadius: 4))
+        .background(VM.Track.text.opacity(0.85), in: RoundedRectangle(cornerRadius: 4))
         .clipped()
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(String(localized: "名前テロップ") + " " + title)
@@ -3439,9 +3439,9 @@ struct TimelineView: View {
         let x = originX + CGFloat(slot.start) * pps
         if slot.isMain {
             RoundedRectangle(cornerRadius: 1.5)
-                .fill(Color.accentColor)
+                .fill(VM.Palette.accent)
                 .frame(width: 3, height: TimelineMetrics.videoHeight + 8)
-                .shadow(color: Color.accentColor.opacity(0.6), radius: 4)
+                .shadow(color: VM.Palette.accent.opacity(0.6), radius: 4)
                 .offset(x: x - 1.5, y: -4)
         } else {
             let w: CGFloat = min(max(CGFloat(slot.duration) * pps, 6), 6000)

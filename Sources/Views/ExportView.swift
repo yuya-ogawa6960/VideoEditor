@@ -60,8 +60,8 @@ fileprivate enum ExportViewPreset: String, CaseIterable, Identifiable {
 }
 
 /// 表の行の色(編集画面の暗いパネルとそろえる)
-fileprivate let exportFormBackground = Color(white: 0.07)
-fileprivate let exportRowBackground = Color(white: 0.11)
+fileprivate let exportFormBackground = VM.Palette.background
+fileprivate let exportRowBackground = VM.Palette.surface
 
 /// 秒 → "h:mm:ss" / "m:ss"
 fileprivate func exportDurationString(_ seconds: Double) -> String {
@@ -670,7 +670,7 @@ struct ExportView: View {
                 } label: {
                     HStack(spacing: 10) {
                         Image(systemName: matched ? "checkmark.circle.fill" : "speedometer")
-                            .foregroundStyle(matched ? Color.green : Color.accentColor)
+                            .foregroundStyle(matched ? VM.Palette.success : VM.Palette.accent)
                         VStack(alignment: .leading, spacing: 2) {
                             if matched {
                                 Text("\(fps)fps で書き出します")
@@ -1172,7 +1172,7 @@ struct ExportView: View {
                 if let reason = disabledReason {
                     Text(reason)
                         .font(.caption)
-                        .foregroundStyle(Color.red)
+                        .foregroundStyle(VM.Palette.danger)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 // 空き容量が足りないときは、アプリの中の書き出し済みの動画の整理を勧める
@@ -1294,12 +1294,12 @@ struct ExportView: View {
                     }
                     Label(finishedText, systemImage: "checkmark.circle.fill")
                         .font(.headline)
-                        .foregroundStyle(Color.green)
+                        .foregroundStyle(VM.Palette.success)
                 }
                 if exporter.stoppedAfterFirstJob {
                     Text("1 本目だけできました。2 本目は止まったので作られていません。もう一度書き出してください。")
                         .font(.caption)
-                        .foregroundStyle(.orange)
+                        .foregroundStyle(VM.Palette.warning)
                         .multilineTextAlignment(.center)
                 }
                 if exporter.lastRunOutputURLs.count > 1 {
@@ -1322,7 +1322,7 @@ struct ExportView: View {
         case .failed(let message):
             VStack(alignment: .leading, spacing: 6) {
                 Label("書き出せませんでした", systemImage: "exclamationmark.triangle.fill")
-                    .foregroundStyle(Color.red)
+                    .foregroundStyle(VM.Palette.danger)
                 if exporter.failureKind == .unreadableMedia || exporter.failureKind == .leftApp {
                     // 読めない素材: 文に素材の名前と直し方が入っているので、それだけを出す
                     // (前は上に「もう一度「書き出す」を押してください」が出て、押し直しても同じ所で止まっていた)
@@ -1357,10 +1357,10 @@ struct ExportView: View {
                 // 「写真に保存」がオンだったのに保存できなかった(許可していない・空き容量など)
                 Label("写真に保存できませんでした", systemImage: "exclamationmark.triangle.fill")
                     .font(.subheadline)
-                    .foregroundStyle(Color.orange)
+                    .foregroundStyle(VM.Palette.warning)
                 Text(photoError)
                     .font(.caption)
-                    .foregroundStyle(Color.orange)
+                    .foregroundStyle(VM.Palette.warning)
                     .multilineTextAlignment(.center)
                 if exporter.photoSaveNeedsPermission {
                     Button {
@@ -1632,7 +1632,7 @@ struct ExportView: View {
             if let packError {
                 Text(packError)
                     .font(.caption)
-                    .foregroundStyle(Color.orange)
+                    .foregroundStyle(VM.Palette.warning)
             }
             if !packFiles.isEmpty, packOrigin == packSource {
                 ShareLink(items: packFiles) {
@@ -1922,7 +1922,7 @@ struct ExportView: View {
 
         Text(gifRangeText)
             .font(.caption)
-            .foregroundStyle(gifRange == nil ? Color.red : Color.secondary)
+            .foregroundStyle(gifRange == nil ? VM.Palette.danger : Color.secondary)
 
         Picker("フレームレート", selection: $gifFPS) {
             ForEach([8, 10, 12, 15], id: \.self) { fps in
@@ -1967,7 +1967,7 @@ struct ExportView: View {
         if let gifError {
             Text(gifError)
                 .font(.caption)
-                .foregroundStyle(.red)
+                .foregroundStyle(VM.Palette.danger)
         }
     }
 

@@ -216,14 +216,14 @@ enum TimelineMetrics {
         return top + rowsViewportHeight(rows, maxHeight: maxHeight) + bottomPadding
     }
 
-    static let background = Color(white: 0.07)
-    static let subtitleColor = Color(red: 1.0, green: 0.72, blue: 0.22)
-    static let audioColor = Color(red: 0.16, green: 0.58, blue: 0.34)
+    static let background = VM.Palette.background
+    static let subtitleColor = VM.Track.caption
+    static let audioColor = VM.Track.audio
     static let overlayColor = Color(red: 0.55, green: 0.36, blue: 0.86)
     static let narrationColor = Color(red: 0.93, green: 0.40, blue: 0.26)
     static let splitAudioColor = Color(red: 0.30, green: 0.86, blue: 0.46)
     /// テキスト・ステッカー(ティール)
-    static let textColor = Color(red: 0.14, green: 0.64, blue: 0.66)
+    static let textColor = VM.Track.text
     /// 手書き
     static let drawingColor = Color(red: 0.86, green: 0.34, blue: 0.56)
     /// マーカー
@@ -1166,7 +1166,7 @@ struct TimelineClipView: View {
         .overlay {
             // 切れ目が分かるよう、すべてのクリップに細い縁をつける(選択中は太い白)
             RoundedRectangle(cornerRadius: 4, style: .continuous)
-                .stroke(isSelected ? Color.white : Color.white.opacity(0.35), lineWidth: isSelected ? 2 : 1)
+                .stroke(isSelected ? VM.Track.selection : Color.white.opacity(0.35), lineWidth: isSelected ? 2 : 1)
         }
         .contentShape(Rectangle())
         .scaleEffect(isLifted ? 1.06 : 1)

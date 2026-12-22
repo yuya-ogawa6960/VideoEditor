@@ -62,7 +62,7 @@ struct ExportProgressBanner: View {
                 HStack(spacing: 10) {
                     Image(systemName: "square.and.arrow.up")
                         .font(.subheadline)
-                        .foregroundStyle(Color.accentColor)
+                        .foregroundStyle(VM.Palette.accent)
                     VStack(alignment: .leading, spacing: 4) {
                         HStack(spacing: 6) {
                             // 100% のあと写真に保存している間は、止まって見えないようにそう書く(残り時間は出さない)
@@ -134,7 +134,7 @@ struct ExportProgressBanner: View {
                 HStack(spacing: 8) {
                     Image(systemName: failed ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
                         .font(.subheadline)
-                        .foregroundStyle(failed ? Color.orange : Color.green)
+                        .foregroundStyle(failed ? VM.Palette.warning : VM.Palette.success)
                     Text(text)
                         .font(.caption.weight(.semibold))
                     if failed && canOpen {

@@ -341,7 +341,7 @@ struct ContentView: View {
     /// 段 1: 重ねる部品(本体・進捗・お知らせ)
     private func bodyLayers(_ column: AnyView) -> AnyView {
         AnyView(ZStack {
-            Color.black
+            VM.Palette.background
                 .ignoresSafeArea()
 
             column
@@ -1006,7 +1006,7 @@ struct ContentView: View {
                         .truncationMode(.tail)
                     Image(systemName: "pencil")
                         .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(Color.white.opacity(0.6))
+                        .foregroundStyle(VM.Palette.textSecondary)
                 }
                 .foregroundStyle(.white)
                 .frame(maxWidth: 170, minHeight: 44, alignment: .leading)
@@ -1131,7 +1131,7 @@ struct ContentView: View {
                 } label: {
                     Label("元に戻す", systemImage: "arrow.uturn.backward")
                         .font(.subheadline.weight(.medium))
-                        .foregroundStyle(Color.white.opacity(0.75))
+                        .foregroundStyle(VM.Palette.textSecondary)
                         .frame(minHeight: 44)
                         .contentShape(Rectangle())
                 }
@@ -1197,7 +1197,7 @@ struct ContentView: View {
             Label(title, systemImage: systemImage)
                 .font(.subheadline.weight(.medium))
                 .lineLimit(1)
-                .foregroundStyle(Color.white.opacity(0.75))
+                .foregroundStyle(VM.Palette.textSecondary)
                 .frame(minHeight: 44)
                 .contentShape(Rectangle())
         }
@@ -1338,7 +1338,7 @@ struct ContentView: View {
             } label: {
                 Text(String(localized: "プロジェクト一覧へ戻る"))
                     .font(.subheadline.weight(.medium))
-                    .foregroundStyle(Color.white.opacity(0.75))
+                    .foregroundStyle(VM.Palette.textSecondary)
                     .frame(minHeight: 44)
                     .contentShape(Rectangle())
             }
@@ -1360,7 +1360,7 @@ struct ContentView: View {
     private var saveFailureBanner: some View {
         HStack(spacing: 10) {
             Image(systemName: "exclamationmark.triangle.fill")
-                .foregroundStyle(.yellow)
+                .foregroundStyle(VM.Palette.warning)
             Text(String(localized: "保存できませんでした。iPhone の空き容量を確保してください"))
                 .font(.footnote.weight(.medium))
                 .foregroundStyle(.white)
@@ -1381,7 +1381,7 @@ struct ContentView: View {
             .buttonStyle(.plain)
         }
         .padding(.horizontal, 12)
-        .background(Color.red.opacity(0.35))
+        .background(VM.Palette.danger.opacity(0.35))
     }
 
     /// 帯の「もう一度保存」
@@ -1439,7 +1439,7 @@ struct ContentView: View {
         VStack(spacing: 20) {
             Image(systemName: "exclamationmark.triangle.fill")
                 .font(.system(size: 44))
-                .foregroundStyle(.yellow)
+                .foregroundStyle(VM.Palette.warning)
             Text(String(localized: "このプロジェクトを読み込めませんでした"))
                 .font(.title3.bold())
                 .foregroundStyle(.white)
@@ -1469,7 +1469,7 @@ struct ContentView: View {
             } label: {
                 Text(String(localized: "プロジェクト一覧へ戻る"))
                     .font(.subheadline.weight(.medium))
-                    .foregroundStyle(Color.white.opacity(0.75))
+                    .foregroundStyle(VM.Palette.textSecondary)
                     .frame(minHeight: 44)
                     .contentShape(Rectangle())
             }
@@ -5406,6 +5406,7 @@ struct ContentView: View {
                                     .labelStyle(.titleAndIcon)
                             }
                             .buttonStyle(.borderedProminent)
+                            .foregroundStyle(reason != nil ? Color.white : VM.Palette.onAccent)
                             .tint(reason != nil ? Color.gray : nil)
                             .disabled(isFlatteningMulticam)
                         }
@@ -5618,7 +5619,7 @@ struct ContentView: View {
                         .foregroundStyle(.white)
                         .padding(.horizontal, 18)
                         .padding(.vertical, 8)
-                        .background(Color.white.opacity(0.15), in: Capsule())
+                        .background(VM.Palette.surfaceRaised, in: Capsule())
                         .frame(minWidth: 44, minHeight: 44)
                         .contentShape(Rectangle())
                 }
@@ -9153,7 +9154,7 @@ private struct EditorTimeReadout: View {
     var body: some View {
         Text(text)
             .font(.system(size: size).monospacedDigit())
-            .foregroundStyle(Color.white.opacity(0.85))
+            .foregroundStyle(VM.Palette.textPrimary.opacity(0.85))
     }
 }
 
@@ -9271,7 +9272,7 @@ private struct EditorScrubHighlight: View {
             let x: CGFloat = thumbInset + usable * lower
             let width: CGFloat = max(usable * (upper - lower), 4)
             Capsule()
-                .fill(Color.accentColor.opacity(0.85))
+                .fill(VM.Palette.accent.opacity(0.85))
                 .frame(width: width, height: 6)
                 .position(x: x + width / 2, y: geo.size.height / 2 + 9)
         }

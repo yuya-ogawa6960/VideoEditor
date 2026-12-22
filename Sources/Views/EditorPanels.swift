@@ -433,7 +433,7 @@ struct EditorPanelContainer<Content: View>: View {
                             Text("キャンセル")
                                 .font(.system(size: 12))
                         }
-                        .foregroundStyle(Color.white.opacity(0.8))
+                        .foregroundStyle(VM.Palette.textSecondary)
                         .frame(minWidth: 44, minHeight: 44)
                         .padding(.horizontal, 4)
                         .contentShape(Rectangle())
@@ -520,11 +520,11 @@ struct EditorChip: View {
                 .font(.system(size: 13, weight: isSelected ? .semibold : .regular))
                 .lineLimit(1)
                 .fixedSize()
-                .foregroundStyle(isSelected ? Color.black : Color.white)
+                .foregroundStyle(isSelected ? VM.Palette.onAccent : VM.Palette.textPrimary)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 7)
                 // 選んでいるものは白く塗る(チップは小さいので枠だけだと見分けにくい)。角丸はアプリ共通
-                .background(isSelected ? Color.white : BrandStyle.surfaceStrong,
+                .background(isSelected ? VM.Palette.accent : BrandStyle.surfaceStrong,
                             in: RoundedRectangle(cornerRadius: BrandStyle.Radius.chip, style: .continuous))
                 // 見た目はそのままで、押せる範囲だけ上下に広げる(高さ 44pt 相当)
                 .padding(.vertical, 7)
@@ -573,12 +573,12 @@ struct EditorTextFieldRow: View {
                     .lineLimit(1...4)
                     .textFieldStyle(.plain)
                     .padding(8)
-                    .background(Color.white.opacity(0.1), in: RoundedRectangle(cornerRadius: 8))
+                    .background(VM.Palette.surfaceRaised, in: RoundedRectangle(cornerRadius: 8))
             } else {
                 TextField(placeholder, text: $text)
                     .textFieldStyle(.plain)
                     .padding(8)
-                    .background(Color.white.opacity(0.1), in: RoundedRectangle(cornerRadius: 8))
+                    .background(VM.Palette.surfaceRaised, in: RoundedRectangle(cornerRadius: 8))
             }
         }
     }
@@ -600,10 +600,10 @@ struct EditorPillButton: View {
             Label(title, systemImage: systemImage)
                 .font(.footnote.weight(.semibold))
                 .lineLimit(1)
-                .foregroundStyle(prominent ? Color.white : tint)
+                .foregroundStyle(prominent ? VM.Palette.onAccent : tint)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 8)
-                .background(prominent ? Color.accentColor : tint.opacity(0.15), in: Capsule())
+                .background(prominent ? VM.Palette.accent : tint.opacity(0.15), in: Capsule())
                 // 見た目はそのままで、押せる範囲だけ上下に広げる(高さ 44pt 相当)
                 .padding(.vertical, 5)
                 .contentShape(Rectangle())
@@ -896,7 +896,7 @@ struct EditorVolumePanel: View {
                 Label("このクリップをミュート", systemImage: clip.isMuted ? "speaker.slash.fill" : "speaker.wave.2.fill")
                     .font(.subheadline)
             }
-            .tint(.accentColor)
+            .tint(VM.Palette.accent)
             .disabled(!clip.hasAudio)
 
             if !clip.hasAudio {
@@ -1257,7 +1257,7 @@ struct EditorTextEditPanel: View {
                 .focused($focusedField, equals: .text)
                 .textFieldStyle(.plain)
                 .padding(8)
-                .background(Color.white.opacity(0.1), in: RoundedRectangle(cornerRadius: 8))
+                .background(VM.Palette.surfaceRaised, in: RoundedRectangle(cornerRadius: 8))
         }
     }
 
@@ -1269,7 +1269,7 @@ struct EditorTextEditPanel: View {
                 .focused($focusedField, equals: .translation)
                 .textFieldStyle(.plain)
                 .padding(8)
-                .background(Color.white.opacity(0.1), in: RoundedRectangle(cornerRadius: 8))
+                .background(VM.Palette.surfaceRaised, in: RoundedRectangle(cornerRadius: 8))
         }
     }
 
@@ -1337,7 +1337,7 @@ struct EditorTextEditPanel: View {
             .foregroundStyle(Color.white)
             .padding(.horizontal, 8)
             .padding(.vertical, 5)
-            .background(Color.white.opacity(0.12), in: Capsule())
+            .background(VM.Palette.surfaceRaised, in: Capsule())
             .padding(.vertical, 9)
             .contentShape(Rectangle())
             .padding(.vertical, -9)
@@ -1360,7 +1360,7 @@ struct EditorTextEditPanel: View {
                 } label: {
                     Text("完了")
                         .font(.caption.weight(.semibold))
-                        .foregroundStyle(Color.accentColor)
+                        .foregroundStyle(VM.Palette.accent)
                         // 見た目はそのままで、押せる範囲を 44pt に広げる
                         .padding(.vertical, 14)
                         .padding(.horizontal, 8)
@@ -1627,7 +1627,7 @@ struct EditorSubtitleStylePanel: View {
         if cueID != nil {
             Toggle("この字幕だけ原文・訳文の表示を変える", isOn: ownsMode)
                 .font(.subheadline)
-                .tint(.accentColor)
+                .tint(VM.Palette.accent)
 
             if selectedCue?.ownsDisplayMode == true {
                 row(String(localized: "表示")) {
@@ -1696,7 +1696,7 @@ struct EditorSubtitleStylePanel: View {
 
             Toggle("背景をつける", isOn: design.hasBackground)
                 .font(.subheadline)
-                .tint(.accentColor)
+                .tint(VM.Palette.accent)
 
             row(String(localized: "位置")) {
                 VStack(alignment: .leading, spacing: 6) {
@@ -1825,9 +1825,9 @@ struct EditorAspectPanel: View {
                         .strokeBorder(style: aspect == .original
                                       ? StrokeStyle(lineWidth: 1.5, dash: [3, 2])
                                       : StrokeStyle(lineWidth: 1.5))
-                        .foregroundStyle(selected ? Color.white : Color.white.opacity(0.55))
+                        .foregroundStyle(selected ? VM.Palette.accent : Color.white.opacity(0.55))
                         .background(RoundedRectangle(cornerRadius: 5, style: .continuous)
-                            .fill(selected ? Color.white.opacity(0.18) : Color.white.opacity(0.06)))
+                            .fill(selected ? VM.Palette.accentSoft : Color.white.opacity(0.06)))
                         .frame(width: boxWidth, height: height)
                     VStack(spacing: 1) {
                         if let icon = Self.useIcon(aspect) {

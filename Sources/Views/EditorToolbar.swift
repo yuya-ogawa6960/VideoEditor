@@ -292,7 +292,7 @@ struct EditorToolbar: View {
                         .overlay(alignment: .trailing) {
                             Image(systemName: "chevron.down")
                                 .font(.system(size: 8, weight: .heavy))
-                                .foregroundStyle(Color.white.opacity(0.6))
+                                .foregroundStyle(VM.Palette.textSecondary)
                                 .offset(x: 10)
                                 .accessibilityHidden(true)
                         }
@@ -389,7 +389,7 @@ struct EditorToolbar: View {
                 }
 
                 Rectangle()
-                    .fill(Color.white.opacity(0.2))
+                    .fill(VM.Palette.hairline)
                     .frame(width: 1, height: 32)
             }
 
@@ -446,7 +446,7 @@ struct EditorToolbar: View {
 
             if !pinnedItems.isEmpty {
                 Rectangle()
-                    .fill(Color.white.opacity(0.2))
+                    .fill(VM.Palette.hairline)
                     .frame(width: 1, height: 32)
                 ForEach(pinnedItems) { item in
                     cell(item)
@@ -579,7 +579,7 @@ struct EditorToolbar: View {
         if item.opensMore, item.lockedPlan == nil, item.isEnabled {
             Image(systemName: item.isGroup ? "chevron.right" : "chevron.down")
                 .font(.system(size: 8, weight: .heavy))
-                .foregroundStyle(Color.white.opacity(0.6))
+                .foregroundStyle(VM.Palette.textSecondary)
                 .offset(x: 10)
                 .accessibilityHidden(true)
         }
@@ -588,7 +588,7 @@ struct EditorToolbar: View {
     /// 縦の列で使う横の区切り線
     private var verticalDivider: some View {
         Rectangle()
-            .fill(Color.white.opacity(0.2))
+            .fill(VM.Palette.hairline)
             .frame(height: 1)
             .padding(.horizontal, 10)
     }
@@ -740,7 +740,7 @@ struct EditorToolbar: View {
 
     /// 縦の列のセル: アイコンの下に 1〜2 行の名前。幅は列いっぱい
     private func verticalLabel(_ item: EditorToolItem) -> some View {
-        let color: Color = item.isDestructive ? Color.red : Color.white
+        let color: Color = item.isDestructive ? VM.Palette.danger : VM.Palette.textPrimary
         return VStack(spacing: 4) {
             Image(systemName: item.systemImage)
                 .font(.system(size: 20))
@@ -781,7 +781,7 @@ struct EditorToolbar: View {
     }
 
     private func horizontalLabel(_ item: EditorToolItem) -> some View {
-        let color: Color = item.isDestructive ? Color.red : Color.white
+        let color: Color = item.isDestructive ? VM.Palette.danger : VM.Palette.textPrimary
         return VStack(spacing: 4) {
             Image(systemName: item.systemImage)
                 .font(.system(size: 20))
@@ -822,7 +822,7 @@ struct EditorToolbar: View {
                 if !item.title.isEmpty {
                     Text(item.title)
                         .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(Color.white.opacity(0.55))
+                        .foregroundStyle(VM.Palette.textSecondary)
                         .lineLimit(1)
                         .minimumScaleFactor(0.8)
                         .accessibilityAddTraits(.isHeader)
@@ -832,18 +832,18 @@ struct EditorToolbar: View {
             .accessibilityHidden(item.title.isEmpty)
         } else if item.title.isEmpty {
             Rectangle()
-                .fill(Color.white.opacity(0.2))
+                .fill(VM.Palette.hairline)
                 .frame(width: 1, height: 32)
                 .padding(.horizontal, 6)
                 .accessibilityHidden(true)
         } else {
             HStack(spacing: 6) {
                 Rectangle()
-                    .fill(Color.white.opacity(0.2))
+                    .fill(VM.Palette.hairline)
                     .frame(width: 1, height: 32)
                 Text(item.title)
                     .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(Color.white.opacity(0.55))
+                    .foregroundStyle(VM.Palette.textSecondary)
                     .fixedSize()
             }
             .padding(.horizontal, 6)
@@ -889,8 +889,8 @@ struct EditorToastView: View {
 
     private var iconColor: Color {
         switch toast.style {
-        case .success: return Color.green
-        case .warning: return Color.yellow
+        case .success: return VM.Palette.success
+        case .warning: return VM.Palette.warning
         case .info: return Color.white
         }
     }
@@ -914,7 +914,7 @@ struct EditorToastView: View {
                 } label: {
                     Text("元に戻す")
                         .font(.subheadline.weight(.bold))
-                        .foregroundStyle(Color.accentColor)
+                        .foregroundStyle(VM.Palette.accent)
                         .frame(minHeight: 44)
                         .padding(.horizontal, 4)
                         .contentShape(Rectangle())
