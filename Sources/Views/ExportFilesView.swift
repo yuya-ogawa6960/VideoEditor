@@ -33,7 +33,7 @@ struct ExportFilesView: View {
             Section {
                 if files.isEmpty {
                     Text("書き出した動画はありません")
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(VM.Palette.textSecondary)
                 } else {
                     ForEach(files) { file in
                         ExportFileRow(file: file)
@@ -207,7 +207,7 @@ private struct ExportFileRow: View {
                     .truncationMode(.middle)
                 Text(file.date, format: .dateTime.year().month().day().hour().minute())
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(VM.Palette.textSecondary)
                 HStack(spacing: 8) {
                     Text(Self.durationString(duration))
                         .monospacedDigit()
@@ -215,7 +215,7 @@ private struct ExportFileRow: View {
                     Text(ExportFileStore.sizeText(file.size))
                 }
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(VM.Palette.textSecondary)
             }
             Spacer(minLength: 4)
             ShareLink(item: file.url) {
@@ -250,7 +250,7 @@ private struct ExportFileRow: View {
             ZStack {
                 Rectangle().fill(Color(white: 0.2))
                 Image(systemName: file.isVideo ? "film" : "waveform")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(VM.Palette.textSecondary)
             }
         }
     }

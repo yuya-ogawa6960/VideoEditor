@@ -53,7 +53,7 @@ struct PlanLengthNotice: View {
             HStack(spacing: 8) {
                 Image(systemName: "exclamationmark.triangle.fill")
                     .font(.footnote)
-                    .foregroundStyle(.yellow)
+                    .foregroundStyle(VM.Palette.warning)
                 Text(String(localized: "いまのプラン(\(plans.tier.displayName))で書き出せるのは \(minutes) 分までです。短くするか、プランを変えると書き出せます"))
                     .font(.caption.weight(.medium))
                     .foregroundStyle(.white)
@@ -68,12 +68,12 @@ struct PlanLengthNotice: View {
                     .fixedSize()
                 Image(systemName: "chevron.right")
                     .font(.caption2.weight(.bold))
-                    .foregroundStyle(Color.white.opacity(0.7))
+                    .foregroundStyle(VM.Palette.textSecondary)
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 6)
             .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
-            .background(Color.orange.opacity(0.3))
+            .background(VM.Palette.warning.opacity(0.3))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

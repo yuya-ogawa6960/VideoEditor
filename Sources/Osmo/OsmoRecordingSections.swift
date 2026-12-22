@@ -138,7 +138,7 @@ struct OsmoRecordingSections: View {
                         Text("録画")
                     } icon: {
                         Image(systemName: "record.circle")
-                            .foregroundStyle(.red)
+                            .foregroundStyle(VM.Palette.danger)
                     }
                 }
                 .disabled(monitor.phase != .live)
@@ -154,7 +154,7 @@ struct OsmoRecordingSections: View {
             case .recording(let startedAt):
                 HStack(spacing: 10) {
                     Circle()
-                        .fill(Color.red)
+                        .fill(VM.Palette.danger)
                         .frame(width: 10, height: 10)
                     SwiftUI.TimelineView(.periodic(from: startedAt, by: 0.5)) { context in
                         Text(verbatim: Self.clock(context.date.timeIntervalSince(startedAt)))
@@ -167,11 +167,11 @@ struct OsmoRecordingSections: View {
                         Label("停止", systemImage: "stop.fill")
                     }
                     .buttonStyle(.borderedProminent)
-                    .tint(.red)
+                    .tint(VM.Palette.danger)
                 }
                 if monitor.streamRecordingStalled {
                     Label("映像が止まっています。録画は続けています", systemImage: "exclamationmark.triangle")
-                        .foregroundStyle(.orange)
+                        .foregroundStyle(VM.Palette.warning)
                 }
             case .finishing:
                 HStack {
@@ -241,7 +241,7 @@ struct OsmoRecordingSections: View {
         HStack(spacing: 10) {
             if monitor.camera.recordingState == .recording {
                 Circle()
-                    .fill(Color.red)
+                    .fill(VM.Palette.danger)
                     .frame(width: 10, height: 10)
             }
             // 状態の文はカメラ操作の側(開発者向け・翻訳しない)
@@ -275,7 +275,7 @@ struct OsmoRecordingSections: View {
         if let message = monitor.camera.lastMessage {
             Text(verbatim: message)
                 .font(.footnote)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(VM.Palette.textSecondary)
         }
         // 録画を止めた直後: 一番新しい動画をすぐに取り込む
         if onUse != nil, monitor.media.isAttached, monitor.camera.recordingState == .idle,

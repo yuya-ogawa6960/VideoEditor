@@ -118,7 +118,7 @@ struct VMSecondaryButtonStyle: ButtonStyle {
             .padding(.horizontal, VM.Space.l)
             .padding(.vertical, VM.Space.m)
             .frame(maxWidth: fullWidth ? .infinity : nil, minHeight: 44)
-            .background(VM.Palette.surface, in: RoundedRectangle(cornerRadius: VM.Radius.button, style: .continuous))
+            .background(FacetedBrandBackground(dark: true))
             .overlay(RoundedRectangle(cornerRadius: VM.Radius.button, style: .continuous).strokeBorder(VM.Palette.hairline))
             .opacity(isEnabled ? (configuration.isPressed ? 0.75 : 1) : 0.4)
     }

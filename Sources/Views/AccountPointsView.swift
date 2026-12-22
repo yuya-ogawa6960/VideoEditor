@@ -28,7 +28,7 @@ struct AccountPointsView: View {
             if !account.isAvailable {
                 Section {
                     Text("ポイントで AI を使う機能は準備中です。今は自分の OpenAI キーで使えます。")
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(VM.Palette.textSecondary)
                 }
                 errorSection
             } else if account.isSignedIn {
@@ -85,7 +85,7 @@ struct AccountPointsView: View {
             Section {
                 Text(message)
                     .font(.footnote)
-                    .foregroundStyle(.red)
+                    .foregroundStyle(VM.Palette.danger)
             }
         }
     }
@@ -104,11 +104,11 @@ struct AccountPointsView: View {
                     if plans.willAutoRenew {
                         Text("次の更新 \(date.formatted(date: .abbreviated, time: .omitted))")
                             .font(.footnote)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(VM.Palette.textSecondary)
                     } else {
                         Text("\(date.formatted(date: .abbreviated, time: .omitted)) まで(自動更新オフ)")
                             .font(.footnote)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(VM.Palette.textSecondary)
                     }
                 }
             }
@@ -125,11 +125,11 @@ struct AccountPointsView: View {
         } footer: {
             if plans.ownedByOtherAccount {
                 Text("このプランは別のアカウントで購入されたため、毎月のポイントはそちらのアカウントに付きます。")
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(VM.Palette.warning)
             } else if plans.pointsWaitForSignIn {
                 // 買ったのにサインインしていない: 毎月のポイントがまだ付いていないことを知らせる
                 Text("下の「Apple でサインイン」をすると、今月の \(PlanTerms.terms(for: plans.tier).monthlyPoints.formatted())pt がすぐに付きます。サインインするまで、毎月のポイントは付きません。")
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(VM.Palette.warning)
             } else if plans.isPaid {
                 Text("毎月 \(PlanTerms.terms(for: plans.tier).monthlyPoints.formatted())pt が付きます(サインインが必要です)。使い切れなかった分は翌月に繰り越しません。")
             } else {
@@ -150,7 +150,7 @@ struct AccountPointsView: View {
                     .font(.title3.weight(.bold))
                 Text("文字起こし・AI 仕上げ・読み上げを、自分の API キーなしで使えます。はじめてのサインインで \(AccountPrices.signup)pt もらえます。")
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(VM.Palette.textSecondary)
             }
             .padding(.vertical, 8)
             SignInWithAppleButton(.signIn) { request in
@@ -182,7 +182,7 @@ struct AccountPointsView: View {
                             .font(.system(size: 48, weight: .bold).monospacedDigit())
                         Text(verbatim: "pt")
                             .font(.title3.weight(.semibold))
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(VM.Palette.textSecondary)
                     }
                 } else if account.isRefreshing || account.lastError == nil {
                     ProgressView()
@@ -218,7 +218,7 @@ struct AccountPointsView: View {
                         Label("受け取り済み", systemImage: "checkmark")
                             .labelStyle(.titleAndIcon)
                             .font(.subheadline)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(VM.Palette.textSecondary)
                     }
                 }
             }
@@ -237,16 +237,16 @@ struct AccountPointsView: View {
                             Label("今日は終わり", systemImage: "checkmark")
                                 .labelStyle(.titleAndIcon)
                                 .font(.subheadline)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(VM.Palette.textSecondary)
                         } else if !ads.isRewardedReady {
                             // 広告をまだ読み込めていない(押せない理由がわかるように)
                             Text("準備中")
                                 .font(.subheadline)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(VM.Palette.textSecondary)
                         } else {
                             Text("+\(account.adRewardPoints)・あと \(account.adRewardsRemaining) 回")
                                 .font(.subheadline)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(VM.Palette.textSecondary)
                         }
                     }
                 }
@@ -280,7 +280,7 @@ struct AccountPointsView: View {
             Spacer()
             Text(value)
                 .monospacedDigit()
-                .foregroundStyle(.secondary)
+                .foregroundStyle(VM.Palette.textSecondary)
         }
     }
 

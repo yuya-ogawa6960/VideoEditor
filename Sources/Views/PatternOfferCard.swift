@@ -56,7 +56,7 @@ struct PatternOfferCard: View {
                             Text("今回から反映する")
                                 .frame(maxWidth: .infinity, minHeight: 36)
                         }
-                            .buttonStyle(.borderedProminent)
+                            .buttonStyle(BrandProminentButtonStyle())
 
                         Button {
                             decide(false)

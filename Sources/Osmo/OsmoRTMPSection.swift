@@ -97,11 +97,11 @@ struct OsmoRTMPSection: View {
         .onAppear(perform: loadCredentials)
         if session.isStalled {
             Label("映像が止まっています", systemImage: "exclamationmark.triangle")
-                .foregroundStyle(.orange)
+                .foregroundStyle(VM.Palette.warning)
         }
         if let notice = session.notice {
             Label(notice, systemImage: "exclamationmark.triangle")
-                .foregroundStyle(.orange)
+                .foregroundStyle(VM.Palette.warning)
         }
         if let name = session.cameraName {
             LabeledContent {
@@ -142,7 +142,7 @@ struct OsmoRTMPSection: View {
             .disabled(ssid.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || password.utf8.count < 8)
             Text("iPhone の「設定」→「インターネット共有」で「ほかの人の接続を許可」と「互換性を優先」をオンにしてください。名前とパスワードはその画面に出ています。Pocket 4 は DJI Mimo で記録された設定(1080p・25fps・6Mbps)で送ります。")
                 .font(.footnote)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(VM.Palette.textSecondary)
             if hasSavedCredentials {
                 Button("保存した名前とパスワードを消す", role: .destructive) {
                     OsmoRTMPHotspotStore.clear()
@@ -206,7 +206,7 @@ struct OsmoRTMPSection: View {
         }
         Text("1. 先に「受信だけ始める」を押します。\n2. DJI Mimo で、カメラのネットワークにこの iPhone のインターネット共有を選び、上の URL を入れて配信を始めます。\n3. すぐに Video Mania に戻ると、映像が出ます。")
             .font(.footnote)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(VM.Palette.textSecondary)
     }
 
     // MARK: 録画
@@ -244,13 +244,13 @@ struct OsmoRTMPSection: View {
                         Text("録画")
                     } icon: {
                         Image(systemName: "record.circle")
-                            .foregroundStyle(.red)
+                            .foregroundStyle(VM.Palette.danger)
                     }
                 }
                 .disabled(session.status != .receiving || session.width == 0)
                 if session.hasCameraAudio {
                     Label("音はカメラのマイクから録ります", systemImage: "mic")
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(VM.Palette.textSecondary)
                 } else {
                     Toggle("iPhone のマイクの音も録る", isOn: $recordMicrophone)
                 }
@@ -265,7 +265,7 @@ struct OsmoRTMPSection: View {
             case .recording(let startedAt):
                 HStack(spacing: 10) {
                     Circle()
-                        .fill(Color.red)
+                        .fill(VM.Palette.danger)
                         .frame(width: 10, height: 10)
                     SwiftUI.TimelineView(.periodic(from: startedAt, by: 0.5)) { context in
                         Text(verbatim: Self.clock(context.date.timeIntervalSince(startedAt)))
@@ -278,7 +278,7 @@ struct OsmoRTMPSection: View {
                         Label("停止", systemImage: "stop.fill")
                     }
                     .buttonStyle(.borderedProminent)
-                    .tint(.red)
+                    .tint(VM.Palette.danger)
                 }
             case .finishing:
                 HStack {

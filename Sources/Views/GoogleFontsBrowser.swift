@@ -59,7 +59,7 @@ struct GoogleFontsBrowser: View {
                 } else if let errorText {
                     VStack(spacing: 12) {
                         Text(errorText)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(VM.Palette.textSecondary)
                             .multilineTextAlignment(.center)
                         Button("再試行") {
                             loadAttempt += 1
@@ -148,19 +148,19 @@ private struct GoogleFontRow: View {
                     if let preview {
                         Text(sampleText).font(Font(preview))
                     } else {
-                        Text(sampleText).font(.system(size: 22)).foregroundStyle(.secondary).redacted(reason: .placeholder)
+                        Text(sampleText).font(.system(size: 22)).foregroundStyle(VM.Palette.textSecondary).redacted(reason: .placeholder)
                     }
                 }
                 .lineLimit(1)
                 Text(family.family + " ・ " + family.categoryName)
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(VM.Palette.textSecondary)
             }
             Spacer()
             if isInstalled {
                 Label("追加済み", systemImage: "checkmark.circle.fill")
                     .labelStyle(.iconOnly)
-                    .foregroundStyle(.green)
+                    .foregroundStyle(VM.Palette.success)
                     .font(.title3)
             } else if isInstalling {
                 ProgressView()

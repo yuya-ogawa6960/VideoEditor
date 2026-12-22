@@ -49,10 +49,10 @@ struct EditorColorScreenPanel: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(verbatim: hex)
                         .font(.caption.monospaced())
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(VM.Palette.textSecondary)
                     Text("色と長さを選んで「追加」を押すと、再生位置の後ろに差し込みます")
                         .font(.caption2)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(VM.Palette.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 0)
@@ -74,7 +74,7 @@ struct EditorColorScreenPanel: View {
                                     .overlay(Circle().stroke(Color.white, lineWidth: selected ? 2.5 : 0.5))
                                 Text(preset.name)
                                     .font(.system(size: 10))
-                                    .foregroundStyle(selected ? .white : .secondary)
+                                    .foregroundStyle(selected ? Color.white : VM.Palette.textSecondary)
                             }
                             .padding(.horizontal, 2)
                             .contentShape(Rectangle())
@@ -88,7 +88,7 @@ struct EditorColorScreenPanel: View {
                             .frame(width: 30, height: 30)
                         Text("自由に")
                             .font(.system(size: 10))
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(VM.Palette.textSecondary)
                     }
                 }
                 .padding(.horizontal, 2)
@@ -99,7 +99,7 @@ struct EditorColorScreenPanel: View {
                 HStack(spacing: 8) {
                     Text("長さ")
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(VM.Palette.textSecondary)
                     ForEach(Self.durations, id: \.self) { value in
                         EditorChip(title: String(localized: "\(Int(value)) 秒"), isSelected: seconds == value) {
                             seconds = value

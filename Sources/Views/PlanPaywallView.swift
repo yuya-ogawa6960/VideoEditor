@@ -368,7 +368,7 @@ private struct PlanMarketingHeader: View {
                     if feature.requiredTier == .pro {
                         Text("この機能は Standard では使えません。")
                             .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(.orange)
+                            .foregroundStyle(VM.Palette.warning)
                     }
                 } else {
                     Text("もっと自由に、もっときれいに")

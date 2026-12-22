@@ -130,7 +130,7 @@ struct JobPasteSection: View {
                         if revision {
                             Text("押すと編集画面に移ります。貼った依頼は書き出し前の確認に残ります。")
                                 .font(.caption)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(VM.Palette.textSecondary)
                         }
                     } else {
                         Toggle(lines[i],isOn:Binding(
@@ -140,9 +140,9 @@ struct JobPasteSection: View {
                         Text(plan.labels[i]).font(.caption)
                         if selected.contains(i) && !plan.changed.contains(i) {
                             if revision {
-                                Text("この行は自動では直せません(反映されず、書き出し前の確認に残ります)").foregroundStyle(.orange)
+                                Text("この行は自動では直せません(反映されず、書き出し前の確認に残ります)").foregroundStyle(VM.Palette.warning)
                             } else {
-                                Text("変更できません。手動で確認してください。").foregroundStyle(.orange)
+                                Text("変更できません。手動で確認してください。").foregroundStyle(VM.Palette.warning)
                             }
                         }
                     }
@@ -150,7 +150,7 @@ struct JobPasteSection: View {
             }
             if plan.conflict {
                 Text("同じ箇所への複数の変更、または矛盾する条件があります。選び直してください。")
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(VM.Palette.warning)
             }
             if revision && history == nil {
                 Text("元に戻せる編集画面から開いてください。")

@@ -1264,7 +1264,7 @@ struct OsmoMediaBrowserView: View {
                 Section {
                     if library.files.isEmpty {
                         Text("カメラに動画が見つかりませんでした")
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(VM.Palette.textSecondary)
                     }
                     ForEach(library.files) { file in
                         row(file)
@@ -1336,7 +1336,7 @@ struct OsmoMediaBrowserView: View {
                     } icon: {
                         Image(systemName: "exclamationmark.triangle")
                     }
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(VM.Palette.warning)
                 }
             }
         case .failed(let message):
@@ -1346,7 +1346,7 @@ struct OsmoMediaBrowserView: View {
                 } icon: {
                     Image(systemName: "exclamationmark.triangle")
                 }
-                .foregroundStyle(.orange)
+                .foregroundStyle(VM.Palette.warning)
                 Button("もう一度読む") { library.refresh() }
             }
         }
@@ -1370,7 +1370,7 @@ struct OsmoMediaBrowserView: View {
                     Text(verbatim: Self.progressText(received: received, total: total, speed: library.bytesPerSecond))
                         .font(.caption)
                         .monospacedDigit()
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(VM.Palette.textSecondary)
                 }
                 Button(role: .destructive) {
                     library.cancelDownload()
@@ -1389,7 +1389,7 @@ struct OsmoMediaBrowserView: View {
                 } icon: {
                     Image(systemName: "exclamationmark.triangle")
                 }
-                .foregroundStyle(.orange)
+                .foregroundStyle(VM.Palette.warning)
             } footer: {
                 Text("もう一度タップすると、続きから取り込みます。")
             }
@@ -1408,14 +1408,14 @@ struct OsmoMediaBrowserView: View {
                     Text(verbatim: Self.detailText(file))
                         .font(.caption)
                         .monospacedDigit()
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(VM.Palette.textSecondary)
                 }
                 Spacer(minLength: 0)
                 if case .downloading(let id, _, _) = library.downloadState, id == file.id {
                     ProgressView()
                 } else {
                     Image(systemName: "square.and.arrow.down")
-                        .foregroundStyle(Color.accentColor)
+                        .foregroundStyle(VM.Palette.accent)
                 }
             }
         }
@@ -1431,7 +1431,7 @@ struct OsmoMediaBrowserView: View {
                     .scaledToFill()
             } else {
                 Image(systemName: "video")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(VM.Palette.textSecondary)
             }
         }
         .frame(width: 80, height: 45)

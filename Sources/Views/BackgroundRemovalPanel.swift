@@ -184,7 +184,7 @@ struct EditorBackgroundRemovalControls: View {
                 } else {
                     Text("画面を読み取れませんでした")
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(VM.Palette.textSecondary)
                         .frame(maxWidth: .infinity, minHeight: 50)
                 }
             }

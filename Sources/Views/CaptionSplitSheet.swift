@@ -283,7 +283,7 @@ struct CaptionSplitSheet: View {
                     if canSplit {
                         Text("2 つ目の頭にしたい言葉をタップすると、そこで分かれます。")
                             .font(.subheadline)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(VM.Palette.textSecondary)
                             .fixedSize(horizontal: false, vertical: true)
                         EditorChipFlowLayout(spacing: fine ? 2 : 4, lineSpacing: 8) {
                             ForEach(segments) { segment in
@@ -298,6 +298,8 @@ struct CaptionSplitSheet: View {
                                     .frame(maxWidth: .infinity)
                             }
                             .buttonStyle(.borderedProminent)
+                            .tint(VM.Palette.accent)
+                            .foregroundStyle(VM.Palette.onAccent)
                         }
                         if fine || CaptionSplit.hasFinerSegments(for: cue) {
                             Button {
@@ -310,12 +312,12 @@ struct CaptionSplitSheet: View {
                         }
                         Text("間違えたら、一覧の右上の「元に戻す」で戻せます。")
                             .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(VM.Palette.textSecondary)
                             .fixedSize(horizontal: false, vertical: true)
                     } else {
                         Text("この字幕は短すぎるため分けられません。")
                             .font(.subheadline)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(VM.Palette.textSecondary)
                     }
                 }
                 .padding(16)
@@ -348,17 +350,17 @@ struct CaptionSplitSheet: View {
                 if isPlayhead {
                     Image(systemName: "scissors")
                         .font(.caption.weight(.bold))
-                        .foregroundStyle(Color.accentColor)
+                        .foregroundStyle(VM.Palette.accent)
                 }
                 Text(segment.text)
                     .font(.title3)
-                    .foregroundStyle(segment.id == 0 ? Color.secondary : Color.primary)
+                    .foregroundStyle(segment.id == 0 ? VM.Palette.textSecondary : VM.Palette.textPrimary)
             }
             .padding(.horizontal, fine ? 5 : 8)
             .padding(.vertical, 8)
             .frame(minWidth: fine ? 30 : 36, minHeight: 40)
             .background(RoundedRectangle(cornerRadius: 6, style: .continuous)
-                .fill(isPlayhead ? Color.accentColor.opacity(0.15) : Color(uiColor: .secondarySystemBackground)))
+                .fill(isPlayhead ? VM.Palette.accent.opacity(0.15) : VM.Palette.surfaceRaised))
         }
         .buttonStyle(.plain)
         .disabled(segment.id == 0)

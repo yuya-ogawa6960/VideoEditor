@@ -17,7 +17,7 @@ struct VideoPatternHomeButton: View {
             HStack(spacing: 14) {
                 Image(systemName: "square.stack.3d.up.fill")
                     .font(.title2)
-                    .foregroundStyle(.cyan)
+                    .foregroundStyle(VM.Palette.accent)
 
                 VStack(alignment: .leading, spacing: 4) {
                     Text("いつもの型で作る")
@@ -26,7 +26,7 @@ struct VideoPatternHomeButton: View {
 
                     Text("前のプロジェクトの字幕・色・音楽の設定を使えます")
                         .font(.caption)
-                        .foregroundStyle(.white.opacity(0.72))
+                        .foregroundStyle(VM.Palette.textSecondary)
                         .multilineTextAlignment(.leading)
                 }
 
@@ -40,7 +40,7 @@ struct VideoPatternHomeButton: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(
                 RoundedRectangle(cornerRadius: 16)
-                    .fill(Color.white.opacity(0.08))
+                    .fill(VM.Palette.surface)
             )
         }
             .buttonStyle(.plain)
@@ -130,7 +130,7 @@ struct VideoPatternHomeSheet: View {
                     )
                         .frame(maxWidth: .infinity, minHeight: 42)
                 }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(BrandProminentButtonStyle())
                     .padding()
 
                 ReferenceCaptionButton(onChoose: onChoose)
@@ -334,7 +334,7 @@ struct VideoPatternStartBar: View {
     var body: some View {
         HStack(spacing: 10) {
             Image(systemName: "square.stack.3d.up")
-                .foregroundStyle(.cyan)
+                .foregroundStyle(VM.Palette.accent)
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(pattern.name)
@@ -353,7 +353,7 @@ struct VideoPatternStartBar: View {
                 onStart()
             }
                 .font(.subheadline.weight(.semibold))
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(VMPrimaryButtonStyle())
                 .disabled(!enabled)
 
             Button {
@@ -368,6 +368,6 @@ struct VideoPatternStartBar: View {
         }
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
-            .background(Color.white.opacity(0.08))
+            .background(VM.Palette.surface)
     }
 }

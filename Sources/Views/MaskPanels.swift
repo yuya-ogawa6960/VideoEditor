@@ -249,7 +249,7 @@ struct EditorMaskControls: View {
 
                 Toggle("反転", isOn: invertedBinding)
                     .font(.subheadline)
-                    .tint(.accentColor)
+                    .tint(VM.Palette.accent)
 
                 // 大きさ・角度・位置はプレビューを指で動かすので、数値は畳んでおく
                 EditorNumbersDisclosure {
@@ -416,7 +416,7 @@ struct EditorAutoReframePanel: View {
                                 .font(.subheadline)
                         }
                         .fixedSize()
-                        .tint(.accentColor)
+                        .tint(VM.Palette.accent)
                         .accessibilityLabel(String(localized: "オートリフレーム"))
                     }
                 }
@@ -425,7 +425,7 @@ struct EditorAutoReframePanel: View {
                     HStack(spacing: 8) {
                         Image(systemName: "exclamationmark.circle")
                             .font(.caption)
-                            .foregroundStyle(.orange)
+                            .foregroundStyle(VM.Palette.warning)
                         Text("映す範囲を決めてあるため動きません")
                             .font(.caption)
                             .foregroundStyle(.secondary)
@@ -443,7 +443,7 @@ struct EditorAutoReframePanel: View {
                     HStack(spacing: 8) {
                         Image(systemName: "exclamationmark.circle")
                             .font(.caption)
-                            .foregroundStyle(.orange)
+                            .foregroundStyle(VM.Palette.warning)
                         Text("同じ比率のため動きません")
                             .font(.caption)
                             .foregroundStyle(.secondary)
@@ -482,7 +482,7 @@ struct EditorAutoReframePanel: View {
                 if let errorText {
                     Text(errorText)
                         .font(.caption)
-                        .foregroundStyle(.red)
+                        .foregroundStyle(VM.Palette.danger)
                         .fixedSize(horizontal: false, vertical: true)
                 } else if let message {
                     Text(message)
@@ -590,7 +590,7 @@ struct EditorStabilizePanel: View {
                     Label("スタビライザーを使う", systemImage: "hand.raised.slash")
                         .font(.subheadline)
                 }
-                .tint(.accentColor)
+                .tint(VM.Palette.accent)
                 .disabled(!hasTrack)
                 .opacity(hasTrack ? 1 : 0.4)
 
@@ -619,7 +619,7 @@ struct EditorStabilizePanel: View {
                 if let errorText {
                     Text(errorText)
                         .font(.caption)
-                        .foregroundStyle(.red)
+                        .foregroundStyle(VM.Palette.danger)
                         .fixedSize(horizontal: false, vertical: true)
                 } else if let message {
                     Text(message)
@@ -748,14 +748,14 @@ struct EditorParallaxControls: View {
                 Label("3Dズーム", systemImage: "cube.transparent")
                     .font(.subheadline)
             }
-            .tint(.accentColor)
+            .tint(VM.Palette.accent)
 
             if let hasDepth {
                 if hasDepth {
                 } else {
                     Text("奥行きがない写真のため、ズーム・パンで動かします")
                         .font(.caption)
-                        .foregroundStyle(.orange)
+                        .foregroundStyle(VM.Palette.warning)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             } else {
@@ -1181,7 +1181,7 @@ struct EditorTrackingPanel: View {
             Toggle("大きさも合わせる", isOn: Binding(get: { controller.matchesSize },
                                                 set: { controller.matchesSize = $0 }))
                 .font(.subheadline)
-                .tint(.accentColor)
+                .tint(VM.Palette.accent)
                 .disabled(analysis.isRunning)
 
             if analysis.isRunning {
@@ -1198,7 +1198,7 @@ struct EditorTrackingPanel: View {
             if let errorText = controller.errorText {
                 Text(errorText)
                     .font(.caption)
-                    .foregroundStyle(.red)
+                    .foregroundStyle(VM.Palette.danger)
                     .fixedSize(horizontal: false, vertical: true)
             } else if let statusText = controller.statusText {
                 Text(statusText)

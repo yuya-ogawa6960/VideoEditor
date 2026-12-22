@@ -366,7 +366,7 @@ struct MulticamSwitcherPanel: View {
                 if let listening = switcher.listeningAngle {
                     Text("\(Self.label(switcher.listeningReference))と\(Self.label(listening))の音を一緒に鳴らしています。音が二重に聞こえたら、ずれています。")
                         .font(.caption2)
-                        .foregroundStyle(.orange)
+                        .foregroundStyle(VM.Palette.warning)
                         .lineLimit(2)
                         .padding(.horizontal, 16)
                 } else if !isCompact {
@@ -417,7 +417,7 @@ struct MulticamSwitcherPanel: View {
                     .font(.caption2.bold())
                     .padding(.horizontal, 5)
                     .padding(.vertical, 2)
-                    .background(Color.red, in: RoundedRectangle(cornerRadius: 3))
+                    .background(VM.Palette.danger, in: RoundedRectangle(cornerRadius: 3))
                 Text(Self.label(active))
                     .font(.caption.bold())
             }
@@ -487,7 +487,7 @@ struct MulticamSwitcherPanel: View {
             }
         } label: {
             Image(systemName: switcher.listeningAngle == nil ? "speaker.wave.2" : "speaker.wave.3.fill")
-                .foregroundStyle(switcher.listeningAngle == nil ? Color.accentColor : Color.orange)
+                .foregroundStyle(switcher.listeningAngle == nil ? VM.Palette.accent : VM.Palette.warning)
                 .frame(width: 32, height: 32)
         }
         .accessibilityLabel("鳴らす音")
@@ -606,7 +606,7 @@ struct MulticamSwitcherPanel: View {
         .clipShape(RoundedRectangle(cornerRadius: 8))
         .overlay {
             RoundedRectangle(cornerRadius: 8)
-                .stroke(isActive ? Color.red : Color.white.opacity(0.15), lineWidth: isActive ? 4 : 1)
+                .stroke(isActive ? VM.Palette.danger : VM.Palette.hairline, lineWidth: isActive ? 4 : 1)
         }
         .contentShape(RoundedRectangle(cornerRadius: 8))
     }

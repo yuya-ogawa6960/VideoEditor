@@ -269,7 +269,7 @@ struct NativeAdPanel: View {
             Color.clear
             if ad != nil || !timedOut {
                 RoundedRectangle(cornerRadius: 16)
-                    .fill(Color(white: 0.1, opacity: 0.92))
+                    .fill(VM.Palette.surface.opacity(0.92))
             }
             if let ad {
                 NativeAdPanelRepresentable(ad: ad)
@@ -295,7 +295,7 @@ private struct NativeAdPanelRepresentable: UIViewRepresentable {
 
     func makeUIView(context: Context) -> NativeAdView {
         let view = NativeAdView()
-        view.backgroundColor = UIColor(white: 0.1, alpha: 0.92)
+        view.backgroundColor = UIColor(VM.Palette.surface).withAlphaComponent(0.92)
         view.layer.cornerRadius = 16
         view.clipsToBounds = true
 

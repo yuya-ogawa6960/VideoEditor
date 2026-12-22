@@ -37,7 +37,7 @@ struct GooglePhotosImportView: View {
                     if let message = model.errorMessage, model.phase != .failed {
                         Text(message)
                             .font(.footnote)
-                            .foregroundStyle(Color.red)
+                            .foregroundStyle(VM.Palette.danger)
                             .multilineTextAlignment(.center)
                     }
                 }
@@ -126,7 +126,7 @@ struct GooglePhotosImportView: View {
                 .font(.headline)
             Text("今は次の方法で、Google フォトの写真・動画を追加できます。")
                 .font(.subheadline)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(VM.Palette.textSecondary)
             if AppGroup.isAvailable {
                 stepRow(number: 1, text: String(localized: "Google フォトで写真・動画を選び、「共有」から「Video Mania」を選ぶ"))
                 stepRow(number: 2, text: String(localized: "または「共有」→「ファイルに保存」してから、Video Mania の追加で「ファイル(Google ドライブなど)」を選ぶ"))
@@ -188,7 +188,7 @@ struct GooglePhotosImportView: View {
             .disabled(model.phase == .signingIn)
             Text("一度に \(GooglePhotosPicker.maxItemCount) 個まで選べます。動画は Google フォトでの処理が終わったものだけ取り込めます。")
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(VM.Palette.textSecondary)
                 .multilineTextAlignment(.center)
             signOutButton
         }
@@ -224,16 +224,16 @@ struct GooglePhotosImportView: View {
             if !model.currentFilename.isEmpty {
                 Text(model.currentFilename)
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(VM.Palette.textSecondary)
                     .lineLimit(1)
                     .truncationMode(.middle)
             }
             ProgressView(value: model.itemFraction)
-                .tint(BrandStyle.green)
+                .tint(VM.Palette.success)
                 .scaleEffect(x: 1, y: 0.6, anchor: .center)
             Text("終わるまでこの画面のままお待ちください")
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(VM.Palette.textSecondary)
                 .multilineTextAlignment(.center)
             cancelButton
                 .buttonStyle(.bordered)
@@ -246,7 +246,7 @@ struct GooglePhotosImportView: View {
         VStack(spacing: 16) {
             Image(systemName: "exclamationmark.circle")
                 .font(.title)
-                .foregroundStyle(BrandStyle.orange)
+                .foregroundStyle(VM.Palette.warning)
             Text(model.partialMessage)
                 .font(.subheadline)
                 .multilineTextAlignment(.center)
@@ -291,7 +291,7 @@ struct GooglePhotosImportView: View {
                 .controlSize(.large)
             Text(title)
                 .font(.subheadline)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(VM.Palette.textSecondary)
             if cancellable {
                 cancelButton
             }
@@ -315,7 +315,7 @@ struct GooglePhotosImportView: View {
         } label: {
             Text("ログアウト")
                 .font(.footnote)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(VM.Palette.textSecondary)
                 .frame(minWidth: 44, minHeight: 44)
         }
     }
@@ -326,11 +326,11 @@ struct GooglePhotosImportView: View {
         HStack(alignment: .top, spacing: 12) {
             Image(systemName: icon)
                 .font(.body.weight(.semibold))
-                .foregroundStyle(BrandStyle.green)
+                .foregroundStyle(VM.Palette.success)
                 .frame(width: 24)
             Text(text)
                 .font(.footnote)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(VM.Palette.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
     }

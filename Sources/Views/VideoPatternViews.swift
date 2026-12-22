@@ -94,7 +94,7 @@ struct VideoPatternSaveSheet: View {
         return Section {
             Text("このプランで保存できるいつもの型は\(limit)個までです。下の「保存した型を管理」で古い型を削除するか、プランを変えると保存できます。")
                 .font(.subheadline)
-                .foregroundStyle(.orange)
+                .foregroundStyle(VM.Palette.warning)
         }
     }
 
@@ -215,7 +215,7 @@ struct VideoPatternSaveSheet: View {
                 if store.unavailable {
                     Section {
                         Text("保存した型を読み込めませんでした。元のファイルは変更していません。")
-                            .foregroundStyle(.red)
+                            .foregroundStyle(VM.Palette.danger)
 
                         Button("もう一度読み込む") {
                             store.reload()
@@ -369,7 +369,7 @@ struct VideoPatternListView: View {
             if store.unavailable {
                 Section {
                     Text("保存した型を読み込めませんでした。元のファイルは変更していません。")
-                        .foregroundStyle(.red)
+                        .foregroundStyle(VM.Palette.danger)
 
                     Button("もう一度読み込む") {
                         store.reload()
@@ -526,7 +526,7 @@ struct VideoPatternListView: View {
                     Label("この型で作る", systemImage: "wand.and.stars")
                         .frame(maxWidth: .infinity, minHeight: 36)
                 }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(BrandProminentButtonStyle())
             }
         }
             .padding(.vertical, 4)

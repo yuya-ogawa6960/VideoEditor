@@ -73,7 +73,7 @@ struct FilterPickerView: View {
                     // 「なし」のままだと動かせない理由が分からず、強さが変えられないと思われていた
                     Text("プリセットを選ぶと強さを変えられます")
                         .font(.caption2)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(VM.Palette.textSecondary)
                 }
             }
 
@@ -118,7 +118,7 @@ struct FilterPickerView: View {
                 if appliedToAll {
                     Text("全クリップに適用しました")
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(VM.Palette.textSecondary)
                         .lineLimit(2)
                         .minimumScaleFactor(0.8)
                 }
@@ -159,10 +159,10 @@ struct FilterPickerView: View {
         HStack(spacing: 8) {
             Image(systemName: "info.circle")
                 .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(VM.Palette.textSecondary)
             Text("LUT がかかっているので、プリセットは使われません")
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(VM.Palette.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 4)
             Button {
@@ -222,7 +222,7 @@ struct FilterPickerView: View {
                             .controlSize(.small)
                     } else {
                         Image(systemName: "camera.filters")
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(VM.Palette.textSecondary)
                     }
                 }
             }
@@ -255,7 +255,7 @@ struct FilterPickerView: View {
                 Text(display)
                     .font(.caption)
                     .monospacedDigit()
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(VM.Palette.textSecondary)
             }
             .contentShape(Rectangle())
             .onTapGesture(count: 2) {

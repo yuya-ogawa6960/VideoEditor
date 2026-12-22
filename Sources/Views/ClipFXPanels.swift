@@ -88,7 +88,7 @@ struct ClipFXHint: View {
     var body: some View {
         Text(text)
             .font(.caption)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(VM.Palette.textSecondary)
             .fixedSize(horizontal: false, vertical: true)
     }
 }
@@ -146,7 +146,7 @@ struct EditorTransitionPanel: View {
             if isLast {
                 Text("最後のクリップには設定できません")
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(VM.Palette.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
 
@@ -167,18 +167,18 @@ struct EditorTransitionPanel: View {
             if !isLast, clip.transition.duration > maxDuration + 0.001 {
                 Text("※ 前後のクリップが短いため、実際には最大 \(clipFXSeconds(maxDuration)) になります")
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(VM.Palette.textSecondary)
             }
 
             if !isLast, !isNone, clip.transition.keepsContent {
                 Text("切り替わりの前後の映像を使うので、つなぎ目の話は消えません。")
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(VM.Palette.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
                 // 端を切っていないクリップは、のりしろの映像が無い分だけ端のコマを止めて埋める(CompositionBuilder.insertHandle)
                 Text("端を切っていないクリップは、切り替わりに使う映像が足りない分だけ、端のコマが止まって見えます。")
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(VM.Palette.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
 
@@ -591,7 +591,7 @@ struct EditorSpeedCurvePanel: View {
                 Label("タイムリマップを使う", systemImage: "waveform.path.ecg")
                     .font(.subheadline)
             }
-            .tint(.accentColor)
+            .tint(VM.Palette.accent)
 
             VStack(alignment: .leading, spacing: 6) {
                 EditorSectionTitle(title: String(localized: "おすすめの変え方"))
@@ -617,7 +617,7 @@ struct EditorSpeedCurvePanel: View {
             // 下の「スロー(なめらか)」を使っている間は、こちらは合成で使われない(CompositionBuilder)。入れても変わらないので押せなくして理由を出す
             Toggle("前後のコマを重ねてなめらかに(すぐ使える)", isOn: $clip.speedCurve.smoothSlow)
                 .font(.subheadline)
-                .tint(.accentColor)
+                .tint(VM.Palette.accent)
                 .disabled(!clip.speedCurve.enabled || clip.flowSlow.enabled)
                 .opacity(clip.speedCurve.enabled && !clip.flowSlow.enabled ? 1 : 0.4)
             if clip.flowSlow.enabled {
@@ -631,7 +631,7 @@ struct EditorSpeedCurvePanel: View {
                 Text("長さ \(MediaTimeText.precise(clip.trimmedDuration)) → \(MediaTimeText.precise(clip.outputDuration))")
                     .font(.caption)
                     .monospacedDigit()
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(VM.Palette.textSecondary)
                 Spacer()
                 EditorChip(title: String(localized: "リセット"), isSelected: false) {
                     setCurve(SpeedCurve())
@@ -691,7 +691,7 @@ struct SpeedCurveGraphView: View {
                                    style: StrokeStyle(lineWidth: 1, dash: isUnit ? [] : [3, 3]))
                     let label = Text(String(format: guide < 1 ? "%.2gx" : "%.0fx", guide))
                         .font(.system(size: 9))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(VM.Palette.textSecondary)
                     context.draw(label, at: CGPoint(x: inset + w - 2, y: y - 6), anchor: .trailing)
                 }
 
@@ -708,7 +708,7 @@ struct SpeedCurveGraphView: View {
                     let loc = location(of: point, in: size)
                     let r: CGFloat = dragIndex == i ? 9 : 7
                     let circle = Path(ellipseIn: CGRect(x: loc.x - r, y: loc.y - r, width: r * 2, height: r * 2))
-                    context.fill(circle, with: .color(dragIndex == i ? Color.accentColor : Color.white))
+                    context.fill(circle, with: .color(dragIndex == i ? VM.Palette.accent : Color.white))
                     context.stroke(circle, with: .color(Color.black.opacity(0.6)), lineWidth: 1)
                     let speedLabel = Text(String(format: "%.2gx", point.speed))
                         .font(.system(size: 9, weight: .semibold))
@@ -728,7 +728,7 @@ struct SpeedCurveGraphView: View {
             )
         }
         .frame(height: 150)
-        .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 10))
+        .background(VM.Palette.surfaceRaised, in: RoundedRectangle(cornerRadius: 10))
         .opacity(isEnabled ? 1 : 0.4)
         .disabled(!isEnabled)
     }
@@ -840,7 +840,7 @@ struct EditorAudioEffectsPanel: View {
                             .foregroundStyle(BrandStyle.coral)
                         Text("声の変化・低音/中音/高音・ピッチは Standard で使えます")
                             .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(VM.Palette.textSecondary)
                             .multilineTextAlignment(.leading)
                             .fixedSize(horizontal: false, vertical: true)
                         Spacer(minLength: 0)
@@ -856,12 +856,12 @@ struct EditorAudioEffectsPanel: View {
                         .tint(.white)
                     Text("処理中… 終わるとプレビューに反映されます")
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(VM.Palette.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                 } else if let errorText {
                     Text(errorText)
                         .font(.caption)
-                        .foregroundStyle(.red)
+                        .foregroundStyle(VM.Palette.danger)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer()
@@ -1021,7 +1021,7 @@ struct EditorBeatDetectPanel: View {
                     } label: {
                         Text("キャンセル")
                             .font(.footnote)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(VM.Palette.textSecondary)
                             .frame(minWidth: 44, minHeight: 44)
                             .contentShape(Rectangle())
                     }
@@ -1046,18 +1046,18 @@ struct EditorBeatDetectPanel: View {
             if let clip, !clip.hasAudio, !usesBGM {
                 Text("このクリップには音声がありません")
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(VM.Palette.textSecondary)
             }
 
             if let errorText {
                 Text(errorText)
                     .font(.caption)
-                    .foregroundStyle(.red)
+                    .foregroundStyle(VM.Palette.danger)
                     .fixedSize(horizontal: false, vertical: true)
             } else if let message {
                 Text(message)
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(VM.Palette.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
 
@@ -1334,7 +1334,7 @@ struct EditorHSLPanel: View {
                                         }
                                     Text(name)
                                         .font(.caption2)
-                                        .foregroundStyle(band == index ? Color.white : Color.secondary)
+                                        .foregroundStyle(band == index ? Color.white : VM.Palette.textSecondary)
                                 }
                                 .frame(width: 44)
                                 .frame(minHeight: 44)
@@ -1440,7 +1440,7 @@ struct EditorLUTPanel: View {
                         .tint(.white)
                     Text("読み込んでいます…")
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(VM.Palette.textSecondary)
                 }
                 Spacer()
                 EditorChip(title: String(localized: "リセット"), isSelected: false) {
@@ -1454,7 +1454,7 @@ struct EditorLUTPanel: View {
             if let errorText {
                 Text(errorText)
                     .font(.caption)
-                    .foregroundStyle(.red)
+                    .foregroundStyle(VM.Palette.danger)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -1530,13 +1530,13 @@ struct EditorColorMatchPanel: View {
         VStack(alignment: .leading, spacing: 14) {
             Text("お手本のクリップをタップすると色を近づけます")
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(VM.Palette.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
 
             if candidates.isEmpty {
                 Text("ほかのクリップがありません")
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(VM.Palette.textSecondary)
             } else {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 10) {
@@ -1554,7 +1554,7 @@ struct EditorColorMatchPanel: View {
                                                 .scaledToFill()
                                         } else {
                                             Image(systemName: "film")
-                                                .foregroundStyle(.secondary)
+                                                .foregroundStyle(VM.Palette.textSecondary)
                                         }
                                     }
                                     .frame(width: 72, height: 72)
@@ -1584,15 +1584,15 @@ struct EditorColorMatchPanel: View {
                         .tint(.white)
                     Text("色を合わせています…")
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(VM.Palette.textSecondary)
                 } else if let errorText {
                     Text(errorText)
                         .font(.caption)
-                        .foregroundStyle(.red)
+                        .foregroundStyle(VM.Palette.danger)
                 } else if selectedReference != nil {
                     Text(nearlySame ? String(localized: "すでに近い色です") : String(localized: "カラー補正に反映しました"))
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(VM.Palette.textSecondary)
                 }
                 Spacer()
                 // カラーマッチが書いた 4 つだけ戻す(露出・ハイライトなど、ほかの「カラー補正」はそのまま)
@@ -1704,7 +1704,7 @@ struct ScopeSheetView: View {
                     if let errorText {
                         Text(errorText)
                             .font(.footnote)
-                            .foregroundStyle(.red)
+                            .foregroundStyle(VM.Palette.danger)
                     }
                 }
                 .padding()
@@ -1739,7 +1739,7 @@ struct ScopeSheetView: View {
             HStack {
                 Text("再生位置 \(MediaTimeText.precise(player.currentTime)) の画面")
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(VM.Palette.textSecondary)
                 Spacer()
                 if isLoading {
                     ProgressView()
@@ -1755,7 +1755,7 @@ struct ScopeSheetView: View {
                         .scaledToFit()
                 } else {
                     Image(systemName: "photo")
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(VM.Palette.textSecondary)
                 }
             }
             .frame(height: 160)
@@ -1767,7 +1767,7 @@ struct ScopeSheetView: View {
         VStack(alignment: .leading, spacing: 6) {
             Text("ヒストグラム")
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(VM.Palette.textSecondary)
             Canvas { context, size in
                 let values = histogram
                 guard !values.isEmpty else { return }
@@ -1788,7 +1788,7 @@ struct ScopeSheetView: View {
                 Image(systemName: "sun.max.fill")
             }
             .font(.system(size: 9))
-            .foregroundStyle(.secondary)
+            .foregroundStyle(VM.Palette.textSecondary)
             .accessibilityHidden(true)
         }
     }
@@ -1797,7 +1797,7 @@ struct ScopeSheetView: View {
         VStack(alignment: .leading, spacing: 6) {
             Text("波形")
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(VM.Palette.textSecondary)
             Canvas { context, size in
                 let columns = waveform
                 guard !columns.isEmpty else { return }
@@ -1831,7 +1831,7 @@ struct ScopeSheetView: View {
                     Image(systemName: "moon.fill")
                 }
                 .font(.system(size: 9))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(VM.Palette.textSecondary)
                 .padding(4)
                 .accessibilityHidden(true)
             }
@@ -1842,7 +1842,7 @@ struct ScopeSheetView: View {
         VStack(alignment: .leading, spacing: 6) {
             Text("RGB 平均")
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(VM.Palette.textSecondary)
             HStack(spacing: 16) {
                 meanLabel(String(localized: "赤"), meanR, .red)
                 meanLabel(String(localized: "緑"), meanG, .green)

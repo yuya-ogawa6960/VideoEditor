@@ -74,10 +74,10 @@ struct CoverMakerView: View {
                             fontSection
                             outputSection
                         }
-                        .listRowBackground(Color(white: 0.11))
+                        .listRowBackground(VM.Palette.surface)
                     }
                     .scrollContentBackground(.hidden)
-                    .background(Color(white: 0.07))
+                    .background(VM.Palette.background)
                 }
             }
             .navigationTitle("サムネイル")
@@ -176,7 +176,7 @@ struct CoverMakerView: View {
                         .font(.caption2)
                         .foregroundStyle(.white)
                         .padding(6)
-                        .background(Color.red.opacity(0.75), in: RoundedRectangle(cornerRadius: 6))
+                        .background(VM.Palette.danger.opacity(0.75), in: RoundedRectangle(cornerRadius: 6))
                         .padding(8)
                 }
             }
@@ -251,7 +251,7 @@ struct CoverMakerView: View {
                 .disabled(isAutoMaking)
                 .onDisappear { autoTask?.cancel() }
                 if !autoNote.isEmpty {
-                    Text(autoNote).font(.footnote).foregroundStyle(.secondary)
+                    Text(autoNote).font(.footnote).foregroundStyle(VM.Palette.textSecondary)
                 }
             }
             if let imageURL = project.cover.imageURL {
@@ -452,7 +452,7 @@ struct CoverMakerView: View {
                     Spacer()
                     Text("\(Int((project.cover.memoWidthRatio * 100).rounded()))%")
                         .font(.caption.monospacedDigit())
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(VM.Palette.textSecondary)
                 }
                 Slider(value: $project.cover.memoWidthRatio, in: 0.2...0.8)
             }
@@ -463,7 +463,7 @@ struct CoverMakerView: View {
                     Spacer()
                     Text(String(format: "%.0f°", project.cover.memoRotation))
                         .font(.caption.monospacedDigit())
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(VM.Palette.textSecondary)
                 }
                 Slider(value: $project.cover.memoRotation, in: -20...20, step: 1)
             }

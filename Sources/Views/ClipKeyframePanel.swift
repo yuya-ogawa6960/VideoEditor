@@ -110,7 +110,7 @@ struct EditorClipKeyframePanel: View {
                 Text(verbatim: String(format: "%.2fs", here))
                     .font(.caption)
                     .monospacedDigit()
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(VM.Palette.textSecondary)
                 Spacer()
                 if prepared.hasKeys {
                     Button(role: .destructive) {
@@ -123,7 +123,7 @@ struct EditorClipKeyframePanel: View {
                             .frame(minHeight: 44)
                     }
                     .buttonStyle(.plain)
-                    .foregroundStyle(Color.red.opacity(0.85))
+                    .foregroundStyle(VM.Palette.danger.opacity(0.85))
                 }
             }
 
@@ -279,7 +279,7 @@ struct EditorClipKeyframePanel: View {
                     Text(verbatim: String(format: "%.2fs → %.2fs", from, here))
                         .font(.caption)
                         .monospacedDigit()
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(VM.Palette.textSecondary)
                 }
                 Spacer()
             }
@@ -288,7 +288,7 @@ struct EditorClipKeyframePanel: View {
                      ? String(localized: "再生位置を動かしてから押すと、選んだキーフレームがその位置へ移ります")
                      : String(localized: "再生位置がこのクリップの外にあります。クリップの中へ動かしてください"))
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(VM.Palette.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }

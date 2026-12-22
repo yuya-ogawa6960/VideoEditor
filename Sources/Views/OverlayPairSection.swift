@@ -101,7 +101,7 @@ struct OverlayPairSection: View {
                         Label("追いかけをやめる", systemImage: "stop.circle")
                             .frame(maxWidth: .infinity)
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(BrandProminentButtonStyle())
                 } else {
                     Button {
                         findFace(track: true)

@@ -70,13 +70,13 @@ struct EditorMosaicPanel: View {
                 Text("重ねた素材(V2 など)にもかける")
                     .font(.subheadline)
             }
-            .tint(.accentColor)
+            .tint(VM.Palette.accent)
             // 回転はプレビューの枠の上のつまみか 2 本指。ここは 0° に戻すだけ
             HStack(spacing: 8) {
                 if isKeyed {
                     Image(systemName: "diamond.fill")
                         .font(.system(size: 8))
-                        .foregroundStyle(Color.white.opacity(0.6))
+                        .foregroundStyle(VM.Palette.textSecondary)
                 }
                 Text(String(localized: "回転 \(Int(shown.rotation.rounded()))°"))
                     .font(.caption)
@@ -286,7 +286,7 @@ struct EditorPacingPanel: View {
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(10)
-                    .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 10))
+                    .background(VM.Palette.surfaceRaised, in: RoundedRectangle(cornerRadius: 10))
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -343,7 +343,7 @@ struct EditorPacingPanel: View {
             Spacer(minLength: 0)
         }
         .padding(10)
-        .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 10))
+        .background(VM.Palette.surfaceRaised, in: RoundedRectangle(cornerRadius: 10))
     }
 
     private func summary(_ level: PacingLevel) -> some View {

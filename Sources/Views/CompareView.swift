@@ -446,7 +446,7 @@ struct CompareView: View {
                         .foregroundStyle(.white)
                         .multilineTextAlignment(.center)
                         .padding(8)
-                        .background(Color.red.opacity(0.7), in: RoundedRectangle(cornerRadius: 8))
+                        .background(VM.Palette.danger.opacity(0.7), in: RoundedRectangle(cornerRadius: 8))
                         .padding(8)
                 }
             }
@@ -547,7 +547,7 @@ struct CompareView: View {
 
             Text("\(MediaTimeText.precise(sync.currentTime)) / \(MediaTimeText.precise(sync.duration))")
                 .font(.caption.monospacedDigit())
-                .foregroundStyle(.secondary)
+                .foregroundStyle(VM.Palette.textSecondary)
                 .lineLimit(1)
                 .layoutPriority(1)
 
@@ -572,12 +572,12 @@ struct CompareView: View {
             if videoRecords.isEmpty {
                 Text("書き出した動画がまだありません。先に書き出すと、いまの編集と見比べられます。")
                     .font(.callout)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(VM.Palette.textSecondary)
             } else {
                 if !hasRecordForThisProject {
                     Text("このプロジェクトはまだ書き出していません。ほかのプロジェクトの書き出しと見比べるときは、下から選んでください。")
                         .font(.callout)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(VM.Palette.textSecondary)
                 }
                 Picker("見比べる動画", selection: $selectedRecordID) {
                     if selectedRecordID == nil {
@@ -594,7 +594,7 @@ struct CompareView: View {
                             .font(.subheadline.weight(.semibold))
                         Text("\(record.canvasDescription) ・ \(MediaTimeText.mmss(record.duration))")
                             .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(VM.Palette.textSecondary)
                         Text(record.url.lastPathComponent)
                             .font(.caption2)
                             .foregroundStyle(.tertiary)
@@ -642,7 +642,7 @@ struct CompareView: View {
                         Spacer()
                         Text("\(Int((splitPosition * 100).rounded()))%")
                             .font(.caption.monospacedDigit())
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(VM.Palette.textSecondary)
                     }
                     Slider(value: $splitPosition, in: 0.02...0.98)
                 }
@@ -675,7 +675,7 @@ struct CompareView: View {
                     ProgressView()
                     Text("測定中…(長い動画は時間がかかります)")
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(VM.Palette.textSecondary)
                 }
             } else {
                 Button {
@@ -688,7 +688,7 @@ struct CompareView: View {
             if let measureError {
                 Text(measureError)
                     .font(.caption)
-                    .foregroundStyle(.red)
+                    .foregroundStyle(VM.Palette.danger)
             }
         } header: {
             Text("音の大きさ")
@@ -709,7 +709,7 @@ struct CompareView: View {
                 } else {
                     Text("測れませんでした(音がありません)")
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(VM.Palette.textSecondary)
                 }
             } else {
                 Text("まだ測っていません")
@@ -740,9 +740,9 @@ struct CompareView: View {
     private func loudnessColor(_ m: LoudnessMeasurement) -> Color {
         let lufs: Double = Double(m.integratedLUFS)
         let peak: Double = Double(m.peakDBFS)
-        if lufs > -12 || peak > -1 { return Color.red }
-        if lufs < -18 { return Color.orange }
-        return Color.green
+        if lufs > -12 || peak > -1 { return VM.Palette.danger }
+        if lufs < -18 { return VM.Palette.warning }
+        return VM.Palette.success
     }
 
     private func loudnessDiffText(a: LoudnessMeasurement, b: LoudnessMeasurement) -> String {

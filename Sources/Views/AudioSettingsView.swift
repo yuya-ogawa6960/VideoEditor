@@ -118,7 +118,7 @@ struct AudioSettingsView: View {
     private func addedBarView(_ text: String) -> some View {
         Label(text, systemImage: "checkmark.circle.fill")
             .font(.callout)
-            .foregroundStyle(.green)
+            .foregroundStyle(VM.Palette.success)
             .fixedSize(horizontal: false, vertical: true)
             .padding(12)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -193,7 +193,7 @@ struct AudioSettingsView: View {
                 if plan == nil {
                     Text("動画の終わりや、ほかの曲の始まりから離してください")
                         .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(VM.Palette.textSecondary)
                         .multilineTextAlignment(.center)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -213,6 +213,8 @@ struct AudioSettingsView: View {
                     .disabled(extraSeconds <= 0)
                 Button("ここに追加") { commitExtra(song) }
                     .buttonStyle(.borderedProminent)
+                    .tint(VM.Palette.accent)
+                    .foregroundStyle(VM.Palette.onAccent)
                     .disabled(plan == nil)
             }
             // ボタンが 3 つ並ぶので、狭い画面では文字を少し縮めて 1 行に収める
@@ -231,7 +233,7 @@ struct AudioSettingsView: View {
             if let name = project.audio.bgmName, project.audio.bgmURL != nil {
                 HStack(spacing: 10) {
                     Image(systemName: "music.note")
-                        .foregroundStyle(Color.accentColor)
+                        .foregroundStyle(VM.Palette.accent)
                     Text(BGMTrack.displayName(forStoredName: name))
                         .lineLimit(2)
                     Spacer()
@@ -273,14 +275,14 @@ struct AudioSettingsView: View {
                 HStack(spacing: 10) {
                     ProgressView()
                     Text("読み込み中…")
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(VM.Palette.textSecondary)
                 }
             }
 
             if let addedNote {
                 Label(addedNote, systemImage: "checkmark.circle.fill")
                     .font(.callout)
-                    .foregroundStyle(.green)
+                    .foregroundStyle(VM.Palette.success)
             }
 
             if project.audio.bgmURL != nil {
@@ -330,13 +332,13 @@ struct AudioSettingsView: View {
             ForEach(musicClips) { clip in
                 HStack(spacing: 10) {
                     Image(systemName: "music.note")
-                        .foregroundStyle(Color.accentColor)
+                        .foregroundStyle(VM.Palette.accent)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(BGMTrack.displayName(forStoredName: clip.name))
                             .lineLimit(2)
                         Text(verbatim: "\(Self.timeText(clip.start)) – \(Self.timeText(clip.end))")
                             .font(.caption.monospacedDigit())
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(VM.Palette.textSecondary)
                     }
                     Spacer()
                     Button(role: .destructive) {
@@ -484,7 +486,7 @@ struct AudioSettingsView: View {
             Spacer()
             Text(verbatim: "\(Self.timeText(range.start)) – \(Self.timeText(range.end))")
                 .font(.callout.monospacedDigit())
-                .foregroundStyle(.secondary)
+                .foregroundStyle(VM.Palette.textSecondary)
             Button("全体に流す") {
                 let bgmStartBefore = project.audio.bgmStart
                 project.audio.bgmStart = 0
@@ -504,7 +506,7 @@ struct AudioSettingsView: View {
                 Spacer()
                 Text(Self.timeText(min(project.audio.bgmSourceStart, max(0, bgmDuration - 1))))
                     .font(.callout.monospacedDigit())
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(VM.Palette.textSecondary)
             }
             Slider(value: $project.audio.bgmSourceStart, in: 0...max(1, bgmDuration - 1), step: 1)
         }
@@ -545,7 +547,7 @@ struct AudioSettingsView: View {
                     Spacer()
                     Text(percentText(project.audio.bgmVolume))
                         .font(.callout.monospacedDigit())
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(VM.Palette.textSecondary)
                 }
                 Slider(value: $project.audio.bgmVolume, in: 0...1)
             }
@@ -557,7 +559,7 @@ struct AudioSettingsView: View {
                     Spacer()
                     Text(percentText(project.audio.originalVolume))
                         .font(.callout.monospacedDigit())
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(VM.Palette.textSecondary)
                 }
                 Slider(value: $project.audio.originalVolume, in: 0...1)
             }

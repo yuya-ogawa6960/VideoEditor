@@ -117,12 +117,12 @@ struct EditorDubbingPanel: View {
                 Text(onlyClipID == nil ? String(localized: "先に「自動字幕」で字幕を作ってください")
                                        : String(localized: "このクリップに字幕がありません。先に「自動字幕」で作ってください"))
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(VM.Palette.textSecondary)
             } else {
                 if onlyClipID != nil {
                     Label("選んだクリップの字幕だけ吹き替えます", systemImage: "film")
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(VM.Palette.textSecondary)
                 }
                 languageSection
                 voiceSection
@@ -132,19 +132,19 @@ struct EditorDubbingPanel: View {
                     Text("字幕を訳文で表示")
                         .font(.subheadline)
                 }
-                .tint(.accentColor)
+                .tint(VM.Palette.accent)
 
                 if missingCount > 0 {
                     VStack(alignment: .leading, spacing: 6) {
                         Text("訳が無い字幕 \(missingCount) 件を先に訳します。")
                             .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(VM.Palette.textSecondary)
                         if aiEngine != .none {
                             Toggle(isOn: $useAITranslation) {
                                 Text("AIで自然に訳す")
                                     .font(.subheadline)
                             }
-                            .tint(.accentColor)
+                            .tint(VM.Palette.accent)
                         }
                     }
                 }
@@ -296,7 +296,7 @@ struct EditorDubbingPanel: View {
             if let errorText {
                 Text(errorText)
                     .font(.caption)
-                    .foregroundStyle(.red)
+                    .foregroundStyle(VM.Palette.danger)
                     .fixedSize(horizontal: false, vertical: true)
                 if needsAccount {
                     EditorPillButton(title: String(localized: "アカウントとポイント"), systemImage: "person.crop.circle") {
@@ -308,7 +308,7 @@ struct EditorDubbingPanel: View {
             if let resultText {
                 Label(resultText, systemImage: "checkmark.circle.fill")
                     .font(.caption)
-                    .foregroundStyle(.green)
+                    .foregroundStyle(VM.Palette.success)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }

@@ -98,7 +98,7 @@ struct EditorNarrationRecordPanel: View {
                 if recorder.isRecording {
                     Label("録音中", systemImage: "record.circle")
                         .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.red)
+                        .foregroundStyle(VM.Palette.danger)
                 } else {
                     Text("再生位置 \(EditorTimeFormat.short(player.currentTime)) から録音します")
                         .font(.subheadline)
@@ -107,7 +107,7 @@ struct EditorNarrationRecordPanel: View {
                 Text(MediaTimeText.precise(recorder.isRecording ? recorder.elapsed : 0))
                     .font(.subheadline)
                     .monospacedDigit()
-                    .foregroundStyle(recorder.isRecording ? Color.white : Color.secondary)
+                    .foregroundStyle(recorder.isRecording ? Color.white : VM.Palette.textSecondary)
             }
 
             levelMeter
@@ -120,7 +120,7 @@ struct EditorNarrationRecordPanel: View {
 
             Toggle("録音しながら再生する", isOn: $playWhileRecording)
                 .font(.subheadline)
-                .tint(.accentColor)
+                .tint(VM.Palette.accent)
                 .disabled(recorder.isRecording)
             if playWhileRecording {
                 Label(recorder.isRecording && isMonitorMuted
@@ -128,14 +128,14 @@ struct EditorNarrationRecordPanel: View {
                       : String(localized: "イヤホンをしているときだけ音が聞こえます(スピーカーの音がマイクに入るのを防ぐため)"),
                       systemImage: "headphones")
                     .font(.caption2)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(VM.Palette.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
 
             if let errorMessage {
                 Text(errorMessage)
                     .font(.caption)
-                    .foregroundStyle(.red)
+                    .foregroundStyle(VM.Palette.danger)
                     .fixedSize(horizontal: false, vertical: true)
                 if micDenied {
                     // 一度拒否すると許可のダイアログは二度と出ないので、設定アプリへの入り口を出す
@@ -147,7 +147,7 @@ struct EditorNarrationRecordPanel: View {
             } else if let resultText {
                 Text(resultText)
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(VM.Palette.textSecondary)
                 // 再生位置は録音の終わりへ進めてあるので、いまの録音を聞くにはここから(頭へ戻して再生する)
                 if let lastTakeStart, !recorder.isRecording {
                     Button {
@@ -187,7 +187,7 @@ struct EditorNarrationRecordPanel: View {
                 Capsule()
                     .fill(Color.white.opacity(0.12))
                 Capsule()
-                    .fill(recorder.level > 0.85 ? Color.red : Color.green)
+                    .fill(recorder.level > 0.85 ? VM.Palette.danger : VM.Palette.success)
                     .frame(width: max(0, geo.size.width * CGFloat(min(max(recorder.level, 0), 1))))
             }
         }
@@ -208,11 +208,11 @@ struct EditorNarrationRecordPanel: View {
                     .frame(width: 72, height: 72)
                 if recorder.isRecording {
                     RoundedRectangle(cornerRadius: 6)
-                        .fill(Color.red)
+                        .fill(VM.Palette.danger)
                         .frame(width: 30, height: 30)
                 } else {
                     Circle()
-                        .fill(Color.red)
+                        .fill(VM.Palette.danger)
                         .frame(width: 58, height: 58)
                     Image(systemName: "mic.fill")
                         .font(.system(size: 22, weight: .semibold))
@@ -387,7 +387,7 @@ struct EditorNarrationVolumePanel: View {
                 Text("自動で整えた分: \(gainText)")
                     .font(.caption)
                     .monospacedDigit()
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(VM.Palette.textSecondary)
                 Spacer()
                 EditorChip(title: String(localized: "自動調整を取り消す"), isSelected: false) {
                     narration.gain = 1

@@ -18,7 +18,7 @@ private struct DocumentarySectionTitle: View {
     var body: some View {
         Text(title)
             .font(.caption)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(VM.Palette.textSecondary)
     }
 }
 
@@ -107,10 +107,10 @@ private struct DocumentaryActionRow: View {
             } label: {
                 Label("削除", systemImage: "trash")
                     .font(.footnote.weight(.semibold))
-                    .foregroundStyle(.red)
+                    .foregroundStyle(VM.Palette.danger)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 8)
-                    .background(Color.red.opacity(0.15), in: Capsule())
+                    .background(VM.Palette.danger.opacity(0.15), in: Capsule())
                     .frame(minWidth: 44, minHeight: 44)
                     .contentShape(Rectangle())
             }
@@ -125,7 +125,7 @@ private struct DocumentaryHint: View {
     var body: some View {
         Text(text)
             .font(.caption)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(VM.Palette.textSecondary)
             .fixedSize(horizontal: false, vertical: true)
     }
 }
@@ -222,11 +222,11 @@ struct EditorDocumentaryPanel: View {
                             .font(.subheadline.weight(.bold))
                         Spacer(minLength: 0)
                     }
-                    .foregroundStyle(.white)
+                    .foregroundStyle(VM.Palette.onAccent)
                     .padding(.horizontal, 14)
                     .padding(.vertical, 12)
                     .frame(maxWidth: .infinity)
-                    .background(Color.accentColor, in: RoundedRectangle(cornerRadius: BrandStyle.Radius.card))
+                    .background(VM.Palette.accent, in: RoundedRectangle(cornerRadius: BrandStyle.Radius.card))
                 }
                 .buttonStyle(.plain)
 
@@ -239,7 +239,7 @@ struct EditorDocumentaryPanel: View {
                     if project.documentary.isActive {
                         Text("適用中")
                             .font(.caption2)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(VM.Palette.textSecondary)
                     }
                 }
             }
@@ -257,7 +257,7 @@ struct EditorDocumentaryPanel: View {
                             .font(.caption2)
                     }
                     .buttonStyle(.plain)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(VM.Palette.textSecondary)
                     .disabled(isLoadingPreviews)
                 }
                 // 強さは見本の上に置く(パネルが低い iPhone でも、スクロールせずに見えるように)
@@ -342,7 +342,7 @@ struct EditorDocumentaryPanel: View {
                 DocumentarySectionTitle(title: String(localized: "音"))
                 Toggle("話している間 BGM を下げる", isOn: $project.documentary.autoDucking)
                     .font(.subheadline)
-                    .tint(.accentColor)
+                    .tint(VM.Palette.accent)
                 EditorSliderRow(title: String(localized: "下げたときの大きさ"),
                                 value: $project.documentary.duckingLevel,
                                 range: 0.1...0.8,
@@ -484,7 +484,7 @@ private struct DocumentaryFrameTile: View {
             } else {
                 Image(systemName: "photo")
                     .font(.system(size: 14))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(VM.Palette.textSecondary)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -515,7 +515,7 @@ struct EditorTitleCardPanel: View {
             } else {
                 Text("章タイトルが見つかりません。下の一覧から選んでください。")
                     .font(.footnote)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(VM.Palette.textSecondary)
             }
 
             VStack(alignment: .leading, spacing: 8) {
@@ -523,7 +523,7 @@ struct EditorTitleCardPanel: View {
                 if sortedCards.isEmpty {
                     Text("章タイトルはまだありません")
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(VM.Palette.textSecondary)
                 } else {
                     VStack(spacing: 6) {
                         ForEach(sortedCards) { item in
@@ -554,7 +554,7 @@ struct EditorTitleCardPanel: View {
             Text("\(MediaTimeText.precise(card.wrappedValue.start)) – \(MediaTimeText.precise(card.wrappedValue.end))")
                 .font(.caption)
                 .monospacedDigit()
-                .foregroundStyle(.secondary)
+                .foregroundStyle(VM.Palette.textSecondary)
 
             DocumentaryTextFieldRow(title: String(localized: "見出し"), placeholder: String(localized: "例: 第1章"), text: card.heading)
             DocumentaryTextFieldRow(title: String(localized: "タイトル"), placeholder: String(localized: "例: はじまり"), text: card.title)
@@ -572,7 +572,7 @@ struct EditorTitleCardPanel: View {
 
             Toggle("黒背景(映像を隠す)", isOn: card.opaqueBackground)
                 .font(.subheadline)
-                .tint(.accentColor)
+                .tint(VM.Palette.accent)
 
             DocumentaryActionRow(onMoveToPlayhead: {
                 // 動画の終わりにいるときは、長さが収まる所まで戻す(終わりちょうどに置くと、どこにも映らない)
@@ -606,7 +606,7 @@ struct EditorLowerThirdPanel: View {
             } else {
                 Text("テロップが見つかりません。下の一覧から選んでください。")
                     .font(.footnote)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(VM.Palette.textSecondary)
             }
 
             VStack(alignment: .leading, spacing: 8) {
@@ -614,7 +614,7 @@ struct EditorLowerThirdPanel: View {
                 if sortedItems.isEmpty {
                     Text("テロップはまだありません")
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(VM.Palette.textSecondary)
                 } else {
                     VStack(spacing: 6) {
                         ForEach(sortedItems) { entry in
@@ -661,7 +661,7 @@ struct EditorLowerThirdPanel: View {
             Text("\(MediaTimeText.precise(item.wrappedValue.start)) – \(MediaTimeText.precise(item.wrappedValue.end))")
                 .font(.caption)
                 .monospacedDigit()
-                .foregroundStyle(.secondary)
+                .foregroundStyle(VM.Palette.textSecondary)
 
             VStack(alignment: .leading, spacing: 4) {
                 DocumentarySectionTitle(title: String(localized: "種類"))

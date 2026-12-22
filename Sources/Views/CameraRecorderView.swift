@@ -336,7 +336,7 @@ struct CameraRecorderView: View {
             HStack(spacing: 6) {
                 if recorder.isRecording {
                     Circle()
-                        .fill(Color.red)
+                        .fill(VM.Palette.danger)
                         .frame(width: 10, height: 10)
                 }
                 Text(verbatim: MediaTimeText.mmss(recorder.elapsed))
@@ -365,7 +365,7 @@ struct CameraRecorderView: View {
                     .strokeBorder(Color.white, lineWidth: 4)
                     .frame(width: 80, height: 80)
                 RoundedRectangle(cornerRadius: recorder.isRecording ? 8 : 33, style: .continuous)
-                    .fill(Color.red)
+                    .fill(VM.Palette.danger)
                     .frame(width: recorder.isRecording ? 34 : 66, height: recorder.isRecording ? 34 : 66)
                     .animation(.easeInOut(duration: 0.2), value: recorder.isRecording)
             }
@@ -541,7 +541,7 @@ struct CameraRecorderView: View {
             }
             Text(verbatim: MediaTimeText.mmss(recorder.elapsed))
                 .font(.subheadline.monospacedDigit())
-                .foregroundStyle(.secondary)
+                .foregroundStyle(VM.Palette.textSecondary)
                 .padding(.top, 12)
             HStack(spacing: 16) {
                 Button {
@@ -594,18 +594,20 @@ struct CameraRecorderView: View {
         VStack(spacing: 16) {
             Image(systemName: "camera.fill")
                 .font(.largeTitle)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(VM.Palette.textSecondary)
             Text("カメラの使用が許可されていません")
                 .font(.headline)
                 .foregroundStyle(.white)
             Text("設定アプリでこのアプリの「カメラ」を許可してください。")
                 .font(.subheadline)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(VM.Palette.textSecondary)
                 .multilineTextAlignment(.center)
             Button("設定を開く") {
                 openSystemSettings()
             }
             .buttonStyle(.borderedProminent)
+            .tint(VM.Palette.accent)
+            .foregroundStyle(VM.Palette.onAccent)
             Button("閉じる") {
                 dismiss()
             }

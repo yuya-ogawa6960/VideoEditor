@@ -35,7 +35,7 @@ struct EditorSubjectFlashPanel: View {
                 Label("被写体を光らせる", systemImage: "sparkle")
                     .font(.subheadline)
             }
-            .tint(.accentColor)
+            .tint(VM.Palette.accent)
 
             Group {
                 VStack(alignment: .leading, spacing: 6) {
@@ -87,7 +87,7 @@ struct EditorSubjectFlashPanel: View {
                     Text("まわりに光のふち")
                         .font(.caption)
                 }
-                .tint(.accentColor)
+                .tint(VM.Palette.accent)
 
                 ClipFXHint(text: String(localized: "画面全体を光らせるときは、トランジションの「白飛びフラッシュ」を使います。"))
             }
@@ -131,7 +131,7 @@ struct EditorSubjectFlashPanel: View {
                         let p = clip.subjectFlash.point
                         Circle()
                             .stroke(Color.white, lineWidth: 2)
-                            .background(Circle().fill(Color.accentColor.opacity(0.6)))
+                            .background(Circle().fill(VM.Palette.accent.opacity(0.6)))
                             .frame(width: 22, height: 22)
                             .shadow(color: .black.opacity(0.5), radius: 2)
                             .position(x: p.x * size.width, y: p.y * size.height)

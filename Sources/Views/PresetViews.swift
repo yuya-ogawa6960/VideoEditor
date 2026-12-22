@@ -104,8 +104,8 @@ struct ExportPresetBar: View {
             .font(.subheadline.weight(.semibold))
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
-            .background(Capsule().strokeBorder(Color.accentColor, lineWidth: 1))
-            .foregroundStyle(Color.accentColor)
+            .background(Capsule().strokeBorder(VM.Palette.accent, lineWidth: 1))
+            .foregroundStyle(VM.Palette.accent)
         }
         .buttonStyle(.plain)
     }
@@ -174,7 +174,7 @@ struct PresetSaveSheet: View {
                 } header: {
                     Text("名前")
                 }
-                .listRowBackground(Color(white: 0.11))
+                .listRowBackground(VM.Palette.surface)
 
                 Section {
                     LabeledContent("解像度", value: project.canvas.resolution.displayName)
@@ -188,10 +188,10 @@ struct PresetSaveSheet: View {
                 } header: {
                     Text("保存する設定")
                 }
-                .listRowBackground(Color(white: 0.11))
+                .listRowBackground(VM.Palette.surface)
             }
             .scrollContentBackground(.hidden)
-            .background(Color(white: 0.07))
+            .background(VM.Palette.background)
             .navigationTitle("設定を保存")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

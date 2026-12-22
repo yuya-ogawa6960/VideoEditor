@@ -25,7 +25,7 @@ struct PatternChoiceView: View {
             if let result {
                 Section {
                     Label(result, systemImage: "checkmark.circle.fill")
-                        .foregroundStyle(.green)
+                        .foregroundStyle(VM.Palette.success)
                 }
             }
             if !offer.fields.isEmpty {
@@ -37,7 +37,7 @@ struct PatternChoiceView: View {
                             ))
                     }
                     Button("次から反映する") { decide(true) }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(VMPrimaryButtonStyle())
                         .disabled(selection.isEmpty)
                     Button("今は変更しない") { decide(false) }
                     Button("選んだ項目はもう提案しない", role: .destructive) { decide(false, stop: true) }

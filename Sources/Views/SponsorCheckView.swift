@@ -17,7 +17,7 @@ struct SponsorSummaryRow: View {
         let unknown = items.filter { $0.status == .unknown }.count
         HStack(spacing: 12) {
             Image(systemName: failed > 0 ? "exclamationmark.triangle.fill" : (unknown > 0 || items.isEmpty ? "checklist" : "checkmark.seal.fill"))
-                .foregroundStyle(failed > 0 ? Color.orange : (unknown > 0 || items.isEmpty ? Color.accentColor : Color.green))
+                .foregroundStyle(failed > 0 ? VM.Palette.warning : (unknown > 0 || items.isEmpty ? VM.Palette.accent : VM.Palette.success))
                 .frame(width: 26)
             VStack(alignment: .leading, spacing: 2) {
                 Text("案件チェック")
@@ -204,7 +204,7 @@ struct SponsorCheckView: View {
         HStack(alignment: .top, spacing: 10) {
             Image(systemName: item.status == .pass ? "checkmark.circle.fill"
                                                    : (item.status == .fail ? "xmark.circle.fill" : "questionmark.circle.fill"))
-                .foregroundStyle(item.status == .pass ? Color.green : (item.status == .fail ? Color.red : Color.yellow))
+                .foregroundStyle(item.status == .pass ? VM.Palette.success : (item.status == .fail ? VM.Palette.danger : VM.Palette.warning))
                 .accessibilityLabel(item.status == .pass ? Text("できています")
                                                          : (item.status == .fail ? Text("約束と違います") : Text("確かめられません")))
             VStack(alignment: .leading, spacing: 2) {

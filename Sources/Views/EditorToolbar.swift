@@ -300,10 +300,13 @@ struct EditorToolbar: View {
                     Text("字幕・おまかせ")
                 }
                     .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(VM.Palette.textPrimary)
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
-                    .frame(width: 72, height: 60)
+                    // 縦の列では列の幅に合わせ、高さは中身に合わせて伸ばす(72pt 固定だと細い列からはみ出し、上の「全体」に重なっていた)
+                    .frame(width: axis == .vertical ? nil : 72, height: axis == .vertical ? nil : 60)
+                    .frame(maxWidth: axis == .vertical ? .infinity : nil, minHeight: axis == .vertical ? 60 : nil)
+                    .padding(.vertical, axis == .vertical ? 4 : 0)
                     .contentShape(Rectangle())
             }
                 .menuOrder(.fixed)
@@ -497,6 +500,10 @@ struct EditorToolbar: View {
             }
             .id(groupPath.joined(separator: "/"))
 
+            if groupPath.isEmpty, !shortcuts.isEmpty {
+                // スクロールの最後の項目(「全体」など)とくっついて重なって見えないよう、区切り線で分ける
+                verticalDivider
+            }
             shortcutMenu
             if showsBack {
                 verticalDivider
@@ -751,7 +758,7 @@ struct EditorToolbar: View {
                 .font(.system(size: 11))
                 .multilineTextAlignment(.center)
                 .lineLimit(2)
-                .lineSpacing(-1)
+                // 縦の列では行間を詰めない(日本語の 2 行が次の項目に食い込んで見えた)
                 // 列の幅に収まらない名前は少しだけ縮める
                 .minimumScaleFactor(0.8)
                 .fixedSize(horizontal: false, vertical: true)

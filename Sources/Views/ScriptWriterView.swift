@@ -599,7 +599,7 @@ struct ScriptWriterSheetView: View {
                     // 長さの違う台本を入れたときなど、動画より後ろの行は入れても聞こえず見えないので知らせる
                     if linesAfterVideoEnd > 0 {
                         Text("動画の長さより後ろの行が \(linesAfterVideoEnd) 行あります。挿入しても、いまは聞こえず見えません。")
-                            .foregroundStyle(.orange)
+                            .foregroundStyle(VM.Palette.warning)
                     }
                 }
             }

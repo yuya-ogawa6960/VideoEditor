@@ -248,14 +248,14 @@ struct EditorFlowSlowSection: View {
                 Label("スロー(なめらか)", systemImage: "wand.and.rays")
                     .font(.subheadline)
             }
-            .tint(.accentColor)
+            .tint(VM.Palette.accent)
             .disabled(!usable || jobs.isRunning)
             .opacity(usable ? 1 : 0.4)
 
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(statusText)
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(VM.Palette.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
                 if supported, clip.flowSlow.enabled, !fileReady, clip.hasSlowPart {

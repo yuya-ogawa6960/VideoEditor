@@ -25,7 +25,7 @@ struct AudioFadeSliderRow: View {
                 Text(display)
                     .font(compact ? .caption : .callout)
                     .monospacedDigit()
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(VM.Palette.textSecondary)
             }
             Slider(value: $value, in: range, step: 0.1)
                 .tint(compact ? Color.white : nil)

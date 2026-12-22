@@ -178,6 +178,8 @@ struct PolygonOutlineShape: Shape {
 struct FacetedBrandBackground: View {
     /// 角の丸み
     static let cornerRadius: CGFloat = 14
+    /// true: 2 番目のボタン用の落ち着いたグレーのガラス(文字は白)
+    var dark = false
 
     /// 放射の中心(正規化座標、左から右)
     private static let hubs: [CGPoint] = [CGPoint(x: 0.22, y: 0.76), CGPoint(x: 0.5, y: 0.22), CGPoint(x: 0.78, y: 0.8)]
@@ -232,7 +234,7 @@ struct FacetedBrandBackground: View {
             for (index, face) in faces.enumerated() {
                 let path = Self.triangle(face)
                 let cx = Double((face[0].x + face[1].x + face[2].x) / 3 / max(size.width, 1))
-                context.fill(path, with: .color(Self.color(x: cx, light: Self.shades[index % Self.shades.count])))
+                context.fill(path, with: .color(Self.color(x: cx, light: Self.shades[index % Self.shades.count], dark: dark)))
             }
         }
         .clipShape(RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous))
@@ -247,10 +249,10 @@ struct FacetedBrandBackground: View {
         return path
     }
 
-    private static func color(x: Double, light: Double) -> Color {
+    private static func color(x: Double, light: Double, dark: Bool = false) -> Color {
         // 左の明るいオレンジ → 右のコーラルピンク(ガラスごとの明暗は shades で付ける)
-        let a: (Double, Double, Double) = (1.0, 0.62, 0.42)
-        let b: (Double, Double, Double) = (0.98, 0.45, 0.47)
+        let a: (Double, Double, Double) = dark ? (0.17, 0.17, 0.19) : (1.0, 0.62, 0.42)
+        let b: (Double, Double, Double) = dark ? (0.21, 0.19, 0.20) : (0.98, 0.45, 0.47)
         let t = min(max(x, 0), 1)
         func channel(_ from: Double, _ to: Double) -> Double {
             min(max((from + (to - from) * t) * light, 0), 1)

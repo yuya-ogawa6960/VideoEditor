@@ -150,7 +150,7 @@ struct AppSettingsView: View {
                 } label: {
                     LabeledContent("バージョン") {
                         Text(verbatim: Self.versionText)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(VM.Palette.textSecondary)
                     }
                 }
                 .buttonStyle(.plain)
@@ -243,7 +243,7 @@ struct AppSettingsView: View {
             #else
             Text(verbatim: "このビルドには Osmo Pocket の実験は入っていません(リポジトリ変数 OSMO_LIVE)")
                 .font(.footnote)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(VM.Palette.textSecondary)
             #endif
             if !PlanStore.ownerPassAvailable {
                 // App Store 版では合言葉を使えない
@@ -251,7 +251,7 @@ struct AppSettingsView: View {
             } else if plans.ownerPass {
                 Text(verbatim: "有料プランの機能を無料で使えます(4K・長さ無制限。広告は出ます。クラウド AI はポイントを使います)")
                     .font(.footnote)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(VM.Palette.textSecondary)
                 Button {
                     plans.disableOwnerPass()
                 } label: {
@@ -283,7 +283,7 @@ struct AppSettingsView: View {
                 .font(.subheadline)
             Text(valueText)
                 .font(valueFont)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(VM.Palette.textSecondary)
                 .textSelection(.enabled)
         }
         .padding(.vertical, 2)

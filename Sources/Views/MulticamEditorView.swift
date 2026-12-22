@@ -338,12 +338,12 @@ struct MulticamEditorView: View {
             if isUnreadable {
                 Text("この動画を読み込めないため、このアングルの区間はメインの映像になります。削除して「アングルを追加」から入れ直してください。")
                     .font(.caption2)
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(VM.Palette.warning)
             }
             if isUnavailable {
                 Text("写真ライブラリからこの動画を読み出せないため、このアングルの区間はメインの映像になります。写真へのアクセスを許可してプロジェクトを開き直すと戻ります。")
                     .font(.caption2)
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(VM.Palette.warning)
             }
             if isSilent && !isUnavailable && !isUnreadable {
                 Text("このアングルには音がないため、音声で同期できません。±1コマで合わせてください。")
@@ -361,19 +361,19 @@ struct MulticamEditorView: View {
     @ViewBuilder
     private func syncBadge(angle: CameraAngle, isSyncing: Bool, isQueued: Bool) -> some View {
         if isSyncing {
-            badge(String(localized: "同期中"), color: .accentColor)
+            badge(String(localized: "同期中"), color: VM.Palette.accent)
         } else if isQueued {
             badge(String(localized: "待機中"), color: .secondary)
         } else {
             switch angle.syncState {
             case .synced:
-                badge(String(localized: "同期OK"), color: .green)
+                badge(String(localized: "同期OK"), color: VM.Palette.success)
             case .needsCheck:
-                badge(String(localized: "要確認"), color: .orange)
+                badge(String(localized: "要確認"), color: VM.Palette.warning)
             case .manual:
                 badge(String(localized: "手動"), color: .blue)
             case .stale:
-                badge(String(localized: "素材変更"), color: .red)
+                badge(String(localized: "素材変更"), color: VM.Palette.danger)
             case nil:
                 if angle.offset == 0 && angle.rate == 1 {
                     badge(String(localized: "未同期"), color: .secondary)
@@ -458,7 +458,7 @@ struct MulticamEditorView: View {
                 .foregroundStyle(note.color)
             Text(note.text)
                 .font(.caption)
-                .foregroundStyle(note.kind == .failure ? Color.red : Color.primary)
+                .foregroundStyle(note.kind == .failure ? VM.Palette.danger : VM.Palette.textPrimary)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 4)
             if note.kind == .success || note.kind == .warning {
@@ -516,7 +516,7 @@ struct MulticamEditorView: View {
                 if !inRange {
                     Text("範囲外")
                         .font(.caption)
-                        .foregroundStyle(.orange)
+                        .foregroundStyle(VM.Palette.warning)
                 }
             }
         }
@@ -1207,10 +1207,10 @@ private struct SyncNote: Equatable {
 
     var color: Color {
         switch kind {
-        case .success: return .green
-        case .warning: return .orange
-        case .failure: return .red
-        case .info: return .secondary
+        case .success: return VM.Palette.success
+        case .warning: return VM.Palette.warning
+        case .failure: return VM.Palette.danger
+        case .info: return VM.Palette.textSecondary
         }
     }
 }

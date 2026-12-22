@@ -41,7 +41,7 @@ struct PacePreview: View {
                         preview.pause()
                         dismiss()
                         apply(pace)
-                    }.buttonStyle(.borderedProminent).disabled(ready != pace || !active)
+                    }.buttonStyle(VMPrimaryButtonStyle()).disabled(ready != pace || !active)
                 }.padding()
             }
             .navigationTitle("切り方を試す")

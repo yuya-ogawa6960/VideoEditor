@@ -72,7 +72,7 @@ struct VectorStickerGrid: View {
                     .padding(.horizontal, 4)
                     .padding(.vertical, 6)
                     .frame(maxWidth: .infinity)
-                    .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
+                    .background(VM.Palette.surfaceRaised, in: RoundedRectangle(cornerRadius: 8))
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
