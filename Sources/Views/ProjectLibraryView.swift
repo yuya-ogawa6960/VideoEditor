@@ -435,7 +435,7 @@ struct ProjectLibraryView: View {
                                 .font(VM.Font.time)
                         }
                         .accessibilityLabel("アカウントとポイント")
-                        .accessibilityValue(AccountService.shared.points.map { "\($0)pt" } ?? "")
+                        .accessibilityValue(AccountService.shared.points.map { String(localized: "\($0)ポイント") } ?? "")
                     }
                 }
                 ToolbarItemGroup(placement: .topBarTrailing) {
@@ -638,14 +638,14 @@ struct ProjectLibraryView: View {
             HStack(spacing: VM.Space.s) {
                 Image(systemName: "plus")
                     .font(VM.Font.title)
-                Text("新しいプロジェクト")
+                Text("新しいプロジェクトを作る")
                     .font(VM.Font.heading)
             }
             .foregroundStyle(VM.Palette.onAccent)
             .frame(maxWidth: .infinity, minHeight: 40)
         }
         .buttonStyle(VMPrimaryButtonStyle(fullWidth: true))
-        .accessibilityLabel("新しいプロジェクト")
+        .accessibilityLabel("新しいプロジェクトを作る")
         .task {
             // 書き出し中は片づけをしない(書き出している動画が使っている素材や作業中のファイルを消さないように)。
             // 書き出しが終わるのを待ってから行う(この画面を離れたら、次に開いたときに行う)
@@ -1042,7 +1042,7 @@ private struct NewProjectAspectSheet: View {
             : [.height(sheetHeight)]
         ScrollView(.vertical) {
             VStack(spacing: VM.Space.s) {
-                Text("1. 画面の比率 \(Self.ratioText(selected))")
+                Text("1. 動画の形を選ぶ　\(Self.ratioText(selected))")
                     .font(VM.Font.heading.monospacedDigit())
                     .foregroundStyle(VM.Palette.textPrimary)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -1058,7 +1058,7 @@ private struct NewProjectAspectSheet: View {
                         .accessibilityAddTraits(aspect == selected ? .isSelected : [])
                     }
                 }
-                Text("2. 素材を選ぶ")
+                Text("2. 動画や写真を選ぶ")
                     .font(VM.Font.heading)
                     .foregroundStyle(VM.Palette.textPrimary)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -1083,7 +1083,7 @@ private struct NewProjectAspectSheet: View {
                     .font(VM.Font.body.weight(.medium))
                     .tint(VM.Palette.accent)
                     .frame(minHeight: 44)
-                Button("次の画面でファイル・カメラなどを選ぶ") { onPick(selected, nil) }
+                Button("ファイルやカメラから追加（次の画面）") { onPick(selected, nil) }
                     .font(VM.Font.body)
                     .tint(VM.Palette.textPrimary)
                     .frame(minHeight: 44)

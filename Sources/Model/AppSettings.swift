@@ -48,7 +48,7 @@ enum TranscriptionEngine: String, CaseIterable, Identifiable {
         case .cloud:
             // ポイントで使っているときはポイント、そうでなければ自分のキーの料金を出す
             if AccountService.shared.usesPoints {
-                return String(localized: "クラウドの音声認識(速度優先 / 精度優先)を使います。高精度で端末の負荷も小さい反面、音声がサーバーを通して OpenAI か Cloudflare に送られ、1分 \(PointPriceText.transcribePerMinute)pt を使います。")
+                return String(localized: "音声をサーバー経由でOpenAIかCloudflareに送ります。1分あたり\(PointPriceText.transcribePerMinute)ポイントです。")
             }
             if DirectOpenAI.ended(CloudAIGateway.transcriptionsURL) { return DirectOpenAI.message }
             return String(localized: "音声を OpenAI に送信し、使った分だけ OpenAI から請求されます。")
@@ -59,7 +59,7 @@ enum TranscriptionEngine: String, CaseIterable, Identifiable {
         switch self {
         case .apple: return [String(localized: "無料・通信不要"), String(localized: "処理が速い"), String(localized: "設定不要ですぐ使える")]
         case .whisper: return [String(localized: "高精度(特に日本語の句読点・漢字変換)"), String(localized: "通信不要・無料"), String(localized: "音声を外部に送らない")]
-        case .cloud: return [String(localized: "最高精度"), String(localized: "長い動画でも速く、端末が熱くならない"), String(localized: "AI 仕上げも追加の設定なしで使える")]
+        case .cloud: return [String(localized: "速度と精度を選べる"), String(localized: "端末の負荷が小さい")]
         }
     }
 
@@ -71,13 +71,13 @@ enum TranscriptionEngine: String, CaseIterable, Identifiable {
             let account = AccountService.shared
             let cost: String
             if account.usesPoints {
-                cost = String(localized: "1分 \(PointPriceText.transcribePerMinute)pt を使う")
+                cost = String(localized: "1分あたり\(PointPriceText.transcribePerMinute)ポイント")
             } else if account.isAvailable {
                 cost = String(localized: "サインインか OpenAI の API キーが必要")
             } else {
                 cost = String(localized: "OpenAI の API キーが必要")
             }
-            return [cost, String(localized: "音声データを OpenAI へ送信する"), String(localized: "通信環境が必要")]
+            return [cost, String(localized: "音声を外部に送信する"), String(localized: "通信環境が必要")]
         }
     }
 }
@@ -128,7 +128,7 @@ enum CloudTranscriptionQuality: String, CaseIterable, Identifiable {
         switch self {
         case .fast:
             if usesPoints {
-                return String(localized: "速度優先で文字起こしします。1分 \(PointPriceText.transcribePerMinute)pt。")
+                return String(localized: "1分あたり\(PointPriceText.transcribePerMinute)ポイントで、速度を優先します。")
             }
             return String(localized: "whisper-1 で認識します。応答が速く、単語ごとの時刻も付くので字幕のタイミングが正確です。料金の目安は約0.9円/分。")
         case .accurate:
@@ -167,7 +167,7 @@ enum PolishEngine: String, CaseIterable, Identifiable {
         case .cloud:
             // ポイントで使っているときはポイント(80 行ごと)、そうでなければ自分のキーの料金
             if AccountService.shared.usesPoints {
-                return String(localized: "字幕をサーバーで仕上げます。80行ごとに \(PointPriceText.chat)pt を使います。")
+                return String(localized: "字幕をOpenAIに送り、\(SubtitlePolisher.cloudBatchSize)行ごとに\(PointPriceText.chat)ポイント使います。")
             }
             return String(localized: "OpenAI で仕上げます。字幕テキストを送信し、使った分だけ OpenAI から請求されます。")
         case .none: return String(localized: "音声認識の結果をそのまま使います。")

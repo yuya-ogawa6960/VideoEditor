@@ -439,6 +439,7 @@ final class TranscriptionService {
     /// 直近の文字起こし・取り込みで、AI 仕上げがポイント不足・通信エラーなどのために最後までできなかったときの理由
     /// (字幕は仕上げ前のまま出すので、完了の表示に 1 行出す。始めるたびに nil に戻す)
     private(set) var lastPolishFailure: String?
+    private(set) var lastPolishRecovery: CloudAIRecovery = .none
     /// 直近の文字起こしで、途中で止まって文字起こしできなかった所(出力タイムラインの秒。始めるたびに空に戻す)。
     /// 「置き換える」でも、ここにある今までの字幕は消さない
     private(set) var lastUnfinishedRanges: [(start: Double, end: Double)] = []
@@ -555,6 +556,7 @@ final class TranscriptionService {
             self.lastCleanupReport = CaptionCleanup.Report()
             self.lastUntranslated = []
             self.lastPolishFailure = nil
+            self.lastPolishRecovery = .none
             self.lastUnfinishedRanges = []
         }
         await updateUI(running: true, progress: 0, status: String(localized: "準備中…"))
@@ -631,6 +633,7 @@ final class TranscriptionService {
         await MainActor.run {
             self.lastCleanupReport = CaptionCleanup.Report()
             self.lastPolishFailure = nil
+            self.lastPolishRecovery = .none
             self.lastUnfinishedRanges = []
         }
         await updateUI(running: true, progress: 0, status: String(localized: "前回の文字起こし結果を取り込み中…"))
@@ -997,7 +1000,10 @@ final class TranscriptionService {
         if let failure = outcome.failure {
             let reason = failure.errorDescription ?? ""
             await MainActor.run {
-                if self.lastPolishFailure == nil { self.lastPolishFailure = reason }
+                if self.lastPolishFailure == nil {
+                    self.lastPolishFailure = reason
+                    self.lastPolishRecovery = CloudAIGateway.recovery(for: failure)
+                }
             }
         }
         let polished = outcome.cues

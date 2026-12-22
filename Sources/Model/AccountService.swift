@@ -47,7 +47,7 @@ enum AccountError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .notConfigured: return String(localized: "ポイントのサーバーがまだ用意されていません。")
+        case .notConfigured: return String(localized: "今はポイントを使えません。時間をおいてお試しください。")
         case .server(let message, _, _): return message
         case .invalidResponse: return String(localized: "サーバーの応答を読めませんでした。時間をおいてお試しください。")
         }
@@ -759,7 +759,7 @@ enum CloudAIGateway {
     /// 認証が無い(ポイントで使う設定ならサインイン、そうでなければ API キーの入力を案内する)
     static var notConfiguredMessage: String {
         prefersPoints
-            ? String(localized: "このAIはポイントで使います。設定の「アカウントとポイント」で Apple でサインインしてください。")
+            ? String(localized: "ポイントを使うには「アカウントとポイント」でAppleにサインインしてください。")
             : String(localized: "OpenAI の API キーが設定されていません。「文字起こしとAI仕上げ」でキーを入力してください。")
     }
 
@@ -780,7 +780,7 @@ enum CloudAIGateway {
         case "insufficient_points":
             return insufficientPointsMessage
         case "upstream_auth":
-            return String(localized: "AI のサービスの設定に問題があります(サーバー側)。ポイントは戻しました。時間をおいてお試しください。")
+            return String(localized: "現在、サービスを利用できません。ポイントは戻しました。時間をおいてお試しください。")
         case "upstream_unreachable":
             return String(localized: "AI のサービスにつながりませんでした。時間をおいてお試しください。")
         case "already_claimed":
@@ -858,21 +858,40 @@ extension CloudAIGateway {
     }
 }
 
+/// 表示用の見積もり。残高が未取得なら、不足とは判定しない。利用の可否は従来どおりサーバーが決める。
+struct PointEstimate {
+    let cost: Int
+    let balance: Int?
+
+    init(_ cost: Int, balance: Int? = AccountService.shared.points) {
+        self.cost = cost
+        self.balance = balance
+    }
+
+    var shortfall: Int {
+        guard let balance else { return 0 }
+        return max(0, cost - balance)
+    }
+
+    var message: String {
+        guard let balance else { return String(localized: "約\(cost)ポイント使います。") }
+        if shortfall > 0 {
+            return String(localized: "約\(cost)ポイント使います。残高\(balance)ポイント（目安まであと\(shortfall)ポイント）。")
+        }
+        return String(localized: "約\(cost)ポイント使います（残高\(balance)ポイント）。")
+    }
+}
+
 extension CloudAIGateway {
-    /// ポイントで使う前の確認(「約 N pt を使います(いま M pt)」)。「使う」で true、「キャンセル」や出せないときは false。
-    /// 足りないときは、途中で止まることと、止まるまでにできた分は残ることも書く
+    /// ポイントを増やす場合は今回の処理を始めず、残高画面から戻っても自動では再開しない。
     @MainActor
     static func confirmPoints(_ points: Int, title: String, detail: String? = nil) async -> Bool {
         guard let presenter = AdsManager.presentingViewController() else { return false }
-        var lines: [String] = []
+        let estimate = PointEstimate(points)
+        var lines = [estimate.message]
         if let detail, !detail.isEmpty { lines.append(detail) }
-        if let have = AccountService.shared.points {
-            lines.append(String(localized: "約 \(points)ポイント使います(いま \(have)ポイント)。"))
-            if have < points {
-                lines.append(String(localized: "ポイントが足りないため、途中で止まります。止まるまでにできた分は残ります。"))
-            }
-        } else {
-            lines.append(String(localized: "約 \(points)ポイント使います。"))
+        if estimate.shortfall > 0 {
+            lines.append(String(localized: "このまま進むと、途中で止まることがあります。"))
         }
         // いちばん上に出ている画面から出す(シートの上でも出せるように)
         var top: UIViewController = presenter
@@ -885,11 +904,23 @@ extension CloudAIGateway {
             alert.addAction(UIAlertAction(title: String(localized: "キャンセル"), style: .cancel) { _ in
                 continuation.resume(returning: false)
             })
-            let use = UIAlertAction(title: String(localized: "使う"), style: .default) { _ in
+            if estimate.shortfall > 0 {
+                let earn = UIAlertAction(title: String(localized: "ポイントを増やす"), style: .default) { [weak host] _ in
+                    continuation.resume(returning: false)
+                    Task { @MainActor in
+                        guard let host else { return }
+                        AccountPointsPresenter.presentAfterAlert(from: host)
+                    }
+                }
+                alert.addAction(earn)
+                alert.preferredAction = earn
+            }
+            let useTitle = estimate.shortfall > 0 ? String(localized: "このまま進む") : String(localized: "使う")
+            let use = UIAlertAction(title: useTitle, style: .default) { _ in
                 continuation.resume(returning: true)
             }
             alert.addAction(use)
-            alert.preferredAction = use
+            if estimate.shortfall == 0 { alert.preferredAction = use }
             host.present(alert, animated: true)
             // 出せなかったとき(画面の切り替え中など)はボタンが押されないので、ここで終える
             if alert.presentingViewController == nil {
@@ -901,6 +932,10 @@ extension CloudAIGateway {
 
 /// クラウド AI のエラーに対して利用者ができること(画面がボタンと行き先を選ぶのに使う。CloudAIGateway.recovery(for:))
 enum CloudAIRecovery {
+    var accountButtonTitle: String {
+        self == .points ? String(localized: "ポイントを増やす") : String(localized: "サインインする")
+    }
+
     /// 「アカウントとポイント」で Apple でサインイン
     case signIn
     /// 「アカウントとポイント」でポイントを増やす

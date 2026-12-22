@@ -254,7 +254,7 @@ struct AutoEditReportView: View {
     let history: EditorHistory
     /// 文で希望を書いたときだけ、元の動画からの作り直しへ進む。
     var onFollowUp: ((AutoEditFollowUp) -> Void)? = nil
-    /// 「これで編集へ」を押したとき(nil ならこの画面を閉じるだけ)
+    /// 「編集画面に戻る」を押したとき(nil ならこの画面を閉じるだけ)
     var onEdit: (() -> Void)? = nil
 
     @Environment(\.dismiss) private var dismiss
@@ -313,15 +313,20 @@ struct AutoEditReportView: View {
                         Button {
                             if let onEdit { onEdit() } else { dismiss() }
                         } label: {
-                            Text("これで編集へ")
+                            Text("編集画面に戻る")
                                 .frame(maxWidth: .infinity, minHeight: 26)
                         }
                         .buttonStyle(VMPrimaryButtonStyle(fullWidth: true))
                         .padding(.horizontal, VM.Space.l)
                         .padding(.vertical, VM.Space.s)
-                        .background(VM.Palette.background)
+                        Text("動画を保存するには、編集画面で「書き出し」を選びます。")
+                            .font(VM.Font.caption)
+                            .foregroundStyle(VM.Palette.textSecondary)
+                            .padding(.horizontal, VM.Space.l)
+                            .padding(.bottom, VM.Space.s)
                     }
                 }
+                .background(VM.Palette.background)
             }
             .navigationTitle("できあがり")
             .navigationBarTitleDisplayMode(.inline)
@@ -660,7 +665,7 @@ struct AutoEditReportView: View {
                 }
                 Text("かんたん自動（無料）で作ります。「中身を見て編集」は使えません。")
             } else {
-                Text("元の動画から作り直すと、直した字幕や追加したテロップは消えます。ポイントを使う場合は作成前に確認し、ホームに控えを残します。控えにも使うので、元の素材は削除しないでください。")
+                Text("元の動画から作り直すと、字幕の修正や追加したテロップは消えます。ホームに控えを残すので、元の素材は削除しないでください。ポイントを使う場合は作成前に確認できます。")
             }
         }
         .font(VM.Font.caption)

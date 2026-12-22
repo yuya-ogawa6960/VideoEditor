@@ -159,7 +159,7 @@ struct SubtitleEditorView: View {
         /// 「文字起こしとAI仕上げ」(API キー・方式)
         case aiSettings
         /// 「アカウントとポイント」(ログイン・ポイント不足)
-        case account
+        case account, earnPoints
         /// 原文と訳文を 2 段で出す
         case showBoth
 
@@ -167,7 +167,8 @@ struct SubtitleEditorView: View {
             switch self {
             case .systemSettings: return String(localized: "設定を開く")
             case .aiSettings: return String(localized: "文字起こしとAI仕上げ")
-            case .account: return String(localized: "アカウントとポイント")
+            case .account: return String(localized: "サインインする")
+            case .earnPoints: return String(localized: "ポイントを増やす")
             case .showBoth: return String(localized: "両方で表示")
             }
         }
@@ -287,6 +288,7 @@ struct SubtitleEditorView: View {
     @State private var captionDoneRemoved = 0
     /// そのとき AI 仕上げが最後までできなかった理由(ポイント不足・通信エラーなど。nil なら出さない)
     @State private var captionDonePolishFailure: String?
+    @State private var captionDoneRecovery: CloudAIRecovery = .none
     /// いちばん軽い Whisper(base)で日本語のキャプションを作ったあと、精度の高いモデルで作り直す案内を出す
     @State private var suggestsBetterModel = false
     /// 再生位置にある字幕(一覧で色を付ける行)。この画面の body で再生時刻を読むと、再生中は 1 コマごとに
@@ -376,14 +378,17 @@ struct SubtitleEditorView: View {
                                 isPresented: Binding(get: { aiTranslationEstimate != nil },
                                                      set: { if !$0 { aiTranslationEstimate = nil } }),
                                 titleVisibility: .visible,
-                                presenting: aiTranslationEstimate) { _ in
+                                presenting: aiTranslationEstimate) { points in
+                if PointEstimate(points).shortfall > 0 {
+                    Button("ポイントを増やす") { showsAccountSheet = true }
+                }
                 Button("翻訳する") {
                     startAITranslation()
                 }
                 Button("キャンセル", role: .cancel) { }
             } message: { points in
                 // この確認はクラウド(OpenAI)のときだけ出る
-                Text(String(localized: "約 \(points) pt を使います。文章を OpenAI に送ります。"))
+                Text(PointEstimate(points).message + "\n" + String(localized: "字幕の文章をOpenAIに送ります。"))
             }
             // Whisper のモデルがまだ無いときは、サイズを見せてからダウンロードする(Apple の音声認識に切り替えてもよい)
             .confirmationDialog(whisperDownloadTitle,
@@ -556,6 +561,13 @@ struct SubtitleEditorView: View {
                                 .foregroundStyle(VM.Palette.warning)
                                 .multilineTextAlignment(.center)
                                 .fixedSize(horizontal: false, vertical: true)
+                            if captionDoneRecovery == .points || captionDoneRecovery == .signIn {
+                                Button(captionDoneRecovery.accountButtonTitle) {
+                                    captionDoneCount = nil
+                                    showsAccountSheet = true
+                                }
+                                .buttonStyle(.bordered)
+                            }
                         }
                     }
                     .frame(width: 232)
@@ -778,7 +790,7 @@ struct SubtitleEditorView: View {
             .disabled(isTranscribing)
 
             if captionScope == .clip, focusClip != nil {
-                Text("選んだクリップの範囲だけ作り直します。言語はこのクリップに記憶します。")
+                Text("このクリップだけ作り直します。選んだ言語は次回も使います。")
                     .font(VM.Font.caption)
                     .foregroundStyle(VM.Palette.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -792,7 +804,7 @@ struct SubtitleEditorView: View {
             // 「＋訳」でも訳を付ける AI が使えない端末では、作ったあとに端末の翻訳で付ける(黙って原文だけにしない)
             if captionChoice.translatesToEnglish != nil,
                SubtitlePolisher.resolveEngine(settings: AppSettings.shared) == .none {
-                Text("この端末では AI で訳を付けられないため、作ったあとに端末の翻訳で付けます。")
+                Text("字幕を作ったあと、この端末で翻訳します。")
                     .font(VM.Font.caption)
                     .foregroundStyle(VM.Palette.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -815,6 +827,12 @@ struct SubtitleEditorView: View {
 
             // 文字起こし中は、画面全体に作業カードを重ねる(body の overlay)。
             // 今あるキャプションを置き換えるか追加するかは、押したあとの確認で選ぶ
+            if let cost = captionCostNotice {
+                Text(cost)
+                    .font(VM.Font.caption)
+                    .foregroundStyle(VM.Palette.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             autoCaptionButton(isFirstTime: isFirstTime)
 
             NavigationLink {
@@ -991,6 +1009,31 @@ struct SubtitleEditorView: View {
         .padding(.vertical, 6)
     }
 
+    // 字幕の行数は文字起こし後に決まるため、開始前は処理ごとの単価を示す。
+    private var captionCostNotice: String? {
+        guard CloudAIGateway.usesPoints, !project.isEmpty else { return nil }
+        let settings = AppSettings.shared
+        var lines: [String] = []
+        if settings.transcriptionEngine == .cloud {
+            let rate = AccountService.shared.price("transcribePerMinute", default: 10)
+            lines.append(String(localized: "クラウド文字起こしは音声1分あたり\(rate)ポイントです。"))
+        }
+        if SubtitlePolisher.resolveEngine(settings: settings) == .cloud {
+            let translates = captionChoice.translatesToEnglish != nil ||
+                (captionScope == .all && project.clips.contains { $0.captionLanguage?.translatesToEnglish != nil })
+            let rate = SubtitlePolisher.estimatedPoints(lineCount: 1)
+            let size = SubtitlePolisher.cloudBatchSize
+            if settings.polishSubtitles && translates {
+                lines.append(String(localized: "字幕の仕上げと翻訳は、それぞれ\(size)行ごとに約\(rate)ポイントです。"))
+            } else if settings.polishSubtitles {
+                lines.append(String(localized: "字幕の仕上げは\(size)行ごとに約\(rate)ポイントです。"))
+            } else if translates {
+                lines.append(String(localized: "字幕の翻訳は\(size)行ごとに約\(rate)ポイントです。"))
+            }
+        }
+        return lines.isEmpty ? nil : lines.joined(separator: "\n")
+    }
+
     private var autoCaptionTitle: String {
         project.subtitles.isEmpty ? String(localized: "自動で字幕を作る") : String(localized: "自動で作り直す")
     }
@@ -1039,7 +1082,7 @@ struct SubtitleEditorView: View {
             openSystemSettings()
         case .aiSettings:
             showsAISettings = true
-        case .account:
+        case .account, .earnPoints:
             showsAccountSheet = true
         case .showBoth:
             project.subtitleStyle.displayMode = .both
@@ -1050,7 +1093,9 @@ struct SubtitleEditorView: View {
     /// (ログインの期限切れ・ポイント不足 → アカウントとポイント、API キー → 文字起こしとAI仕上げ。AccountService.swift の CloudAIGateway.recovery)
     private func presentCloudError(_ error: Error, title: String, retryHint: String, fallbackAction: AlertAction? = nil) {
         switch CloudAIGateway.recovery(for: error) {
-        case .signIn, .points:
+        case .points:
+            showAlert(title: title, message: error.localizedDescription, action: .earnPoints)
+        case .signIn:
             // 原因(サーバーの文)をそのまま。通信の案内は出さない
             showAlert(title: title, message: error.localizedDescription, action: .account)
         case .apiKey:
@@ -1070,6 +1115,7 @@ struct SubtitleEditorView: View {
         captionDoneRemoved = transcriber.lastCleanupReport.total
         let polishFailure = transcriber.lastPolishFailure
         captionDonePolishFailure = polishFailure
+        captionDoneRecovery = transcriber.lastPolishRecovery
         captionDoneIsPartial = !transcriber.lastUnfinishedRanges.isEmpty
         let id = UUID()
         captionDoneID = id
@@ -1320,7 +1366,7 @@ struct SubtitleEditorView: View {
             }
         case .failure(let error):
             showAlert(title: String(localized: "翻訳できませんでした"),
-                      message: String(localized: "もう一度お試しください。続くときは「AIで自然に」をオンにしてください。\n\n詳細: ") + error.localizedDescription)
+                      message: String(localized: "もう一度お試しください。続くときは「AI翻訳」をオンにしてください。\n\n詳細: ") + error.localizedDescription)
         }
     }
 
@@ -1545,9 +1591,9 @@ struct SubtitleEditorView: View {
                 if canUseAITranslation {
                     Toggle(isOn: $useAITranslation) {
                         if let points = aiTranslationPoints {
-                            Text("AIで自然に ・ \(points) pt")
+                            Text("AI翻訳（全件で約\(points)ポイント）")
                         } else {
-                            Text("AIで自然に")
+                            Text("AI翻訳")
                         }
                     }
                     .disabled(isTranscribing)
@@ -1606,7 +1652,7 @@ struct SubtitleEditorView: View {
         }
     }
 
-    /// 「AIで自然に」がオンなら AI、オフなら端末の翻訳。onlyMissing なら訳文の無いキャプションだけ訳す
+    /// 「AI翻訳」がオンなら AI、オフなら端末の翻訳。onlyMissing なら訳文の無いキャプションだけ訳す
     private func runTranslation(onlyMissing: Bool) {
         // 「選んだクリップだけ」のときは、そのクリップの字幕だけを送る(ほかの訳文には触らない)
         let targets: Set<UUID>? = onlyMissing

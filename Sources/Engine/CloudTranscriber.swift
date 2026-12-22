@@ -521,7 +521,7 @@ final class CloudTranscriber: @unchecked Sendable {
         let perMinute = AccountService.shared.price("transcribePerMinute", default: 10)
         let points = max(1, Int((seconds * Double(perMinute) / 60).rounded(.up)))
         let total = Int(seconds.rounded(.up))
-        let detail = String(localized: "約 \(points)ポイント。声のある部分 \(total / 60)分\(total % 60)秒を文字起こしします(1分 \(perMinute)ポイント、秒単位)。")
+        let detail = String(localized: "声のある部分は\(total / 60)分\(total % 60)秒です。1分あたり\(perMinute)ポイントで、秒単位で計算します。")
         // 確認を出せないとき(画面が無い)は、利用者が始めた文字起こしを止めずに進める
         let canAsk = await MainActor.run { AdsManager.presentingViewController() != nil }
         guard canAsk else { return true }
@@ -567,12 +567,9 @@ final class CloudTranscriber: @unchecked Sendable {
         let alert = UIAlertController(title: title, message: message, preferredStyle: .alert)
         if reason == nil {
             alert.addAction(UIAlertAction(title: String(localized: "ポイントを増やす"), style: .default) { [weak presenter] _ in
-                // このアラートの終了を待つ。別の画面が既に開いた場合は重ねない。
-                Task { @MainActor [weak presenter] in
+                Task { @MainActor in
                     guard let presenter else { return }
-                    try? await Task.sleep(nanoseconds: 500_000_000)
-                    guard presenter.viewIfLoaded?.window != nil, presenter.presentedViewController == nil else { return }
-                    AccountPointsPresenter.present()
+                    AccountPointsPresenter.presentAfterAlert(from: presenter)
                 }
             })
         }

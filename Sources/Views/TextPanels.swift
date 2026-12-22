@@ -2367,7 +2367,7 @@ struct EditorTextToSpeechPanel: View {
 
     private var renderTitle: String {
         if isRendering { return String(localized: "作成中…") }
-        if let points = estimatedPoints { return String(localized: "読み上げて追加 ・ \(points)pt") }
+        if let points = estimatedPoints { return String(localized: "読み上げて追加（約\(points)ポイント）") }
         return String(localized: "読み上げて追加")
     }
 
@@ -2391,6 +2391,10 @@ struct EditorTextToSpeechPanel: View {
 
             // 作る(いちばん大事な操作なので、文章と声のすぐ下に大きく)
             VStack(alignment: .leading, spacing: VM.Space.s) {
+                if let points = estimatedPoints, errorText == nil, !isRendering,
+                   PointEstimate(points).shortfall > 0 {
+                    PointShortfallRow(cost: points, showsAccount: $showsAccount)
+                }
                 Button {
                     render()
                 } label: {
@@ -2420,7 +2424,7 @@ struct EditorTextToSpeechPanel: View {
                         .foregroundStyle(VM.Palette.danger)
                         .fixedSize(horizontal: false, vertical: true)
                     if needsAccount {
-                        EditorPillButton(title: String(localized: "アカウントとポイント"), systemImage: "person.crop.circle") {
+                        EditorPillButton(title: recovery.accountButtonTitle, systemImage: "person.crop.circle") {
                             showsAccount = true
                         }
                     }

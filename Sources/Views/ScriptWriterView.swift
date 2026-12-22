@@ -283,6 +283,9 @@ struct ScriptWriterSheetView: View {
                                                      set: { if !$0 { pendingAction = nil } }),
                                 titleVisibility: .visible,
                                 presenting: pendingAction) { action in
+                if usesPointsForAI, PointEstimate(SubtitlePolisher.estimatedPoints(lineCount: 1)).shortfall > 0 {
+                    Button("ポイントを増やす") { showsAccountSheet = true }
+                }
                 switch action {
                 case .write:
                     if lines.isEmpty {
@@ -300,7 +303,7 @@ struct ScriptWriterSheetView: View {
             .alert("作成できませんでした", isPresented: errorIsPresented) {
                 switch errorRecovery {
                 case .signIn, .points:
-                    Button("アカウントとポイント") { showsAccountSheet = true }
+                    Button(errorRecovery.accountButtonTitle) { showsAccountSheet = true }
                 case .apiKey:
                     Button("文字起こしとAI仕上げ") { showsAISettings = true }
                 case .none:
@@ -382,7 +385,7 @@ struct ScriptWriterSheetView: View {
             parts.append(String(localized: "いまの台本は消えます。"))
         }
         if usesPointsForAI {
-            parts.append(String(localized: "約 \(SubtitlePolisher.estimatedPoints(lineCount: 1)) pt を使います。"))
+            parts.append(PointEstimate(SubtitlePolisher.estimatedPoints(lineCount: 1)).message)
         }
         if usesCloudAI {
             parts.append(String(localized: "文章を OpenAI に送ります。"))
@@ -708,6 +711,10 @@ struct ScriptWriterSheetView: View {
                 Slider(value: $pitch, in: 0.6...1.6)
             }
 
+            if let points = narrationEstimatedPoints, PointEstimate(points).shortfall > 0,
+               !analysis.isRunning, narrationInsertedLines != nonEmptyLines {
+                PointShortfallRow(cost: points, showsAccount: $showsAccountSheet)
+            }
             // 入れたあとは、行を直すまで同じ内容を二重に入れないよう止める
             Button {
                 insertNarration()
@@ -761,7 +768,7 @@ struct ScriptWriterSheetView: View {
     /// 「ナレーションとして挿入」のボタン(ポイントを使うときは、押す前に目安を出す)
     private var narrationInsertTitle: String {
         if let points = narrationEstimatedPoints, points > 0 {
-            return String(localized: "ナレーションとして挿入 ・ 約 \(points)pt")
+            return String(localized: "ナレーションとして挿入（約\(points)ポイント）")
         }
         return String(localized: "ナレーションとして挿入")
     }
