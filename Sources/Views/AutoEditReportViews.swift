@@ -67,7 +67,7 @@ struct SceneThumbnail: View {
 
     var body: some View {
         // 大きさは親の枠に合わせる(画像の縦横比で枠が伸び縮みしないように、色の上に重ねて切る)
-        Color.white.opacity(0.08)
+        VM.Palette.surfaceRaised
             .overlay {
                 if let image {
                     Image(uiImage: image)
@@ -75,7 +75,7 @@ struct SceneThumbnail: View {
                         .scaledToFill()
                 } else {
                     Image(systemName: "film")
-                        .foregroundStyle(Color.white.opacity(0.3))
+                        .foregroundStyle(VM.Palette.textDisabled)
                 }
             }
             .clipped()
@@ -100,50 +100,54 @@ struct AutoEditKeepPickerView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
+                VStack(alignment: .leading, spacing: VM.Space.l) {
                     Text("残したい場面をタップしてください。選んだ場面は、短くまとめるときも切りません。")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                        .font(VM.Font.body)
+                        .foregroundStyle(VM.Palette.textPrimary)
                         .fixedSize(horizontal: false, vertical: true)
                     Text("チェックは、場面の一部だけを選んだ場合にも付きます")
-                        .font(.caption)
+                        .font(VM.Font.caption)
+                        .foregroundStyle(VM.Palette.textSecondary)
                     if !sponsorKeeps.isEmpty {
                         Label("案件の約束で残る部分は「すべて外す」でも残ります", systemImage: "lock.fill")
-                            .font(.caption)
+                            .font(VM.Font.caption)
+                            .foregroundStyle(VM.Palette.warning)
                     }
                     ForEach(clipIndices, id: \.self) { index in
                         section(index)
                     }
                 }
-                .padding(16)
+                .padding(VM.Space.l)
             }
-            .background(Color(white: 0.07).ignoresSafeArea())
+            .vmScreenBackground()
             .safeAreaInset(edge: .bottom) {
                 HStack {
                     Text(keeps.isEmpty ? String(localized: "まだ選んでいません")
                                        : String(localized: "選んだ場面の合計 \(SponsorCheck.seconds(total))"))
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.white)
+                        .font(VM.Font.time.weight(.semibold))
+                        .foregroundStyle(VM.Palette.textPrimary)
                     Spacer()
                     if !keeps.isEmpty {
                         Button("すべて外す") {
                             keeps = []
                         }
-                        .font(.subheadline)
+                        .font(VM.Font.caption.weight(.semibold))
                     }
                 }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 12)
-                .background(.bar)
+                .padding(.horizontal, VM.Space.l)
+                .padding(.vertical, VM.Space.m)
+                .background(VM.Palette.surface)
             }
             .navigationTitle("必ず残す場面")
             .navigationBarTitleDisplayMode(.inline)
+            .toolbarBackground(VM.Palette.background, for: .navigationBar)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("完了") { dismiss() }
                 }
             }
         }
+        .tint(VM.Palette.accent)
         .preferredColorScheme(.dark)
         .onAppear {
             if scenes.isEmpty { scenes = AutoEditScenes.scenes(in: snapshot) }
@@ -157,12 +161,12 @@ struct AutoEditKeepPickerView: View {
     private var total: Double { keeps.reduce(0) { $0 + ($1.end - $1.start) } }
 
     private func section(_ index: Int) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: VM.Space.s) {
             Text(verbatim: "\(index + 1). \(snapshot.clips[index].name)")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.secondary)
+                .font(VM.Font.caption.weight(.semibold))
+                .foregroundStyle(VM.Palette.textPrimary)
                 .lineLimit(1)
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 100), spacing: 8)], spacing: 8) {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 100), spacing: VM.Space.s)], spacing: VM.Space.s) {
                 ForEach(scenes.filter { $0.clipIndex == index }) { scene in
                     tile(scene)
                 }
@@ -177,42 +181,42 @@ struct AutoEditKeepPickerView: View {
             EditorHaptics.tap()
             toggle(scene)
         } label: {
-            VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: VM.Space.xs) {
                 SceneThumbnail(clip: snapshot.clips[scene.clipIndex], time: (scene.start + scene.end) / 2)
                     .aspectRatio(1, contentMode: .fit)
                     .overlay(alignment: .topTrailing) {
                         Image(systemName: selected ? "checkmark.circle.fill" : "circle")
-                            .font(.title3)
-                            .foregroundStyle(selected ? Color.accentColor : Color.white)
-                            .shadow(radius: 2)
-                            .padding(6)
+                            .font(VM.Font.title)
+                            .foregroundStyle(selected ? VM.Palette.accent : VM.Palette.textPrimary)
+                            .background(VM.Palette.preview.opacity(0.72), in: Circle())
+                            .padding(VM.Space.xs)
                     }
                         .overlay(alignment: .topLeading) {
                         if locked {
                             Image(systemName: "lock.fill")
-                                .foregroundStyle(.white)
+                                .foregroundStyle(VM.Palette.warning)
                                 .padding(5)
-                                .background(.black.opacity(0.7), in: Circle())
+                                .background(VM.Palette.preview.opacity(0.78), in: Circle())
                                 .padding(5)
                         }
                     }
                         .overlay(alignment: .bottomLeading) {
                         Text(verbatim: SponsorCheck.clock(scene.start))
-                            .font(.caption2.monospacedDigit())
-                            .foregroundStyle(.white)
+                            .font(VM.Font.time)
+                            .foregroundStyle(VM.Palette.textPrimary)
                             .padding(.horizontal, 5)
                             .padding(.vertical, 2)
-                            .background(Color.black.opacity(0.6), in: Capsule())
+                            .background(VM.Palette.preview.opacity(0.78), in: Capsule())
                             .padding(5)
                     }
-                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .clipShape(RoundedRectangle(cornerRadius: VM.Radius.button, style: .continuous))
                     .overlay(
-                        RoundedRectangle(cornerRadius: 10, style: .continuous)
-                            .strokeBorder(selected ? Color.accentColor : Color.clear, lineWidth: 3)
+                        RoundedRectangle(cornerRadius: VM.Radius.button, style: .continuous)
+                            .strokeBorder(selected ? VM.Palette.accent : VM.Palette.hairline, lineWidth: selected ? 3 : 1)
                     )
                 Text(scene.text.isEmpty ? " " : scene.text)
-                    .font(.caption2)
-                    .foregroundStyle(Color.white.opacity(0.75))
+                    .font(VM.Font.caption)
+                    .foregroundStyle(selected ? VM.Palette.textPrimary : VM.Palette.textSecondary)
                     .lineLimit(2, reservesSpace: true)
                     .multilineTextAlignment(.leading)
             }
@@ -273,7 +277,7 @@ struct AutoEditReportView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 18) {
+                LazyVStack(alignment: .leading, spacing: VM.Space.l) {
                     if let report {
                         preview
                         summaryCard(report)
@@ -296,12 +300,12 @@ struct AutoEditReportView: View {
                         cutsSection(report)
                     } else {
                         Text("おまかせ編集の記録はありません")
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(VM.Palette.textSecondary)
                     }
                 }
-                .padding(16)
+                .padding(VM.Space.l)
             }
-            .background(Color(white: 0.07).ignoresSafeArea())
+            .vmScreenBackground()
             .safeAreaInset(edge: .bottom) {
                 VStack(spacing: 0) {
                     if let restoredNote { restoredBar(restoredNote) }
@@ -310,18 +314,18 @@ struct AutoEditReportView: View {
                             if let onEdit { onEdit() } else { dismiss() }
                         } label: {
                             Text("これで編集へ")
-                                .font(.headline)
-                                .frame(maxWidth: .infinity, minHeight: 50)
+                                .frame(maxWidth: .infinity, minHeight: 26)
                         }
-                        .buttonStyle(BrandProminentButtonStyle())
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 8)
-                        .background(.bar)
+                        .buttonStyle(VMPrimaryButtonStyle(fullWidth: true))
+                        .padding(.horizontal, VM.Space.l)
+                        .padding(.vertical, VM.Space.s)
+                        .background(VM.Palette.background)
                     }
                 }
             }
             .navigationTitle("できあがり")
             .navigationBarTitleDisplayMode(.inline)
+            .toolbarBackground(VM.Palette.background, for: .navigationBar)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("閉じる") { dismiss() }
@@ -332,6 +336,7 @@ struct AutoEditReportView: View {
                 SponsorCheckView(project: project, history: history)
             }
         }
+        .tint(VM.Palette.accent)
         .preferredColorScheme(.dark)
         .onAppear { refresh() }
             .onDisappear {
@@ -390,14 +395,17 @@ struct AutoEditReportView: View {
     private var preview: some View {
         let size = player.renderSize
         return PreviewView(player: player)
+            .background(VM.Palette.preview)
             .overlay {
                 if !player.isPlaying {
                     Image(systemName: "play.circle.fill")
-                        .font(.system(size: 54))
-                        .foregroundStyle(.white, Color.black.opacity(0.45))
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: 54, height: 54)
+                        .foregroundStyle(VM.Palette.textPrimary, VM.Palette.preview.opacity(0.55))
                 }
             }
-            .clipShape(RoundedRectangle(cornerRadius: BrandStyle.Radius.card, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: VM.Radius.card, style: .continuous))
             .contentShape(Rectangle())
             .onTapGesture { player.togglePlay() }
             .accessibilityElement()
@@ -430,27 +438,28 @@ struct AutoEditReportView: View {
     }
 
     private func quickEditSection(_ source: QuickSource) -> some View {
-        return VStack(alignment: .leading, spacing: 12) {
+        return VStack(alignment: .leading, spacing: VM.Space.m) {
             Text("長さ調整とテンポの変更")
-                .font(.headline)
-                .foregroundStyle(.white)
+                .font(VM.Font.heading)
+                .foregroundStyle(VM.Palette.textPrimary)
 
             Text("無料。手で直した内容を残します。")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
+                .font(VM.Font.caption)
+                .foregroundStyle(VM.Palette.textSecondary)
 
             quickEditButtons(source)
 
             if source == .loading {
                 ProgressView("元の動画を読み込んでいます…")
-                    .font(.caption)
+                    .font(VM.Font.caption)
+                    .tint(VM.Palette.robot)
                 Text("読み込みが終わると「もう少し長く」「ゆったり」を選べます。")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .font(VM.Font.caption)
+                    .foregroundStyle(VM.Palette.textSecondary)
             } else if source == .missing {
                 Text("元の動画が見つからないため「もう少し長く」「ゆったり」は使えません。元の動画を確認して、この画面を開き直してください。")
-                    .font(.caption)
-                    .foregroundStyle(.orange)
+                    .font(VM.Font.caption)
+                    .foregroundStyle(VM.Palette.warning)
                     .fixedSize(horizontal: false, vertical: true)
             }
 
@@ -460,20 +469,13 @@ struct AutoEditReportView: View {
 
             if let quickMessage {
                 Text(quickMessage)
-                    .font(.caption)
-                    .foregroundStyle(.orange)
+                    .font(VM.Font.caption)
+                    .foregroundStyle(VM.Palette.warning)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
-            .padding(14)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(
-            BrandStyle.surface,
-            in: RoundedRectangle(
-                cornerRadius: BrandStyle.Radius.card,
-                style: .continuous
-            )
-        )
+            .vmCard()
     }
 
     private func quickEditButtons(_ source: QuickSource) -> some View {
@@ -493,20 +495,21 @@ struct AutoEditReportView: View {
     private func quickEditProgress(
         _ change: AutoEditTalk.QuickChange
     ) -> some View {
-        HStack(spacing: 12) {
+        HStack(spacing: VM.Space.m) {
             ProgressView()
                 .controlSize(.small)
+                .tint(VM.Palette.robot)
 
             Text("調整しています…")
-                .font(.caption)
-                .foregroundStyle(.secondary)
+                .font(VM.Font.caption)
+                .foregroundStyle(VM.Palette.robot)
 
             Spacer()
 
             Button("中止") {
                 cancelQuickEdit()
             }
-                .font(.caption.weight(.semibold))
+                .font(VM.Font.caption.weight(.semibold))
         }
             .accessibilityElement(children: .contain)
     }
@@ -605,25 +608,31 @@ struct AutoEditReportView: View {
         let isBlocked = source != .ready || quickChange != nil
         let text = followUp.trimmingCharacters(in: .whitespacesAndNewlines)
 
-        return VStack(alignment: .leading, spacing: 10) {
+        return VStack(alignment: .leading, spacing: VM.Space.s) {
             Text("新しい希望を書いて作り直す")
-                .font(.headline)
-                .foregroundStyle(.white)
+                .font(VM.Font.heading)
+                .foregroundStyle(VM.Palette.textPrimary)
             Toggle("手直しを守る", isOn: $protectWork)
+                .font(VM.Font.body)
+                .foregroundStyle(VM.Palette.textPrimary)
+                .tint(VM.Palette.accent)
             followUpExplanation(source)
-            HStack(spacing: 8) {
+            HStack(spacing: VM.Space.s) {
                 TextField("ほかの直しを書く", text: $followUp)
                     .focused($followUpFocused)
                     .submitLabel(.send)
                     .onSubmit { if !text.isEmpty, !isBlocked { send(AutoEditFollowUp(text: text)) } }
-                    .padding(.horizontal, 12)
+                    .font(VM.Font.body)
+                    .foregroundStyle(VM.Palette.textPrimary)
+                    .padding(.horizontal, VM.Space.m)
                     .frame(minHeight: 44)
-                    .background(Color.white.opacity(0.08), in: Capsule())
+                    .background(VM.Palette.surfaceRaised, in: Capsule())
+                    .overlay(Capsule().strokeBorder(followUpFocused ? VM.Palette.accent : VM.Palette.hairline))
                 Button {
                     send(AutoEditFollowUp(text: text))
                 } label: {
                     Image(systemName: "arrow.up.circle.fill")
-                        .font(.title)
+                        .font(VM.Font.title)
                         .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
                 }
@@ -631,14 +640,13 @@ struct AutoEditReportView: View {
                 .accessibilityLabel(Text("直しを送る"))
             }
         }
-        .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(BrandStyle.surface, in: RoundedRectangle(cornerRadius: BrandStyle.Radius.card, style: .continuous))
+        .vmCard()
         .disabled(isBlocked)
     }
 
     private func followUpExplanation(_ source: QuickSource) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: VM.Space.xs) {
             if quickChange != nil {
                 Text("調整が終わるまでお待ちください。")
             } else if source == .loading {
@@ -655,61 +663,61 @@ struct AutoEditReportView: View {
                 Text("元の動画から作り直すと、直した字幕や追加したテロップは消えます。ポイントを使う場合は作成前に確認し、ホームに控えを残します。控えにも使うので、元の素材は削除しないでください。")
             }
         }
-        .font(.subheadline)
-        .foregroundStyle(.secondary)
+        .font(VM.Font.caption)
+        .foregroundStyle(source == .missing || (!protectWork && source == .ready) ? VM.Palette.warning : VM.Palette.textSecondary)
         .fixedSize(horizontal: false, vertical: true)
     }
 
     private func summaryCard(_ report: AutoEditReport) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .firstTextBaseline, spacing: 10) {
+        VStack(alignment: .leading, spacing: VM.Space.s) {
+            HStack(alignment: .firstTextBaseline, spacing: VM.Space.s) {
                 Text(MediaTimeText.mmss(report.originalSeconds))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(VM.Palette.textSecondary)
                 Image(systemName: "arrow.right")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(VM.Palette.textSecondary).font(VM.Font.heading)
                 Text(MediaTimeText.mmss(CompositionBuilder.totalDuration(for: project.snapshot())))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(VM.Palette.robot)
             }
-            .font(.title2.weight(.bold).monospacedDigit())
+            .font(VM.Font.title.monospacedDigit())
+            .lineLimit(1)
+            .minimumScaleFactor(0.72)
             ForEach(Array(report.notes.enumerated()), id: \.offset) { _, note in
                 Text(note)
-                    .font(.subheadline)
-                    .foregroundStyle(Color.white.opacity(0.8))
+                    .font(VM.Font.caption)
+                    .foregroundStyle(VM.Palette.textPrimary)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
-        .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(BrandStyle.surface, in: RoundedRectangle(cornerRadius: BrandStyle.Radius.card, style: .continuous))
+        .vmCard()
     }
 
     private func requestsSection(_ report: AutoEditReport) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: VM.Space.s) {
             Text("オーダーはどうなったか")
-                .font(.headline)
-                .foregroundStyle(.white)
-            VStack(alignment: .leading, spacing: 10) {
+                .font(VM.Font.heading)
+                .foregroundStyle(VM.Palette.textPrimary)
+            VStack(alignment: .leading, spacing: VM.Space.s) {
                 ForEach(Array(report.requests.enumerated()), id: \.offset) { _, item in
-                    HStack(alignment: .top, spacing: 10) {
+                    HStack(alignment: .top, spacing: VM.Space.s) {
                         Image(systemName: icon(item.result))
                             .foregroundStyle(color(item.result))
                             .frame(width: 22)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(item.request)
-                                .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(.white)
+                                .font(VM.Font.body.weight(.semibold))
+                                .foregroundStyle(VM.Palette.textPrimary)
                             Text(item.note.isEmpty ? label(item.result) : label(item.result) + " ・ " + item.note)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
+                                .font(VM.Font.caption)
+                                .foregroundStyle(VM.Palette.textSecondary)
                         }
                         .fixedSize(horizontal: false, vertical: true)
                     }
                     .accessibilityElement(children: .combine)
                 }
             }
-            .padding(14)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(BrandStyle.surface, in: RoundedRectangle(cornerRadius: BrandStyle.Radius.card, style: .continuous))
+            .vmCard()
         }
     }
 
@@ -725,10 +733,10 @@ struct AutoEditReportView: View {
 
     private func color(_ result: AutoEditReport.Request.Result) -> Color {
         switch result {
-        case .done: return .green
-        case .partly: return .yellow
-        case .notDone: return .red
-        case .notMine, .read: return .secondary
+        case .done: return VM.Palette.success
+        case .partly: return VM.Palette.warning
+        case .notDone: return VM.Palette.danger
+        case .notMine, .read: return VM.Palette.textSecondary
         }
     }
 
@@ -749,8 +757,7 @@ struct AutoEditReportView: View {
             showsSponsor = true
         } label: {
             SponsorSummaryRow(project: project)
-                .padding(14)
-                .background(BrandStyle.surface, in: RoundedRectangle(cornerRadius: BrandStyle.Radius.card, style: .continuous))
+                .vmCard()
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -758,14 +765,14 @@ struct AutoEditReportView: View {
 
     @ViewBuilder
     private func cutsSection(_ report: AutoEditReport) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: VM.Space.xs) {
             Text("カットした場面")
-                .font(.headline)
-                .foregroundStyle(.white)
+                .font(VM.Font.heading)
+                .foregroundStyle(VM.Palette.textPrimary)
             Text(scenes.isEmpty ? String(localized: "カットした場面はありません")
                                 : String(localized: "\(scenes.count) か所。「戻す」を押すと、元の順番の場所に入ります(ポイントは使いません)"))
-                .font(.caption)
-                .foregroundStyle(.secondary)
+                .font(VM.Font.caption)
+                .foregroundStyle(VM.Palette.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
         if let speaker = report.recipe?.retakeSpeaker, speaker > 0,
@@ -784,42 +791,41 @@ struct AutoEditReportView: View {
             ProjectStore.unavailablePhotoReference(for: $0.url) != nil
                 || ProjectStore.isMissingMedia($0)
         } ?? true
-        return HStack(alignment: .center, spacing: 12) {
+        return HStack(alignment: .center, spacing: VM.Space.m) {
             SceneThumbnail(clip: clip, time: (item.scene.start + item.scene.end) / 2)
                 .frame(width: 72, height: 72)
-                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: VM.Radius.small, style: .continuous))
             VStack(alignment: .leading, spacing: 3) {
                 Text(item.reason)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.white)
+                    .font(VM.Font.caption.weight(.semibold))
+                    .foregroundStyle(VM.Palette.textPrimary)
                     .lineLimit(2)
                 if !item.scene.text.isEmpty {
                     Text(verbatim: "「\(item.scene.text)」")
-                        .font(.caption)
-                        .foregroundStyle(Color.white.opacity(0.75))
+                        .font(VM.Font.caption)
+                        .foregroundStyle(VM.Palette.textSecondary)
                         .lineLimit(2)
                 }
                 Text(verbatim: "\(item.scene.clipIndex + 1). \(SponsorCheck.clock(item.scene.start)) – \(SponsorCheck.clock(item.scene.end))")
-                    .font(.caption2.monospacedDigit())
-                    .foregroundStyle(.secondary)
+                    .font(VM.Font.time)
+                    .foregroundStyle(VM.Palette.textSecondary)
                 if isUnavailable {
                     Text(finishedLoading
                             ? String(localized: "元の動画が見つかりません。")
                             : String(localized: "元の動画を読み込んでいます…"))
-                        .font(.caption2)
-                        .foregroundStyle(.orange)
+                        .font(VM.Font.caption)
+                        .foregroundStyle(VM.Palette.warning)
                 }
             }
             Spacer(minLength: 4)
             Button("戻す") {
                 restore(item, report: report)
             }
-            .font(.subheadline.weight(.semibold))
+            .font(VM.Font.caption.weight(.semibold))
             .buttonStyle(.bordered)
-                .disabled(isUnavailable || quickChange != nil)
+            .disabled(isUnavailable || quickChange != nil)
         }
-        .padding(10)
-        .background(BrandStyle.surface, in: RoundedRectangle(cornerRadius: BrandStyle.Radius.card, style: .continuous))
+        .vmCard(padding: VM.Space.m)
     }
 
     private func restore(_ item: AutoEditCutScene, report: AutoEditReport) {
@@ -878,10 +884,10 @@ struct AutoEditReportView: View {
     }
 
     private func restoredBar(_ note: String) -> some View {
-        HStack(spacing: 12) {
+        HStack(spacing: VM.Space.m) {
             Text(note)
-                .font(.subheadline)
-                .foregroundStyle(.white)
+                .font(VM.Font.caption)
+                .foregroundStyle(VM.Palette.textPrimary)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer()
             Button("元に戻す") {
@@ -894,10 +900,10 @@ struct AutoEditReportView: View {
                 withAnimation { restoredNote = nil }
             }
                 .disabled(quickChange != nil || !history.canUndo)
-            .font(.subheadline.weight(.semibold))
+            .font(VM.Font.caption.weight(.semibold))
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 12)
-        .background(.bar)
+        .padding(.horizontal, VM.Space.l)
+        .padding(.vertical, VM.Space.m)
+        .background(VM.Palette.surfaceRaised)
     }
 }

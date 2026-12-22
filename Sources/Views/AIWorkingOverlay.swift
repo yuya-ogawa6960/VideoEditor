@@ -88,7 +88,7 @@ struct AIWorkingCard: View {
     let noteIcon: String
     /// カードの中に小さな広告を入れる(上に大きな広告を出せないときだけ)
     let inlineAd: Bool
-    /// 上のコマに「AI が見ています」・赤い点・走査線を付けるか(書き出しでは付けず、作品の形のまま見せる)
+    /// 上のコマに「AI が見ています」・ミントの点・走査線を付けるか(書き出しでは付けず、作品の形のまま見せる)
     let showsScanning: Bool
     /// 上に出すコマ(nil なら解析中に AI が見ているコマ)と、その上の札の文
     let peekImage: CGImage?
@@ -140,7 +140,7 @@ struct AIWorkingCard: View {
     }
 
     var body: some View {
-        VStack(spacing: 14) {
+        VStack(spacing: VM.Space.m) {
             if let frame = peekImage ?? peek.frame {
                 if showsScanning {
                     AIScanningFrame(image: frame, label: peekLabel ?? String(localized: "AI が見ています"))
@@ -152,33 +152,36 @@ struct AIWorkingCard: View {
                 }
             }
             RobotWorkshop(clip: robot)
+                .background { VMRobotLight() }
 
             if let fraction {
                 let clamped = min(max(fraction, 0), 1)
                 GeometryReader { geo in
                     ZStack(alignment: .leading) {
-                        Capsule().fill(Color.white.opacity(0.15))
-                        Capsule().fill(BrandStyle.gradient)
+                        Capsule().fill(VM.Palette.robotSoft)
+                        Capsule().fill(VM.Palette.robot)
                             .frame(width: max(8, geo.size.width * clamped))
                     }
                 }
                 .frame(height: 8)
                 Text("\(title) \(Int((clamped * 100).rounded()))%")
-                    .font(.callout)
-                    .monospacedDigit()
+                    .font(VM.Font.heading.monospacedDigit())
+                    .foregroundStyle(VM.Palette.textPrimary)
+                    .multilineTextAlignment(.center)
             } else {
                 // 動きを減らす設定ではロボットが止まるので、動いていることをくるくるで見せる
                 if reduceMotion {
-                    ProgressView()
+                    ProgressView().tint(VM.Palette.robot)
                 }
                 Text(title)
-                    .font(.callout)
+                    .font(VM.Font.heading)
+                    .foregroundStyle(VM.Palette.textPrimary)
+                    .multilineTextAlignment(.center)
             }
             if let detail {
                 Text(detail.replacingOccurrences(of: " ・ ", with: "\n"))
-                    .font(.caption)
-                    .monospacedDigit()
-                    .foregroundStyle(.secondary)
+                    .font(VM.Font.time)
+                    .foregroundStyle(VM.Palette.textSecondary)
                     .multilineTextAlignment(.center)
                     .lineLimit(3)
                     .fixedSize(horizontal: false, vertical: true)
@@ -189,8 +192,8 @@ struct AIWorkingCard: View {
                 NativeAdCard()
             }
             Label(note, systemImage: noteIcon)
-                .font(.caption2)
-                .foregroundStyle(.secondary)
+                .font(VM.Font.caption)
+                .foregroundStyle(VM.Palette.textSecondary)
                 .multilineTextAlignment(.leading)
                 .fixedSize(horizontal: false, vertical: true)
             if let secondaryAction {
@@ -200,20 +203,13 @@ struct AIWorkingCard: View {
                         secondaryAction.action()
                     } label: {
                         Label(secondaryAction.title, systemImage: secondaryAction.systemImage)
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(.white)
                             .multilineTextAlignment(.center)
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 10)
-                            .frame(maxWidth: .infinity, minHeight: 44)
-                            .background(BrandStyle.gradient, in: Capsule())
-                            .contentShape(Capsule())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(VMPrimaryButtonStyle(fullWidth: true))
                     if let footnote = secondaryAction.footnote {
                         Text(footnote)
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
+                            .font(VM.Font.caption)
+                            .foregroundStyle(VM.Palette.textSecondary)
                             .multilineTextAlignment(.center)
                             .fixedSize(horizontal: false, vertical: true)
                     }
@@ -226,20 +222,24 @@ struct AIWorkingCard: View {
                     onCancel()
                 } label: {
                     Text("キャンセル")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 18)
-                        .padding(.vertical, 8)
-                        .background(Color.white.opacity(0.15), in: Capsule())
+                        .font(VM.Font.caption.weight(.semibold))
+                        .foregroundStyle(VM.Palette.textPrimary)
+                        .padding(.horizontal, VM.Space.xl)
                         .frame(minWidth: 44, minHeight: 44)
+                        .background(VM.Palette.surfaceRaised, in: RoundedRectangle(cornerRadius: VM.Radius.button, style: .continuous))
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
             }
         }
-        .padding(20)
+        .padding(VM.Space.l + VM.Space.xs)
         .frame(width: 300)
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16))
+        .background(VM.Palette.surface, in: RoundedRectangle(cornerRadius: VM.Radius.sheet, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: VM.Radius.sheet, style: .continuous)
+                .strokeBorder(VM.Palette.hairline)
+                .allowsHitTesting(false)
+        }
         .animation(reduceMotion ? nil : .spring(duration: 0.45), value: secondaryAction != nil)
         .onDisappear { AnalysisPeek.shared.clear() }
     }
@@ -345,7 +345,7 @@ struct AIScanningFrame: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        // 動きを減らす設定では時計を止める(走査線は出さず、赤い点も点滅させない)
+        // 動きを減らす設定では時計を止める(走査線は出さず、ミントの点も点滅させない)
         SwiftUI.TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: reduceMotion)) { context in
             let t = context.date.timeIntervalSinceReferenceDate
             let phase = (sin(t * 2.2) + 1) / 2
@@ -358,7 +358,7 @@ struct AIScanningFrame: View {
                         .clipped()
                     // 走査線
                     if !reduceMotion {
-                        LinearGradient(colors: [BrandStyle.coral.opacity(0), BrandStyle.coral.opacity(0.75), BrandStyle.coral.opacity(0)],
+                        LinearGradient(colors: [VM.Palette.robot.opacity(0), VM.Palette.robot.opacity(0.75), VM.Palette.robot.opacity(0)],
                                        startPoint: .top, endPoint: .bottom)
                             .frame(height: 26)
                             .offset(y: CGFloat(phase) * (geo.size.height - 26))
@@ -366,23 +366,23 @@ struct AIScanningFrame: View {
                     }
                     // 四隅の枠
                     CornerBrackets()
-                        .stroke(Color.white.opacity(0.9), lineWidth: 2)
-                        .padding(8)
-                    HStack(spacing: 4) {
-                        Circle().fill(Color.red).frame(width: 6, height: 6)
+                        .stroke(VM.Palette.textPrimary, lineWidth: 2)
+                        .padding(VM.Space.s)
+                    HStack(spacing: VM.Space.xs) {
+                        Circle().fill(VM.Palette.robot).frame(width: 6, height: 6)
                             .opacity(reduceMotion || Int(t * 2) % 2 == 0 ? 1 : 0.3)
                         Text(label)
-                            .font(.system(size: 10, weight: .semibold))
-                            .foregroundStyle(.white)
+                            .font(VM.Font.toolLabel)
+                            .foregroundStyle(VM.Palette.textPrimary)
                     }
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 3)
-                    .background(Color.black.opacity(0.5), in: Capsule())
+                    .padding(.horizontal, VM.Space.s)
+                    .padding(.vertical, VM.Space.xs)
+                    .background(VM.Palette.preview.opacity(0.8), in: Capsule())
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
                     .padding(10)
                 }
             }
-            .clipShape(RoundedRectangle(cornerRadius: 10))
+            .clipShape(RoundedRectangle(cornerRadius: VM.Radius.button, style: .continuous))
         }
     }
 }
@@ -468,6 +468,16 @@ struct RobotAnimation: Sendable, Equatable {
     }
 }
 
+// 連番画像を加工せず、絵の背後だけに静かな光を置く。
+private struct VMRobotLight: View {
+    var body: some View {
+        EllipticalGradient(colors: [VM.Palette.robotSoft, VM.Palette.robot.opacity(0)],
+                           center: .center, startRadiusFraction: 0.08, endRadiusFraction: 0.5)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+}
+
 /// 作業中のロボット(コマの縦横比のまま幅いっぱいに。高さが決まっていればその高さに収める)
 struct RobotWorkshop: View {
     var clip: RobotAnimation = .workshop
@@ -501,6 +511,9 @@ struct RobotWorkshop: View {
         // 高さを決めておく(上限だけだと、高さを決めずに測られたときに絵がはみ出す)
         .frame(height: clip.height)
         .frame(maxWidth: .infinity)
+        .background {
+            if clip == .emptyProjects { VMRobotLight() }
+        }
         .accessibilityHidden(true)
     }
 
@@ -542,7 +555,7 @@ struct TranscriptionWorkingOverlay: View {
 
     var body: some View {
         ZStack {
-            Color.black.opacity(0.55)
+            VM.Palette.preview.opacity(0.65)
                 .ignoresSafeArea()
             WorkingCardWithAd { inlineAd in
                 AIWorkingCard(title: String(localized: "字幕を作っています"),
