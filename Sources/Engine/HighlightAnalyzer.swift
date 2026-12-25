@@ -310,7 +310,8 @@ enum HighlightAnalyzer {
         return sure >= 1.5 && sure >= all * 0.15
     }
 
-    /// 切れ目を置いてはいけない区間(元素材上の秒。始まりの順)。人が話しているクリップでは声かもしれない音の全部、
+    /// その途中に切れ目を置いてはいけない音の区間(元素材上の秒。始まりの順。1 つずつ。ひと続きの話としてつなぐ
+    /// 区間は utteranceRuns)。人が話しているクリップでは声かもしれない音の全部、
     /// それ以外のクリップ(風・車・音楽だけなど)では、声と確かめられた区間だけ。
     /// 45 秒より長く鳴り続ける音は、話ではなく曲や人ごみの音(話なら息つぎがある)なので、
     /// そこは声と確かめられた所だけにする(全部を守ると、そのクリップをどこでも切れなくなる)
@@ -329,6 +330,53 @@ enum HighlightAnalyzer {
                 })
             }
         }
+        return result.sorted { $0.lowerBound < $1.lowerBound }
+    }
+
+    /// ひと続きの話として守る区間(元素材上の秒。始まりの順)。人が話しているクリップでは utterances で選んだ音、
+    /// それ以外のクリップ(風・車・音楽だけなど)では、声と確かめられた区間だけ
+    static func utteranceRuns(for clipID: UUID) -> [ClosedRange<Double>] {
+        voiceLock.lock()
+        defer { voiceLock.unlock() }
+        guard let entry = voiceCache[clipID] else { return [] }
+        guard likelySpeech(entry) else { return entry.runs }
+        return utterances(sound: entry.sound, confirmed: entry.runs)
+    }
+
+    /// 人が話しているクリップで、ひと続きの話として守る区間を、声かもしれない音(sound)と声と確かめられた区間
+    /// (confirmed)から選ぶ。
+    ///  ・入れる: 声と確かめられた所のある音。確かめられなくても 0.6 秒以上続く音(音の分類は、はっきり話している
+    ///    文でも声と決めきれないことがある。語頭・語尾の子音まで入るよう、音の区間をそのまま使う)
+    ///  ・入れない: 0.6 秒より短くて確かめられなかった音(ピッという音・足音・物音)。前はこれも入れていて、
+    ///    短い音が次の話までつながり、1 カットが何十秒にもなっていた。その途中で切らないことだけを守る(protectedRuns)
+    ///  ・15 秒より長い音は、声と確かめられた所が半分以上のときだけ(曲や人ごみに声が少し重なった所は、
+    ///    確かめられた区間そのもの)。45 秒より長く鳴り続ける音も、確かめられた区間そのもの
+    static func utterances(sound: [ClosedRange<Double>], confirmed: [ClosedRange<Double>]) -> [ClosedRange<Double>] {
+        var result: [ClosedRange<Double>] = []
+        var used = [Bool](repeating: false, count: confirmed.count)
+        for run in sound {
+            let length = run.upperBound - run.lowerBound
+            guard length <= 45 else { continue }
+            var inside: [Int] = []
+            var sure = 0.0
+            for (k, voice) in confirmed.enumerated() {
+                let overlap = min(voice.upperBound, run.upperBound) - max(voice.lowerBound, run.lowerBound)
+                if overlap > 0.05 {
+                    inside.append(k)
+                    sure += overlap
+                }
+            }
+            let isUtterance: Bool
+            if length > 15 {
+                isUtterance = sure >= length * 0.5
+            } else {
+                isUtterance = !inside.isEmpty || length >= 0.6
+            }
+            guard isUtterance else { continue }
+            result.append(run)
+            for k in inside { used[k] = true }
+        }
+        for (k, voice) in confirmed.enumerated() where !used[k] { result.append(voice) }
         return result.sorted { $0.lowerBound < $1.lowerBound }
     }
 

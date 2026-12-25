@@ -111,7 +111,8 @@ final class AutoEditSanityTests: XCTestCase {
             row.pieces = outcome.pieceSeconds.count
             row.longestPiece = outcome.longestPiece
             row.notes.append("cuts: \(outcome.jumpCuts) jump, \(outcome.shortPieces) under 1s, \(outcome.roughCuts) during camera pan/shake")
-            row.notes.append("talk pieces (cut only in pauses): \(outcome.talkPieces), edges inside a sound: \(outcome.talkEdgesInSound); "
+            row.notes.append("talk pieces (cut only in pauses): \(outcome.talkPieces), edges inside a sound: \(outcome.talkEdgesInSound) "
+                             + "(other pieces: \(outcome.otherEdgesInSound)); "
                              + "longest quiet piece \(Self.fmt(outcome.longestQuietPiece)) s, longest talking piece \(Self.fmt(outcome.longestSpeechPiece)) s")
             row.notes.append("voice: \(outcome.voiceNote)")
             row.notes.append("pieces after build: \(outcome.pieceNote)")

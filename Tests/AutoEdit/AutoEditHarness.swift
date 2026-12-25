@@ -58,6 +58,9 @@ struct AutoEditOutcome {
     let talkPieces: Int
     /// そのうち、端が声かもしれない音の途中にある数(0 でなければ、言葉の途中で切っている)
     let talkEdgesInSound: Int
+    /// 話のクリップとして切っていない切れ端で、端が声かもしれない音の途中にある数(参考。最後の確認で外へ出すが、
+    /// 長さの上限・隣の切れ端との間が足りないときは残る)
+    let otherEdgesInSound: Int
     /// できあがりのカットのうち、声かもしれない音が 3 割未満のカットのいちばん長いもの(秒)
     let longestQuietPiece: Double
     /// 声かもしれない音が 3 割以上のカットのいちばん長いもの(秒)。話の切れ目まで延びるので、長くてよい
@@ -120,6 +123,7 @@ enum AutoEditHarness {
         var roughCuts = 0
         var talkPieces = 0
         var talkEdgesInSound = 0
+        var otherEdgesInSound = 0
         // 編集後のクリップは新しい ID なので、映像の解析結果は元のクリップ(同じファイル)の ID で引く
         let sourceID = Dictionary(snapshot.clips.map { ($0.url, $0.id) }, uniquingKeysWith: { a, _ in a })
         let sourceClip = Dictionary(snapshot.clips.map { ($0.url, $0) }, uniquingKeysWith: { a, _ in a })
@@ -130,15 +134,19 @@ enum AutoEditHarness {
             if i + 1 < built.clips.count, !clip.isStill, clip.outputDuration < 0.95 { shortPieces += 1 }
             // 話のクリップとして切った切れ端: 端が声かもしれない音の途中に無いこと(素材そのものの端は除く)
             let planned = AutoEditor.isTalkPlanned(clip)
-            if planned {
-                talkPieces += 1
+            if planned { talkPieces += 1 }
+            if !clip.isStill {
                 // おまかせ編集が守る区間と同じもの(45 秒より長く鳴り続ける音は、話ではないので入らない)
                 let runs = HighlightAnalyzer.protectedRuns(for: sourceID[clip.url] ?? clip.id)
                 let source = sourceClip[clip.url]
                 for (edge, isStart) in [(clip.startTime, true), (clip.endTime, false)] {
                     if let source, abs(edge - (isStart ? source.startTime : source.endTime)) < 0.02 { continue }
                     if runs.contains(where: { edge > $0.lowerBound + 0.02 && edge < $0.upperBound - 0.02 }) {
-                        talkEdgesInSound += 1
+                        if planned {
+                            talkEdgesInSound += 1
+                        } else {
+                            otherEdgesInSound += 1
+                        }
                     }
                 }
             }
@@ -225,6 +233,7 @@ enum AutoEditHarness {
                                roughCuts: roughCuts,
                                talkPieces: talkPieces,
                                talkEdgesInSound: talkEdgesInSound,
+                               otherEdgesInSound: otherEdgesInSound,
                                longestQuietPiece: longestQuiet,
                                longestSpeechPiece: longestSpeech,
                                voiceNote: voiceWords.joined(separator: "; "),
