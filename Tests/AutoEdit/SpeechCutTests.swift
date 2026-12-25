@@ -35,17 +35,18 @@ final class SpeechCutTests: XCTestCase {
         XCTAssertEqual(twice.last?.end ?? -1, 12, accuracy: 0.001)
     }
 
-    /// 実際の動画の冒頭と同じ並び(0〜4.70、5〜9.95、11〜16.70)。4.70〜6.70 と 9.95〜11.95 が消えない
-    func test02_openingOfTheOwnersVideoKeepsItsWords() {
+    /// ひと続きの話の中に、短い間をあけて 3 つ並んでいる。上限(7 秒)で分けるときも、
+    /// あとの切れ端の頭を 2 秒遅らせて穴をあけない
+    func test02_threePiecesInOneTalkKeepTheirWords() {
         let guardSpeech = talking()
-        let input: [(clip: Int, start: Double, end: Double)] = [(0, 0, 4.70), (0, 5, 9.95), (0, 11, 16.70)]
+        let input: [(clip: Int, start: Double, end: Double)] = [(0, 0, 4.2), (0, 4.7, 9.4), (0, 10.5, 16)]
         let out = AutoEditor.mergedForTesting(input, joinGap: 2, maxOutput: 7, minOutput: 1.5, guardSpeech: guardSpeech)
         for piece in out {
-            XCTAssertFalse(abs(piece.start - 6.70) < 0.01, "2 秒遅らせた始まりが残っている: \(out)")
-            XCTAssertFalse(abs(piece.start - 11.95) < 0.01, "2 秒遅らせた始まりが残っている: \(out)")
+            XCTAssertFalse(abs(piece.start - 6.2) < 0.01, "2 秒遅らせた始まりが残っている: \(out)")
+            XCTAssertFalse(abs(piece.start - 11.4) < 0.01, "2 秒遅らせた始まりが残っている: \(out)")
         }
-        // 穴は、もともとあった分(0.3 秒・1.05 秒)より広がらない
-        XCTAssertTrue(holes(out).allSatisfy { $0 <= 1.06 }, "穴が広がった: \(out)")
+        // 穴は、もともとあった分(0.5 秒・1.1 秒)より広がらない
+        XCTAssertTrue(holes(out).allSatisfy { $0 <= 1.11 }, "穴が広がった: \(out)")
     }
 
     /// 話していない所では、前と同じく少しあけてよい(風景のカットは短いままにできる)

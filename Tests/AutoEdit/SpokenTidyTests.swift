@@ -229,7 +229,7 @@ final class SpokenTidyTests: XCTestCase {
         var end = 0.0
     }
 
-    private func talk(_ spec: String, style: Style = .exact, shift: Double = 0, dice: inout Dice) -> Talk {
+    private func makeTalk(_ spec: String, style: Style = .exact, shift: Double = 0, dice: inout Dice) -> Talk {
         var result = Talk()
         var t = 0.3
         result.quiet.append(0.0...0.3)
@@ -314,7 +314,7 @@ final class SpokenTidyTests: XCTestCase {
         var result = Score()
         var dice = Dice(state: 7)
         for item in Self.cases {
-            let talk = talk(item.spec, style: style, shift: shift, dice: &dice)
+            let talk = makeTalk(item.spec, style: style, shift: shift, dice: &dice)
             let drops = SpokenTidy.find(words: talk.words, quiet: talk.quiet, lower: 0, upper: talk.end)
             let left = rest(talk, drops, item.spec)
             let want = SpokenTidy.normalized(item.want ?? talk.truth.map { $0.text }.joined())
@@ -341,18 +341,22 @@ final class SpokenTidyTests: XCTestCase {
 
     /// 言葉の時刻がずれても、切ってはいけない言葉は切らない(見つけられない所が少し増えるのはよい)
     func test02_shiftedTimesNeverCutTooMuch() {
-        for (style, shift, allowed) in [(Style.exact, 0.08, 1), (.previous, 0.08, 2), (.next, 0.08, 1),
-                                        (.exact, 0.15, 4), (.previous, 0.15, 6)] {
-            let result = score(style: style, shift: shift)
-            XCTAssertEqual(result.tooMuch, [], "切ってはいけない言葉を切った(\(style)・\(shift) 秒)")
-            XCTAssertLessThanOrEqual(result.missed.count, allowed, "\(style)・\(shift) 秒: \(result.missed)")
+        let trials: [(style: Style, shift: Double, allowed: Int)] = [
+            (style: .exact, shift: 0.08, allowed: 1), (style: .previous, shift: 0.08, allowed: 2),
+            (style: .next, shift: 0.08, allowed: 1), (style: .exact, shift: 0.15, allowed: 4),
+            (style: .previous, shift: 0.15, allowed: 6)
+        ]
+        for trial in trials {
+            let result = score(style: trial.style, shift: trial.shift)
+            XCTAssertEqual(result.tooMuch, [], "切ってはいけない言葉を切った(\(trial.style)・\(trial.shift) 秒)")
+            XCTAssertLessThanOrEqual(result.missed.count, trial.allowed, "\(trial.style)・\(trial.shift) 秒: \(result.missed)")
         }
     }
 
     /// 切る所の時刻: 音の始まり・終わりと、前後の音の端
     func test03_dropTimes() throws {
         var dice = Dice(state: 1)
-        let talk = talk("着きました。 _1.0 店内|は、 _0.4 店内|は|とても|静か|です。", dice: &dice)
+        let talk = makeTalk("着きました。 _1.0 店内|は、 _0.4 店内|は|とても|静か|です。", dice: &dice)
         let drops = SpokenTidy.find(words: talk.words, quiet: talk.quiet, lower: 0, upper: talk.end)
         XCTAssertEqual(drops.count, 1)
         let drop = try XCTUnwrap(drops.first)
@@ -366,13 +370,15 @@ final class SpokenTidyTests: XCTestCase {
     /// 探すものは選べる。何も読めていない・音のない所が分からないときは、何も切らない
     func test04_optionsAndEmptyInput() {
         var dice = Dice(state: 1)
-        let talk = talk("えーと、 _0.4 今日|は _0.5 今日|は|晴れ|です。", dice: &dice)
+        let talk = makeTalk("えーと、 _0.4 今日|は _0.5 今日|は|晴れ|です。", dice: &dice)
         func kinds(_ options: SpokenTidy.Options) -> [SpokenTidy.Drop.Kind] {
             SpokenTidy.find(words: talk.words, quiet: talk.quiet, lower: 0, upper: talk.end, options: options).map { $0.kind }
         }
         XCTAssertEqual(kinds(.init(retakes: false, fillers: true)), [.filler])
         XCTAssertEqual(kinds(.init(retakes: true, fillers: false)), [.retake])
         XCTAssertEqual(kinds(.init(retakes: false, fillers: false)), [])
+        // 続いた言いよどみと言い直しは、1 つにまとめる
+        XCTAssertEqual(kinds(.init()), [.retake])
         XCTAssertEqual(SpokenTidy.find(words: [], quiet: talk.quiet, lower: 0, upper: talk.end), [])
         XCTAssertEqual(SpokenTidy.find(words: talk.words, quiet: [], lower: 0, upper: talk.end), [])
     }
@@ -380,7 +386,7 @@ final class SpokenTidyTests: XCTestCase {
     /// 使う範囲の外の言葉は見ない(トリミングした外側に、前の回がある)
     func test05_onlyInsideTheRange() {
         var dice = Dice(state: 1)
-        let talk = talk("今日|は|浅草|に、 _0.7 今日|は|浅草|に|来て|います。", dice: &dice)
+        let talk = makeTalk("今日|は|浅草|に、 _0.7 今日|は|浅草|に|来て|います。", dice: &dice)
         let from = talk.quiet[1].lowerBound + 0.2
         XCTAssertEqual(SpokenTidy.find(words: talk.words, quiet: talk.quiet, lower: from, upper: talk.end), [])
         XCTAssertEqual(SpokenTidy.find(words: talk.words, quiet: talk.quiet, lower: 0, upper: talk.end).count, 1)
@@ -389,10 +395,10 @@ final class SpokenTidyTests: XCTestCase {
     /// 文字になっていない長い音は、言い直しの途中にあっても黙って切らない
     func test06_unreadSoundIsKept() {
         var dice = Dice(state: 1)
-        var talk = talk("この|お店|は|安い|です。 _0.6 あ、|間違えた。 _0.7 この|お店|は|高い|です。", dice: &dice)
+        var talk = makeTalk("この|お店|は|安い|です。 _0.6 あ、|間違えた。 _0.7 この|お店|は|高い|です。", dice: &dice)
         XCTAssertEqual(SpokenTidy.find(words: talk.words, quiet: talk.quiet, lower: 0, upper: talk.end).count, 1)
-        // 前の回の言葉が、頭の 1 語しか読めていない
-        talk.words.removeSubrange(1..<5)
+        // 前の回の言葉が、頭の 2 語しか読めていない
+        talk.words.removeSubrange(2..<5)
         XCTAssertEqual(SpokenTidy.find(words: talk.words, quiet: talk.quiet, lower: 0, upper: talk.end), [])
     }
 
@@ -424,7 +430,7 @@ final class SpokenTidyTests: XCTestCase {
                 spec += pool[min(pool.count - 1, Int(dice.next() * Double(pool.count)))]
                 spec += String(format: " _%.2f ", 0.1 + dice.next() * dice.next() * 2.5)
             }
-            let talk = talk(spec, shift: trial % 2 == 0 ? 0 : 0.1, dice: &dice)
+            let talk = makeTalk(spec, shift: trial % 2 == 0 ? 0 : 0.1, dice: &dice)
             let level = trial % 3 - 1
             let drops = SpokenTidy.find(words: talk.words, quiet: talk.quiet, lower: 0, upper: talk.end,
                                         options: SpokenTidy.Options(level: level))

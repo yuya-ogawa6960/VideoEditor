@@ -185,14 +185,6 @@ enum TalkCleanup {
             guard clip.hasAudio, !clip.isStill, !clip.isMuted, !clip.isReversed else { continue }
             let placement = layout[index]
             guard placement.end - placement.start > 1.0 else { continue }
-            let talks = utterances(for: clip, placement: placement, cues: cues)
-            // 声がまったく無いクリップは風景などの B ロールとみなして触らない
-            guard !talks.isEmpty else { continue }
-            // 声が少しだけのクリップ(旅行・家族の動画など)も B ロールとして触らない
-            if options.minimumSpeechShare > 0 {
-                let spoken = talks.reduce(0.0) { $0 + $1.duration }
-                if spoken < options.minimumSpeechShare * (placement.end - placement.start) { continue }
-            }
             // トランジションで前後のクリップと重なる所(removeOutputRanges の扱い): 前のクリップの終わりと後ろのクリップの頭が
             // どちらも話していないときだけ、重なりごと詰める。そのときも話の前後には重なりの長さぶんの余白を残す
             // (重なりの中に声が入ると、前の文末と次の文頭がディゾルブの中で重なってフェードし、字幕もつなぎ目ごとに遅れていた)。
@@ -201,11 +193,14 @@ enum TalkCleanup {
             let outOverlap = index + 1 < layout.count ? max(0, placement.end - layout[index + 1].start) : 0
 
             // 0. 話した言葉から見つけた言い直し・言いよどみ。前の間は残し、あとの間は speechPad まで詰める
+            // (言葉で確かめてあるので、下の「声が少しだけのクリップは触らない」より先に見る)
             for drop in spoken[clip.id] ?? [] {
                 guard drop.kind == .retake ? options.cutRetakes : (options.cutNonSpeech && options.cutFillers) else { continue }
                 // 話し直した回(次の話)が、この切れ端に残っているときだけ
                 guard clip.endTime - drop.after >= 0.3 else { continue }
-                let from = max(clip.startTime, drop.start - min(speechPad, (drop.start - drop.before) / 2))
+                // 前に話が無ければ、クリップの頭から切る(音の無い一瞬だけのカットを残さない)
+                let from = drop.before <= clip.startTime + 0.05
+                    ? clip.startTime : drop.start - min(speechPad, (drop.start - drop.before) / 2)
                 let to = drop.after - min(speechPad, (drop.after - drop.end) / 2)
                 let start = placement.start + ClipFXTimeline.outputOffset(sourceTime: from, clip: clip)
                 let end = placement.start + ClipFXTimeline.outputOffset(sourceTime: to, clip: clip)
@@ -216,6 +211,14 @@ enum TalkCleanup {
                 result.cuts.append(.init(start: start, end: end, reason: drop.kind == .retake ? .retake : .thinking, spoken: true))
             }
 
+            let talks = utterances(for: clip, placement: placement, cues: cues)
+            // 声がまったく無いクリップは風景などの B ロールとみなして触らない
+            guard !talks.isEmpty else { continue }
+            // 声が少しだけのクリップ(旅行・家族の動画など)も B ロールとして触らない
+            if options.minimumSpeechShare > 0 {
+                let spoken = talks.reduce(0.0) { $0 + $1.duration }
+                if spoken < options.minimumSpeechShare * (placement.end - placement.start) { continue }
+            }
             // 1. 声の無い区間(前後 speechPad を残す)
             var gaps: [(start: Double, end: Double)] = []
             var cursor = placement.start
@@ -309,6 +312,12 @@ enum TalkCleanup {
         }
 
         result.cuts.sort { $0.start < $1.start }
+        // 話した言葉から見つけた所と、隣の切る所との間が 0.2 秒も無ければ、つなげる
+        // (音の無い一瞬だけのカットを残さない。話の前後には余白を残してあるので、言葉は入らない)
+        for i in result.cuts.indices.dropFirst() where result.cuts[i].spoken || result.cuts[i - 1].spoken {
+            let gap = result.cuts[i].start - result.cuts[i - 1].end
+            if gap > 0, gap < 0.2 { result.cuts[i].start = result.cuts[i - 1].end }
+        }
         progress?(1)
         return result
     }
