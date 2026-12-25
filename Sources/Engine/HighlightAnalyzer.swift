@@ -270,6 +270,8 @@ enum HighlightAnalyzer {
     /// 解析したあとでトリミングを広げたクリップは、広げた所が「声なし」に見えないよう解析し直す
     private struct VoiceEntry {
         var runs: [ClosedRange<Double>]
+        /// 音の分類で確かめる前の、声らしい音の区間(端は、音が続く所まで広げてある)。runs の区間を含む
+        var sound: [ClosedRange<Double>]
         var url: URL
         var lower: Double
         var upper: Double
@@ -281,6 +283,53 @@ enum HighlightAnalyzer {
         voiceLock.lock()
         defer { voiceLock.unlock() }
         return voiceCache[clipID]?.runs ?? []
+    }
+
+    /// 声かもしれない音の区間(元素材上の秒)。音量と声の特徴で見つけた区間で、音の分類では声と決めきれなかった所も入る。
+    /// 語頭・語尾の子音(「す」「し」など)まで入るよう、端は音が続く所まで広げてある。未解析なら空
+    static func soundRuns(for clipID: UUID) -> [ClosedRange<Double>] {
+        voiceLock.lock()
+        defer { voiceLock.unlock() }
+        return voiceCache[clipID]?.sound ?? []
+    }
+
+    /// このクリップで人が話していると見てよいか(声と確かめられた区間が 1.5 秒以上あり、声らしい音の 15% 以上)。
+    /// 音の分類は、はっきり話している文でも声と決めきれないことがある。1.12.137 までは、そういう所を
+    /// 話していない所として扱い、言葉の途中で切っていた
+    static func hasLikelySpeech(for clipID: UUID) -> Bool {
+        voiceLock.lock()
+        defer { voiceLock.unlock() }
+        guard let entry = voiceCache[clipID] else { return false }
+        return likelySpeech(entry)
+    }
+
+    /// voiceLock を持った状態で呼ぶ
+    private static func likelySpeech(_ entry: VoiceEntry) -> Bool {
+        let sure = entry.runs.reduce(0.0) { $0 + ($1.upperBound - $1.lowerBound) }
+        let all = entry.sound.reduce(0.0) { $0 + ($1.upperBound - $1.lowerBound) }
+        return sure >= 1.5 && sure >= all * 0.15
+    }
+
+    /// 切れ目を置いてはいけない区間(元素材上の秒。始まりの順)。人が話しているクリップでは声かもしれない音の全部、
+    /// それ以外のクリップ(風・車・音楽だけなど)では、声と確かめられた区間だけ。
+    /// 45 秒より長く鳴り続ける音は、話ではなく曲や人ごみの音(話なら息つぎがある)なので、
+    /// そこは声と確かめられた所だけにする(全部を守ると、そのクリップをどこでも切れなくなる)
+    static func protectedRuns(for clipID: UUID) -> [ClosedRange<Double>] {
+        voiceLock.lock()
+        defer { voiceLock.unlock() }
+        guard let entry = voiceCache[clipID] else { return [] }
+        guard likelySpeech(entry) else { return entry.runs }
+        var result: [ClosedRange<Double>] = []
+        for run in entry.sound {
+            if run.upperBound - run.lowerBound <= 45 {
+                result.append(run)
+            } else {
+                result.append(contentsOf: entry.runs.filter {
+                    $0.lowerBound >= run.lowerBound - 0.01 && $0.upperBound <= run.upperBound + 0.01
+                })
+            }
+        }
+        return result.sorted { $0.lowerBound < $1.lowerBound }
     }
 
     /// SpeechGuard のために、声の区間がまだ無いクリップだけ音声を解析する
@@ -334,9 +383,9 @@ enum HighlightAnalyzer {
     }
 
     /// clip: 解析したときのクリップ(素材と startTime〜endTime を一緒に覚える)
-    private static func storeVoiceRuns(_ runs: [ClosedRange<Double>], for clip: Clip) {
+    private static func storeVoiceRuns(_ runs: [ClosedRange<Double>], sound: [ClosedRange<Double>], for clip: Clip) {
         voiceLock.lock()
-        voiceCache[clip.id] = VoiceEntry(runs: runs, url: clip.url, lower: clip.startTime, upper: clip.endTime)
+        voiceCache[clip.id] = VoiceEntry(runs: runs, sound: sound, url: clip.url, lower: clip.startTime, upper: clip.endTime)
         voiceLock.unlock()
     }
 
@@ -349,13 +398,23 @@ enum HighlightAnalyzer {
 
     /// いまのクリップの範囲(startTime〜endTime)を、同じ素材で解析済みか。
     /// 解析したあとでトリミングを広げた・素材が変わったときは false(解析し直す)
+    ///
+    /// 同じ素材の同じ範囲を別のクリップで解析済みなら、その結果をこのクリップでも使う。おまかせ編集で分けた切れ端は
+    /// ID が新しく、前は切れ端ごとに解析し直していた(短い切れ端の中だけで雑音の大きさを決めるので、
+    /// 声の判定が元のクリップとずれ、時間もかかっていた)
     static func hasVoiceAnalysis(for clip: Clip) -> Bool {
         voiceLock.lock()
         defer { voiceLock.unlock() }
-        guard let entry = voiceCache[clip.id] else { return false }
-        return entry.url == clip.url
-            && entry.lower <= clip.startTime + 0.05
-            && entry.upper >= clip.endTime - 0.05
+        func covers(_ entry: VoiceEntry) -> Bool {
+            entry.url == clip.url
+                && entry.lower <= clip.startTime + 0.05
+                && entry.upper >= clip.endTime - 0.05
+        }
+        if let entry = voiceCache[clip.id], covers(entry) { return true }
+        let candidates = voiceCache.values.filter { covers($0) }
+        guard let widest = candidates.max(by: { ($0.upper - $0.lower) < ($1.upper - $1.lower) }) else { return false }
+        voiceCache[clip.id] = widest
+        return true
     }
 
     /// bins: 0.25 秒のマスの数。loud は正規化前の平均 RMS、speech は 0...1
@@ -439,29 +498,70 @@ enum HighlightAnalyzer {
         let floorValue = Double(sortedRMS[Int(Double(lastIndex) * 0.2)])
         let speechThreshold = max(floorValue * 2.5, 0.004)
 
-        // 50 ms ごとの声の有無から、声が続いている区間を作る(0.35 秒未満の息つぎはつなぐ)
-        var runs: [ClosedRange<Double>] = []
+        // 50 ms ごとの声の有無から、声が続いている区間を作る(0.35 秒未満の息つぎはつなぐ)。窓の番号で持つ
+        let windowTotal = min(rmsValues.count, zcrValues.count)
+        var spans: [(first: Int, last: Int)] = []
         var runStart: Int? = nil
         var lastVoiced = -100
-        for i in 0..<rmsValues.count {
+        for i in 0..<windowTotal {
             let voiced = Double(rmsValues[i]) > speechThreshold && zcrValues[i] >= 0.02 && zcrValues[i] <= 0.35
             guard voiced else { continue }
-            if let s = runStart, Double(i - lastVoiced) / windowsPerSecond < 0.35 {
-                _ = s
-            } else {
-                if let s = runStart {
-                    let a = start + Double(s) / windowsPerSecond
-                    let b = start + Double(lastVoiced + 1) / windowsPerSecond
-                    if b - a >= 0.25 { runs.append(a...b) }
+            if let s = runStart {
+                if Double(i - lastVoiced) / windowsPerSecond >= 0.35 {
+                    spans.append((first: s, last: lastVoiced))
+                    runStart = i
                 }
+            } else {
                 runStart = i
             }
             lastVoiced = i
         }
-        if let s = runStart {
-            let a = start + Double(s) / windowsPerSecond
-            let b = start + Double(lastVoiced + 1) / windowsPerSecond
-            if b - a >= 0.25 { runs.append(a...b) }
+        if let s = runStart { spans.append((first: s, last: lastVoiced)) }
+        // 0.25 秒より短い音は声と数えない
+        let shortest = Int((0.25 * windowsPerSecond).rounded())
+        spans = spans.filter { $0.last + 1 - $0.first >= shortest }
+        func seconds(_ first: Int, _ last: Int) -> ClosedRange<Double> {
+            (start + Double(first) / windowsPerSecond)...(start + Double(last + 1) / windowsPerSecond)
+        }
+        var runs: [ClosedRange<Double>] = spans.map { seconds($0.first, $0.last) }
+
+        // 声かもしれない音の区間: 上の区間の端を、音が続く所まで広げる(最大 0.8 秒。0.15 秒までの切れ目は続きとみなす)。
+        // 「す」「し」などの子音は声の特徴(ゼロ交差)から外れるので、語頭・語尾が区間の外に出ていた
+        // (「いただきます」の「す」など)。ここは音の分類ではふるい分けない(soundRuns)
+        let reach = Int((0.8 * windowsPerSecond).rounded())
+        let dip = Int((0.15 * windowsPerSecond).rounded())
+        var sound: [ClosedRange<Double>] = []
+        for span in spans {
+            var first = span.first
+            var quiet = 0
+            var k = span.first - 1
+            while k >= 0, span.first - k <= reach, quiet <= dip {
+                if Double(rmsValues[k]) > speechThreshold {
+                    first = k
+                    quiet = 0
+                } else {
+                    quiet += 1
+                }
+                k -= 1
+            }
+            var last = span.last
+            quiet = 0
+            k = span.last + 1
+            while k < windowTotal, k - span.last <= reach, quiet <= dip {
+                if Double(rmsValues[k]) > speechThreshold {
+                    last = k
+                    quiet = 0
+                } else {
+                    quiet += 1
+                }
+                k += 1
+            }
+            let wide = seconds(first, last)
+            if let previous = sound.last, wide.lowerBound <= previous.upperBound + 0.05 {
+                sound[sound.count - 1] = previous.lowerBound...max(previous.upperBound, wide.upperBound)
+            } else {
+                sound.append(wide)
+            }
         }
         // 音量で見つけた声の区間のうち、音の分類でも話し声と判定された所だけを声とする
         // (風・車・水の音・BGM だけの所を声と数えて、切るべき所を残していた)
@@ -477,7 +577,7 @@ enum HighlightAnalyzer {
                 return overlap >= min(0.4, length * 0.3)
             }
         }
-        storeVoiceRuns(runs, for: clip)
+        storeVoiceRuns(runs, sound: sound, for: clip)
 
         let windowsPerBin = windowsPerSecond / Double(binsPerSecond)
         let windowCount = min(rmsValues.count, zcrValues.count)

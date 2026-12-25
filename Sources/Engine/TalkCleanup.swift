@@ -188,6 +188,10 @@ enum TalkCleanup {
                 gaps.append((tailStart, placement.end))
             }
             gaps = EditorProject.subtracting(busy, from: gaps, minimumLength: minimumGap)
+            // おまかせ編集が、話のクリップとして音のない間だけを詰めた切れ端は、ここではもう詰めない
+            // (頼まれた長さに合わせて、音の前後の余白を決めてある。もう一度詰めると短くなりすぎ、細かく飛ぶ)。
+            // 言い直し・言いよどみは下で今までどおり見る
+            if AutoEditor.isTalkPlanned(clip) { gaps = [] }
 
             for gap in gaps {
                 guard let tight = tightened(gap, clip: clip, index: index, placement: placement,
@@ -306,7 +310,9 @@ enum TalkCleanup {
     /// クリップの中の発話(声の区間と字幕をつなぎ、joinGap 未満の間は同じ話とみなす)。出力タイムラインの秒
     private static func utterances(for clip: Clip, placement: ClipPlacement, cues: [SubtitleCue]) -> [Utterance] {
         var spans: [(start: Double, end: Double)] = []
-        let runs = HighlightAnalyzer.voiceRuns(for: clip.id)
+        // おまかせ編集の切れ目と同じ区間で見る(人が話しているクリップでは、声と決めきれなかった音も話に数える。
+        // 前は声と確かめられた所だけを話とし、その間の言葉を「話していない所」として詰めていた)
+        let runs = HighlightAnalyzer.protectedRuns(for: clip.id)
         for run in runs {
             let lo = max(run.lowerBound, clip.startTime)
             let hi = min(run.upperBound, clip.endTime)

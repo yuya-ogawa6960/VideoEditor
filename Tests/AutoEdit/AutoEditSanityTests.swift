@@ -9,7 +9,9 @@ import XCTest
 // 確かめること:
 //   - 空でない
 //   - 目標があるとき: 素材が足りれば目標の ±12% 以内、足りなければ素材の 85% 以上
-//   - 目標があるとき: 1 カット 10 秒以下、話の整理で削ったのは 25% 以下
+//   - 目標があるとき: 話していないカットは 10 秒以下(話しているカットは、話の切れ目まで延びてよい。30 秒以下)、
+//     話の整理で削ったのは 25% 以下
+//   - 話のクリップとして切った切れ端の端が、声かもしれない音の途中に無い(言葉の途中で切らない)
 //   - 決めた数以上のクリップを使っている
 // 結果の表は summary.md(と標準出力)、できあがりの動画は <場面名>.mp4。置き場所は SummaryReport.directory。
 // アプリのコードを呼ぶのは AutoEditHarness.swift だけ。
@@ -109,6 +111,10 @@ final class AutoEditSanityTests: XCTestCase {
             row.pieces = outcome.pieceSeconds.count
             row.longestPiece = outcome.longestPiece
             row.notes.append("cuts: \(outcome.jumpCuts) jump, \(outcome.shortPieces) under 1s, \(outcome.roughCuts) during camera pan/shake")
+            row.notes.append("talk pieces (cut only in pauses): \(outcome.talkPieces), edges inside a sound: \(outcome.talkEdgesInSound); "
+                             + "longest quiet piece \(Self.fmt(outcome.longestQuietPiece)) s, longest talking piece \(Self.fmt(outcome.longestSpeechPiece)) s")
+            row.notes.append("voice: \(outcome.voiceNote)")
+            row.notes.append("pieces after build: \(outcome.pieceNote)")
             row.distinctClips = outcome.distinctClips
             row.cleanupPlanned = outcome.cleanupPlannedSeconds
             row.cleanupApplied = outcome.cleanupAppliedSeconds
@@ -166,9 +172,16 @@ final class AutoEditSanityTests: XCTestCase {
         }
         // 素材が頼んだ長さ以下のときは、アプリはクリップを丸ごと全部使う(切らない)ので、1 カットの上限は見ない
         let usesWholeClips = target > 0 && available <= target * 1.05
-        if let cap = scenario.maxPieceSeconds, !usesWholeClips, outcome.longestPiece > cap + 0.05 {
-            let over = outcome.pieceSeconds.filter { $0 > cap + 0.05 }.count
-            problems.append("\(over) piece(s) longer than \(fmt(cap))s (longest \(fmt(outcome.longestPiece))s)")
+        // 話していないカットだけを見る。話しているカットは、話の切れ目まで延ばす(言葉の途中で切らない方を優先する)
+        if let cap = scenario.maxPieceSeconds, !usesWholeClips, outcome.longestQuietPiece > cap + 0.05 {
+            problems.append("a piece without speech is longer than \(fmt(cap))s (longest \(fmt(outcome.longestQuietPiece))s)")
+        }
+        if scenario.maxPieceSeconds != nil, !usesWholeClips, outcome.longestSpeechPiece > 30.05 {
+            problems.append("a talking piece is longer than 30.0s (longest \(fmt(outcome.longestSpeechPiece))s)")
+        }
+        // 話のクリップとして切った切れ端は、声かもしれない音の途中で始まらない・終わらない
+        if outcome.talkEdgesInSound > 0 {
+            problems.append("\(outcome.talkEdgesInSound) cut(s) inside a sound in talk clips (words would be cut)")
         }
         // 切れ目: 同じ場面が少しだけ飛ぶカットと、1 秒未満のせわしないカットは作らない(素材を丸ごと使うときは見ない)
         if !usesWholeClips, outcome.jumpCuts > 0 {
@@ -318,7 +331,8 @@ final class SummaryReport: @unchecked Sendable {
         lines.append("## Auto-edit sanity check")
         lines.append("")
         lines.append("Checks: length within ±12% of the target (or ≥ 85% of the footage when the footage is shorter), "
-                     + "no piece over 10 s, enough different clips used, talk cleanup removed ≤ 25%. "
+                     + "no piece without speech over 10 s, no talking piece over 30 s, no cut inside a sound in talk clips, "
+                     + "enough different clips used, talk cleanup removed ≤ 25%. "
                      + "Videos are 720p / 15 fps previews in the `auto-edit-samples` artifact.")
         lines.append("")
         lines.append("| Scenario | Footage | Target | Result | Pieces | Longest piece | Clips used | Talk cleanup (planned → cut) | BGM | Result |")

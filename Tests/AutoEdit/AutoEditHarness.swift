@@ -54,6 +54,19 @@ struct AutoEditOutcome {
     /// カメラを振っている途中・揺れている所(向かなさ 0.9 以上)で切った数(参考)
     let roughCuts: Int
 
+    /// 話のクリップとして、音のない間だけを切った切れ端の数(AutoEditor.isTalkPlanned)
+    let talkPieces: Int
+    /// そのうち、端が声かもしれない音の途中にある数(0 でなければ、言葉の途中で切っている)
+    let talkEdgesInSound: Int
+    /// できあがりのカットのうち、声かもしれない音が 3 割未満のカットのいちばん長いもの(秒)
+    let longestQuietPiece: Double
+    /// 声かもしれない音が 3 割以上のカットのいちばん長いもの(秒)。話の切れ目まで延びるので、長くてよい
+    let longestSpeechPiece: Double
+    /// 素材ごとの音の様子(声かもしれない音・声と確かめられた音の秒)
+    let voiceNote: String
+    /// おまかせ編集の直後の切れ端の並び(T = 話のクリップとして切った切れ端)
+    let pieceNote: String
+
     var cleanupAppliedSeconds: Double { max(0, builtSeconds - finalSeconds) }
     var longestPiece: Double { pieceSeconds.max() ?? 0 }
 }
@@ -105,13 +118,37 @@ enum AutoEditHarness {
         var jumpCuts = 0
         var shortPieces = 0
         var roughCuts = 0
+        var talkPieces = 0
+        var talkEdgesInSound = 0
         // 編集後のクリップは新しい ID なので、映像の解析結果は元のクリップ(同じファイル)の ID で引く
         let sourceID = Dictionary(snapshot.clips.map { ($0.url, $0.id) }, uniquingKeysWith: { a, _ in a })
+        let sourceClip = Dictionary(snapshot.clips.map { ($0.url, $0) }, uniquingKeysWith: { a, _ in a })
+        let sourceName = Dictionary(snapshot.clips.enumerated().map { ($0.element.url, "c\($0.offset + 1)") },
+                                    uniquingKeysWith: { a, _ in a })
+        var pieceWords: [String] = []
         for (i, clip) in built.clips.enumerated() {
             if i + 1 < built.clips.count, !clip.isStill, clip.outputDuration < 0.95 { shortPieces += 1 }
+            // 話のクリップとして切った切れ端: 端が声かもしれない音の途中に無いこと(素材そのものの端は除く)
+            let planned = AutoEditor.isTalkPlanned(clip)
+            if planned {
+                talkPieces += 1
+                // おまかせ編集が守る区間と同じもの(45 秒より長く鳴り続ける音は、話ではないので入らない)
+                let runs = HighlightAnalyzer.protectedRuns(for: sourceID[clip.url] ?? clip.id)
+                let source = sourceClip[clip.url]
+                for (edge, isStart) in [(clip.startTime, true), (clip.endTime, false)] {
+                    if let source, abs(edge - (isStart ? source.startTime : source.endTime)) < 0.02 { continue }
+                    if runs.contains(where: { edge > $0.lowerBound + 0.02 && edge < $0.upperBound - 0.02 }) {
+                        talkEdgesInSound += 1
+                    }
+                }
+            }
+            pieceWords.append(String(format: "%@ %.1f-%.1f%@", sourceName[clip.url] ?? "?", clip.startTime, clip.endTime,
+                                     planned ? " T" : ""))
             if i > 0 {
                 let previous = built.clips[i - 1]
-                if previous.url == clip.url, !clip.isStill, clip.startTime >= previous.endTime - 0.01,
+                // 話のクリップで間を詰めた所は、少しだけ飛ぶのが普通(話の動画の切り方)。数えない
+                let talkJoin = planned && AutoEditor.isTalkPlanned(previous)
+                if previous.url == clip.url, !clip.isStill, !talkJoin, clip.startTime >= previous.endTime - 0.01,
                    (clip.startTime - previous.endTime) / max(clip.speed, 0.01) < 1.5 {
                     jumpCuts += 1
                 }
@@ -149,6 +186,28 @@ enum AutoEditHarness {
         let finalSnapshot = await applyCleanup(plan, to: built)
         let cleanupSeconds = Date().timeIntervalSince(clock)
 
+        // できあがりのカットを、話しているカット(声かもしれない音が 3 割以上)とそれ以外に分けて、いちばん長いものを見る
+        var longestQuiet = 0.0
+        var longestSpeech = 0.0
+        for clip in finalSnapshot.clips {
+            var covered = 0.0
+            for run in HighlightAnalyzer.protectedRuns(for: sourceID[clip.url] ?? clip.id) {
+                covered += max(0, min(run.upperBound, clip.endTime) - max(run.lowerBound, clip.startTime))
+            }
+            if covered >= 0.3 * max(clip.trimmedDuration, 0.01) {
+                longestSpeech = max(longestSpeech, clip.outputDuration)
+            } else {
+                longestQuiet = max(longestQuiet, clip.outputDuration)
+            }
+        }
+        var voiceWords: [String] = []
+        for (i, clip) in snapshot.clips.enumerated() {
+            let sound = HighlightAnalyzer.soundRuns(for: clip.id).reduce(0.0) { $0 + ($1.upperBound - $1.lowerBound) }
+            let sure = HighlightAnalyzer.voiceRuns(for: clip.id).reduce(0.0) { $0 + ($1.upperBound - $1.lowerBound) }
+            voiceWords.append(String(format: "c%d %.0fs: sound %.1f, confirmed %.1f%@", i + 1, clip.trimmedDuration, sound, sure,
+                                     HighlightAnalyzer.hasLikelySpeech(for: clip.id) ? " (speech)" : ""))
+        }
+
         return AutoEditOutcome(finalSnapshot: finalSnapshot,
                                style: settings.style.rawValue,
                                highlightCount: highlights?.count ?? 0,
@@ -163,7 +222,13 @@ enum AutoEditHarness {
                                cleanupSeconds: cleanupSeconds,
                                jumpCuts: jumpCuts,
                                shortPieces: shortPieces,
-                               roughCuts: roughCuts)
+                               roughCuts: roughCuts,
+                               talkPieces: talkPieces,
+                               talkEdgesInSound: talkEdgesInSound,
+                               longestQuietPiece: longestQuiet,
+                               longestSpeechPiece: longestSpeech,
+                               voiceNote: voiceWords.joined(separator: "; "),
+                               pieceNote: pieceWords.joined(separator: " | "))
     }
 
     /// 画面と同じく EditorProject に入れて詰める(TalkCleanup.apply は MainActor)
