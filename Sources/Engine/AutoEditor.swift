@@ -689,12 +689,23 @@ enum AutoEditor {
         // 素材が頼んだ長さとほぼ同じか短いなら、全部をそのまま使う(切る所がない。plan と同じ)
         guard footage > target * 1.02 else { return result }
 
+        // 話していない間の頭を少し見せる長さ(秒)。テンポが速いほど短く
+        let glimpse: (shortest: Double, longest: Double)
+        switch settings.pace {
+        case .fast: glimpse = (1.0, 1.6)
+        case .normal: glimpse = (1.2, 2.0)
+        case .slow: glimpse = (1.5, 2.5)
+        }
         var indexes: [Int] = []
         var tracks: [TalkPlanner.Track] = []
         var talkFootage = 0.0
         for (index, clip) in clips.enumerated() where !excluded.contains(clip.id) {
             guard isTalkClip(clip, index: index, guardSpeech: guardSpeech) else { continue }
-            var track = TalkPlanner.Track(lower: clip.startTime, upper: clip.endTime, runs: guardSpeech.soundRuns(clip: index))
+            let runs = TalkPlanner.normalized(guardSpeech.soundRuns(clip: index), lower: clip.startTime, upper: clip.endTime)
+            var track = TalkPlanner.Track(lower: clip.startTime, upper: clip.endTime, runs: runs)
+            // 言葉のあと 3 秒以上話していない所(食べる・手を動かす・見せるなど)は、頭を少し見せる
+            track.scenes = TalkPlanner.quietScenes(after: runs, upper: clip.endTime,
+                                                   shortest: glimpse.shortest, longest: glimpse.longest)
             track.confirmed = HighlightAnalyzer.voiceRuns(for: clip.id)
             track.scores = highlights.filter { $0.clipID == clip.id }.map { (start: $0.start, end: $0.end, score: $0.score) }
             track.keeps = (hints?.keeps ?? []).filter { $0.clipID == clip.id && $0.end > $0.start }.map { $0.start...$0.end }

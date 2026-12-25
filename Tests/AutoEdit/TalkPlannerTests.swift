@@ -5,6 +5,7 @@ import XCTest
 // 話のクリップの切り方(TalkPlanner)の検査(1.12.138)。
 // 「声かもしれない音の途中では切らない。切るのは音のない間だけ」を、数字だけで確かめる。動画は使わない。
 // 期待の数字は、同じ計算を別に書いたもので出して、本物の動画の音の測定でも確かめてある。
+// 話していない間(食べる・手を動かす所)を少し見せる分も、ここで確かめる。
 // =====================================================================
 
 final class TalkPlannerTests: XCTestCase {
@@ -14,6 +15,15 @@ final class TalkPlannerTests: XCTestCase {
         var track = TalkPlanner.Track(lower: lower, upper: upper, runs: runs.map { $0.0...$0.1 })
         track.keeps = keeps.map { $0.0...$0.1 }
         return track
+    }
+
+    /// track に、話していない間の見せ場(quietScenes)を付ける
+    private func withScenes(_ lower: Double, _ upper: Double, _ runs: [(Double, Double)],
+                            keeps: [(Double, Double)] = []) -> TalkPlanner.Track {
+        var item = track(lower, upper, runs, keeps: keeps)
+        let tidy = TalkPlanner.normalized(item.runs, lower: lower, upper: upper)
+        item.scenes = TalkPlanner.quietScenes(after: tidy, upper: upper)
+        return item
     }
 
     /// 2〜8 秒に 2 つ(間 0.4 秒)、12〜15 秒に 1 つ、30〜36 秒に 2 つ(間 0.3 秒)の音がある 60 秒の素材
@@ -163,6 +173,95 @@ final class TalkPlannerTests: XCTestCase {
         assertPieces(tidy, [(0, 1), (5, 8), (29, 30)])
     }
 
+    /// 言葉のあと 3 秒以上話していない所の頭が、見せ場になる(間の 4 割。1.2〜2 秒)
+    func test13_quietMomentsBecomeScenes() {
+        let tidy = TalkPlanner.normalized(sample.map { $0.0...$0.1 }, lower: 0, upper: 60)
+        assertPieces(TalkPlanner.quietScenes(after: tidy, upper: 60), [(8, 9.6), (15, 17), (36, 38)])
+        assertPieces(TalkPlanner.quietScenes(after: tidy, upper: 60, shortest: 1.0, longest: 1.6),
+                     [(8, 9.6), (15, 16.6), (36, 37.6)])
+        // 間が 2.9 秒なら見せ場にしない、3 秒ならする。素材の終わりまでが短ければしない
+        assertPieces(TalkPlanner.quietScenes(after: [0.0...1.0, 3.9...5.0, 8.0...9.0], upper: 10), [(5, 6.2)])
+        XCTAssertTrue(TalkPlanner.quietScenes(after: [], upper: 10).isEmpty)
+    }
+
+    /// 見せ場は、直前の言葉に続けて見せる。入りきらないときは、入る分だけ
+    func test14_quietMomentIsShownAfterTheLine() throws {
+        let tracks = [withScenes(0, 60, sample)]
+        let roomy = try XCTUnwrap(TalkPlanner.plan(tracks: tracks, budget: 24))
+        assertClean(roomy, tracks)
+        assertPieces(roomy.pieces[0], [(0.867, 9.6), (10.867, 17), (28.867, 38)])
+        XCTAssertEqual(roomy.shownScenes, 3)
+        XCTAssertEqual(roomy.total, 24, accuracy: 0.05)
+
+        let fitted = try XCTUnwrap(TalkPlanner.plan(tracks: tracks, budget: 20))
+        assertClean(fitted, tracks)
+        assertPieces(fitted.pieces[0], [(1.65, 9.6), (11.65, 15.35), (29.65, 38)])
+        XCTAssertEqual(fitted.shownScenes, 2)
+
+        let tight = try XCTUnwrap(TalkPlanner.plan(tracks: tracks, budget: 16))
+        assertClean(tight, tracks)
+        assertPieces(tight.pieces[0], [(1.7, 9.6), (29.7, 38)])
+        XCTAssertEqual(tight.droppedBlocks, 1)
+        XCTAssertEqual(tight.shownScenes, 2)
+
+        let tiny = try XCTUnwrap(TalkPlanner.plan(tracks: tracks, budget: 8))
+        assertClean(tiny, tracks)
+        assertPieces(tiny.pieces[0], [(1.6, 9.6)])
+        XCTAssertEqual(tiny.shownScenes, 1)
+        // 見せ場を付けなければ、今までと同じ
+        let plain = try XCTUnwrap(TalkPlanner.plan(tracks: [track(0, 60, sample)], budget: 8))
+        assertPieces(plain.pieces[0], [(1, 9)])
+        XCTAssertEqual(plain.shownScenes, 0)
+    }
+
+    /// 見せ場のすぐあとの短い声(リアクション)は、ほかの短い話より先に残す
+    func test15_reactionAfterAQuietMomentSurvives() throws {
+        let runs: [(Double, Double)] = [(1, 5), (10, 10.4), (12.5, 13.7), (30, 34)]
+        let plain = try XCTUnwrap(TalkPlanner.plan(tracks: [track(0, 40, runs)], budget: 11.5))
+        assertPieces(plain.pieces[0], [(0, 5.3), (12.2, 14), (29.7, 34.3)])
+        let tracks = [withScenes(0, 40, runs)]
+        let outcome = try XCTUnwrap(TalkPlanner.plan(tracks: tracks, budget: 11.5))
+        assertClean(outcome, tracks)
+        assertPieces(outcome.pieces[0], [(0, 5.42), (9.58, 10.82), (29.58, 34.42)])
+    }
+
+    /// 見せ場のために、話を大きく外すことはしない(外れる話が、空けたい長さの 2 倍を超えるなら空けない)
+    func test16_talkIsNotTradedForQuietMoments() throws {
+        let runs: [(Double, Double)] = [(1, 5), (10, 10.4), (13, 21), (22.6, 30), (34, 41)]
+        let tracks = [withScenes(0, 45, runs)]
+        let outcome = try XCTUnwrap(TalkPlanner.plan(tracks: tracks, budget: 30))
+        assertClean(outcome, tracks)
+        XCTAssertEqual(outcome.droppedBlocks, 0)
+        XCTAssertEqual(outcome.shownScenes, 0)
+        assertPieces(outcome.pieces[0], [(0, 5.3), (9.7, 10.7), (12.7, 21.3), (22.3, 30.3), (33.7, 41.3)])
+        // 余りがあれば見せる
+        let shorter = try XCTUnwrap(TalkPlanner.plan(tracks: tracks, budget: 24))
+        assertClean(shorter, tracks)
+        assertPieces(shorter.pieces[0], [(0, 7), (9.7, 10.7), (12.7, 21.3), (33.7, 41.3)])
+        XCTAssertEqual(shorter.shownScenes, 1)
+    }
+
+    /// 同じ点数の見せ場は、頭から順ではなく全体から選ぶ。見どころにかかっている見せ場は先に選ぶ
+    func test17_quietMomentsAreSpreadOverTheClip() throws {
+        var runs: [(Double, Double)] = []
+        for k in 0..<8 { runs.append((Double(k) * 8 + 1, Double(k) * 8 + 5)) }
+        let tracks = [withScenes(0, 64, runs)]
+        let outcome = try XCTUnwrap(TalkPlanner.plan(tracks: tracks, budget: 40))
+        assertClean(outcome, tracks)
+        XCTAssertEqual(outcome.shownScenes, 3)
+        // 1・5・8 番目の話のあとだけ、見せ場の分だけ長い
+        assertPieces(outcome.pieces[0], [(0, 6.6), (8.7, 13.3), (16.7, 21.3), (24.7, 29.3), (32.7, 38.6),
+                                         (40.7, 45.3), (48.7, 53.3), (56.7, 62.2)])
+
+        var scored = tracks[0]
+        scored.scores = [(start: 45, end: 47, score: 0.9)]
+        let picked = try XCTUnwrap(TalkPlanner.plan(tracks: [scored], budget: 36))
+        assertClean(picked, [scored])
+        // 6 番目の話のあと(45〜46.6 秒)は見どころにかかっているので、先に見せる
+        XCTAssertTrue(picked.pieces[0].contains { abs($0.lowerBound - 40.7) < 0.01 && abs($0.upperBound - 46.6) < 0.01 },
+                      "\(picked.pieces[0])")
+    }
+
     /// いろいろな音の並び・長さ・余白で 2,400 通り作っても、音の途中で切らない
     func test12_manyPatternsNeverCutInsideASound() {
         var seed: UInt64 = 12345
@@ -189,7 +288,9 @@ final class TalkPlannerTests: XCTestCase {
                     let k = lower + next() * (upper - lower)
                     keeps.append((k, min(upper, k + 1 + next() * 4)))
                 }
-                tracks.append(track(lower, upper, runs, keeps: keeps))
+                // 半分は、話していない間の見せ場つきで確かめる
+                tracks.append(trial % 4 < 2 ? withScenes(lower, upper, runs, keeps: keeps)
+                                            : track(lower, upper, runs, keeps: keeps))
             }
             let footage = tracks.reduce(0.0) { $0 + ($1.upper - $1.lower) }
             for ratio in [0.03, 0.15, 0.4, 0.7, 0.95, 1.2] {
