@@ -45,16 +45,31 @@ enum ReadingDictionary {
         save(entries)
     }
 
-    /// 声に渡す文章にする(長い言葉から置き換える。「家系ラーメン」を「家系」より先に)
-    static func apply(to text: String) -> String {
-        let entries = load()
-            .filter { !$0.word.isEmpty && !$0.reading.isEmpty }
-            .sorted { $0.word.count > $1.word.count }
-        guard !entries.isEmpty else { return text }
-        var result = text
-        for entry in entries where result.contains(entry.word) {
-            result = result.replacingOccurrences(of: entry.word, with: entry.reading)
+    /// 登録を 1 回だけ読んで、たくさんの文に使うためのもの(字幕の行ごとに読み直さない)
+    struct Table {
+        /// 長い言葉から並べたもの
+        private let entries: [ReadingEntry]
+
+        init(_ entries: [ReadingEntry]) {
+            self.entries = entries
+                .filter { !$0.word.isEmpty && !$0.reading.isEmpty }
+                .sorted { $0.word.count > $1.word.count }
         }
-        return result
+
+        /// 声に渡す文章にする(長い言葉から置き換える。「家系ラーメン」を「家系」より先に)
+        func apply(to text: String) -> String {
+            var result = text
+            for entry in entries where result.contains(entry.word) {
+                result = result.replacingOccurrences(of: entry.word, with: entry.reading)
+            }
+            return result
+        }
+    }
+
+    static func table() -> Table { Table(load()) }
+
+    /// 声に渡す文章にする
+    static func apply(to text: String) -> String {
+        table().apply(to: text)
     }
 }

@@ -12,8 +12,10 @@ struct AICutPrivacy {
 
     /// step ごとの番号 → 塗りつぶす範囲(元の絵の割合。左上原点)
     private var boxes: [Int: [CGRect]] = [:]
-    /// 音を送らない(クリップの音を消してあり、分けた音声も鳴っていない)
+    /// クリップの音を消してある(keptAudio の所のほかは、音を抜いて送る)
     private(set) var dropsAudio = false
+    /// 音を消したクリップで、分けた音声(同じ素材の音)として作品に残っている所(元素材の秒。重なりなし・時刻順)
+    private(set) var keptAudio: [ClosedRange<Double>] = []
 
     var hidesPicture: Bool { !boxes.isEmpty }
 
@@ -24,10 +26,8 @@ struct AICutPrivacy {
             return
         }
         if silent {
-            // 分けた音声(映像の音そのもの)が鳴っていれば、声は作品に残っている
-            dropsAudio = !snapshot.narration.contains {
-                $0.track != nil && $0.volume > 0.001 && $0.end > placement.start && $0.start < placement.end
-            }
+            dropsAudio = true
+            keptAudio = Self.keptAudio(of: clip, narration: snapshot.narration)
         }
         let mosaics = snapshot.textClips.filter { $0.isMosaic && $0.end > placement.start && $0.start < placement.end }
         guard !mosaics.isEmpty else { return }
@@ -49,6 +49,27 @@ struct AICutPrivacy {
     }
 
     private static func slot(_ time: Double) -> Int { Int((time / step).rounded()) }
+
+    /// 音を消したクリップの使う範囲のうち、分けた音声として作品に残っている所。
+    /// 前は、同じ時間に何か分けた音声が鳴っているだけで全部の音を送っていた
+    /// (別の動画の音声や、一部を切って消したあとの残りでも、消したはずの声が送られていた)
+    static func keptAudio(of clip: Clip, narration: [NarrationClip]) -> [ClosedRange<Double>] {
+        let ranges: [ClosedRange<Double>] = narration.compactMap { part in
+            guard part.track != nil, part.url == clip.url, part.effectiveVolume > 0.001 else { return nil }
+            let start = max(part.sourceStart, clip.startTime)
+            let end = min(part.sourceEnd, clip.endTime)
+            return end - start > 0.01 ? start...end : nil
+        }
+        var merged: [ClosedRange<Double>] = []
+        for range in ranges.sorted(by: { $0.lowerBound < $1.lowerBound }) {
+            if let last = merged.last, range.lowerBound <= last.upperBound {
+                merged[merged.count - 1] = last.lowerBound...max(last.upperBound, range.upperBound)
+            } else {
+                merged.append(range)
+            }
+        }
+        return merged
+    }
 
     /// 画面の上のモザイクの範囲を、元の絵の割合(左上原点)に写す
     private static func sourceRect(of mosaic: TextClip, at time: Double, sourceTime: Double, clip: Clip,
@@ -119,7 +140,7 @@ struct AICutPrivacy {
         }
     }
 
-    /// 送る動画の音を消す設定(消さないなら nil)
+    /// 送る動画の音を消す設定(消さないなら nil)。分けた音声として残っている所だけは鳴らす
     func audioMix(for asset: AVAsset) async throws -> AVAudioMix? {
         guard dropsAudio else { return nil }
         let tracks = try await asset.loadTracks(withMediaType: .audio)
@@ -128,6 +149,10 @@ struct AICutPrivacy {
         mix.inputParameters = tracks.map { track in
             let parameters = AVMutableAudioMixInputParameters(track: track)
             parameters.setVolume(0, at: .zero)
+            for range in keptAudio {
+                parameters.setVolume(1, at: CMTime(seconds: range.lowerBound, preferredTimescale: 600))
+                parameters.setVolume(0, at: CMTime(seconds: range.upperBound, preferredTimescale: 600))
+            }
             return parameters
         }
         return mix

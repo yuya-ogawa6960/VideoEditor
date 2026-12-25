@@ -209,10 +209,11 @@ final class SpokenReader {
         return nil
     }
 
-    /// 使ってよい前の記録。iOS 18 の字幕用の読み方("apple")は、間の前の言葉が抜けることがあるので使わない
+    /// 使ってよい前の記録(先頭が、読んだものを残す名前)。iOS 25 までの字幕の読み取りは、間の前の言葉が抜けたり
+    /// 時刻がずれたりすることがあるので、そうでないと確かめたものだけを使う
     private static var usableVariants: [String] {
         if #available(iOS 26.0, *) { return ["series-device", "apple"] }
-        return ["series-device"]
+        return [TranscriptionService.sureVariant]
     }
 
     /// 途中まで読んだ記録のうち、このクリップといちばん長く重なるもの(1 秒以上)
@@ -336,7 +337,7 @@ final class SpokenReader {
             if known.hasHole {
                 note(.failed)
             } else if isWhole, !known.words.isEmpty {
-                let key = TranscriptCache.key(engine: TranscriptionEngine.apple.rawValue, variant: "series-device",
+                let key = TranscriptCache.key(engine: TranscriptionEngine.apple.rawValue, variant: Self.usableVariants[0],
                                               language: request.language, clip: request.clip)
                 TranscriptCache.shared.store(known.words, for: key)
             }

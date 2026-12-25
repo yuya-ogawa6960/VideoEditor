@@ -749,18 +749,22 @@ struct ScriptWriterSheetView: View {
     }
 
     /// ナレーションの 1 行を作った声を覚えておくキー(途中で止まったあと、作った行を使い回す。TTSResumeCache)
-    private static func narrationCacheKey(choice: TTSVoiceChoice, text: String, rate: Float, pitch: Float, language: String) -> String {
-        TTSResumeCache.key(choice: choice, text: text, rate: rate, pitch: pitch, extra: "script|" + language)
+    private static func narrationCacheKey(choice: TTSVoiceChoice, text: String, rate: Float, pitch: Float, language: String,
+                                          readings: ReadingDictionary.Table = ReadingDictionary.table()) -> String {
+        TTSResumeCache.key(choice: choice, text: text, rate: rate, pitch: pitch, extra: "script|" + language, readings: readings)
     }
 
     /// クラウドの声でポイントを使うときの目安(まだ作っていない行の分だけ)。ポイントを使わないなら nil
     private var narrationEstimatedPoints: Int? {
         guard let cloudVoice, cloudVoice.isGoogle || CloudAIGateway.prefersPoints else { return nil }
         let choice: TTSVoiceChoice = .cloud(cloudVoice)
+        // 登録した読み方に置き換えたあとの文で数える(ポイントがかかるのもその文)
+        let readings = ReadingDictionary.table()
         let chars = nonEmptyLines.reduce(0) { total, line in
             let text = line.text.trimmingCharacters(in: .whitespacesAndNewlines)
-            let key = Self.narrationCacheKey(choice: choice, text: text, rate: rate, pitch: pitch, language: language)
-            return TTSResumeCache.url(for: key) == nil ? total + text.count : total
+            let key = Self.narrationCacheKey(choice: choice, text: text, rate: rate, pitch: pitch, language: language,
+                                             readings: readings)
+            return TTSResumeCache.url(for: key) == nil ? total + readings.apply(to: text).count : total
         }
         return AccountService.shared.speechPoints(forCharacters: chars)
     }

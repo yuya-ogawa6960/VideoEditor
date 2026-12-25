@@ -35,7 +35,17 @@ struct VM3Series: View {
     @State private var failed = [Int]()
     @State private var writeFailures = Set<Int>()
     @State private var current = 0
+    /// 型に曲が入っていないときに選んだ曲(1 曲だけ選んで、どの動画にも使う)
+    @State private var song: AutoEditMusicPicker.Picked?
+    @State private var hasPickedSong = false
+    /// 合う曲を用意できず、BGM なしで作った動画があるか
+    @State private var lacksSong = false
     @Environment(\.dismiss) private var dismiss
+
+    /// この型は BGM を付ける型なのに、曲が入っていないか(合う曲を選んで付ける)
+    private var needsSong: Bool {
+        pattern.song == nil && VideoPatternRules.settings(pattern: pattern, footage: 60, vertical: false).wantsMusic != false
+    }
 
     static func saveFailed(_ error: Error) -> Bool {
         guard let error = error as? CocoaError else { return false }
@@ -57,6 +67,12 @@ struct VM3Series: View {
                     .font(VM.Font.caption)
                     .foregroundStyle(VM.Palette.textSecondary)
                     .listRowBackground(VM.Palette.surface)
+                if needsSong {
+                    Text("この型には曲が入っていないので、合う BGM を1曲選んで、どの動画にも付けます。")
+                        .font(VM.Font.caption)
+                        .foregroundStyle(VM.Palette.textSecondary)
+                        .listRowBackground(VM.Palette.surface)
+                }
                 VM4SeriesSettings(enabled: $captions, language: $language).disabled(job != nil)
                 if job == nil {
                     PhotosPicker(selection: $picks, maxSelectionCount: 0, selectionBehavior: .ordered, matching: .videos) {
@@ -70,6 +86,9 @@ struct VM3Series: View {
                         failed = []
                         writeFailures = []
                         incomplete = []
+                        song = nil
+                        hasPickedSong = false
+                        lacksSong = false
                         job = Task { @MainActor in
                             defer { job = nil; picks = [] }
                             for (i, pick) in queue.enumerated() {
@@ -128,6 +147,12 @@ struct VM3Series: View {
                 .font(VM.Font.body)
                 .foregroundStyle(VM.Palette.warning)
                 .listRowBackground(VM.Palette.surface)
+                if lacksSong {
+                    Text("合う BGM を用意できなかったため、BGM なしで作りました。通信できる場所でプロジェクトを開いて、「BGM・音量」から入れてください。")
+                        .font(VM.Font.body)
+                        .foregroundStyle(VM.Palette.warning)
+                        .listRowBackground(VM.Palette.surface)
+                }
                 ForEach(failed, id: \.self) { number in
                     if writeFailures.contains(number) {
                         Text("\(number)本目を保存できませんでした。空き容量を確認して、この動画を選び直してください。")
@@ -147,6 +172,20 @@ struct VM3Series: View {
         }
         .interactiveDismissDisabled(job != nil)
         .onDisappear { job?.cancel() }
+    }
+
+    /// どの動画にも使う曲。初めの 1 回だけ選ぶ(選べなければ、残りの動画でも探さない)
+    @MainActor private func seriesSong(settings: AutoEditSettings, length: Double) async throws -> AutoEditMusicPicker.Picked? {
+        if hasPickedSong { return song }
+        var picked: AutoEditMusicPicker.Picked?
+        do {
+            picked = try await AutoEditMusicPicker.pick(settings: settings, length: length)
+        } catch {
+            try Task.checkCancellation()
+        }
+        song = picked
+        hasPickedSong = true
+        return picked
     }
 
     @MainActor private func make(_ pick: PhotosPickerItem, index: Int) async throws {
@@ -180,6 +219,17 @@ struct VM3Series: View {
             settings.style = AutoEditor.inferStyle(snapshot: source)
         }
         try Task.checkCancellation()
+        // 型に曲が入っていなければ、1 本だけ作るときと同じように、合う曲を選んで付ける(ビートにも合わせられる)
+        if !EditMusic.hasMusic(source), settings.wantsMusic != false {
+            let length = settings.targetDuration > 0 ? settings.targetDuration : clip.outputDuration
+            if let picked = try await seriesSong(settings: settings, length: length) {
+                source.audio.bgmURL = picked.url
+                source.audio.bgmName = picked.name
+                source.audio.bgmSourceStart = 0
+            } else {
+                lacksSong = true
+            }
+        }
         var options = TalkCleanupOptions(settings: settings)
         options.minimumSpeechShare = 0.35
         // 字幕を作ったときは、読んだ言葉がもうあるので、言い直し・言いよどみも探す(字幕なしでは、読む時間をかけない)

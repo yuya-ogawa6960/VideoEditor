@@ -174,7 +174,7 @@ enum AICutEditor {
     static func disclosure(snapshot: ProjectSnapshot, source: AICutSource, wishes: Wishes) -> String {
         var detail: String
         if source == .video && canUseVideo(snapshot) {
-            detail = String(localized: "圧縮した動画（約\(videoUploadMB(snapshot))MB）と字幕をOpenAIのGPT-6.3 Astraに送ります。処理後すぐに動画を削除します。Wi-Fiをおすすめします。")
+            detail = String(localized: "圧縮した動画（約\(videoUploadMB(snapshot))MB）と字幕をOpenAIのGPT-6.3 Astraに送ります。処理が終わったらすぐに動画を削除します（通信が切れたときなども、1時間以内に消えます）。Wi-Fiをおすすめします。")
         } else {
             detail = String(localized: "場面ごとの写真と字幕をOpenAIのGPT-6.3 Astraに送ります。動画自体は送りません。")
         }
@@ -198,10 +198,50 @@ enum AICutEditor {
         var mode: String = "stills"
     }
 
+    /// 動画を送れなかったとき、写真に替えれば作れそうか(サインイン切れやクリップの多すぎは、写真でも同じなので false)
+    static func mayWorkWithStills(_ error: Error) -> Bool {
+        if let cut = error as? AICutError {
+            switch cut {
+            case .videoExportFailed, .videoTooLarge: return true
+            case .unavailable, .noFrames, .tooManyClips: return false
+            }
+        }
+        return CloudAIGateway.recovery(for: error) == .none
+    }
+
+    /// 預けた動画の印。途中で止まったときに、消してもらうのに使う
+    private final class Uploads {
+        var tokens: [String] = []
+    }
+
     /// クリップごとの言葉と、静止画を集める(動画で見せるときは、写真のクリップの静止画と、小さくした動画の印)。
-    /// キャンセルされたら CancellationError
+    /// 途中で失敗・中止したら、もう預けた動画は消してもらう。キャンセルされたら CancellationError
     static func collect(snapshot: ProjectSnapshot, source: AICutSource = .stills,
                         progress: ((Double) -> Void)? = nil) async throws -> Input {
+        let uploads = Uploads()
+        do {
+            return try await gather(snapshot: snapshot, source: source, uploads: uploads, progress: progress)
+        } catch {
+            discard(uploads.tokens)
+            throw error
+        }
+    }
+
+    /// 預けた動画を、使わないまま終わったので消してもらう。通信できなくても、1 時間で消える(サーバーの VIDEO_EXPIRE_SECONDS)
+    static func discard(_ tokens: [String]) {
+        guard !tokens.isEmpty, let base = AccountService.serverURL,
+              let body = try? JSONSerialization.data(withJSONObject: ["videos": tokens]) else { return }
+        var request = URLRequest(url: base.appendingPathComponent("v1/autoedit/video/delete"))
+        request.httpMethod = "POST"
+        request.setValue("Bearer \(AccountService.shared.sessionToken)", forHTTPHeaderField: "Authorization")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = body
+        request.timeoutInterval = 30
+        URLSession.shared.dataTask(with: request).resume()
+    }
+
+    private static func gather(snapshot: ProjectSnapshot, source: AICutSource, uploads: Uploads,
+                               progress: ((Double) -> Void)?) async throws -> Input {
         // 受け取れない数は、送る前(時間もポイントも使う前)に断る
         guard snapshot.clips.count <= maxClips else { throw AICutError.tooManyClips }
         let useVideo = source == .video && canUseVideo(snapshot)
@@ -242,6 +282,7 @@ enum AICutEditor {
                     progress?(0.85 * (before + share * fraction))
                 }
                 clips[index]["video"] = token
+                uploads.tokens.append(token)
                 done += share
             }
         }
@@ -425,8 +466,19 @@ enum AICutEditor {
     /// 集めた内容を送り、残す所を受け取る。targetSeconds: 頼まれた長さ(0 = 場面は全部残す。wishes.automaticLength なら AI が決める)。
     /// clipIDs: input.clips と同じ順のクリップの id(必ず残す場面を番号に直すため)
     /// エラー: AICutError.unavailable、ScriptWriterError(.sessionExpired・.insufficientPoints・.requestFailed・.invalidResponse)、CancellationError
+    /// 使った動画はサーバーが消す。答えを受け取れずに終わったときは、こちらから消してもらう
     static func request(_ input: Input, targetSeconds: Double, wishes: Wishes = Wishes(),
                         clipIDs: [UUID] = []) async throws -> AICutPlan {
+        do {
+            try Task.checkCancellation()
+            return try await send(input, targetSeconds: targetSeconds, wishes: wishes, clipIDs: clipIDs)
+        } catch {
+            discard(input.clips.compactMap { $0["video"] as? String })
+            throw error
+        }
+    }
+
+    private static func send(_ input: Input, targetSeconds: Double, wishes: Wishes, clipIDs: [UUID]) async throws -> AICutPlan {
         guard CloudAIGateway.usesPoints, let base = AccountService.serverURL else { throw AICutError.unavailable }
         let payloadClips = adding(wishes.keeps, to: input.clips, clipIDs: clipIDs)
         var payload: [String: Any] = ["clips": payloadClips, "frames": input.frames,

@@ -78,6 +78,22 @@ extension TextClip {
         return (CGRect(x: cx - w / 2, y: cy - h / 2, width: w, height: h), r)
     }
 
+    /// 画面の点 point(左上原点、size の座標)が、time のときこのモザイクの中にあるか(形と回転も見る)
+    func mosaicCovers(_ point: CGPoint, at time: Double, in size: CGSize) -> Bool {
+        guard let mosaic, let placement = mosaicPlacement(at: time, in: size),
+              placement.rect.width > 0, placement.rect.height > 0 else { return false }
+        // 回転を戻した座標で比べる(回転は時計回りが正。y は下向き)
+        let angle = placement.rotation.isFinite ? CGFloat(-placement.rotation * Double.pi / 180) : 0
+        let dx = point.x - placement.rect.midX
+        let dy = point.y - placement.rect.midY
+        let x = (dx * cos(angle) - dy * sin(angle)) / (placement.rect.width / 2)
+        let y = (dx * sin(angle) + dy * cos(angle)) / (placement.rect.height / 2)
+        switch mosaic.shape {
+        case .rectangle: return abs(x) <= 1 && abs(y) <= 1
+        case .ellipse: return x * x + y * y <= 1
+        }
+    }
+
     /// モザイクの from〜to(作品の秒)だけを取り出し、newStart〜newEnd に置いたもの。map は元の時刻 → 新しい時刻
     func mosaicSlice(from: Double, to: Double, newStart: Double, newEnd: Double, map: (Double) -> Double) -> TextClip {
         var out = self

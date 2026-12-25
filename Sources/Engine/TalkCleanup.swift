@@ -192,24 +192,10 @@ enum TalkCleanup {
             let inOverlap = index > 0 ? max(0, layout[index - 1].end - placement.start) : 0
             let outOverlap = index + 1 < layout.count ? max(0, placement.end - layout[index + 1].start) : 0
 
-            // 0. 話した言葉から見つけた言い直し・言いよどみ。前の間は残し、あとの間は speechPad まで詰める
+            // 0. 話した言葉から見つけた言い直し・言いよどみ
             // (言葉で確かめてあるので、下の「声が少しだけのクリップは触らない」より先に見る)
-            for drop in spoken[clip.id] ?? [] {
-                guard drop.kind == .retake ? options.cutRetakes : (options.cutNonSpeech && options.cutFillers) else { continue }
-                // 話し直した回(次の話)が、この切れ端に残っているときだけ
-                guard clip.endTime - drop.after >= 0.3 else { continue }
-                // 前に話が無ければ、クリップの頭から切る(音の無い一瞬だけのカットを残さない)
-                let from = drop.before <= clip.startTime + 0.05
-                    ? clip.startTime : drop.start - min(speechPad, (drop.start - drop.before) / 2)
-                let to = drop.after - min(speechPad, (drop.after - drop.end) / 2)
-                let start = placement.start + ClipFXTimeline.outputOffset(sourceTime: from, clip: clip)
-                let end = placement.start + ClipFXTimeline.outputOffset(sourceTime: to, clip: clip)
-                // トランジションの重なりの近くは切られずに残るので、言葉の切れ端が残らないよう、そこにかかる所は切らない
-                guard end - start >= 0.1,
-                      inOverlap <= 0.001 || start >= placement.start + 2 * inOverlap,
-                      outOverlap <= 0.001 || end <= placement.end - 2 * outOverlap else { continue }
-                result.cuts.append(.init(start: start, end: end, reason: drop.kind == .retake ? .retake : .thinking, spoken: true))
-            }
+            result.cuts += spokenCuts(spoken[clip.id] ?? [], clip: clip, start: placement.start, end: placement.end,
+                                      inOverlap: inOverlap, outOverlap: outOverlap, options: options)
 
             let talks = utterances(for: clip, placement: placement, cues: cues)
             // 声がまったく無いクリップは風景などの B ロールとみなして触らない
@@ -320,6 +306,47 @@ enum TalkCleanup {
         }
         progress?(1)
         return result
+    }
+
+    /// 話した言葉から見つけた所だけを詰める計画(テンプレートの仕上げの前に使う。声の無い所や字幕の言葉は見ない)
+    static func spokenPlan(snapshot: ProjectSnapshot, options: TalkCleanupOptions,
+                           spoken: [UUID: [SpokenTidy.Drop]]) -> TalkCleanupPlan {
+        var result = TalkCleanupPlan()
+        let layout = CompositionBuilder.timelineLayout(for: snapshot)
+        for (index, clip) in snapshot.clips.enumerated() where index < layout.count {
+            guard let drops = spoken[clip.id], clip.hasAudio, !clip.isStill, !clip.isMuted, !clip.isReversed else { continue }
+            let placement = layout[index]
+            let inOverlap = index > 0 ? max(0, layout[index - 1].end - placement.start) : 0
+            let outOverlap = index + 1 < layout.count ? max(0, placement.end - layout[index + 1].start) : 0
+            result.cuts += spokenCuts(drops, clip: clip, start: placement.start, end: placement.end,
+                                      inOverlap: inOverlap, outOverlap: outOverlap, options: options)
+        }
+        result.cuts.sort { $0.start < $1.start }
+        return result
+    }
+
+    /// 話した言葉から見つけた所(drops。元素材の秒)のうち、start〜end に置いた切れ端で詰める所。
+    /// 前の間は残し、あとの間は speechPad まで詰める
+    private static func spokenCuts(_ drops: [SpokenTidy.Drop], clip: Clip, start: Double, end: Double,
+                                   inOverlap: Double, outOverlap: Double, options: TalkCleanupOptions) -> [TalkCleanupPlan.Cut] {
+        var cuts: [TalkCleanupPlan.Cut] = []
+        for drop in drops {
+            guard drop.kind == .retake ? options.cutRetakes : (options.cutNonSpeech && options.cutFillers) else { continue }
+            // 話し直した回(次の話)が、この切れ端に残っているときだけ
+            guard clip.endTime - drop.after >= 0.3 else { continue }
+            // 前に話が無ければ、クリップの頭から切る(音の無い一瞬だけのカットを残さない)
+            let from = drop.before <= clip.startTime + 0.05
+                ? clip.startTime : drop.start - min(speechPad, (drop.start - drop.before) / 2)
+            let to = drop.after - min(speechPad, (drop.after - drop.end) / 2)
+            let cutStart = start + ClipFXTimeline.outputOffset(sourceTime: from, clip: clip)
+            let cutEnd = start + ClipFXTimeline.outputOffset(sourceTime: to, clip: clip)
+            // トランジションの重なりの近くは切られずに残るので、言葉の切れ端が残らないよう、そこにかかる所は切らない
+            guard cutEnd - cutStart >= 0.1,
+                  inOverlap <= 0.001 || cutStart >= start + 2 * inOverlap,
+                  outOverlap <= 0.001 || cutEnd <= end - 2 * outOverlap else { continue }
+            cuts.append(.init(start: cutStart, end: cutEnd, reason: drop.kind == .retake ? .retake : .thinking, spoken: true))
+        }
+        return cuts
     }
 
     // MARK: - 適用

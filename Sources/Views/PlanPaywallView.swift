@@ -333,6 +333,25 @@ enum PlanTrial {
         return refund(feature)
     }
 
+    /// パネルで使う試用を、使えたかどうかを確かめ終わるまで預かる。預かったあとは settle では決まらない
+    /// (確かめている間に同じパネルを開いて ✕ で閉じても、返さない)。確かめたら finish(held:used:) で決める。
+    /// 決めるものが無ければ nil
+    static func hold(_ panel: EditorPanel) -> String? {
+        guard let feature = trialFeature(for: panel) else { return nil }
+        return pending.removeValue(forKey: feature)
+    }
+
+    /// 預かった試用を決める。used: 使えた(返さない)
+    static func finish(held trialID: String, used: Bool) {
+        if used {
+            AccountService.shared.closeFeatureTrial(trialID)
+        } else {
+            Task { @MainActor in
+                await AccountService.shared.refundFeatureTrial(trialID)
+            }
+        }
+    }
+
     /// パネルで使う試用の機能
     private static func trialFeature(for panel: EditorPanel) -> PlanFeature? {
         switch panel {

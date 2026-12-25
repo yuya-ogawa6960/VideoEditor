@@ -11,7 +11,8 @@ import Translation
 //   2. 1 件ずつ TextToSpeech.render で声にする。次のキャプションまでに収まるよう、文字数から話す速さを
 //      少しだけ上げる(最大 1.35 倍)。はみ出したら 1 回だけ速めに作り直す(クラウドの声も。その分のポイントは使う)
 //   3. NarrationClip としてキャプションの開始時刻に置く(次のキャプションにかかる分は切る)
-//   4. 元の音声(クリップの音)をそのまま / 小さく / 消す、キャプションの表示を訳文にする
+//   4. 元の音声(クリップの音)をそのまま / 小さく / 消す、キャプションの表示を訳文にする。
+//      訳が無くて読み上げなかった行は、小さく / 消すを選んでも元の声を残す(その間だけ声が無くなってしまうため)
 // 作った音声ファイルは「<UUID>_vmdub.<拡張子>」にして、やり直したときに前の吹き替えを見分けて置き換える。
 // =====================================================================
 
@@ -120,26 +121,35 @@ enum DubbingRenderer {
     /// クラウドの声で lines を読み上げたときの目安のポイント。
     /// サーバーは端数を持ち越すので、1 件ずつ読んでも全部の文字数の合計で決まる
     static func estimatedSpeechPoints(lines: [DubbingLine]) -> Int {
-        let chars = lines.reduce(0) { $0 + ($1.text ?? $1.source).count }
+        let readings = ReadingDictionary.table()
+        let chars = lines.reduce(0) { $0 + spokenLength($1, readings: readings) }
         return AccountService.shared.speechPoints(forCharacters: chars)
+    }
+
+    /// 声に渡す文字数(登録した読み方に置き換えたあとの文で数える。ポイントもこの文字数でかかる)。訳がまだ無ければ原文の長さで見積もる
+    private static func spokenLength(_ line: DubbingLine, readings: ReadingDictionary.Table) -> Int {
+        line.text.map { readings.apply(to: $0).count } ?? line.source.count
     }
 
     /// まだ作っていない行の分だけの目安のポイント(途中の失敗・キャンセルのあとに作れていた行は使い回すのでかからない)
     static func estimatedSpeechPoints(lines: [DubbingLine], choice: TTSVoiceChoice, language: TranscriptionLanguage) -> Int {
+        let readings = ReadingDictionary.table()
         let chars = lines.reduce(0) { total, line in
             if choice.isCloud, let text = line.text,
-               TTSResumeCache.url(for: resumeKey(line, text: text, choice: choice, language: language)) != nil {
+               TTSResumeCache.url(for: resumeKey(line, text: text, choice: choice, language: language, readings: readings)) != nil {
                 return total
             }
-            return total + (line.text ?? line.source).count
+            return total + spokenLength(line, readings: readings)
         }
         return AccountService.shared.speechPoints(forCharacters: chars)
     }
 
     /// 作った声を覚えておくキー(TTSResumeCache)。速さは文字数と slot から決まるので、slot と言語で見分ける
-    static func resumeKey(_ line: DubbingLine, text: String, choice: TTSVoiceChoice, language: TranscriptionLanguage) -> String {
+    static func resumeKey(_ line: DubbingLine, text: String, choice: TTSVoiceChoice, language: TranscriptionLanguage,
+                          readings: ReadingDictionary.Table = ReadingDictionary.table()) -> String {
         TTSResumeCache.key(choice: choice, text: text, rate: 0, pitch: 1,
-                           extra: "dub|" + language.rawValue + "|" + String(format: "%.2f", line.slot) + (line.isLast ? "|last" : ""))
+                           extra: "dub|" + language.rawValue + "|" + String(format: "%.2f", line.slot) + (line.isLast ? "|last" : ""),
+                           readings: readings)
     }
 
     // MARK: - 声
@@ -230,16 +240,20 @@ enum DubbingRenderer {
     /// onlyClipID・onlyRange: クリップを選んで作ったときは、その区間の前の吹き替えだけを置き換え、元の音声もその範囲だけ下げる。
     /// partial: 途中で止まった回。作り直せた行に重なる前の吹き替えだけを置き換え(残りの行の前の吹き替えは残す)、
     /// 元の音声の音量は変えない(音量はクリップごとで、吹き替えのある所だけを下げられないため。前は全体を下げていた)。
-    /// 戻り値は置き換えた前の吹き替えの数
+    /// skipped: 訳が無くて読み上げなかった字幕。小さく / 消すを選んでも、その間は元の声を残す。
+    /// 戻り値は、置き換えた前の吹き替えの数と、速さを変えたクリップなど、声だけを残せず小さくして残したクリップの数
     @discardableResult
     static func apply(clips newClips: [NarrationClip], translations: [UUID: String],
                       originalAudio: DubbingOriginalAudio, showTranslation: Bool,
                       to project: EditorProject,
                       onlyClipID: UUID? = nil,
                       onlyRange: (start: Double, end: Double)? = nil,
-                      partial: Bool = false) -> Int {
+                      skipped: Set<UUID> = [],
+                      partial: Bool = false) -> (replaced: Int, lowered: Int) {
         // 途中で止まった回は元の音声をそのままにする
         let audioMode: DubbingOriginalAudio = partial ? .keep : originalAudio
+        // 元の声を残す所
+        let keptRanges = audioMode == .keep ? [] : keptVoiceRanges(skipped: skipped, cues: project.subtitles)
         /// 区間(クリップだけのとき)に始まりがあるか。全体のときはいつも true
         func startsInRange(_ start: Double) -> Bool {
             guard let onlyRange else { return true }
@@ -265,15 +279,21 @@ enum DubbingRenderer {
         project.sortNarration()
 
         // 元の音声
+        var keptVoices: [NarrationClip] = []
+        var lowered = 0
         for i in project.clips.indices where project.clips[i].hasAudio
             && (onlyClipID == nil || project.clips[i].id == onlyClipID) {
+            // 読み上げなかった行の間は、元の声を音声の部品として残してから、クリップの音を下げる
+            let kept = keptVoice(ofClipAt: i, ranges: keptRanges, mode: audioMode, in: project)
+            keptVoices += kept.parts
             switch audioMode {
             case .keep:
                 break
-            case .lower:
-                project.clips[i].audio.volume = min(project.clips[i].audio.volume, loweredVolume)
-            case .mute:
+            case .mute where !kept.isBlocked:
                 project.clips[i].isMuted = true
+            case .lower, .mute:
+                if audioMode == .mute { lowered += 1 }
+                project.clips[i].audio.volume = min(project.clips[i].audio.volume, loweredVolume)
             }
         }
         // 区間だけの吹き替えでは、区間の端で切ってから音量を変える(前は、区間の外まで続く音も丸ごと小さくなっていた)
@@ -292,10 +312,22 @@ enum DubbingRenderer {
             guard let onlyRange else { return true }
             return min(end, onlyRange.end) - max(start, onlyRange.start) > (end - start) / 2
         }
+        // 読み上げなかった行の間は、分けた音声もそこだけ切り分けて、元の声のまま残す
+        for range in keptRanges {
+            for edge in [range.start, range.end] {
+                for id in project.narration.filter({ $0.track != nil && $0.volume > 0 && $0.start < edge && $0.end > edge }).map({ $0.id }) {
+                    project.splitNarration(id: id, at: edge)
+                }
+            }
+        }
+        func isKeptVoice(_ start: Double, _ end: Double) -> Bool {
+            keptRanges.contains { min(end, $0.end) - max(start, $0.start) > (end - start) / 2 }
+        }
         // リンク解除した音声(A1/A2…。マルチカメラの書き出しで分けたメインの音声も)とオーバーレイの音にも同じようにかける
         // (前は V1 のクリップだけで、分けた元の声が吹き替えの下でそのまま鳴っていた)
         for i in project.narration.indices where project.narration[i].track != nil
-            && mostlyInRange(project.narration[i].start, project.narration[i].end) {
+            && mostlyInRange(project.narration[i].start, project.narration[i].end)
+            && !isKeptVoice(project.narration[i].start, project.narration[i].end) {
             switch audioMode {
             case .keep:
                 break
@@ -324,7 +356,73 @@ enum DubbingRenderer {
                 project.subtitles[i].bilingual = false
             }
         }
-        return replaced
+        if !keptVoices.isEmpty {
+            project.narration.append(contentsOf: keptVoices)
+            project.sortNarration()
+        }
+        return (replaced, lowered)
+    }
+
+    // MARK: - 読み上げなかった行の元の声
+
+    /// 読み上げなかった字幕の間(元の声を残す所)。言葉の端が欠けないように、前後の字幕に掛からない範囲で少し広げ、続く字幕はつなぐ
+    nonisolated static func keptVoiceRanges(skipped: Set<UUID>, cues: [SubtitleCue]) -> [(start: Double, end: Double)] {
+        guard !skipped.isEmpty else { return [] }
+        let sorted = cues.filter { $0.end > $0.start }.sorted { $0.start < $1.start }
+        var ranges: [(start: Double, end: Double)] = []
+        var previousWasSkipped = false
+        for (i, cue) in sorted.enumerated() {
+            guard skipped.contains(cue.id) else {
+                previousWasSkipped = false
+                continue
+            }
+            let before = i > 0 ? sorted[i - 1].end : 0
+            let after = i + 1 < sorted.count ? sorted[i + 1].start : Double.greatestFiniteMagnitude
+            let start = max(0, min(cue.start, max(cue.start - 0.15, before)))
+            let end = max(cue.end, min(cue.end + 0.25, after))
+            if let last = ranges.last, start <= last.end || (previousWasSkipped && start - last.end <= 1) {
+                ranges[ranges.count - 1].end = max(last.end, end)
+            } else {
+                ranges.append((start, end))
+            }
+            previousWasSkipped = true
+        }
+        return ranges
+    }
+
+    /// i 番目のクリップの音のうち ranges の間だけを、音声の部品にしたもの。
+    /// 「小さく」のときは、クリップに残る小さい音と合わせて元の大きさになる分だけ。
+    /// isBlocked: 残す所があるのに、速さを変えたクリップなどで音声だけを分けられない
+    private static func keptVoice(ofClipAt i: Int, ranges: [(start: Double, end: Double)], mode: DubbingOriginalAudio,
+                                  in project: EditorProject) -> (parts: [NarrationClip], isBlocked: Bool) {
+        let clip = project.clips[i]
+        let volume = clip.audio.volume
+        guard mode != .keep, !ranges.isEmpty, !clip.isMuted, volume > 0.001,
+              let placed = project.outputRange(ofClip: clip.id) else { return ([], false) }
+        let inside = ranges.filter { min($0.end, placed.end) - max($0.start, placed.start) > 0.05 }
+        guard !inside.isEmpty else { return ([], false) }
+        guard EditorProject.audioDetachBlockReason(clip) == nil, let whole = project.detachedAudio(ofClipAt: i) else {
+            return ([], true)
+        }
+        let remaining: Float = mode == .lower ? min(volume, loweredVolume) : 0
+        let share = (volume - remaining) / volume
+        guard share > 0.001 else { return ([], false) }
+        let parts: [NarrationClip] = inside.compactMap { range in
+            let start = max(range.start, whole.start)
+            let end = min(range.end, whole.end)
+            guard end - start > 0.05 else { return nil }
+            var part = whole
+            part.id = UUID()
+            part.start = start
+            part.duration = end - start
+            part.sourceStart = whole.sourceStart + (start - whole.start)
+            part.gain = whole.gain * share
+            // 端でプツッという音を出さない
+            part.fadeIn = min(0.06, part.duration / 4)
+            part.fadeOut = min(0.06, part.duration / 4)
+            return part
+        }
+        return (parts, false)
     }
 }
 

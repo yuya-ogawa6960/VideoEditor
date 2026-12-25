@@ -103,6 +103,8 @@ extension Notification.Name {
     /// 合成に使う材料(音声効果の処理済みファイル・声の区間・BGM の拍)を裏で作り終えた。
     /// PlayerController が受けて、同じ内容でもプレビューを作り直す
     static let compositionMaterialsDidChange = Notification.Name("VideoMania.compositionMaterialsDidChange")
+    /// プレビューのための音声効果を作れなかった(userInfo["url"] に元の音のファイル)。編集画面が受けて知らせる
+    static let audioEffectsDidFail = Notification.Name("VideoMania.audioEffectsDidFail")
 }
 
 enum AudioEffectsRenderer {
@@ -268,7 +270,8 @@ enum AudioEffectsRenderer {
                 // パネルの新しい値で止められた: 次に合成を作るときにまた試す
                 AudioEffectsRenderer.releaseBackgroundKey(key)
             } catch {
-                // 作れなかった: 起動中は試し直さない(元の音のまま)
+                // 作れなかった: 起動中は試し直さない(元の音のまま)。黙っていると、かかったと思ったままになるので知らせる
+                NotificationCenter.default.post(name: .audioEffectsDidFail, object: nil, userInfo: ["url": url])
             }
         }
     }

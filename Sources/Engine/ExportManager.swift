@@ -1012,7 +1012,11 @@ final class ExportManager {
     /// audioOnly: 音声だけの書き出しでは、音が鳴るはずだった素材だけを数える。GIF の書き出し(GIFExporter)も同じ文を使う
     static func unreadableMediaMessage(_ items: [UnreadableMedia], audioOnly: Bool = false) -> String? {
         let relevant = audioOnly ? items.filter({ $0.affectsAudio }) : items
-        let counted = relevant.filter { !$0.isOverLimit }
+        let counted = relevant.filter { !$0.isOverLimit && !$0.isEffectFailure }
+        // 読めない素材は無く、音声効果だけができなかったとき(元の声のまま書き出さない)
+        if counted.isEmpty, let failed = relevant.first(where: { $0.isEffectFailure }) {
+            return String(localized: "「\(failed.name)」に音声効果をかけられませんでした。元の声のまま書き出さないように、書き出しを止めました。もう一度書き出してください。続けて止まるときは、iPhone の空き容量を増やすか、その音の「音声効果」で「リセット」を押すと書き出せます。")
+        }
         // 読めない素材は無く、同時に重ねた数が多すぎるだけのとき
         if counted.isEmpty, let over = relevant.first {
             return String(localized: "同じ時間に重なっている動画や音が多すぎて、入れられない素材があります(「\(over.name)」)。重ねる動画は同時に \(CompositionBuilder.overlayVideoTrackLimit) 本までにしてから、もう一度書き出してください。")

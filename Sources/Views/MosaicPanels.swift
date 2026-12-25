@@ -216,13 +216,24 @@ struct EditorPacingPanel: View {
         Int(timeline.pacing.filter { $0.level == level }.reduce(0) { $0 + ($1.end - $1.start) })
     }
 
-    /// いまの設定(投稿先・厳しさ・AI)の 1 行
+    /// いまの設定(投稿先・厳しさ)の 1 行。「AI」は、この結果で AI が話の中身を見たときだけ付ける
     private var settingsText: String {
         let platform = TargetPlatform(rawValue: platformRaw) ?? .youtube
         let sensitivity = PacingSensitivity(rawValue: sensitivityRaw) ?? .normal
         var text = platform.displayName + "・" + sensitivity.displayName
-        if useAI { text += "・AI" }
+        if timeline.pacingAI == .used { text += "・AI" }
         return text
+    }
+
+    /// 「AI で話の中身も見る」をオンにしているのに、この結果では AI が見ていないときの説明
+    private var aiNote: String? {
+        guard useAI, !timeline.pacing.isEmpty else { return nil }
+        switch timeline.pacingAI {
+        case .used: return nil
+        case .off: return String(localized: "「再チェック」を押すと、AI で話の中身も見ます。")
+        case .noCaptions: return String(localized: "字幕が無いので、AI は話の中身を見ていません(映像と音だけで判定しました)。字幕を作ってから「再チェック」してください。")
+        case .failed: return String(localized: "AI を使えなかったため、映像と音だけで判定しました")
+        }
     }
 
     var body: some View {
@@ -247,6 +258,12 @@ struct EditorPacingPanel: View {
             Text(settingsText)
                 .font(.caption)
                 .foregroundStyle(.secondary)
+            if let aiNote {
+                Text(aiNote)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
 
             if !timeline.pacingChecks.isEmpty {
                 Text("編集チェック")
@@ -312,6 +329,7 @@ struct EditorPacingPanel: View {
             Button(role: .destructive) {
                 timeline.pacing = []
                 timeline.pacingChecks = []
+                timeline.pacingAI = .off
             } label: {
                 Label("帯を消す", systemImage: "eraser")
             }

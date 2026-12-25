@@ -507,7 +507,7 @@ extension EditorProject {
                 overlays.append(tail)
             }
         }
-        insertTimelineGap(at: edge, length: length, overlapStart: nextStart)
+        insertTimelineGap(at: edge, length: length, overlapStart: nextStart, splitsMosaics: false)
         textClips.append(contentsOf: overlapped.map { item in
             var moved = item
             moved.start += length
@@ -526,30 +526,6 @@ extension EditorProject {
         restoreItems(of: before, from: shownFrom, to: shownTo,
                      newStart: placed.start, newEnd: placed.end)
         return placed.start
-    }
-
-    /// 時刻 edge をまたぐモザイクを 2 つに分ける。後ろ側は nextStart(次のクリップの頭)から始める
-    private func splitMosaics(at edge: Double, nextStart: Double?) {
-        let current = snapshot()
-        var added: [TextClip] = []
-        for i in textClips.indices {
-            let item = textClips[i]
-            guard item.isMosaic, item.start < edge - 0.001, item.end > edge + 0.001 else { continue }
-            let from = max(item.start, min(nextStart ?? edge, edge))
-            // 次のクリップの頭と同時に始まるものは、後ろのクリップのものとしてそのままずれる
-            if item.start >= from - 0.0005 { continue }
-            var tail = item.mosaicSlice(from: from, to: item.end, newStart: from, newEnd: item.end) { $0 }
-            tail.id = UUID()
-            added.append(tail)
-            // 重ねた素材の上のモザイクは、素材と一緒に元の場所にも残す(素材はまたいだままずれないため)
-            let onOverlay = (item.mosaic?.coversOverlays ?? false) && current.overlays.contains { overlay in
-                overlay.start < edge && overlay.end > edge && MosaicRemap.lies(item, on: overlay, at: edge, snapshot: current)
-            }
-            if !onOverlay {
-                textClips[i] = item.mosaicSlice(from: item.start, to: edge, newStart: item.start, newEnd: edge) { $0 }
-            }
-        }
-        textClips.append(contentsOf: added)
     }
 
     /// 元の作品の old〜oldEnd にあった部品を、newStart から置き直す。まだ残っている部品(同じ id)は二重に入れない

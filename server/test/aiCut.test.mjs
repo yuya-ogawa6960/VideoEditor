@@ -425,6 +425,47 @@ function mockOpenAIVideo(log, answer, usage = { input_tokens: 60000, output_toke
   };
 }
 
+async function deleteVideos(env, videos, userID = "apple:a") {
+  const response = await worker.fetch(
+    new Request("https://videomania.test/v1/autoedit/video/delete", {
+      method: "POST",
+      headers: { authorization: "Bearer " + (await sessionToken(userID)), "content-type": "application/json" },
+      body: JSON.stringify({ videos }),
+    }),
+    env
+  );
+  return { status: response.status, body: await response.json().catch(() => null) };
+}
+
+test("AI カット(動画): 使わずに終わった動画は、預けた本人だけがすぐ消せる", async () => {
+  const env = setup(5000);
+  env.DB.raw.prepare("INSERT INTO users (id, points, created_at) VALUES (?, ?, ?)").run("apple:b", 0, "2026-06-01");
+  const log = [];
+  mockOpenAIVideo(log, { parts: [], keep: [], notes: "" });
+  const first = await uploadVideo(env, new Uint8Array(4096).fill(7));
+  const second = await uploadVideo(env, new Uint8Array(4096).fill(8));
+  const deleted = () => log.filter((l) => l.deleted).map((l) => l.deleted);
+
+  // ほかの人の印・作り物の印では消えない
+  assert.equal((await deleteVideos(env, [first.body.video], "apple:b")).status, 200);
+  assert.equal((await deleteVideos(env, ["file-abc1xyz." + "0".repeat(32), "file-abc1xyz", 5, null])).status, 200);
+  assert.deepEqual(deleted(), []);
+
+  // 本人なら消える(同じ印が 2 つあっても 1 回だけ)。ポイントは動かない
+  const result = await deleteVideos(env, [first.body.video, second.body.video, first.body.video]);
+  assert.equal(result.status, 200);
+  assert.deepEqual(deleted().sort(), ["file-abc1xyz", "file-abc2xyz"]);
+  assert.equal(points(env), 5000);
+
+  // 形がちがうものは断る。サインインしていなければ使えない
+  assert.equal((await deleteVideos(env, [])).status, 400);
+  assert.equal((await deleteVideos(env, "file-abc1xyz")).status, 400);
+  const anonymous = await worker.fetch(new Request("https://videomania.test/v1/autoedit/video/delete", {
+    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ videos: [second.body.video] }),
+  }), env);
+  assert.equal(anonymous.status, 401);
+});
+
 test("AI カット(動画): 預けた動画を video_read で見せ、ファイルの秒を元素材の秒に直し、使った動画は消す", async () => {
   const env = setup(5000);
   const log = [];

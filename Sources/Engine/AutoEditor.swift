@@ -219,9 +219,12 @@ enum AutoEditor {
     // MARK: - おまかせ編集
 
     /// readSpoken: 話のクリップを受け取り、言い直し・言いよどみの所(クリップの ID → 元素材の秒)を返す(SpokenReader)。
-    /// どの話を残すかを決める前に 1 回だけ呼ぶ。nil なら、音の間だけを見て作る
+    /// どの話を残すかを決める前に 1 回だけ呼ぶ。nil なら、音の間だけを見て作る。
+    /// foundBeats: ビートに合わせるとき、曲のビートを読み取れたか(読めなければ、合わせずに作る)。
+    /// songStart: 曲が鳴り始める所(できあがりの秒。クリップ 1 つだけを作るときは、前から鳴っているので負になる)
     static func build(snapshot: ProjectSnapshot, settings: AutoEditSettings, highlights: [HighlightSegment]?,
                       readSpoken: (([Clip]) async throws -> [UUID: [SpokenTidy.Drop]])? = nil,
+                      foundBeats: ((Bool) -> Void)? = nil, songStart: Double = 0,
                       progress: ((Double) -> Void)?) async throws -> ProjectSnapshot {
         guard !snapshot.clips.isEmpty else { throw AutoEditorError.noClips }
         progress?(0.02)
@@ -265,25 +268,30 @@ enum AutoEditor {
         guard !pieces.isEmpty else { throw AutoEditorError.noMaterial }
         var transitions = cutTransitions(pieces: pieces, settings: settings)
 
-        // AI カットは、AI が選んだ所をそのまま使う(拍や長さに合わせて切れ目を動かさない)
+        // AI カットは、AI が選んだ所の外を映さない(長さに合わせて延ばさない。拍には、終わりを少し早めて合わせる)
         let exclusive = settings.planHints?.exclusiveShots == true && settings.targetDuration > 0
-        if settings.useBGMBeats, !exclusive, let bgmURL = snapshot.audio.bgmURL {
+        if settings.useBGMBeats, let bgmURL = snapshot.audio.bgmURL {
             var beats: [Double] = []
             do {
                 // 使う長さ(できあがりの長さ + 少し)だけを読む(1 時間の曲を全部読むとメモリを使いすぎる)
-                let covering = pieces.reduce(0) { $0 + $1.outputDuration } + 5
+                let covering = pieces.reduce(0) { $0 + $1.outputDuration } + 5 + max(0, -songStart)
                 beats = try await BeatDetector.detectBGMBeats(url: bgmURL, covering: covering,
                                                               sourceStart: snapshot.audio.bgmSourceStart, sensitivity: 0.5)
+                if songStart != 0 { beats = beats.map { $0 + songStart }.filter { $0 >= 0 } }
             } catch is CancellationError {
                 throw CancellationError()
             } catch {
                 beats = []
             }
             try Task.checkCancellation()
+            foundBeats?(!beats.isEmpty)
             if !beats.isEmpty {
                 // 長さを決めて作るときは、曲のテンポから拍の格子を作り、1 カットを拍の倍数(テンポで 2・4・8 拍など)にして
                 // カットを拍の上に置く。「全部使う」と、テンポが読めない曲は、前と同じく近い拍に寄せるだけ
-                if settings.targetDuration > 0, let grid = beatGrid(onsets: beats) {
+                if exclusive {
+                    alignToBeats(&pieces, transitions: transitions, beats: beats, clips: snapshot.clips, guardSpeech: guardSpeech,
+                                 onlyShortens: true)
+                } else if settings.targetDuration > 0, let grid = beatGrid(onsets: beats) {
                     fitToBeatGrid(&pieces, transitions: transitions, grid: grid, shape: shape,
                                   clips: snapshot.clips, guardSpeech: guardSpeech)
                 } else {
@@ -2093,9 +2101,10 @@ enum AutoEditor {
         return removed
     }
 
-    /// 各カット(トランジションの中央)が近いビートに乗るよう、区間の終わりを前後させる
+    /// 各カット(トランジションの中央)が近いビートに乗るよう、区間の終わりを前後させる。
+    /// onlyShortens: 延ばさない(手前のビートだけを見る)
     private static func alignToBeats(_ pieces: inout [Piece], transitions: [ClipTransition], beats: [Double], clips: [Clip],
-                                     guardSpeech: SpeechGuard) {
+                                     guardSpeech: SpeechGuard, onlyShortens: Bool = false) {
         guard pieces.count >= 2, !beats.isEmpty else { return }
         let sorted = beats.sorted()
         var cursor = 0.0
@@ -2115,6 +2124,7 @@ enum AutoEditor {
             var nearest: Double? = nil
             var bestDistance = Double.greatestFiniteMagnitude
             for beat in sorted {
+                if onlyShortens, beat > cutTime { break }
                 let distance = abs(beat - cutTime)
                 if distance < bestDistance {
                     bestDistance = distance

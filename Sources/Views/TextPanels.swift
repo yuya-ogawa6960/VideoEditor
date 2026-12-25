@@ -2361,7 +2361,8 @@ struct EditorTextToSpeechPanel: View {
     private var estimatedPoints: Int? {
         // Google の声はポイントでだけ使える(TextToSpeech の googleNeedsPoints)
         guard let cloudVoice, cloudVoice.isGoogle || CloudAIGateway.prefersPoints else { return nil }
-        let count = text.trimmingCharacters(in: .whitespacesAndNewlines).count
+        // 登録した読み方に置き換えたあとの文で数える(声に送るのも、ポイントがかかるのもその文)
+        let count = ReadingDictionary.apply(to: text.trimmingCharacters(in: .whitespacesAndNewlines)).count
         return AccountService.shared.speechPoints(forCharacters: count)
     }
 
@@ -2654,8 +2655,15 @@ struct EditorTextToSpeechPanel: View {
                 var clip = NarrationClip(url: url, name: name, start: startTime, duration: duration)
                 clip.effects.voicePreset = chosenEffect
                 // 声の雰囲気は処理済みの音を作ってから追加する(前は値だけ入り、プレビューにも書き出しにも効かなかった)
+                var effectFailed = false
                 if !clip.effects.isIdentity {
-                    _ = try? await AudioEffectsRenderer.processedURL(for: url, effects: clip.effects)
+                    do {
+                        _ = try await AudioEffectsRenderer.processedURL(for: url, effects: clip.effects)
+                    } catch {
+                        // 作れなかった: 聞こえる音と設定を合わせて、元の声のまま入れたことを伝える(前は黙って元の声が入っていた)
+                        clip.effects = AudioEffects()
+                        effectFailed = true
+                    }
                 }
                 history.record(project)
                 project.narration.append(clip)
@@ -2665,6 +2673,9 @@ struct EditorTextToSpeechPanel: View {
                 if !player.isPlaying {
                     player.seek(to: clip.end)
                     resultText = String(localized: "\(MediaTimeText.precise(startTime)) に \(String(format: "%.1f", duration)) 秒のナレーションを追加しました。") + String(localized: "次の文はこの続きに入ります。")
+                }
+                if effectFailed {
+                    errorText = String(localized: "「\(chosenEffect.displayName)」の声にできなかったので、元の声のまま入れました。あとから、そのナレーションの「音声効果」で変えられます")
                 }
                 if text.trimmingCharacters(in: .whitespacesAndNewlines) == content { text = "" }
                 if TextToSpeechDraft.text.trimmingCharacters(in: .whitespacesAndNewlines) == content {

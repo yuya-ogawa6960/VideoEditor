@@ -11,22 +11,28 @@ struct AllColorMatchPlan {
         let url: URL
         let stillImageURL: URL?
         let settings: FilterSettings
+        /// nil は組全体。同じ素材でも場面の色がちがうクリップには、そのクリップだけの値を付ける
+        /// (1 本で撮った動画の、屋外の所と屋内の所など)
+        let only: UUID?
 
-        init(_ clip: Clip) {
+        init(_ clip: Clip, only: UUID? = nil) {
             url = clip.url
             stillImageURL = clip.stillImageURL
             settings = ClipColorSample.withoutMatchedAdjustments(clip.filter)
+            self.only = only
         }
 
         static func == (lhs: Key, rhs: Key) -> Bool {
             lhs.url == rhs.url
                 && lhs.stillImageURL == rhs.stillImageURL
                 && lhs.settings == rhs.settings
+                && lhs.only == rhs.only
         }
 
         func hash(into hasher: inout Hasher) {
             hasher.combine(url)
             hasher.combine(stillImageURL)
+            hasher.combine(only)
             hasher.combine(settings.preset.rawValue)
             hasher.combine(settings.intensity)
             hasher.combine(settings.lutFileName)
@@ -140,9 +146,73 @@ struct AllColorMatchPlan {
         self.originals = originals
     }
 
-    /// お手本と同じ組は測定しない。今の4項目をそのまま写す。
+    /// お手本と同じ組は、お手本の4項目をそのまま写す(場面の色がちがうクリップだけは、測って合わせる。measure)。
     var groupsToMeasure: [Group] {
         groups.filter { $0.key != referenceKey }
+    }
+
+    // MARK: 同じ素材の中の場面
+
+    /// 同じ組の中で、素材の中の時刻が近いクリップ。1 つにつき 1 コマだけ測る。
+    struct Section {
+        var representative: Clip
+        var ids: [UUID]
+    }
+
+    /// 測るコマの数の目安。細かく切った長い動画でも、待つ時間が延びすぎないように。
+    static let maxReads = 60
+
+    private static func middle(_ clip: Clip) -> Double {
+        (clip.startTime + clip.endTime) / 2
+    }
+
+    /// 組ごとの測る場面。base(組の代表。お手本の組ではお手本)が入っている場面は、base を測る。
+    func sectionsToMeasure() -> [[Section]] {
+        var width = 2.0
+        while true {
+            let found = groups.map { sections(of: $0, width: width) }
+            let count = found.reduce(0) { $0 + $1.count }
+            if count <= max(Self.maxReads, groups.count) || width > 100_000 { return found }
+            width *= 2
+        }
+    }
+
+    /// 組の代表(お手本の組ではお手本)
+    private func baseClip(of group: Group) -> Clip {
+        group.key == referenceKey ? reference : group.representative
+    }
+
+    private func sections(of group: Group, width: Double) -> [Section] {
+        let base = baseClip(of: group)
+        // 写真はどのクリップも同じ絵
+        guard group.key.stillImageURL == nil else {
+            return [Section(representative: base, ids: group.ids)]
+        }
+        let clips = group.ids.compactMap { originals[$0] }.sorted { Self.middle($0) < Self.middle($1) }
+        var found: [Section] = []
+        var start = 0.0
+        for clip in clips {
+            if var last = found.last, Self.middle(clip) - start <= width {
+                last.ids.append(clip.id)
+                if clip.id == base.id
+                    || (last.representative.id != base.id && clip.trimmedDuration > last.representative.trimmedDuration) {
+                    last.representative = clip
+                }
+                found[found.count - 1] = last
+            } else {
+                start = Self.middle(clip)
+                found.append(Section(representative: clip, ids: [clip.id]))
+            }
+        }
+        return found
+    }
+
+    /// 同じ値でそろえてよいくらい似た色か。人の動きや画角のちがいでは分けず、場所や明かりが変わったときだけ分ける
+    /// (少しの差で値を変えると、同じ場面のカットごとに色がちらつく)。
+    static func looksAlike(_ a: ScopeAnalyzer.ColorStatistics, _ b: ScopeAnalyzer.ColorStatistics) -> Bool {
+        abs(a.meanLuma - b.meanLuma) < 0.12
+            && abs(a.warmth - b.warmth) < 0.07
+            && abs(a.meanSaturation - b.meanSaturation) < 0.15
     }
 
     /// 色合わせの途中でお手本が交換・編集されていないか。
@@ -201,7 +271,9 @@ struct AllColorMatchPlan {
             let key = Key(old)
             let values: Values
 
-            if key == referenceKey {
+            if let own = measurements[Key(old, only: old.id)] {
+                values = own
+            } else if key == referenceKey {
                 values = referenceValues
             } else if let measured = measurements[key] {
                 values = measured
@@ -268,7 +340,10 @@ struct AllColorMatchPlan {
     ) async -> Measurements? {
         guard !Task.isCancelled, isCurrent() else { return nil }
 
-        let targets = groupsToMeasure
+        // お手本の組は、場面が1つだけなら測らない(お手本の値を写すだけ)。
+        let targets = zip(groups, sectionsToMeasure()).filter { group, sections in
+            group.key != referenceKey || sections.count > 1
+        }
         var measured: Measurements = [:]
 
         guard !targets.isEmpty else {
@@ -276,7 +351,8 @@ struct AllColorMatchPlan {
             return measured
         }
 
-        let total = Double(targets.count + 1)
+        let total = Double(targets.reduce(1) { $0 + $1.1.count })
+        var done = 1.0
         progress(0)
 
         // お手本は選択されたクリップそのもの。
@@ -291,22 +367,50 @@ struct AllColorMatchPlan {
             return measured
         }
 
-        for (index, group) in targets.enumerated() {
-            guard !Task.isCancelled, isCurrent() else { return nil }
+        for (group, sections) in targets {
+            let base = baseClip(of: group)
+            var stats: [ScopeAnalyzer.ColorStatistics?] = []
 
-            let source = await read(group.representative, group.key.settings)
+            for section in sections {
+                guard !Task.isCancelled, isCurrent() else { return nil }
 
-            guard !Task.isCancelled, isCurrent() else { return nil }
+                if section.representative.id == reference.id, reference.filter == group.key.settings {
+                    // 4項目が初期値のお手本は、もう測ってある。
+                    stats.append(referenceStats)
+                } else {
+                    stats.append(await read(section.representative, group.key.settings))
+                }
 
-            if let source {
-                measured[group.key] = Self.suggestedValues(
-                    reference: referenceStats,
-                    source: source
-                )
+                guard !Task.isCancelled, isCurrent() else { return nil }
+                done += 1
+                progress(done / total)
+                await Task.yield()
             }
 
-            progress(Double(index + 2) / total)
-            await Task.yield()
+            // 場面の色が似ているものを同じ値にする。先頭は組の代表の場面。
+            var looks: [(stats: ScopeAnalyzer.ColorStatistics, values: Values)] = []
+            if let index = sections.firstIndex(where: { $0.ids.contains(base.id) }), let baseStats = stats[index] {
+                let values = Self.suggestedValues(reference: referenceStats, source: baseStats)
+                looks.append((baseStats, values))
+                if group.key != referenceKey { measured[group.key] = values }
+            }
+            let hasBase = !looks.isEmpty
+
+            for (section, source) in zip(sections, stats) {
+                guard let source else { continue }
+                let index: Int
+                if let found = looks.firstIndex(where: { Self.looksAlike($0.stats, source) }) {
+                    index = found
+                } else {
+                    looks.append((source, Self.suggestedValues(reference: referenceStats, source: source)))
+                    index = looks.count - 1
+                }
+                if hasBase, index == 0 { continue }
+                for id in section.ids {
+                    guard let clip = originals[id] else { continue }
+                    measured[Key(clip, only: id)] = looks[index].values
+                }
+            }
         }
 
         guard !Task.isCancelled, isCurrent() else { return nil }

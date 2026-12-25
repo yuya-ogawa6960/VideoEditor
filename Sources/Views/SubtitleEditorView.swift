@@ -209,6 +209,13 @@ struct SubtitleEditorView: View {
     @State private var isRetranslateChoicePresented: Bool = false
     /// 「＋訳」で訳が付かなかった分を端末の翻訳で付けている(終わったら原文と訳文の 2 行で出す)
     @State private var translatingUntranslatedCaptions: Bool = false
+    /// 字幕を作ったあとに端末の翻訳で付ける訳の、残り(日本語と英語の字幕が混ざっているときは、訳す向きごとに 1 つずつ)
+    @State private var captionTranslationQueue: [TranslationRequest] = []
+    /// そのうち訳を付けられた数と、できなかった理由(最初の 1 つ)
+    @State private var captionTranslationCount = 0
+    @State private var captionTranslationError: String?
+    /// 訳を付けるはずの字幕
+    @State private var captionTranslationTargets: Set<UUID> = []
     /// 「選んだクリップだけ」で作り直す前の確認(その範囲にあるキャプションの数。nil なら確認を出していない)
     @State private var pendingClipReplaceCount: Int?
     /// 前回「全体」で作ったときの話している言語(CaptionLanguage の rawValue。開いたときの初期値に使う)
@@ -1336,12 +1343,34 @@ struct SubtitleEditorView: View {
     private func translateUntranslatedCaptions(among cues: [SubtitleCue]) {
         guard translationRequest == nil, aiTranslationTask == nil else { return }
         let added = Set(cues.map { $0.id })
-        guard let pending = transcriber.lastUntranslated.first(where: { !$0.cueIDs.isDisjoint(with: added) }) else { return }
+        captionTranslationQueue = transcriber.lastUntranslated.compactMap { pending in
+            let targets = pending.cueIDs.intersection(added)
+            guard !targets.isEmpty else { return nil }
+            return TranslationRequest(source: pending.source, targetIsEnglish: pending.toEnglish, cueIDs: targets)
+        }
+        captionTranslationCount = 0
+        captionTranslationError = nil
+        captionTranslationTargets = captionTranslationQueue.reduce(into: []) { $0.formUnion($1.cueIDs ?? []) }
+        startNextCaptionTranslation()
+    }
+
+    /// 待っている訳があれば始める(無ければ false)。前は最初の言語だけを訳し、もう一方の言語の字幕は訳の無いままだった
+    @discardableResult
+    private func startNextCaptionTranslation() -> Bool {
+        guard !captionTranslationQueue.isEmpty else { return false }
+        let next = captionTranslationQueue.removeFirst()
         translatingUntranslatedCaptions = true
-        let targets = pending.cueIDs.intersection(added)
-        deviceTranslationUndoBase = DeviceTranslationUndoBase(cues: project.subtitles, targets: targets)
-        translationRequest = TranslationRequest(source: pending.source, targetIsEnglish: pending.toEnglish,
-                                                cueIDs: targets)
+        deviceTranslationUndoBase = DeviceTranslationUndoBase(cues: project.subtitles, targets: next.cueIDs)
+        translationRequest = next
+        return true
+    }
+
+    /// 訳すはずだったのに、訳の無いままの字幕の数(targets が nil なら全部)
+    private func untranslatedCount(among targets: Set<UUID>?) -> Int {
+        project.subtitles.filter { cue in
+            if let targets, !targets.contains(cue.id) { return false }
+            return !SubtitleTranslationGrouping.isBlank(cue.text) && SubtitleTranslationGrouping.isBlank(cue.translatedText)
+        }.count
     }
 
     /// 端末の翻訳が終わったとき
@@ -1350,24 +1379,53 @@ struct SubtitleEditorView: View {
         translatingUntranslatedCaptions = false
         let undoBase = deviceTranslationUndoBase
         deviceTranslationUndoBase = nil
-        switch result {
-        case .success(let count):
-            recordDeviceTranslationUndo(from: undoBase)
-            if afterCaptions {
-                // 「＋訳」の続き: 原文と訳文の 2 行で出す
-                if count > 0 { project.subtitleStyle.displayMode = .both }
-                showAlert(title: String(localized: "訳を付けました"),
-                          message: String(localized: "\(count) 件の字幕に端末の翻訳で訳を付けました。"))
-            } else {
-                // 表示モードは書き出しにも効くので勝手に切り替えず、ボタンで選べるようにする
-                showAlert(title: String(localized: "翻訳しました"),
-                          message: String(localized: "\(count) 件の字幕を翻訳しました。") + "\n" + String(localized: "「両方で表示」を押すと、動画に原文と訳文を一緒に表示できます。"),
-                          action: .showBoth)
+        if case .success = result { recordDeviceTranslationUndo(from: undoBase) }
+        if afterCaptions {
+            switch result {
+            case .success(let count):
+                captionTranslationCount += count
+            case .failure(let error):
+                if captionTranslationError == nil { captionTranslationError = error.localizedDescription }
             }
+            // もう一方の言語の字幕が残っていれば、続けて訳す
+            if startNextCaptionTranslation() { return }
+            finishCaptionTranslation()
+            return
+        }
+        switch result {
+        case .success(let count) where count > 0:
+            let missed = untranslatedCount(among: undoBase?.targets)
+            var message = String(localized: "\(count) 件の字幕を翻訳しました。")
+            if missed > 0 { message += "\n" + String(localized: "\(missed) 件は訳せませんでした。もう一度「翻訳」を押すと、訳の無い分だけ訳せます。") }
+            // 表示モードは書き出しにも効くので勝手に切り替えず、ボタンで選べるようにする
+            showAlert(title: String(localized: "翻訳しました"),
+                      message: message + "\n" + String(localized: "「両方で表示」を押すと、動画に原文と訳文を一緒に表示できます。"),
+                      action: .showBoth)
+        case .success:
+            showAlert(title: String(localized: "翻訳できませんでした"),
+                      message: String(localized: "もう一度お試しください。続くときは「AI翻訳」をオンにしてください。"))
         case .failure(let error):
             showAlert(title: String(localized: "翻訳できませんでした"),
                       message: String(localized: "もう一度お試しください。続くときは「AI翻訳」をオンにしてください。\n\n詳細: ") + error.localizedDescription)
         }
+    }
+
+    /// 「＋訳」の続きが全部終わったとき
+    private func finishCaptionTranslation() {
+        let count = captionTranslationCount
+        let missed = untranslatedCount(among: captionTranslationTargets)
+        captionTranslationTargets = []
+        guard count > 0 else {
+            var message = String(localized: "もう一度お試しください。続くときは「AI翻訳」をオンにしてください。")
+            if let detail = captionTranslationError { message += String(localized: "\n\n詳細: ") + detail }
+            showAlert(title: String(localized: "翻訳できませんでした"), message: message)
+            return
+        }
+        // 原文と訳文の 2 行で出す
+        project.subtitleStyle.displayMode = .both
+        var message = String(localized: "\(count) 件の字幕に端末の翻訳で訳を付けました。")
+        if missed > 0 { message += "\n" + String(localized: "\(missed) 件は訳せませんでした。もう一度「翻訳」を押すと、訳の無い分だけ訳せます。") }
+        showAlert(title: String(localized: "訳を付けました"), message: message)
     }
 
     /// 端末の翻訳で訳文が入った直後に呼ぶ。訳文を入れる直前のキャプションを「元に戻す」に積む。

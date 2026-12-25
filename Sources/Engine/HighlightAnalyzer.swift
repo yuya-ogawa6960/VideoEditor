@@ -116,12 +116,14 @@ enum HighlightAnalyzer {
         var motionP90: Double
         /// 2 件目以降の窓に求める最低点(作品全体のマスの点数の中央値から)
         var scoreFloor: Double
+        /// これより大きい音なら「音が盛り上がる」と言える(ずっと同じ大きさの雑音では言わない)
+        var loudPeak: Double
     }
 
     /// マスごとの点数
     private struct BinScores {
         var score: [Double]
-        /// 0 音量 / 1 会話 / 2 動き / 3 顔 / 4 画
+        /// 0 音量 / 1 会話 / 2 動き / 3 顔 / 4 画 / 5 目立つものなし(noReason)
         var dominant: [Int]
         /// 正規化した動き 0...1(切れ目の選び方に使う)
         var motion: [Double]
@@ -138,6 +140,14 @@ enum HighlightAnalyzer {
     }
 
     // MARK: - 公開 API
+
+    /// このクリップの音が作品の中で聞こえるか。音を消した・音量 0 のクリップは、リンクを解除した音声(同じ素材)が
+    /// 残っているときだけ。聞こえない音を「見どころ」の理由にしないため
+    static func isHeard(_ clip: Clip, in snapshot: ProjectSnapshot) -> Bool {
+        guard clip.hasAudio, !clip.isStill else { return false }
+        if !clip.isMuted, clip.audio.volume > 0.001, snapshot.audio.originalVolume > 0.001 { return true }
+        return !AICutPrivacy.keptAudio(of: clip, narration: snapshot.narration).isEmpty
+    }
 
     static func analyze(snapshot: ProjectSnapshot, settings: AutoEditSettings,
                         progress: ((Double) -> Void)?) async throws -> [HighlightSegment] {
@@ -178,7 +188,7 @@ enum HighlightAnalyzer {
             let bins = Int((duration * Double(binsPerSecond)).rounded(.up))
             var features = ClipFeatures(bins: bins)
 
-            if clip.hasAudio {
+            if isHeard(clip, in: snapshot) {
                 do {
                     let audio = try await analyzeAudio(clip: clip, bins: features.bins) { fraction in
                         progress?(base + share * 0.3 * fraction)
@@ -229,9 +239,11 @@ enum HighlightAnalyzer {
             if item.features.hasAudio { loudPool.append(contentsOf: item.features.loudRaw) }
             if item.features.hasVideo { motionPool.append(contentsOf: item.features.motionRaw) }
         }
-        var norm = ProjectNorm(loudP95: max(0.003, ShotQuality.percentile(loudPool, 0.95, fallback: 0.003)),
+        let loudP95 = max(0.003, ShotQuality.percentile(loudPool, 0.95, fallback: 0.003))
+        var norm = ProjectNorm(loudP95: loudP95,
                                motionP90: max(1.0, ShotQuality.percentile(motionPool, 0.9, fallback: 1.0)),
-                               scoreFloor: 0)
+                               scoreFloor: 0,
+                               loudPeak: max(0.01, 0.5 * loudP95, 1.3 * ShotQuality.percentile(loudPool, 0.5, fallback: 0)))
         let w = weights(for: settings)
         var scored: [(item: AnalyzedClip, scores: BinScores)] = []
         var scorePool: [Double] = []
@@ -1103,17 +1115,8 @@ enum HighlightAnalyzer {
             let parts: [Double] = [w.loud * clamp01(loud), w.speech * f.speech[b],
                                    w.motion * motion[b], w.face * f.face[b],
                                    w.visual * f.visual[b]]
-            var total = 0.0
-            var bestIndex = 0
-            var bestValue = -1.0
-            for (i, p) in parts.enumerated() {
-                total += p
-                if p > bestValue {
-                    bestValue = p
-                    bestIndex = i
-                }
-            }
-            dominant[b] = bestIndex
+            let total = parts.reduce(0, +)
+            dominant[b] = leadingReason(parts, isLoud: f.hasAudio && f.loudRaw[b] >= norm.loudPeak)
 
             // 画の質
             var blur = 0.0
@@ -1144,6 +1147,21 @@ enum HighlightAnalyzer {
             score[b] = total * quality
         }
         return BinScores(score: score, dominant: dominant, motion: motion)
+    }
+
+    /// 目立つものが無い(どの点もほとんど 0)
+    static let noReason = 5
+
+    /// 点数(0 音量 / 1 会話 / 2 動き / 3 顔 / 4 画)の中でいちばん効いたもの。
+    /// 音量は、はっきり大きい音のときだけ理由にする(前は、音の無い動画でも先頭の「音が盛り上がる場面」が付いていた)
+    static func leadingReason(_ parts: [Double], isLoud: Bool) -> Int {
+        var best = noReason
+        var value = 0.02
+        for (i, part) in parts.enumerated() where part > value && (i != 0 || isLoud) {
+            best = i
+            value = part
+        }
+        return best
     }
 
     private static func segments(for clip: Clip, clipIndex: Int, features f: ClipFeatures, scores: BinScores,
@@ -1177,9 +1195,11 @@ enum HighlightAnalyzer {
             guard endTime - startTime >= 1 else { return nil }
             let dom = majority(Array(scores.dominant[s..<e]))
             let kind = majorityKind(Array(f.visualKind[s..<e]))
+            let reason = f.hasVideo || f.hasAudio
+                ? reasonText(dominant: dom, visualKind: kind)
+                : String(localized: "中身を調べられなかった場面")
             let segment = HighlightSegment(clipID: clip.id, start: startTime, end: endTime,
-                                           score: clamp01(meanScore(s, e)),
-                                           reason: reasonText(dominant: dom, visualKind: kind))
+                                           score: clamp01(meanScore(s, e)), reason: reason)
             // 似た画の見分けには窓の真ん中に近いコマを使う
             let middle = (s + e) / 2
             var descriptor: ShotDescriptor? = nil
@@ -1346,12 +1366,13 @@ enum HighlightAnalyzer {
         return min(1, max(0, value))
     }
 
-    private static func majority(_ values: [Int]) -> Int {
-        var counts = [Int](repeating: 0, count: 5)
-        for v in values where v >= 0 && v < 5 { counts[v] += 1 }
+    /// 窓の中でいちばん多かった理由。どれも窓の 4 分の 1 に満たなければ「目立つものなし」
+    static func majority(_ values: [Int]) -> Int {
+        var counts = [Int](repeating: 0, count: noReason)
+        for v in values where v >= 0 && v < noReason { counts[v] += 1 }
         var best = 0
-        for i in 1..<5 where counts[i] > counts[best] { best = i }
-        return best
+        for i in 1..<noReason where counts[i] > counts[best] { best = i }
+        return counts[best] > 0 && counts[best] * 4 >= values.count ? best : noReason
     }
 
     /// 窓の中でいちばん多かった画の種類(.none 以外があればそちらを優先)
@@ -1365,6 +1386,7 @@ enum HighlightAnalyzer {
 
     private static func reasonText(dominant: Int, visualKind: VisualKind) -> String {
         switch dominant {
+        case noReason: return String(localized: "音や動きが少なめの場面")
         case 1:
             // 話していて、かつカメラ目線ならそちらを理由にする
             if visualKind == .toCamera { return String(localized: "カメラ目線で話している") }
