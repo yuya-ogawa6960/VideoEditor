@@ -1,5 +1,6 @@
 import Foundation
 import CoreGraphics
+import ImageIO
 
 // =====================================================================
 // モザイク / ぼかし。
@@ -343,12 +344,84 @@ enum OverlayCanvasMapping {
               let placed = placement(overlay, at: time, canvasSize: canvasSize) else { return false }
         let q = CGPoint(x: CGFloat(p.x), y: CGFloat(p.y)).applying(placed.transform.inverted())
         guard q.x >= 0, q.x <= 1, q.y >= 0, q.y <= 1 else { return false }
+        // 透けた所のある画像(枠の飾り・切り抜きなど)は、その所に絵が無ければ、見えているのは下の映像
+        if overlay.isImage {
+            var point = q
+            if overlay.kenBurns.enabled, !overlay.parallax.enabled {
+                let shown = overlay.duration > 0 ? min(max((time - overlay.start) / overlay.duration, 0), 1) : 0
+                let crop = overlay.kenBurns.crop(at: shown).clamped()
+                point = CGPoint(x: CGFloat(crop.x) + q.x * CGFloat(crop.width), y: CGFloat(crop.y) + q.y * CGFloat(crop.height))
+            }
+            if ImageClearness.isClear(overlay.url, at: point) { return false }
+        }
         // 「枠いっぱい」は枠の外にはみ出した分を切り抜くので、枠の中かも見る(動き・回転があるときは絵の中かだけで決める)
         if overlay.fit == .fill, overlay.keyframes.isEmpty, abs(overlay.rotation) < 0.01 {
             let f = overlay.frame
             return p.x >= f.minX && p.x <= f.maxX && p.y >= f.minY && p.y <= f.maxY
         }
         return true
+    }
+}
+
+/// 画像の透けた所。小さく縮めた絵で 1 度だけ調べて、覚えておく
+enum ImageClearness {
+    private final class Map {
+        let width: Int
+        let height: Int
+        /// 上の行から順の、不透明さ(0 = 透けている)。空なら、透けた所の無い画像か、読めなかった画像
+        let alpha: [UInt8]
+
+        init(width: Int, height: Int, alpha: [UInt8]) {
+            self.width = width
+            self.height = height
+            self.alpha = alpha
+        }
+    }
+
+    private static let known = NSCache<NSURL, Map>()
+
+    /// 画像の point(左上原点 0...1)に絵が無い(透けている)か
+    static func isClear(_ url: URL, at point: CGPoint) -> Bool {
+        let map: Map
+        if let saved = known.object(forKey: url as NSURL) {
+            map = saved
+        } else {
+            map = read(url) ?? Map(width: 0, height: 0, alpha: [])
+            known.setObject(map, forKey: url as NSURL)
+        }
+        guard !map.alpha.isEmpty else { return false }
+        let column = min(max(Int(point.x * CGFloat(map.width)), 0), map.width - 1)
+        let row = min(max(Int(point.y * CGFloat(map.height)), 0), map.height - 1)
+        return map.alpha[row * map.width + column] < 26
+    }
+
+    private static func read(_ url: URL) -> Map? {
+        // 写真(JPEG)に透けた所は無い
+        guard !["jpg", "jpeg"].contains(url.pathExtension.lowercased()),
+              let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: 128
+        ]
+        guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
+        switch image.alphaInfo {
+        case .none, .noneSkipFirst, .noneSkipLast: return nil
+        default: break
+        }
+        let width = image.width
+        let height = image.height
+        guard width > 0, height > 0 else { return nil }
+        var pixels = [UInt8](repeating: 0, count: width * height * 4)
+        let isDrawn = pixels.withUnsafeMutableBytes { buffer -> Bool in
+            guard let context = CGContext(data: buffer.baseAddress, width: width, height: height, bitsPerComponent: 8,
+                                          bytesPerRow: width * 4, space: CGColorSpaceCreateDeviceRGB(),
+                                          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
+            context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+            return true
+        }
+        guard isDrawn else { return nil }
+        return Map(width: width, height: height, alpha: stride(from: 3, to: pixels.count, by: 4).map { pixels[$0] })
     }
 }
 

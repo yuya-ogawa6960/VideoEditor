@@ -429,8 +429,19 @@ extension EditorProject {
         let edge = index > 0 && index - 1 < oldLayout.count ? oldLayout[index - 1].end : 0
         let nextStart: Double? = index < oldLayout.count ? oldLayout[index].start : nil
 
+        // 切れ目をまたいだまま残る、重ねた動画。その上のモザイクは動画の絵に付いているので、分けずに残す
+        // (動きを付けた動画は切れ目で分けるので、入れない)。動画が伸びて出てくる続きの絵は、下の 4) で隠す
+        let latestStart: Double = min(edge, nextStart ?? edge) - 0.001
+        var spanning: [UUID] = []
+        for item in overlays where !item.isImage && item.keyframes.isEmpty {
+            guard item.start < latestStart, item.end > edge + 0.001,
+                  let old = before.overlays.first(where: { $0.id == item.id }),
+                  old.url == item.url, abs(old.speed - item.speed) < 0.001 else { continue }
+            spanning.append(item.id)
+        }
+        let staying = Set(mosaicsOnOverlays().filter { spanning.contains($0.overlay.id) }.map { $0.item.id })
         // 切れ目をまたぐモザイクは、先に 2 つに分けておく(後ろの映像がずれた分だけ、隠せない所ができないように)
-        splitMosaics(at: edge, nextStart: nextStart)
+        splitMosaics(at: edge, nextStart: nextStart, except: staying)
         // 次のクリップと重なっている間だけのモザイクは、その場にも残し、ずれる次のクリップにも付ける(あとで length だけずらす)
         var overlapped: [TextClip] = []
         if let nextStart, nextStart < edge - 0.001 {
@@ -523,6 +534,7 @@ extension EditorProject {
         }
 
         // 4) その場面にあった部品を戻す
+        for id in spanning { coverOverlay(id, from: edge, as: before) }
         restoreItems(of: before, from: shownFrom, to: shownTo,
                      newStart: placed.start, newEnd: placed.end)
         return placed.start

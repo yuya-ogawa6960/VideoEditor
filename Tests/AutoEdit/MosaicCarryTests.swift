@@ -1,5 +1,6 @@
 import XCTest
 import CoreGraphics
+import UIKit
 @testable import VideoEditor
 
 // =====================================================================
@@ -177,30 +178,170 @@ final class MosaicCarryTests: XCTestCase {
         check(project, from: 4.2, to: 17.8, hidden: false, "関係のない所にモザイクがかかった")
     }
 
-    /// 切れ目をまたぐワイプの上のモザイクは、ワイプと一緒に 1 つのまま動く(分けると、ワイプの顔が途中から見える)
-    func testMosaicOnASpanningOverlayStaysWithIt() throws {
-        var overlay = OverlayClip(url: URL(fileURLWithPath: "/tmp/w.jpg"), isImage: true, name: "w",
+    // MARK: ワイプの上のモザイク
+
+    /// 右上のワイプ(動画)。中身は元の素材の 5 秒から
+    private func wipe(_ start: Double, _ duration: Double) -> OverlayClip {
+        var overlay = OverlayClip(url: URL(fileURLWithPath: "/tmp/w.mov"), isImage: false, name: "w",
                                   naturalSize: CGSize(width: 1080, height: 1920), preferredTransform: .identity,
-                                  sourceDuration: 3600, start: 8, duration: 6)
+                                  sourceDuration: 60, start: start, duration: duration)
+        overlay.sourceStart = 5
         overlay.frame = NormalizedRect(x: 0.6, y: 0.05, width: 0.35, height: 0.35)
-        var item = mosaic(8, 6)
-        item.center = NormalizedPoint(x: 0.775, y: 0.225)
+        return overlay
+    }
+
+    /// ワイプに映った顔のモザイク(少しずつ下へ動く)
+    private func mosaicOnWipe(_ start: Double, _ duration: Double) -> TextClip {
+        var item = mosaic(start, duration)
         item.widthRatio = 0.1
         item.mosaic?.heightRatio = 0.06
         item.mosaic?.coversOverlays = true
-        var all = snapshot([clip("a", seconds: 10), clip("b", seconds: 10)], [item])
+        item.center = NormalizedPoint(x: 0.775, y: 0.15)
+        item.keyframes = [Keyframe(time: 0, center: item.center, scale: 1, easing: .linear),
+                          Keyframe(time: duration, center: NormalizedPoint(x: 0.775, y: 0.3), scale: 1, easing: .linear)]
+        return item
+    }
+
+    /// 10 秒のクリップ 2 本と、切れ目(10 秒)をまたぐワイプ
+    private func wipeProject(_ overlay: OverlayClip, _ textClips: [TextClip]) -> EditorProject {
+        var all = snapshot([clip("a", seconds: 10), clip("b", seconds: 10)], textClips)
         all.overlays = [overlay]
         let project = EditorProject()
         project.restore(all)
-        let layout = project.captureClipLayout()
-        project.clips.swapAt(0, 1)
-        project.rippleTimelineItems(from: layout)
-        let moved = try XCTUnwrap(project.overlays.first)
-        let mosaics = project.textClips.filter { $0.isMosaic }
-        XCTAssertEqual(mosaics.count, 1)
-        XCTAssertEqual(mosaics.first?.start ?? 0, moved.start, accuracy: 0.001)
-        XCTAssertEqual(mosaics.first?.end ?? 0, moved.start + moved.duration, accuracy: 0.001, "ワイプの顔が途中から見えている")
+        return project
     }
+
+    /// ワイプの素材の同じ秒を、前と同じ所で隠しているか。隠していた秒のうち、まだ映っている所を全部見る
+    private func checkWipe(_ project: EditorProject, was item: TextClip, on old: OverlayClip, _ message: String,
+                           file: StaticString = #filePath, line: UInt = #line) throws {
+        let now = try XCTUnwrap(project.overlays.first, message, file: file, line: line)
+        let mosaics = project.textClips.filter { $0.isMosaic }
+        XCTAssertEqual(mosaics.count, 1, message, file: file, line: line)
+        var checked = 0
+        for t in stride(from: item.start + 0.02, to: item.end - 0.02, by: 0.1) {
+            let second = old.sourceStart + (t - old.start) * old.speed
+            let shown = now.start + (second - now.sourceStart) / now.speed
+            guard shown > now.start + 0.01, shown < now.end - 0.01 else { continue }
+            let before = try XCTUnwrap(item.mosaicRect(at: t, in: unit), file: file, line: line)
+            let after = mosaics.first { $0.start <= shown && $0.end >= shown }?.mosaicRect(at: shown, in: unit)
+            XCTAssertEqual(after?.midY ?? -1, before.midY, accuracy: 0.004, "\(message) \(second) 秒", file: file, line: line)
+            checked += 1
+        }
+        XCTAssertGreaterThan(checked, 3, message, file: file, line: line)
+    }
+
+    /// 並べ替えても、ワイプのモザイクはワイプと一緒に 1 つのまま動く(前は途中から離れて、ワイプの顔が見えていた)
+    func testMosaicOnAWipeMovesWithItWhenClipsAreSwapped() throws {
+        for item in [mosaicOnWipe(8, 6), mosaicOnWipe(9, 4), mosaicOnWipe(11, 2)] {
+            let old = wipe(8, 6)
+            let project = wipeProject(old, [item])
+            let layout = project.captureClipLayout()
+            project.clips.swapAt(0, 1)
+            project.rippleTimelineItems(from: layout)
+            try checkWipe(project, was: item, on: old, "並べ替え \(item.start)")
+        }
+    }
+
+    /// 間に入れても、その場に残るワイプのモザイクは残り、後ろへずれるワイプのモザイクはずれる
+    func testMosaicOnAWipeStaysWithItWhenAClipIsPutInBetween() throws {
+        for (old, item) in [(wipe(8, 6), mosaicOnWipe(9, 4)), (wipe(8, 6), mosaicOnWipe(11, 2)),
+                            (wipe(11, 5), mosaicOnWipe(12, 3))] {
+            let project = wipeProject(old, [item])
+            project.clips.insert(clip("c", seconds: 5), at: 1)
+            project.insertTimelineGap(at: 10, length: 5)
+            try checkWipe(project, was: item, on: old, "間に入れる \(old.start) \(item.start)")
+        }
+    }
+
+    /// 下の映像を詰めても、ワイプの中身は続いて流れる。モザイクも中身に合わせる
+    func testMosaicOnAWipeFollowsThePictureWhenTimeIsRemoved() throws {
+        for (from, to) in [(10.0, 11.0), (7.0, 9.0), (2.0, 4.0), (13.0, 15.0)] {
+            let old = wipe(8, 6)
+            let item = mosaicOnWipe(8.5, 5)
+            let project = wipeProject(old, [item])
+            project.removeTimelineRange(from: from, to: to)
+            try checkWipe(project, was: item, on: old, "\(from)〜\(to) 秒を詰める")
+        }
+        // 隠していた所が、ワイプごと切られた
+        let gone = wipeProject(wipe(8, 6), [mosaicOnWipe(12.5, 1.5)])
+        gone.removeTimelineRange(from: 12, to: 16)
+        XCTAssertEqual(gone.overlays.count, 1)
+        XCTAssertTrue(gone.textClips.isEmpty, "映っていない所のモザイクが残った")
+    }
+
+    /// クリップの終わりを縮めたときも、ワイプの中身に合わせる
+    func testMosaicOnAWipeFollowsThePictureWhenAClipIsTrimmed() throws {
+        let old = wipe(8, 6)
+        let item = mosaicOnWipe(8.5, 5)
+        let project = wipeProject(old, [item])
+        let layout = project.captureClipLayout()
+        project.clips[0].endTime = 9
+        project.rippleTimelineItems(from: layout)
+        try checkWipe(project, was: item, on: old, "縮める")
+    }
+
+    /// 下の映像をゆっくりにしてワイプが長く映るときは、続きの絵も隠す
+    func testMosaicReachesTheEndWhenTheWipeGetsLonger() throws {
+        let old = wipe(2, 4)
+        let item = mosaicOnWipe(3, 3)
+        let project = wipeProject(old, [item])
+        let layout = project.captureClipLayout()
+        project.clips[0].speed = 0.5
+        project.rippleTimelineItems(from: layout)
+        try checkWipe(project, was: item, on: old, "ゆっくりにする")
+        let now = try XCTUnwrap(project.overlays.first)
+        XCTAssertGreaterThan(now.duration, 7)
+        XCTAssertEqual(project.textClips.first?.end ?? 0, now.end, accuracy: 0.02, "長くなった分の顔が見えている")
+    }
+
+    /// 画面いっぱいに重ねた画像。まわりだけに絵がある(まん中は透けている)か、全部に絵がある
+    private func picture(_ name: String, hasHole: Bool) throws -> URL {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = false
+        let size = CGSize(width: 90, height: 160)
+        let data = UIGraphicsImageRenderer(size: size, format: format).pngData { context in
+            UIColor.red.setFill()
+            context.fill(CGRect(origin: .zero, size: size))
+            if hasHole { context.cgContext.clear(CGRect(x: 15, y: 25, width: 60, height: 110)) }
+        }
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString)-\(name)")
+        try data.write(to: url)
+        addTeardownBlock { try? FileManager.default.removeItem(at: url) }
+        return url
+    }
+
+    /// 画面いっぱいに重ねた枠の飾りの下の顔は、映像に付いたモザイクとして写す。スクリーンショットの上のモザイクは、その画像のもの
+    func testMosaicUnderASeeThroughFrameBelongsToTheFootage() throws {
+        let frame = try picture("frame.png", hasHole: true)
+        let screenshot = try picture("shot.png", hasHole: false)
+        func copies(_ url: URL, _ change: (inout OverlayClip) -> Void = { _ in }) -> Int {
+            var overlay = OverlayClip(url: url, isImage: true, name: "f",
+                                      naturalSize: CGSize(width: 1080, height: 1920), preferredTransform: .identity,
+                                      sourceDuration: 3600, start: 0, duration: 10)
+            change(&overlay)
+            var item = mosaic(2, 4)
+            item.mosaic?.coversOverlays = true
+            var all = snapshot([clip("a", seconds: 10)], [item])
+            all.overlays = [overlay]
+            return MosaicCarry.copies(in: all, from: 0, to: 10, shift: 10).count
+        }
+        XCTAssertEqual(copies(frame), 1, "枠の飾りの下の顔が、写した映像で見えてしまう")
+        XCTAssertEqual(copies(screenshot), 0)
+        XCTAssertEqual(copies(screenshot) { $0.opacity = 0.5 }, 1)
+        XCTAssertEqual(copies(screenshot) { $0.backgroundRemoval.mode = .auto }, 1)
+        // 小さく重ねた画像も、モザイクの所に絵があるかで決める
+        let small = NormalizedRect(x: 0.2, y: 0.2, width: 0.6, height: 0.6)
+        XCTAssertEqual(copies(screenshot) { $0.frame = small }, 0)
+        XCTAssertEqual(copies(frame) { $0.frame = small }, 1)
+        // ゆっくり寄る画像は、そのとき映している範囲で見る(枠の線の上は絵がある)
+        XCTAssertTrue(ImageClearness.isClear(frame, at: CGPoint(x: 0.5, y: 0.5)))
+        XCTAssertFalse(ImageClearness.isClear(frame, at: CGPoint(x: 0.05, y: 0.5)))
+        XCTAssertFalse(ImageClearness.isClear(frame, at: CGPoint(x: 0.5, y: 0.05)))
+        XCTAssertFalse(ImageClearness.isClear(URL(fileURLWithPath: "/tmp/none.png"), at: CGPoint(x: 0.5, y: 0.5)))
+    }
+
+    // MARK: 1 つのままにするとき
 
     /// 前後が離れないなら、1 つのモザイクのまま(細かく分けない)
     func testTrimmedClipKeepsOneMosaic() {

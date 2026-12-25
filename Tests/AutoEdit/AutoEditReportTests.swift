@@ -661,6 +661,50 @@ final class AutoEditReportTests: XCTestCase {
         }
     }
 
+    /// 場面を戻してワイプが元の長さに戻ったら、ワイプの顔も終わりまで隠れている
+    func testRestoreKeepsTheFaceOnAWipeHidden() throws {
+        let a = clip("a", seconds: 30)
+        var wipe = OverlayClip(url: URL(fileURLWithPath: "/tmp/w.mov"), isImage: false, name: "w",
+                               naturalSize: CGSize(width: 1080, height: 1920), sourceDuration: 60, start: 8, duration: 8)
+        wipe.sourceStart = 5
+        wipe.frame = NormalizedRect(x: 0.6, y: 0.05, width: 0.35, height: 0.35)
+        var hidden = mosaic(9, 7)
+        hidden.widthRatio = 0.1
+        hidden.mosaic?.heightRatio = 0.06
+        hidden.keyframes = [Keyframe(time: 0, center: NormalizedPoint(x: 0.775, y: 0.12), scale: 1, easing: .linear),
+                            Keyframe(time: 7, center: NormalizedPoint(x: 0.775, y: 0.33), scale: 1, easing: .linear)]
+        var before = snapshot([a])
+        before.overlays = [wipe]
+        before.textClips = [hidden]
+        let scene = AutoEditScene(clipIndex: 0, clipID: a.id, start: 10, end: 12)
+        let unit = CGSize(width: 1, height: 1)
+        for wasMoved in [false, true] {
+            let project = EditorProject()
+            project.restore(before)
+            var head = a; head.endTime = 10
+            var tail = a.duplicated(); tail.startTime = 12
+            project.clips = [head, tail]
+            project.removeTimelineRange(from: 10, to: 12)
+            XCTAssertEqual(project.overlays[0].end, 14, accuracy: 0.01)
+            XCTAssertEqual(project.textClips.count, 1)
+            // 位置が元の作品と違っていても(前の版で切った作品・あとから動かしたモザイク)、続きは元の作品のとおりに隠す
+            if wasMoved { project.textClips[0].keyframes = [] }
+            XCTAssertNotNil(project.restoreCutScene(scene, from: AutoEditReport(original: before)))
+            XCTAssertEqual(project.overlays.count, 1)
+            XCTAssertEqual(project.overlays[0].start, 8, accuracy: 0.01)
+            XCTAssertEqual(project.overlays[0].end, 16, accuracy: 0.05)
+            for t in stride(from: wasMoved ? 10.1 : 9.1, to: 15.9, by: 0.1) {
+                let there = try XCTUnwrap(hidden.mosaicRect(at: t, in: unit))
+                let isHidden = project.textClips.contains { item in
+                    guard item.isMosaic, item.start <= t, item.end >= t,
+                          let here = item.mosaicRect(at: t, in: unit) else { return false }
+                    return abs(here.midX - there.midX) < 0.01 && abs(here.midY - there.midY) < 0.01
+                }
+                XCTAssertTrue(isHidden, "ワイプの顔が見えている \(String(format: "%.1f", t)) 秒 \(wasMoved)")
+            }
+        }
+    }
+
     func testRejoinedClipIsNotListedAsCut() {
         var first = clip("a", seconds: 20)
         first.endTime = 10

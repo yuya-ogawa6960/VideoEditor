@@ -60,6 +60,8 @@ extension EditorProject {
         let minimumLength = 0.2
         // BGM の拍のマーカーは曲に付いたままにするので、BGM を流し始める位置が動いた分だけ最後に動かす
         let bgmStartBefore = audio.bgmStart
+        // 重ねた素材(ワイプ・Bロール)の上のモザイクは、最後に素材と一緒に動かす(素材の中身は、区間の中でも続いているため)
+        let onOverlays = mosaicsOnOverlays()
 
         // 字幕
         if !keepingSubtitlesAndMarkers {
@@ -232,6 +234,7 @@ extension EditorProject {
             }
         }
         moveBGMBeatMarkers(fromBGMStart: bgmStartBefore)
+        followOverlays(onOverlays)
     }
 
     /// 流す範囲が無くなった BGM を外す(その曲の拍のマーカーも一緒に消す)
@@ -342,13 +345,16 @@ extension EditorProject {
     /// 呼ぶ側で先に分けてあるときは false
     func insertTimelineGap(at time: Double, length: Double, overlapStart: Double? = nil, splitsMosaics: Bool = true) {
         guard length > 0.001 else { return }
+        // 重ねた素材の上のモザイクは分けずに、最後に素材と一緒に動かす(素材がその場に残るなら、モザイクも残る)
+        let onOverlays = splitsMosaics ? mosaicsOnOverlays() : []
         if splitsMosaics {
             // 前のクリップの終わり。overlapStart があるときの time はその終わり。無いときの time は次のクリップの頭なので、
             // 重なりがあれば前のクリップはもう少し後ろまで映っている(差し込んでも、前のクリップの位置は変わらない)
             let previousEnd = overlapStart == nil
                 ? CompositionBuilder.timelineLayout(for: snapshot()).last(where: { $0.start < time - 0.001 })?.end ?? time
                 : time
-            splitMosaics(at: max(time, previousEnd), nextStart: overlapStart ?? time)
+            splitMosaics(at: max(time, previousEnd), nextStart: overlapStart ?? time,
+                         except: Set(onOverlays.map { $0.item.id }))
         }
         let edge = time - 0.001
         let bgmStartBefore = audio.bgmStart
@@ -436,6 +442,7 @@ extension EditorProject {
             }
         }
         moveBGMBeatMarkers(fromBGMStart: bgmStartBefore)
+        followOverlays(onOverlays)
     }
 
     /// 章ラベルの開始は、章の頭をコマの頭へ切り下げた値(applyChapterText)。
@@ -818,10 +825,12 @@ extension EditorProject {
             return result
         }
         // キーフレームは部品の先頭からの秒なので、先頭が切られたぶん前へずらし、速度を変えたクリップの上では伸び縮みさせる
-        // 重ねた素材(ワイプ)の上のモザイクは分けない(素材は分けずに動くので、分けると素材に映った顔が途中から見えていた)
-        let current = self.snapshot()
+        // 重ねた素材(ワイプ)の上のモザイクは分けず、最後に素材と一緒に動かす
+        // (素材は分けずに動くので、分けると素材に映った顔が途中から見えていた)
+        let onOverlays = mosaicsOnOverlays(clips: snapshot.entries.map { $0.clip })
+        let whole = Set(onOverlays.map { $0.item.id })
         let carried: [TextClip] = textClips.flatMap { item -> [TextClip] in
-            guard item.isMosaic, !MosaicCarry.hidesOnlyOverlay(item, in: current) else { return [item] }
+            guard item.isMosaic, !whole.contains(item.id) else { return [item] }
             return remap.mosaicPieces(item)
         }
         textClips = carried.compactMap { item in
@@ -904,6 +913,7 @@ extension EditorProject {
             }
         }
         moveBGMBeatMarkers(fromBGMStart: bgmStartBefore)
+        followOverlays(onOverlays)
 
         sortSubtitles()
         titleCards.sort { $0.start < $1.start }

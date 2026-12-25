@@ -267,6 +267,7 @@ final class RecognizedPhrases: @unchecked Sendable {
     private var isBroken = false
     private var hasMovedTimes = false
     private var isIncomplete = false
+    private var hasStoppedEarly = false
 
     /// 届いた時刻のまま、全部をつなげたか(つなげなかった・時刻を直してつないだ・途中で終わったときは false)
     var isSure: Bool {
@@ -275,10 +276,18 @@ final class RecognizedPhrases: @unchecked Sendable {
         return !isBroken && !hasMovedTimes && !isIncomplete
     }
 
-    /// 全部を読めたとは言えない(途中で終わった・時刻の無い結果で代わりにした)
-    func markIncomplete() {
+    /// 途中で止まらずに、最後まで読んだか
+    var isWhole: Bool {
         lock.lock()
         defer { lock.unlock() }
+        return !hasStoppedEarly
+    }
+
+    /// 全部を読めたとは言えない(最後の結果で代わりにした・stoppedEarly: 途中で止まった)
+    func markIncomplete(stoppedEarly: Bool = false) {
+        lock.lock()
+        defer { lock.unlock() }
+        if stoppedEarly { hasStoppedEarly = true }
         isIncomplete = true
     }
 
@@ -308,12 +317,11 @@ final class RecognizedPhrases: @unchecked Sendable {
                 collected = words
             } else if let speechStart, isRestarted {
                 hasMovedTimes = true
+                let shift = speechStart - first.start
+                var moved = words
+                for i in moved.indices { moved[i].start += shift }
                 // 同じ区切りがもう一度届いたら(途中の結果のあとの最後の結果)、入れ替える
-                collected = collected.filter { $0.end <= speechStart + 0.05 } + words.map { word in
-                    var moved = word
-                    moved.start += speechStart - first.start
-                    return moved
-                }
+                collected = collected.filter { $0.end <= speechStart + 0.05 } + moved
             } else {
                 isBroken = true
             }
@@ -945,6 +953,8 @@ final class TranscriptionService {
             var sourceTokens: [TimedToken]? = nil
             // iOS 25 までの読み方で、区切りごとの結果を全部つなげたか
             var joinsEveryPhrase = false
+            // 途中で止まった読み取りは覚えない(作り直したときに、もう一度読むように)
+            var isWholeRead = true
 
             if let cached = cachedTokens[jobIndex] {
                 sourceTokens = cached
@@ -975,6 +985,7 @@ final class TranscriptionService {
                                                                        doneUnits: doneUnits, totalUnits: totalUnits)
                         sourceTokens = read.tokens
                         joinsEveryPhrase = read.isSure
+                        isWholeRead = read.isWhole
                     }
                 case .whisper:
                     // Whisper は継続処理中でもバックグラウンドでは推論しない(フォアグラウンドに戻るまで待つ)
@@ -1010,7 +1021,7 @@ final class TranscriptionService {
                         (start: job.clipTimelineStart + job.clip.outputOffset(atSourceTime: range.start),
                             end: job.clipTimelineStart + job.clip.outputOffset(atSourceTime: range.end))
                     }
-                } else {
+                } else if isWholeRead {
                     TranscriptCache.shared.store(sourceTokens ?? [], for: cacheKey(job, engine: engine))
                     if joinsEveryPhrase, let sourceTokens, !sourceTokens.isEmpty {
                         TranscriptCache.shared.store(sourceTokens, for: sureKey(job))
@@ -1783,11 +1794,14 @@ final class TranscriptionService {
     /// 間が空くたびに届く区切りごとの結果をつなぐ(RecognizedPhrases。前は最後の結果だけを使い、間の前の言葉が抜けることがあった)。
     /// 時刻が信用できずにつなげないときは、最後の結果の言葉を使う。
     /// isSure: 時刻をずらしたり、最後の結果で代わりにしたりせずに、全部をそのままつなげたか
-    /// (おまかせ編集は、true のときの言葉だけを使う。まちがった所で声を切らないため)
+    /// (おまかせ編集は、true のときの言葉だけを使う。まちがった所で声を切らないため)。
+    /// isWhole: 途中で止まらずに、最後まで読んだか(字幕は、false の読み取りも使うが覚えない)
     private func recognizeClipWithSFSpeech(job: ClipJob, recognizer: SFSpeechRecognizer, tempDir: URL,
-                                           doneUnits: Int, totalUnits: Int) async throws -> (tokens: [TimedToken], isSure: Bool) {
+                                           doneUnits: Int, totalUnits: Int) async throws
+        -> (tokens: [TimedToken], isSure: Bool, isWhole: Bool) {
         var tokens: [TimedToken] = []
         var isSure = true
+        var isWhole = true
         for (index, chunk) in job.chunks.enumerated() {
             try checkCancelled()
             let unit = doneUnits + index
@@ -1801,6 +1815,7 @@ final class TranscriptionService {
             let read = try await recognize(fileURL: fileURL, recognizer: recognizer)
             var words = read.words
             if !read.isSure { isSure = false }
+            if !read.isWhole { isWhole = false }
             try? FileManager.default.removeItem(at: fileURL)
             try checkCancelled()
 
@@ -1814,13 +1829,14 @@ final class TranscriptionService {
 
             await updateUI(progress: Double(unit + 1) / Double(totalUnits), status: nil)
         }
-        return (tokens, isSure)
+        return (tokens, isSure, isWhole)
     }
 
     /// 言葉の抜けが無いと確かめた読み取りの記録の名前(iOS 25 まで。TranscriptCache の variant)
     static let sureVariant = "joined-sure"
 
-    private func recognize(fileURL: URL, recognizer: SFSpeechRecognizer) async throws -> (words: [TranscriptionWord], isSure: Bool) {
+    private func recognize(fileURL: URL, recognizer: SFSpeechRecognizer) async throws
+        -> (words: [TranscriptionWord], isSure: Bool, isWhole: Bool) {
         let request = SFSpeechURLRecognitionRequest(url: fileURL)
         let gathered = RecognizedPhrases()
         request.shouldReportPartialResults = true
@@ -1862,7 +1878,7 @@ final class TranscriptionService {
                         case .complete:
                             continuation.resume(returning: gathered.words)
                         case .incomplete:
-                            gathered.markIncomplete()
+                            gathered.markIncomplete(stoppedEarly: true)
                             continuation.resume(returning: gathered.words)
                         case .failed:
                             continuation.resume(throwing: TranscriptionError.recognitionFailed(error.localizedDescription))
@@ -1879,7 +1895,7 @@ final class TranscriptionService {
         }
 
         setCurrentTask(nil)
-        return (words, gathered.isSure)
+        return (words, gathered.isSure, gathered.isWhole)
     }
 
     private static func words(from transcription: SFTranscription) -> [TranscriptionWord] {

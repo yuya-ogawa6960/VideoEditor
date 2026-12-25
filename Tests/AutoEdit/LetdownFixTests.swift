@@ -183,6 +183,7 @@ final class LetdownFixTests: XCTestCase {
         XCTAssertEqual(restarted.words[1].start, 4, accuracy: 0.001)
         XCTAssertEqual(restarted.words[2].start, 4.5, accuracy: 0.001)
         XCTAssertFalse(restarted.isSure, "直した時刻で声を切ってはいけない")
+        XCTAssertTrue(restarted.isWhole, "言葉は全部ある")
 
         // 分からなければ、まちがった所で切らないように使わない
         let broken = RecognizedPhrases()
@@ -231,7 +232,11 @@ final class LetdownFixTests: XCTestCase {
         let read = RecognizedPhrases()
         read.add([TranscriptionWord(text: "こんにちは", start: 0.5, duration: 0.4, confidence: nil)])
         XCTAssertTrue(read.isSure)
+        XCTAssertTrue(read.isWhole)
         read.markIncomplete()
+        XCTAssertTrue(read.isWhole, "最後まで読んだ結果は覚えてよい")
+        read.markIncomplete(stoppedEarly: true)
+        XCTAssertFalse(read.isWhole)
         XCTAssertFalse(read.isSure, "途中までの言葉を、全部として覚えてしまう")
         XCTAssertEqual(read.words.count, 1)
     }
@@ -455,6 +460,7 @@ final class LetdownFixTests: XCTestCase {
 
     // MARK: テンプレート: 字幕が無いときの言いよどみ
 
+    @MainActor
     func testTemplateCutsSpokenFillersWithoutCaptions() throws {
         let a = clip("a", seconds: 20)
         let filler = SpokenTidy.Drop(before: 4, start: 5, end: 5.6, after: 6.5, kind: .filler)
