@@ -282,6 +282,11 @@ enum AutoEditor {
         if enforceKeeps(&pieces, keeps: settings.planHints?.keeps ?? [], clips: snapshot.clips, guardSpeech: guardSpeech) {
             transitions = cutTransitions(pieces: pieces, settings: settings)
         }
+        // 最後の確認: ここまでのどの手直しのあとでも、話の途中で切れている所・話の中にあいた短い穴を直す
+        // (AI カット・ふつうのおまかせ編集のどちらも通る。長さより話を優先する)
+        if settings.targetDuration > 0, sealSpeech(&pieces, clips: snapshot.clips, guardSpeech: guardSpeech, shape: shape) {
+            transitions = cutTransitions(pieces: pieces, settings: settings)
+        }
         progress?(0.85)
         layout(&pieces)
         let hasMusic = snapshot.audio.bgmURL != nil
@@ -507,6 +512,70 @@ enum AutoEditor {
                                cover: snapshot.cover,
                                videoEffects: videoEffects,
                                sponsorBrief: snapshot.sponsorBrief)
+    }
+
+    /// 最後の確認。何か変えたら true
+    ///  1) 並びで隣り合う同じ素材の切れ端の間が、ひと続きの話の中の短い穴(3 秒か 1 カットの目安まで)なら、埋めて 1 つにする
+    ///  2) 切れ端の端が話の途中(文の終わり・声の間ではない所)なら、その区切りの端まで広げる。
+    ///     同じ素材のほかの切れ端・素材の端は越えない。縮めることはしない(言葉を足すだけ)
+    ///  3) 広げてくっついた、並びで隣り合う切れ端を 1 つにする
+    private static func sealSpeech(_ pieces: inout [Piece], clips: [Clip], guardSpeech: SpeechGuard,
+                                   shape: ShotShape) -> Bool {
+        var changed = false
+        func joinNeighbours(maxHole: (Piece) -> Double, needSpeech: Bool) {
+            var i = 0
+            while i + 1 < pieces.count {
+                let a = pieces[i]
+                let b = pieces[i + 1]
+                let hole = b.start - a.end
+                var join = a.clipIndex == b.clipIndex && b.start >= a.start && hole <= maxHole(a)
+                if join, needSpeech {
+                    join = hole > 0.01 && guardSpeech.sameUtterance(a.end, b.start, clip: a.clipIndex)
+                }
+                if join {
+                    pieces[i].end = max(a.end, b.end)
+                    pieces[i].score = max(a.score, b.score)
+                    if let key = b.orderKey { pieces[i].orderKey = min(a.orderKey ?? key, key) }
+                    pieces.remove(at: i + 1)
+                    changed = true
+                } else {
+                    i += 1
+                }
+            }
+        }
+        joinNeighbours(maxHole: { max(3.0, shape.target) * max($0.speed, 0.01) }, needSpeech: true)
+        for i in pieces.indices {
+            let ci = pieces[i].clipIndex
+            guard ci < clips.count, !clips[ci].isStill else { continue }
+            var lower = clips[ci].startTime
+            var upper = clips[ci].endTime
+            for (j, other) in pieces.enumerated() where j != i && other.clipIndex == ci {
+                if other.end <= pieces[i].start + 1e-6 { lower = max(lower, other.end) }
+                if other.start >= pieces[i].end - 1e-6 { upper = min(upper, other.start) }
+            }
+            // 広げるのは 1 カットの上限の長さまで(切れ目の無い長い話し声で、どこまでも延びないように)
+            let reach = shape.cap * max(pieces[i].speed, 0.01)
+            let newStart = max(lower, guardSpeech.unitStart(pieces[i].start, clip: ci))
+            if newStart < pieces[i].start - 0.01, pieces[i].start - newStart <= reach {
+                pieces[i].start = newStart
+                changed = true
+            }
+            let newEnd = min(upper, guardSpeech.unitEnd(pieces[i].end, clip: ci))
+            if newEnd > pieces[i].end + 0.01, newEnd - pieces[i].end <= reach {
+                pieces[i].end = newEnd
+                changed = true
+            }
+        }
+        joinNeighbours(maxHole: { 0.05 * max($0.speed, 0.01) }, needSpeech: false)
+        return changed
+    }
+
+    /// 検査用: merged を、(素材の番号・始まり・終わり)の並びで呼ぶ(等速)
+    static func mergedForTesting(_ ranges: [(clip: Int, start: Double, end: Double)], joinGap: Double, maxOutput: Double,
+                                 minOutput: Double, guardSpeech: SpeechGuard?) -> [(clip: Int, start: Double, end: Double)] {
+        let list = ranges.map { Piece(clipIndex: $0.clip, start: $0.start, end: $0.end, speed: 1) }
+        return merged(list, joinGap: joinGap, maxOutput: maxOutput, minOutput: minOutput, guardSpeech: guardSpeech)
+            .map { (clip: $0.clipIndex, start: $0.start, end: $0.end) }
     }
 
     /// 必ず残す場面のうち、まだ入っていない所を足す。すぐ隣まで使っている切れ端があればそれを延ばし、
@@ -951,9 +1020,10 @@ enum AutoEditor {
         // 見る人には編集のミスに見える(ジャンプカット)
         let joinGap = max(1.5, shape.target * 0.5)
         let maxOutput = max(shape.cap, shape.target * 1.6)
-        let ordered = orderPieces(merged(chosen, joinGap: joinGap, maxOutput: maxOutput, minOutput: shape.minimum),
+        let ordered = orderPieces(merged(chosen, joinGap: joinGap, maxOutput: maxOutput, minOutput: shape.minimum,
+                                         guardSpeech: guardSpeech),
                                   clips: clips, settings: settings, guardSpeech: guardSpeech, shape: shape)
-        return merged(ordered, joinGap: joinGap, maxOutput: maxOutput, minOutput: shape.minimum)
+        return merged(ordered, joinGap: joinGap, maxOutput: maxOutput, minOutput: shape.minimum, guardSpeech: guardSpeech)
     }
 
     /// 見どころ 1 件を、1 カットの長さに合わせた切れ端の候補にする。話している所は上限(文の切れ目を優先)で、
@@ -968,7 +1038,10 @@ enum AutoEditor {
         var count = 0
         while end - cursor >= shape.minimum * speed, count < 40 {
             count += 1
-            let talking = guardSpeech.speechCoverage(start: cursor, end: end, clip: clipIndex) >= 0.3
+            // これから切り出す 1 カット分の中で話しているか(前は残り全部の割合で見ていて、長い無言と短い話が
+            // 混ざる食レポなどで、話している所まで「話していない所」として 2 秒ずつ飛ばしていた)
+            let window = min(end, cursor + shape.cap * speed)
+            let talking = guardSpeech.speechCoverage(start: cursor, end: window, clip: clipIndex) >= 0.3
             let limit = (talking ? shape.cap : shape.target * 1.3) * speed
             var pieceEnd = end
             if end - cursor > limit {
@@ -979,10 +1052,26 @@ enum AutoEditor {
             result.append(Candidate(piece: Piece(clipIndex: clipIndex, start: cursor, end: pieceEnd, speed: clip.speed),
                                     score: score * factor))
             factor *= 0.85
-            // 話していない所は 2 秒以上あける(すぐ続きだと、同じ場面が少しだけ飛ぶジャンプカットになる)
-            cursor = talking ? pieceEnd : pieceEnd + max(2.0, shape.target * 0.5) * speed
+            // 話していない所は 2 秒以上あける(すぐ続きだと、同じ場面が少しだけ飛ぶジャンプカットになる)。
+            // あける所に話があるなら、あけない(話を飛ばさない)
+            let next = talking ? pieceEnd
+                : resumePoint(after: pieceEnd, clip: clipIndex, speed: speed, upper: end, guardSpeech: guardSpeech, shape: shape)
+            cursor = next > cursor + 0.01 ? next : pieceEnd + max(2.0, shape.target * 0.5) * speed
         }
         return result
+    }
+
+    /// 切れ端の終わり end のあと、次の切れ端を始める所。ふつうは 2 秒(ゆっくりなら目安の半分)あける。
+    /// end が話の途中ならすぐ続き、あける所に話があるなら、その話が始まる所から(話の一部を飛ばさない)
+    private static func resumePoint(after end: Double, clip: Int, speed: Double, upper: Double,
+                                    guardSpeech: SpeechGuard, shape: ShotShape) -> Double {
+        let skip = max(2.0, shape.target * 0.5) * speed
+        if guardSpeech.isInsideSpeech(end, clip: clip) { return end }
+        let to = min(upper, end + skip)
+        if to > end + 0.01, guardSpeech.speechCoverage(start: end, end: to, clip: clip) > 0.02 {
+            return guardSpeech.nextSpeechStart(after: end, clip: clip) ?? end
+        }
+        return end + skip
     }
 
     /// 見どころが無いときの代わり: 各クリップから長さに比例した数の切れ端を、均等な間隔で取る
@@ -1031,10 +1120,15 @@ enum AutoEditor {
             // 空いている所
             var free: [(start: Double, end: Double)] = []
             var cursor = clip.startTime
+            // すぐ前後で話しているなら、あけない(あけると、続いている話の中に 2 秒の穴があく)
             for piece in used {
-                let gapEnd = piece.start - margin
+                let talkBefore = guardSpeech.isInsideSpeech(piece.start, clip: i)
+                    || guardSpeech.speechCoverage(start: piece.start - margin, end: piece.start, clip: i) > 0.02
+                let gapEnd = piece.start - (talkBefore ? 0 : margin)
                 if gapEnd > cursor { free.append((start: cursor, end: gapEnd)) }
-                cursor = max(cursor, piece.end + margin)
+                let talkAfter = guardSpeech.isInsideSpeech(piece.end, clip: i)
+                    || guardSpeech.speechCoverage(start: piece.end, end: piece.end + margin, clip: i) > 0.02
+                cursor = max(cursor, piece.end + (talkAfter ? 0 : margin))
             }
             if clip.endTime > cursor { free.append((start: cursor, end: clip.endTime)) }
             let unusedClipBonus = used.isEmpty ? 0.1 : 0
@@ -1053,11 +1147,18 @@ enum AutoEditor {
                     }
                     if b - a >= shape.minimum * speed {
                         let talk = guardSpeech.speechCoverage(start: a, end: b, clip: i)
-                        let score = 0.1 + unusedClipBonus + (settings.preferSpeech ? 0.1 * talk : 0)
+                        // もう選んだ切れ端のすぐ続き(同じ話の前後)を先に足す: 話の前置きや答えが欠けないように
+                        let continues = talk > 0.3 && used.contains {
+                            abs($0.end - a) < 0.1 * speed || abs($0.start - b) < 0.1 * speed
+                        }
+                        let score = 0.1 + unusedClipBonus + (settings.preferSpeech ? 0.1 * talk : 0) + (continues ? 0.25 : 0)
                         result.append(Candidate(piece: Piece(clipIndex: i, start: a, end: b, speed: clip.speed), score: score))
                     }
-                    // 次の切れ端は少し間をあける(続きだと 1 カットに戻るため)
-                    s = max(b, windowEnd) + max(2.0, shape.target * 0.5) * speed
+                    // 次の切れ端は少し間をあける(続きだと 1 カットに戻るため)。話している所はあけない
+                    // (前は話の途中でも 4 秒使って 2 秒飛ばす並びになり、言葉が欠けていた)
+                    let next = b > a ? resumePoint(after: b, clip: i, speed: speed, upper: region.end,
+                                                   guardSpeech: guardSpeech, shape: shape) : s
+                    s = next > s + 0.01 ? next : max(b, windowEnd) + max(2.0, shape.target * 0.5) * speed
                 }
             }
         }
@@ -1182,8 +1283,12 @@ enum AutoEditor {
     /// (細かいジャンプカットにしない。後ろへ戻る並びはつながない)
     /// つなぐと 1 カットが maxOutput 秒を超えるときはつながず、後ろの切れ端の始まりを joinGap だけあけた所まで
     /// 遅らせる(それで minOutput 秒より短くなるなら、後ろの切れ端は使わない)
+    ///
+    /// guardSpeech を渡すと、遅らせる所が話にかかるときは遅らせずにつなぐ(上限を超えてよい)。
+    /// 前は話を確かめずに遅らせていたので、「今、室蘭にいます」の「室蘭」のように、続いている話の中に
+    /// 2 秒の穴があいていた(1.12.137 までの「2 秒ずつ飛ぶ」の主な原因)
     private static func merged(_ pieces: [Piece], joinGap: Double = 0.5, maxOutput: Double = .infinity,
-                               minOutput: Double = 0) -> [Piece] {
+                               minOutput: Double = 0, guardSpeech: SpeechGuard? = nil) -> [Piece] {
         var result: [Piece] = []
         for original in pieces {
             var piece = original
@@ -1192,11 +1297,24 @@ enum AutoEditor {
                 let speed = max(piece.speed, 0.01)
                 let joinedOutput = (max(last.end, piece.end) - last.start) / speed
                 if joinedOutput > maxOutput {
-                    piece.start = max(piece.start, last.end + joinGap * speed)
-                    if (piece.end - piece.start) / speed >= max(minOutput, 0.3) {
-                        result.append(piece)
+                    let shifted = max(piece.start, last.end + joinGap * speed)
+                    var cutsSpeech = false
+                    if let guardSpeech {
+                        let ci = piece.clipIndex
+                        cutsSpeech = guardSpeech.isInsideSpeech(last.end, clip: ci)
+                            || guardSpeech.isInsideSpeech(piece.start, clip: ci)
+                            || guardSpeech.isInsideSpeech(shifted, clip: ci)
+                            || (shifted > last.end + 0.01
+                                && guardSpeech.speechCoverage(start: last.end, end: shifted, clip: ci) > 0.02)
                     }
-                    continue
+                    if !cutsSpeech {
+                        piece.start = shifted
+                        if (piece.end - piece.start) / speed >= max(minOutput, 0.3) {
+                            result.append(piece)
+                        }
+                        continue
+                    }
+                    // 話にかかる: 下でそのままつなぐ
                 }
             }
             if var last = result.last, last.clipIndex == piece.clipIndex,
@@ -1744,7 +1862,6 @@ enum AutoEditor {
     /// 声の区間を使うので、先に HighlightAnalyzer.ensureVoiceRuns を済ませておく(済んでいなければ字幕だけで見る)
     static func inferStyle(snapshot: ProjectSnapshot) -> AutoEditStyle {
         let size = CompositionBuilder.renderSize(for: snapshot, purpose: .export)
-        if size.width > 0, size.height > size.width * 1.05 { return .short }
         var portrait = 0.0
         var total = 0.0
         for clip in snapshot.clips {
@@ -1753,6 +1870,10 @@ enum AutoEditor {
             let display = clip.displaySize
             if display.height > display.width * 1.05 { portrait += out }
         }
+        // 縦でも、長くて話が中心の素材(食レポ・トークなど)はショートのテンポ(1 カット 2.5 秒)にしない。
+        // 前は縦というだけでショートにしていて、長い話が細かく刻まれていた
+        if total >= 120, speechShare(snapshot: snapshot) >= 0.5 { return .howto }
+        if size.width > 0, size.height > size.width * 1.05 { return .short }
         if total > 0, portrait / total > 0.6 { return .short }
         return speechShare(snapshot: snapshot) >= 0.5 ? .howto : .vlog
     }
@@ -2086,7 +2207,8 @@ struct SpeechGuard {
 
     /// 終わりを長さの上限(start + maxLength)に収める。上限が話の外ならそこで、話の途中なら上限の中で最後の
     /// 話の切れ目(文の終わり・声の間)で切る。切れ目が無ければ話が始まる前まで戻し、それも minLength より短く
-    /// なるときは上限で切る(長い話の途中で切れることがある)。end が上限より手前ならそのまま
+    /// なるときは、上限を超えて次の切れ目(無ければその話の終わり)まで延ばす。話の途中では切らない
+    /// (前は上限ちょうどで切っていて、言葉が欠けていた)。end が上限より手前ならそのまま
     func cappedEnd(start: Double, end: Double, clip: Int, maxLength: Double, minLength: Double) -> Double {
         let limit = start + max(0.1, maxLength)
         guard end > limit else { return end }
@@ -2095,7 +2217,49 @@ struct SpeechGuard {
         if let point = (breaks[clip] ?? []).last(where: { $0 > lower && $0 <= limit }) { return point }
         let back = retreatToSafe(limit, clip: clip)
         if back >= lower, back < limit { return back }
-        return limit
+        return min(end, unitEnd(limit, clip: clip))
+    }
+
+    /// t を含む「話のひと区切り」の終わり: t より後の最初の切れ目(文の終わり・声の間)か、その話の終わり。
+    /// t が話の外ならそのまま
+    func unitEnd(_ t: Double, clip: Int) -> Double {
+        guard let range = interval(containing: t, clip: clip) else { return t }
+        if isBreak(t, clip: clip) { return t }
+        if let next = (breaks[clip] ?? []).first(where: { $0 > t && $0 < range.upperBound }) { return next }
+        return range.upperBound
+    }
+
+    /// t を含む「話のひと区切り」の始まり: t より前の最後の切れ目か、その話の始まり。t が話の外ならそのまま
+    func unitStart(_ t: Double, clip: Int) -> Double {
+        guard let range = interval(containing: t, clip: clip) else { return t }
+        if isBreak(t, clip: clip) { return t }
+        if let previous = (breaks[clip] ?? []).last(where: { $0 < t && $0 > range.lowerBound }) { return previous }
+        return range.lowerBound
+    }
+
+    /// t が話の中の切れ目(文の終わり・声の間)の上か
+    func isBreak(_ t: Double, clip: Int) -> Bool {
+        (breaks[clip] ?? []).contains { abs($0 - t) < 0.03 }
+    }
+
+    /// a と b(a < b)が同じひと続きの話の中にあるか(間に話の外をはさまない)
+    func sameUtterance(_ a: Double, _ b: Double, clip: Int) -> Bool {
+        guard let list = intervals[clip] else { return false }
+        return list.contains { a >= $0.lowerBound - 0.01 && b <= $0.upperBound + 0.01
+            && a < $0.upperBound - 0.01 && b > $0.lowerBound + 0.01 }
+    }
+
+    /// t より後で最初に話が始まる所(t が話の途中なら t)。もう話が無ければ nil
+    func nextSpeechStart(after t: Double, clip: Int) -> Double? {
+        if isInsideSpeech(t, clip: clip) { return t }
+        return (intervals[clip] ?? []).map { $0.lowerBound }.filter { $0 >= t - 0.01 }.min()
+    }
+
+    /// 検査用: 話の区間・切れ目を直接渡して作る
+    init(testIntervals: [Int: [ClosedRange<Double>]], bounds: [Int: ClosedRange<Double>], breaks: [Int: [Double]] = [:]) {
+        self.intervals = testIntervals
+        self.bounds = bounds
+        self.breaks = breaks.mapValues { $0.sorted() }
     }
 
     /// 重なりと短い間(joinGap 未満)をつないでから、前後に pad の余白を付ける
