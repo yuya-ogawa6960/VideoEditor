@@ -1,0 +1,265 @@
+import XCTest
+import CoreGraphics
+@testable import VideoEditor
+
+// =====================================================================
+// 隠した顔(モザイク)が、映像を写す・間に入れる・並べ替える・止めるときに外れないことの検査(MosaicCarry)。
+// 前は、見どころを先頭に入れる・終了画面・複製・フレーム保持などで、写した先の映像にだけモザイクが無かった。
+// =====================================================================
+
+final class MosaicCarryTests: XCTestCase {
+
+    private let unit = CGSize(width: 1, height: 1)
+
+    private func clip(_ name: String, seconds: Double) -> Clip {
+        Clip(url: URL(fileURLWithPath: "/tmp/\(name).mov"), duration: seconds,
+             naturalSize: CGSize(width: 1080, height: 1920), preferredTransform: .identity,
+             hasAudio: true, thumbnail: nil, name: name)
+    }
+
+    private func snapshot(_ clips: [Clip], _ textClips: [TextClip] = []) -> ProjectSnapshot {
+        var result = ProjectSnapshot(clips: clips, subtitles: [], subtitleStyle: SubtitleStyle.starter,
+                                     audio: AudioSettings(), canvas: CanvasSettings())
+        result.textClips = textClips
+        return result
+    }
+
+    private func makeProject(_ clips: [Clip], _ textClips: [TextClip]) -> EditorProject {
+        let project = EditorProject()
+        project.restore(snapshot(clips, textClips))
+        return project
+    }
+
+    private func mosaic(_ start: Double, _ duration: Double) -> TextClip {
+        var item = TextClip(text: "", start: start, duration: duration)
+        item.mosaic = MosaicStyle()
+        item.widthRatio = 0.2
+        return item
+    }
+
+    /// 6 秒かけて左から右へ動く顔を追ったモザイク(2〜8 秒)
+    private func movingMosaic() -> TextClip {
+        var item = mosaic(2, 6)
+        item.keyframes = [Keyframe(time: 0, center: NormalizedPoint(x: 0.2, y: 0.5), easing: .linear),
+                          Keyframe(time: 6, center: NormalizedPoint(x: 0.8, y: 0.5), easing: .linear)]
+        return item
+    }
+
+    private func isHidden(_ project: EditorProject, at t: Double) -> Bool {
+        project.textClips.contains { $0.isMosaic && $0.start <= t && $0.end >= t }
+    }
+
+    /// from〜to がずっと隠れているか(shown なら、ずっと隠れていないか)
+    private func check(_ project: EditorProject, from: Double, to: Double, hidden: Bool,
+                       _ message: String, line: UInt = #line) {
+        var t = from + 0.02
+        while t < to - 0.02 {
+            if isHidden(project, at: t) != hidden {
+                XCTFail("\(message): \(String(format: "%.2f", t)) 秒", line: line)
+                return
+            }
+            t += 0.05
+        }
+    }
+
+    // MARK: 写す
+
+    func testDuplicatedClipKeepsTheMosaic() {
+        let a = clip("a", seconds: 10)
+        let b = clip("b", seconds: 10)
+        let project = makeProject([a, b], [mosaic(2, 4), mosaic(12, 3)])
+        project.duplicateClip(id: a.id)
+        XCTAssertEqual(project.clips.count, 3)
+        check(project, from: 2, to: 6, hidden: true, "元のクリップのモザイクが無くなった")
+        check(project, from: 12, to: 16, hidden: true, "複製したクリップで顔が見えている")
+        check(project, from: 22, to: 25, hidden: true, "後ろのクリップのモザイクが置いていかれた")
+        check(project, from: 7, to: 11.5, hidden: false, "関係のない所にモザイクがかかった")
+        check(project, from: 17, to: 21.5, hidden: false, "関係のない所にモザイクがかかった")
+    }
+
+    func testCopyMovesTheSameWay() throws {
+        let item = movingMosaic()
+        let copies = MosaicCarry.copies(in: snapshot([clip("a", seconds: 10)], [item]), from: 4, to: 7, shift: -4)
+        XCTAssertEqual(copies.count, 1)
+        let copy = try XCTUnwrap(copies.first)
+        XCTAssertNotEqual(copy.id, item.id)
+        XCTAssertEqual(copy.start, 0, accuracy: 0.001)
+        XCTAssertEqual(copy.duration, 3, accuracy: 0.001)
+        for t in [0.1, 0.9, 1.7, 2.8] {
+            let here = try XCTUnwrap(copy.mosaicRect(at: t, in: unit))
+            let there = try XCTUnwrap(item.mosaicRect(at: t + 4, in: unit))
+            XCTAssertEqual(here.midX, there.midX, accuracy: 0.005, "写した先で顔から外れた")
+        }
+        // 出ていない所からは写さない
+        XCTAssertTrue(MosaicCarry.copies(in: snapshot([clip("a", seconds: 10)], [item]), from: 8.5, to: 10, shift: 0).isEmpty)
+    }
+
+    func testStickerIsCopiedOnlyWhenAsked() {
+        var sticker = TextClip(text: "😀", start: 1, duration: 5)
+        sticker.isSticker = true
+        let title = TextClip(text: "タイトル", start: 1, duration: 5)
+        let all = snapshot([clip("a", seconds: 10)], [sticker, title])
+        XCTAssertTrue(MosaicCarry.copies(in: all, from: 0, to: 10, shift: 10).isEmpty)
+        let copies = MosaicCarry.copies(in: all, from: 0, to: 10, shift: 10, includingStickers: true)
+        XCTAssertEqual(copies.map { $0.text }, ["😀"], "文字のタイトルまで写した")
+        XCTAssertEqual(copies.first?.start ?? 0, 11, accuracy: 0.001)
+    }
+
+    /// 重ねた素材(ワイプ)の上のモザイクは、写した映像には付けない(ワイプは写さないため)
+    func testMosaicOnAnOverlayIsNotCopied() {
+        var overlay = OverlayClip(url: URL(fileURLWithPath: "/tmp/w.jpg"), isImage: true, name: "w",
+                                  naturalSize: CGSize(width: 1080, height: 1920), preferredTransform: .identity,
+                                  sourceDuration: 3600, start: 1, duration: 8)
+        overlay.frame = NormalizedRect(x: 0.6, y: 0.05, width: 0.35, height: 0.35)
+        var onOverlay = mosaic(2, 4)
+        onOverlay.center = NormalizedPoint(x: 0.775, y: 0.225)
+        onOverlay.widthRatio = 0.1
+        onOverlay.mosaic?.heightRatio = 0.06
+        var onFootage = mosaic(2, 4)
+        onFootage.center = NormalizedPoint(x: 0.25, y: 0.7)
+        var all = snapshot([clip("a", seconds: 10)], [onOverlay, onFootage])
+        all.overlays = [overlay]
+        let copies = MosaicCarry.copies(in: all, from: 0, to: 10, shift: 10)
+        XCTAssertEqual(copies.map { $0.center.x }, [0.25])
+    }
+
+    // MARK: 止める
+
+    func testHeldFrameKeepsTheMosaicStill() throws {
+        let item = movingMosaic()
+        let all = snapshot([clip("a", seconds: 10)], [item])
+        let held = MosaicCarry.held(in: all, at: 5, start: 10, duration: 8)
+        XCTAssertEqual(held.count, 1)
+        let still = try XCTUnwrap(held.first)
+        XCTAssertEqual(still.start, 10, accuracy: 0.001)
+        XCTAssertEqual(still.end, 18, accuracy: 0.001)
+        let there = try XCTUnwrap(item.mosaicRect(at: 5, in: unit))
+        for t in [10.0, 14, 17.9] {
+            let here = try XCTUnwrap(still.mosaicRect(at: t, in: unit))
+            XCTAssertEqual(here.midX, there.midX, accuracy: 0.001, "止めた画面でモザイクが動いた")
+        }
+        XCTAssertTrue(MosaicCarry.held(in: all, at: 9, start: 10, duration: 8).isEmpty, "もう出ていないモザイク")
+    }
+
+    /// 止めた静止画は、キーフレームで寄せた構図のまま止まる(構図が飛ぶと、モザイクも顔から外れる)
+    func testHeldFrameKeepsTheFraming() throws {
+        var source = clip("a", seconds: 10)
+        source.keyframes = [Keyframe(time: 0, center: .center, scale: 1, easing: .linear),
+                            Keyframe(time: 10, center: NormalizedPoint(x: 0.7, y: 0.4), scale: 2, easing: .linear)]
+        source.backgroundRemoval.mode = .auto
+        var still = clip("still", seconds: 3600)
+        still.holdLook(of: source, at: 10, usedAngleFrame: false)
+        let key = try XCTUnwrap(still.keyframes.first)
+        XCTAssertEqual(still.keyframes.count, 1)
+        XCTAssertEqual(key.scale, 2, accuracy: 0.001)
+        XCTAssertEqual(key.center.x, 0.7, accuracy: 0.001)
+        XCTAssertEqual(still.backgroundRemoval, source.backgroundRemoval, "消した背景が、止めた画面に出てしまう")
+    }
+
+    // MARK: 間に入れる・並べ替える
+
+    func testClipPutInBetweenSplitsTheMosaic() {
+        let project = makeProject([clip("a", seconds: 10), clip("b", seconds: 10)], [mosaic(8, 6)])
+        project.clips.insert(clip("c", seconds: 5), at: 1)
+        project.insertTimelineGap(at: 10, length: 5)
+        check(project, from: 8, to: 10, hidden: true, "前のクリップで顔が見えている")
+        check(project, from: 15, to: 19, hidden: true, "後ろのクリップで顔が見えている")
+        check(project, from: 10.1, to: 14.9, hidden: false, "入れたクリップにモザイクがかかった")
+    }
+
+    func testSwappedClipsTakeTheirMosaics() {
+        let project = makeProject([clip("a", seconds: 10), clip("b", seconds: 10)], [mosaic(8, 6)])
+        let layout = project.captureClipLayout()
+        project.clips.swapAt(0, 1)
+        project.rippleTimelineItems(from: layout)
+        check(project, from: 0, to: 4, hidden: true, "先に来たクリップで顔が見えている")
+        check(project, from: 18, to: 20, hidden: true, "後ろに回ったクリップで顔が見えている")
+        check(project, from: 4.2, to: 17.8, hidden: false, "関係のない所にモザイクがかかった")
+    }
+
+    /// 前後が離れないなら、1 つのモザイクのまま(細かく分けない)
+    func testTrimmedClipKeepsOneMosaic() {
+        let project = makeProject([clip("a", seconds: 10), clip("b", seconds: 10)], [mosaic(8, 6)])
+        let layout = project.captureClipLayout()
+        project.clips[0].endTime = 9
+        project.rippleTimelineItems(from: layout)
+        XCTAssertEqual(project.textClips.filter { $0.isMosaic }.count, 1)
+        check(project, from: 8, to: 13, hidden: true, "詰めたあとに顔が見えている")
+    }
+
+    // MARK: つなぎの前後
+
+    /// 話を消さないつなぎ方では、切り替わりの前後にクリップの外側の映像が見えるので、その間も隠す
+    func testMosaicReachesOverTheTransition() throws {
+        var a = clip("a", seconds: 20)
+        a.endTime = 10
+        a.transition.type = .dissolve
+        a.transition.duration = 1
+        XCTAssertTrue(a.transition.keepsContent)
+        let b = clip("b", seconds: 10)
+        let untilCut = mosaic(5, 5)
+        var fromCut = movingMosaic()
+        fromCut.start = 10
+        let far = mosaic(2, 2)
+        let all = snapshot([a, b], [untilCut, fromCut, far])
+        let layout = CompositionBuilder.timelineLayout(for: all)
+        XCTAssertEqual(layout[1].start, 10, accuracy: 0.001)
+        let drawn = MosaicCarry.coveringTransitions(all.textClips, in: all, layout: layout)
+        XCTAssertEqual(drawn[0].start, 5, accuracy: 0.001)
+        XCTAssertEqual(drawn[0].end, 10.5, accuracy: 0.01, "切れ目のあとに、前のクリップの顔が見える")
+        XCTAssertEqual(drawn[1].start, 9.5, accuracy: 0.01, "切れ目の前に、次のクリップの顔が見える")
+        XCTAssertEqual(drawn[1].end, 16, accuracy: 0.01)
+        XCTAssertEqual(drawn[2], far)
+        // 広げても、動きは元のまま
+        for t in [10.0, 12, 15] {
+            let here = try XCTUnwrap(drawn[1].mosaicRect(at: t, in: unit))
+            let there = try XCTUnwrap(fromCut.mosaicRect(at: t, in: unit))
+            XCTAssertEqual(here.midX, there.midX, accuracy: 0.001)
+        }
+    }
+
+    // MARK: もう隠れているか
+
+    func testHalfHiddenFaceIsNotCalledHidden() {
+        let canvas = CGSize(width: 1080, height: 1920)
+        let face = NormalizedRect(x: 0.4, y: 0.4, width: 0.2, height: 0.12)
+        func item(_ width: Double, _ height: Double, x: Double = 0.5) -> TextClip {
+            var item = mosaic(0, 5)
+            item.center = NormalizedPoint(x: x, y: 0.46)
+            item.widthRatio = width
+            item.mosaic?.heightRatio = height
+            return item
+        }
+        func covered(_ items: [TextClip], at time: Double = 1) -> Bool {
+            FaceMosaicPlanner.isCovered(face, time: time, by: items, onOverlay: false, canvas: canvas)
+        }
+        // 自動でかけた大きさ(顔の幅の 1.35 倍・高さの 1.5 倍)なら隠れている
+        XCTAssertTrue(covered([item(0.27, 0.18)]))
+        // 前は「もうモザイクがかかっています」と伝えていた: 顔の 7 割の大きさ・半分ずれている
+        XCTAssertFalse(covered([item(0.14, 0.084)]))
+        XCTAssertFalse(covered([item(0.27, 0.18, x: 0.6)]))
+        // 2 つ合わせて隠れている
+        XCTAssertTrue(covered([item(0.27, 0.18, x: 0.45), item(0.27, 0.18, x: 0.55)]))
+        // 出ていない時間・モザイクなし
+        XCTAssertFalse(covered([item(0.27, 0.18)], at: 9))
+        XCTAssertFalse(covered([]))
+    }
+
+    /// 回したモザイクは、回した形で調べる
+    func testRotatedMosaicIsCheckedAsShown() {
+        let canvas = CGSize(width: 1000, height: 1000)
+        var item = mosaic(0, 5)
+        item.widthRatio = 0.4
+        item.mosaic?.heightRatio = 0.1
+        item.mosaic?.shape = .rectangle
+        XCTAssertTrue(item.mosaicCovers(CGPoint(x: 650, y: 500), at: 1, in: canvas))
+        XCTAssertFalse(item.mosaicCovers(CGPoint(x: 500, y: 650), at: 1, in: canvas))
+        item.rotation = 90
+        XCTAssertFalse(item.mosaicCovers(CGPoint(x: 650, y: 500), at: 1, in: canvas))
+        XCTAssertTrue(item.mosaicCovers(CGPoint(x: 500, y: 650), at: 1, in: canvas))
+        // 楕円の角は隠れていない
+        item.rotation = 0
+        item.mosaic?.shape = .ellipse
+        XCTAssertFalse(item.mosaicCovers(CGPoint(x: 690, y: 545), at: 1, in: canvas))
+    }
+}
