@@ -124,7 +124,7 @@ final class SpeechCutTests: XCTestCase {
     }
 
     /// ひと続きの話に入れる音: 声と確かめられた音と、確かめられなくても 0.6 秒以上続く音。
-    /// 短くて確かめられなかった音(ピッという音)は入れない。15 秒より長い音は、確かめられた所が半分以上のときだけ
+    /// 短くて確かめられなかった音(ピッという音)は入れない。15 秒より長い音は、確かめられた所が 3 分の 1 以上のときだけ
     func test09_shortUnconfirmedSoundsAreNotUtterances() {
         let sound: [ClosedRange<Double>] = [0.0...0.35, 0.8...1.15, 4.0...6.6, 7.1...9.0, 12.0...12.3,
                                             20.0...38.0, 40.0...58.0]
@@ -134,5 +134,8 @@ final class SpeechCutTests: XCTestCase {
         XCTAssertEqual(runs, expected)
         // 声と確かめられた所が無くても、0.6 秒以上の音は入る(話しているのに声と決めきれなかった文)
         XCTAssertEqual(HighlightAnalyzer.utterances(sound: [1.0...3.6, 4.1...4.45], confirmed: []), [1.0...3.6])
+        // 15 秒より長い音: 確かめられた所が 3 分の 1 以上(18 秒のうち 7 秒)なら入り、満たない(5 秒)なら確かめられた所だけ
+        XCTAssertEqual(HighlightAnalyzer.utterances(sound: [10.0...28.0], confirmed: [12.0...19.0]), [10.0...28.0])
+        XCTAssertEqual(HighlightAnalyzer.utterances(sound: [10.0...28.0], confirmed: [12.0...17.0]), [12.0...17.0])
     }
 }

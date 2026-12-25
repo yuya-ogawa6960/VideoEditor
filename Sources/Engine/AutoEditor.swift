@@ -614,7 +614,7 @@ enum AutoEditor {
                 let wide = max(out, clips[ci].startTime)
                 let fits = pieces[i].end - wide <= longest
                     || guardSpeech.soundCoverage(start: wide, end: pieces[i].end, clip: ci) >= 0.3
-                if fits, wide < start - 0.01, wide >= lower - 1e-6, start - wide <= reach {
+                if fits, wide < start - 0.01, wide >= lower, start - wide <= reach {
                     pieces[i].start = wide
                     changed = true
                 }
@@ -624,7 +624,7 @@ enum AutoEditor {
                 let wide = min(out, clips[ci].endTime)
                 let fits = wide - pieces[i].start <= longest
                     || guardSpeech.soundCoverage(start: pieces[i].start, end: wide, clip: ci) >= 0.3
-                if fits, wide > end + 0.01, wide <= upper + 1e-6, wide - end <= reach {
+                if fits, wide > end + 0.01, wide <= upper, wide - end <= reach {
                     pieces[i].end = wide
                     changed = true
                 }
@@ -693,8 +693,8 @@ enum AutoEditor {
     }
 
     /// 人が話しているクリップか。等速でそのまま使う 10 秒以上のクリップで、声と確かめられた所が 2 割以上
-    /// (1 割以上で、声かもしれない音の 4 分の 1 以上でもよい。字幕がかかっているクリップは、それだけで話とみなす)、
-    /// 声かもしれない音が 4 分の 1 から 9 割。
+    /// (声かもしれない音が 35% 以上あるクリップは、1 割以上で、その音の 4 分の 1 以上でもよい。
+    /// 字幕がかかっているクリップは、それだけで話とみなす)、声かもしれない音が 4 分の 1 から 9 割。
     /// ときどき声が入るだけのクリップ(旅行・家族の動画)、音がほとんど無いクリップ(風景)、ずっと鳴り続ける
     /// クリップ(曲・人ごみ。間が無いので間では切れない)は、今までどおり見どころから選ぶ(話の途中では切らない)
     private static func isTalkClip(_ clip: Clip, index: Int, guardSpeech: SpeechGuard) -> Bool {
@@ -712,9 +712,11 @@ enum AutoEditor {
             longest = max(longest, run.upperBound - run.lowerBound)
         }
         // 音の分類は、はっきり話している文でも声と決めきれないことがある。確かめられた所が 2 割に届かなくても、
-        // 1 割以上で、声かもしれない音の 4 分の 1 以上なら、話のクリップとみる(よく話しているのに話のクリップに
-        // ならないと、見どころの寄せ集めの方で長いひと続きになる)
-        let confirmedEnough = sure >= 0.2 * length || (sure >= 0.1 * length && sure >= 0.25 * sound)
+        // 声かもしれない音がクリップの 35% 以上あり、その 4 分の 1 以上(クリップの 1 割以上)が声と確かめられて
+        // いれば、話のクリップとみる(よく話しているのに話のクリップにならないと、見どころの寄せ集めの方で長い
+        // ひと続きになる)。声かもしれない音が 35% に満たないクリップ(ときどき声が入る旅行・家族の動画)は変えない
+        let confirmedEnough = sure >= 0.2 * length
+            || (sound >= 0.35 * length && sure >= 0.1 * length && sure >= 0.25 * sound)
         guard confirmedEnough || guardSpeech.hasCaptions(clip: index) else { return false }
         let share = sound / length
         return share >= 0.25 && share <= 0.9 && longest <= 45
@@ -1088,7 +1090,8 @@ enum AutoEditor {
             let hi = min(clip.endTime, max(shot.start, shot.end))
             guard hi - lo >= 0.3 else { continue }
             // 話の途中なら話の端まで広げるが、選んだ所を大きくは動かさない(長い話の途中を選んだときに、
-            // 話の終わりまで何秒も延びないように。延ばすのは 3 秒まで、それより先ならすぐの切れ目まで)
+            // 話の終わりまで何秒も延びないように。延ばすのは 3 秒まで、それより先ならすぐの切れ目まで)。
+            // そのまま使うのは AI カットのとき。ほかの指定は、あとの 5) でもう一度、話の端までそろえる
             let s = guardSpeech.nearStart(lo, clip: index, lower: clip.startTime)
             let e = guardSpeech.nearEnd(hi, clip: index, upper: clip.endTime)
             guard e - s >= 0.3 else { continue }

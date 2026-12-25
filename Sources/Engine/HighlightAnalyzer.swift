@@ -349,8 +349,9 @@ enum HighlightAnalyzer {
     ///    文でも声と決めきれないことがある。語頭・語尾の子音まで入るよう、音の区間をそのまま使う)
     ///  ・入れない: 0.6 秒より短くて確かめられなかった音(ピッという音・足音・物音)。前はこれも入れていて、
     ///    短い音が次の話までつながり、1 カットが何十秒にもなっていた。その途中で切らないことだけを守る(protectedRuns)
-    ///  ・15 秒より長い音は、声と確かめられた所が半分以上のときだけ(曲や人ごみに声が少し重なった所は、
-    ///    確かめられた区間そのもの)。45 秒より長く鳴り続ける音も、確かめられた区間そのもの
+    ///  ・15 秒より長い音は、声と確かめられた所が 3 分の 1 以上のときだけ(曲や人ごみに声が少し重なった所は、
+    ///    確かめられた区間そのもの。周りの音で間が埋まった話は、間の分だけ確かめられた割合が下がるので、
+    ///    半分までは求めない)。45 秒より長く鳴り続ける音も、確かめられた区間そのもの
     static func utterances(sound: [ClosedRange<Double>], confirmed: [ClosedRange<Double>]) -> [ClosedRange<Double>] {
         var result: [ClosedRange<Double>] = []
         var used = [Bool](repeating: false, count: confirmed.count)
@@ -368,7 +369,7 @@ enum HighlightAnalyzer {
             }
             let isUtterance: Bool
             if length > 15 {
-                isUtterance = sure >= length * 0.5
+                isUtterance = sure >= length / 3
             } else {
                 isUtterance = !inside.isEmpty || length >= 0.6
             }
