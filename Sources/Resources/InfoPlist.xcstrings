@@ -65,25 +65,25 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "動画の音声から字幕を自動作成するために音声認識を使用します。"
+            "value": "動画の声を文字にして、字幕の自動作成と、言い直しや「えー」を見つけるために使用します。"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Speech recognition is used to create captions automatically from the video audio."
+            "value": "Speech recognition turns the speech in your videos into text, to create captions and to find retakes and filler words."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "El reconocimiento de voz se usa para crear subtítulos automáticamente a partir del audio del video."
+            "value": "El reconocimiento de voz convierte en texto la voz de tus videos para crear subtítulos y encontrar repeticiones y muletillas."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "O reconhecimento de fala é usado para criar legendas automaticamente a partir do áudio do vídeo."
+            "value": "O reconhecimento de fala transforma em texto a fala dos seus vídeos para criar legendas e encontrar repetições e hesitações."
           }
         }
       }

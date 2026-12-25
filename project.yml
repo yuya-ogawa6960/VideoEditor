@@ -151,7 +151,7 @@ targets:
           - UIInterfaceOrientationLandscapeRight
         NSPhotoLibraryUsageDescription: 動画や写真を読み込み、写真アプリで消された動画を確かめるために使います。
         NSPhotoLibraryAddUsageDescription: 書き出した動画を保存するために写真ライブラリを使用します。
-        NSSpeechRecognitionUsageDescription: 動画の音声から字幕を自動作成するために音声認識を使用します。
+        NSSpeechRecognitionUsageDescription: 動画の声を文字にして、字幕の自動作成と、言い直しや「えー」を見つけるために使用します。
         NSMicrophoneUsageDescription: ナレーションの録音と、カメラで撮る動画の音声の録音にマイクを使用します。
         NSCameraUsageDescription: 動画を撮ってプロジェクトに入れるためにカメラを使用します。
         # >>> osmo-live(Osmo Pocket の実験。OSMO_LIVE が on でないとき CI が消す)

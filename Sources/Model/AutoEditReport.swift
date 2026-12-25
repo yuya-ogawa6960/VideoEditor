@@ -277,6 +277,48 @@ extension AutoEditReport {
         }
     }
 
+    /// どの話を残すかを決める前に外した、言い直しの前の回・言いよどみ 1 つ
+    struct DroppedTalk {
+        /// 元のクリップの番号
+        var clip: Int
+        var drop: SpokenTidy.Drop
+        /// 話し直した回(次の話)が入っている、できあがりのクリップの番号
+        var piece: Int
+    }
+
+    /// 見つけた所(drops。元のクリップの ID ごと)のうち、そこだけが無くなって、次の話ができあがりに残っているもの。
+    /// 長さに合わせて前後ごと外れた所や、必ず残す場面として残った所は入れない
+    static func droppedTalk(_ drops: [UUID: [SpokenTidy.Drop]], originals: [Clip], built: [Clip]) -> [DroppedTalk] {
+        guard !drops.isEmpty else { return [] }
+        let origins = ClipOrigin.assign(built, to: originals)
+        var result: [DroppedTalk] = []
+        for (index, original) in originals.enumerated() {
+            guard let found = drops[original.id] else { continue }
+            let pieces = built.indices.filter { origins[$0] == index }
+            for drop in found {
+                guard let next = pieces.first(where: {
+                    built[$0].startTime <= drop.after + 0.05 && built[$0].endTime >= drop.after + 0.2
+                }) else { continue }
+                var left = 0.0
+                for piece in pieces {
+                    left += max(0, min(built[piece].endTime, drop.end) - max(built[piece].startTime, drop.start))
+                }
+                guard left < min(0.1, (drop.end - drop.start) / 2) else { continue }
+                result.append(DroppedTalk(clip: index, drop: drop, piece: next))
+            }
+        }
+        return result
+    }
+
+    static func reasons(for dropped: [DroppedTalk]) -> [Reason] {
+        dropped.map { item in
+            let isRetake = item.drop.kind == .retake
+            return Reason(clip: item.clip, start: item.drop.before, end: item.drop.after,
+                          text: isRetake ? String(localized: "言い直しの前の回") : String(localized: "言いよどみ"),
+                          kind: isRetake ? "retake" : "thinking")
+        }
+    }
+
     /// 話の整理で詰める所(組み立てたあとの作品 built の出力の秒)を、元の作品の区間と理由にする
     static func reasons(for plan: TalkCleanupPlan, built: ProjectSnapshot, originals: [Clip]) -> [Reason] {
         let layout = CompositionBuilder.timelineLayout(for: built)
@@ -320,6 +362,8 @@ extension TalkCleanupPlan {
         cuts = cuts.flatMap { cut -> [Cut] in
             // 重ならない所は、短い詰め(言いよどみなど)もそのままにする
             guard ranges.contains(where: { $0.start < cut.end && $0.end > cut.start }) else { return [cut] }
+            // 話した言葉から見つけた言い直しは、残す場面に少しでもかかれば、まるごと残す(言葉の途中で切らない)
+            if cut.spoken { return [] }
             return EditorProject.subtracting(ranges, from: [(cut.start, cut.end)], minimumLength: TalkCleanup.minimumGap).map { part in
                 var kept = cut
                 kept.start = part.start

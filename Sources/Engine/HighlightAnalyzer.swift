@@ -272,6 +272,8 @@ enum HighlightAnalyzer {
         var runs: [ClosedRange<Double>]
         /// 音の分類で確かめる前の、声らしい音の区間(端は、音が続く所まで広げてある)。runs の区間を含む
         var sound: [ClosedRange<Double>]
+        /// 音のない所(0.1 秒以上。背景の雑音だけの所も入る)
+        var quiet: [ClosedRange<Double>] = []
         var url: URL
         var lower: Double
         var upper: Double
@@ -291,6 +293,14 @@ enum HighlightAnalyzer {
         voiceLock.lock()
         defer { voiceLock.unlock() }
         return voiceCache[clipID]?.sound ?? []
+    }
+
+    /// 音のない所(元素材上の秒。0.1 秒以上、0.05 秒刻み)。話の「ひと息」を区切るのに使う(SpokenTidy)。未解析なら空。
+    /// soundRuns は 0.35 秒までの切れ目をつないであるので、言葉と言葉の間の短い間はこちらで見る
+    static func quietRuns(for clipID: UUID) -> [ClosedRange<Double>] {
+        voiceLock.lock()
+        defer { voiceLock.unlock() }
+        return voiceCache[clipID]?.quiet ?? []
     }
 
     /// このクリップで人が話していると見てよいか(声と確かめられた区間が 1.5 秒以上あり、声らしい音の 15% 以上)。
@@ -432,9 +442,11 @@ enum HighlightAnalyzer {
     }
 
     /// clip: 解析したときのクリップ(素材と startTime〜endTime を一緒に覚える)
-    private static func storeVoiceRuns(_ runs: [ClosedRange<Double>], sound: [ClosedRange<Double>], for clip: Clip) {
+    private static func storeVoiceRuns(_ runs: [ClosedRange<Double>], sound: [ClosedRange<Double>],
+                                       quiet: [ClosedRange<Double>], for clip: Clip) {
         voiceLock.lock()
-        voiceCache[clip.id] = VoiceEntry(runs: runs, sound: sound, url: clip.url, lower: clip.startTime, upper: clip.endTime)
+        voiceCache[clip.id] = VoiceEntry(runs: runs, sound: sound, quiet: quiet, url: clip.url,
+                                         lower: clip.startTime, upper: clip.endTime)
         voiceLock.unlock()
     }
 
@@ -626,7 +638,18 @@ enum HighlightAnalyzer {
                 return overlap >= min(0.4, length * 0.3)
             }
         }
-        storeVoiceRuns(runs, sound: sound, for: clip)
+        // 音のない所(2 窓 = 0.1 秒以上)
+        var quietRuns: [ClosedRange<Double>] = []
+        var quietStart: Int? = nil
+        for i in 0...windowTotal {
+            if i < windowTotal, Double(rmsValues[i]) <= speechThreshold {
+                if quietStart == nil { quietStart = i }
+            } else if let first = quietStart {
+                if i - first >= 2 { quietRuns.append(seconds(first, i - 1)) }
+                quietStart = nil
+            }
+        }
+        storeVoiceRuns(runs, sound: sound, quiet: quietRuns, for: clip)
 
         let windowsPerBin = windowsPerSecond / Double(binsPerSecond)
         let windowCount = min(rmsValues.count, zcrValues.count)

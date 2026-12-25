@@ -180,12 +180,22 @@ struct VM3Series: View {
             settings.style = AutoEditor.inferStyle(snapshot: source)
         }
         try Task.checkCancellation()
-        let built = try await AutoEditor.build(snapshot: source, settings: settings, highlights: nil, progress: nil)
-        let work = EditorProject()
-        work.restore(built)
         var options = TalkCleanupOptions(settings: settings)
         options.minimumSpeechShare = 0.35
-        let plan = try await TalkCleanup.plan(snapshot: built, subtitles: built.subtitles, options: options)
+        // 字幕を作ったときは、読んだ言葉がもうあるので、言い直し・言いよどみも探す(字幕なしでは、読む時間をかけない)
+        let reader = SpokenReader(originals: source.clips, captions: source.subtitles,
+                                  options: SpokenTidy.Options(retakes: captions && options.cutRetakes,
+                                                              fillers: captions && options.cutNonSpeech && options.cutFillers),
+                                  language: language)
+        let built = try await AutoEditor.build(snapshot: source, settings: settings, highlights: nil,
+                                               readSpoken: { clips in try await reader.plan(in: clips) { _ in } }, progress: nil)
+        let work = EditorProject()
+        work.restore(built)
+        let spoken = try await reader.dropsForCleanup(in: built.clips, share: options.minimumSpeechShare) { _ in }
+        var plan = try await TalkCleanup.plan(snapshot: built, subtitles: built.subtitles, options: options, spoken: spoken)
+        let dropped = AutoEditReport.droppedTalk(reader.planned, originals: source.clips, built: built.clips)
+        plan.count(dropped)
+        TalkCleanup.mark(dropped, built: built, on: work)
         if !plan.isEmpty { TalkCleanup.apply(plan, to: work) }
         var result = VideoPatternRules.finished(work.snapshot(), pattern: pattern, settings: settings)
         PatternChoice.read(pattern.id).accepted.applyPreferredVolume(to: &result, settings: settings)
@@ -195,7 +205,8 @@ struct VM3Series: View {
         }
         guard !result.clips.isEmpty else { throw CocoaError(.fileReadUnknown) }
         var report = AutoEditReport(original: source,
-            reasons: AutoEditReport.reasons(for: plan, built: built, originals: source.clips),
+            reasons: AutoEditReport.reasons(for: dropped)
+                + AutoEditReport.reasons(for: plan, built: built, originals: source.clips),
             recipe: .init(settings: settings, order: "", keeps: []))
         report.fillReasons(current: result.clips)
         VideoPatternRules.stamp(&report, pattern: pattern, previousID: nil, result: result)

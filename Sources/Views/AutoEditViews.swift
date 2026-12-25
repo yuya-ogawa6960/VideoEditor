@@ -1234,6 +1234,12 @@ struct AutoEditSheetView: View {
                                         isOn: autoMusicBinding)
                 }
             }
+            if onlyClipID == nil, settings.cutNonSpeech || settings.cutRetakes {
+                Text("話のある動画では、声を iPhone の中だけで文字にして、「えー」や言い直しを探します。ポイントは使いません。長い動画では少し時間がかかります。")
+                    .font(VM.Font.caption)
+                    .foregroundStyle(VM.Palette.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             if onlyClipID == nil, settings.addTitleCard {
                 TextField("タイトル", text: $settings.titleText)
                     .textFieldStyle(.plain)
@@ -2404,8 +2410,9 @@ struct AutoEditSheetView: View {
                         current.planHints = applied.hints
                         current.targetDuration = max(1, applied.seconds)
                         candidates = []
-                        // 言い直しは AI が選び分けたので、整理では切らない(間を詰めるのはそのまま)
-                        talkOptions.cutRetakes = false
+                        // 言い直しは、話を見聞きした AI が選び分けたので、整理では切らない(間を詰めるのはそのまま)。
+                        // 字幕が無く、写真だけを見せたときは、AI には話の中身が分からないので整理で切る
+                        if input.mode == "video" || !snapshot.subtitles.isEmpty { talkOptions.cutRetakes = false }
                         requests = (cutPlan.requests ?? []).map { item in
                             var shown = item
                             shown.request = AutoEditTalk.withoutClipMarks(item.request)
@@ -2467,12 +2474,25 @@ struct AutoEditSheetView: View {
                 }
             }
             try Task.checkCancellation()
+            // 話した言葉を端末の中で文字にして、言い直し・言いよどみを探す係(どこにも送らず、ポイントも使わない)
+            let reader = SpokenReader(originals: original.clips, captions: original.subtitles,
+                                      options: SpokenTidy.Options(retakes: talkOptions.cutRetakes,
+                                                                  fillers: talkOptions.cutNonSpeech && talkOptions.cutFillers,
+                                                                  level: talkOptions.retakeLevel)) { title in
+                guard buildID == idForBuild else { return }
+                analysis.progress?.title = title ?? String(localized: "おまかせ編集で作成中")
+            }
             let buildSnapshot = snapshot
             let buildSettings = current
             let buildHighlights = candidates
             let result = try await AutoEditor.build(snapshot: buildSnapshot,
                                                     settings: buildSettings,
                                                     highlights: buildHighlights,
+                                                    readSpoken: { clips in
+                                                        try await reader.plan(in: clips) { fraction in
+                                                            report(buildStart + (buildEnd - buildStart) * (0.72 + 0.13 * fraction))
+                                                        }
+                                                    },
                                                     progress: { fraction in
                                                         report(buildStart + (buildEnd - buildStart) * fraction)
                                                     })
@@ -2482,8 +2502,12 @@ struct AutoEditSheetView: View {
             var plan = TalkCleanupPlan()
             if talkOptions.isEnabled {
                 do {
-                    plan = try await TalkCleanup.plan(snapshot: result, subtitles: result.subtitles, options: talkOptions) { fraction in
-                        report(0.8 + 0.2 * fraction)
+                    let spoken = try await reader.dropsForCleanup(in: result.clips, share: talkOptions.minimumSpeechShare) { fraction in
+                        report(0.8 + 0.1 * fraction)
+                    }
+                    plan = try await TalkCleanup.plan(snapshot: result, subtitles: result.subtitles, options: talkOptions,
+                                                      spoken: spoken) { fraction in
+                        report(0.9 + 0.1 * fraction)
                     }
                 } catch is CancellationError {
                     return
@@ -2493,19 +2517,14 @@ struct AutoEditSheetView: View {
                 if Task.isCancelled { return }
                 // 必ず残す場面の中は詰めない
                 plan.protect(AutoEditScenes.outputRanges(of: keptScenes, originals: original.clips, in: result))
-                // 整理で頼んだ長さから大きく縮むときは、「話していない所」を詰めるのをやめる
-                // (言い直し・言いよどみだけ残す)。それでも 4 分の 1 を超えて縮むなら整理しない
-                let built = CompositionBuilder.timelineLayout(for: result).last?.end ?? 0
-                if built > 0, current.targetDuration > 0 {
-                    let limit = built * 0.25
-                    if plan.totalSeconds > limit {
-                        plan.cuts.removeAll { $0.reason == .nonSpeech || $0.reason == .lookup }
-                    }
-                    if plan.totalSeconds > limit {
-                        plan = TalkCleanupPlan()
-                    }
+                // 整理で、頼んだ長さから大きく縮まないようにする
+                if current.targetDuration > 0 {
+                    plan.limit(to: CompositionBuilder.timelineLayout(for: result).last?.end ?? 0)
                 }
             }
+            // 残す話を決めるときに外した、言い直し・言いよどみ(お知らせの数と、カットした場面の理由に入れる)
+            let dropped = AutoEditReport.droppedTalk(reader.planned, originals: original.clips, built: result.clips)
+            plan.count(dropped)
             // 作品のコピーにすべての変更を適用する。
             // 失敗、中止、解析中の別編集では現在の作品を置き換えない。
             guard !Task.isCancelled,
@@ -2519,6 +2538,7 @@ struct AutoEditSheetView: View {
 
             let completed = EditorProject()
             completed.restore(result)
+            TalkCleanup.mark(dropped, built: result, on: completed)
 
             if !plan.isEmpty {
                 TalkCleanup.apply(plan, to: completed)
@@ -2566,6 +2586,7 @@ struct AutoEditSheetView: View {
                 notes.append(String(localized: "素材が足りないため、\(AutoEditOrder.durationText(current.targetDuration))ではなく\(AutoEditOrder.durationText(finalLength))になりました。クリップを足すと長くできます"))
             }
             if let summary = plan.summaryText { notes.append(summary) }
+            if let trouble = reader.troubleText { notes.append(trouble) }
             if let musicNote { notes.append(musicNote) }
             if let preferences {
                 let matched = preferences.matchingResult(completedSnapshot, settings: chosenSettings, seconds: finalLength)
@@ -2586,6 +2607,8 @@ struct AutoEditSheetView: View {
                 )
             }
             // 何をカットしたかの記録(結果の画面と、あとから「戻す」ため)
+            reasons += AutoEditReport.reasons(for: dropped)
+            reasons += AutoEditReport.reasons(for: plan, built: result, originals: original.clips)
             var made = chosenSettings
             made.useBGMBeats = current.useBGMBeats
             let patternOriginal = VideoPatternRules.prepared(
@@ -2594,7 +2617,7 @@ struct AutoEditSheetView: View {
             )
 
             var edit = AutoEditReport(original: patternOriginal,
-                                      reasons: reasons + AutoEditReport.reasons(for: plan, built: result, originals: original.clips),
+                                      reasons: reasons,
                                       requests: requests, notes: notes, usedAI: aiCut,
                                       recipe: AutoEditReport.Recipe(
                                           settings: made,

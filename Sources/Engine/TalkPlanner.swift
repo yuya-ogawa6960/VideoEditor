@@ -16,6 +16,8 @@ import Foundation
 //      入りきらないときも、長さの 5% までは見せ場に使う(その分、点数の低い話を外す。外れる話がその 2 倍を
 //      超えるなら使わず、余りに入る分だけ見せる)。同じ点数の見せ場は、頭から順ではなく動画の全体から選ぶ。
 //      見せ場のすぐあとの短い声(リアクション)は、先に外さない
+//   5) 言い直しの前の回と、言いよどみ(drops。話した言葉から SpokenTidy が見つけた所)は、はじめから使わない
+//      (必ず残す場面は別)。外した音の前の間は残し、あとの間は詰める(間が 2 つ並んで長くならないように)
 //
 // 時刻はすべて元素材の秒(等速のクリップだけに使う)。動画は読まないので、数字だけで確かめられる
 // (Tests/AutoEdit/TalkPlannerTests.swift)。
@@ -39,6 +41,8 @@ enum TalkPlanner {
         /// 話していない所の見せ場(食べる・手を動かすなど)。音の終わりから sceneReach 秒以内に始まり、
         /// 次の音までに終わる区間。直前の音を残すとき、続けて見せる
         var scenes: [ClosedRange<Double>] = []
+        /// 使わない音(言い直しの前の回・言いよどみ。SpokenTidy)
+        var drops: [SpokenTidy.Drop] = []
     }
 
     struct Options {
@@ -101,6 +105,8 @@ enum TalkPlanner {
         var lower: Double
         var upper: Double
         var runs: [ClosedRange<Double>]
+        /// 言い直し・言いよどみとして使わない音か(runs と同じ並び)
+        var dropped: [Bool]
     }
 
     /// 切れ端 1 つ(first...last は runs の番号)
@@ -123,22 +129,29 @@ enum TalkPlanner {
     /// budget: 残したい長さの合計(秒)。音がまったく無ければ nil
     static func plan(tracks: [Track], budget: Double, options: Options = Options()) -> Outcome? {
         guard budget > 0, !tracks.isEmpty else { return nil }
-        let prepared = tracks.map {
-            Prepared(lower: $0.lower, upper: $0.upper, runs: normalized($0.runs, lower: $0.lower, upper: $0.upper))
+        var parted: [Prepared] = tracks.map { track in
+            let parts = separated(normalized(track.runs, lower: track.lower, upper: track.upper), drops: track.drops)
+            return Prepared(lower: track.lower, upper: track.upper, runs: parts.runs, dropped: parts.dropped)
         }
-        guard prepared.contains(where: { !$0.runs.isEmpty }) else { return nil }
+        guard parted.contains(where: { !$0.runs.isEmpty }) else { return nil }
         let limit = budget * (1 + options.tolerance)
         let least = max(options.pad, options.roomMinimum)
 
         // 必ず残す場面にかかる音(0.3 秒以上、短い音ならその半分以上が重なる)。長さに関係なく残す
         var forced: [[Bool]] = []
-        for (t, item) in prepared.enumerated() {
+        for (t, item) in parted.enumerated() {
             let keeps = tracks[t].keeps
             forced.append(item.runs.map { run -> Bool in
                 let shared = overlap(run, keeps)
                 return shared > 0.02 && shared >= min(0.3, (run.upperBound - run.lowerBound) * 0.5)
             })
         }
+        // 必ず残す場面の中は、言い直し・言いよどみでも外さない
+        for t in parted.indices {
+            for i in parted[t].runs.indices where forced[t][i] { parted[t].dropped[i] = false }
+        }
+        let prepared = parted
+        guard prepared.contains(where: { $0.dropped.contains(false) }) else { return nil }
 
         // 見せ場: 直前の音の終わりから、続けて見せる長さ(秒)。extra[素材][音の番号]
         var extra: [[Double]] = []
@@ -194,11 +207,15 @@ enum TalkPlanner {
         var list: [Block] = []
         for (t, item) in prepared.enumerated() {
             for group in blocks(item.runs, options: options) {
-                var value = score(first: group.first, last: group.last, track: tracks[t], runs: item.runs, options: options)
+                // 言い直し・言いよどみだけのまとまりは、選ぶ相手に入れない
+                guard (group.first...group.last).contains(where: { !item.dropped[$0] }) else { continue }
+                var value = score(first: group.first, last: group.last, track: tracks[t], item: item, options: options)
                 // 見せ場のすぐあとの声は、リアクション(「うん」「おいしい」など)。短くても先に外さない
                 if group.first > 0, extra[t][group.first - 1] > 0 {
                     var sound = 0.0
-                    for i in group.first...group.last { sound += item.runs[i].upperBound - item.runs[i].lowerBound }
+                    for i in group.first...group.last where !item.dropped[i] {
+                        sound += item.runs[i].upperBound - item.runs[i].lowerBound
+                    }
                     value += options.reaction + (sound < options.blip ? 0.2 : 0)
                 }
                 list.append(Block(track: t, first: group.first, last: group.last, score: value))
@@ -210,7 +227,7 @@ enum TalkPlanner {
             if list.count > 1 { list[list.count - 1].score += 0.2 }
         }
 
-        var kept: [[Bool]] = prepared.map { [Bool](repeating: true, count: $0.runs.count) }
+        var kept: [[Bool]] = prepared.map { item in item.dropped.map { !$0 } }
         var room = least
         if length(prepared, kept: kept, room: least, options: options) <= limit - reserve {
             // 全部の音が入る: 見せ場を入るだけ入れ、頼まれた長さに収まる、いちばん大きい余白にする
@@ -221,7 +238,11 @@ enum TalkPlanner {
             kept = forced
             var cap = limit
             func mark(_ block: Block, through last: Int, in flags: inout [[Bool]]) {
-                for i in block.first...last { flags[block.track][i] = true }
+                for i in block.first...last where !prepared[block.track].dropped[i] { flags[block.track][i] = true }
+            }
+            /// まとまりの中で、はじめに使う音の番号
+            func opening(_ block: Block) -> Int {
+                (block.first...block.last).first(where: { !prepared[block.track].dropped[$0] }) ?? block.first
             }
             /// まとまりを丸ごと、入らなければ頭から間のある所まで(長い間を優先)入れる
             func take(_ block: Block) {
@@ -234,10 +255,11 @@ enum TalkPlanner {
                 }
                 guard block.last > block.first else { return }
                 let runs = prepared[block.track].runs
+                let head = opening(block)
                 for needed in [options.sentenceGap, options.phraseGap] {
-                    for e in stride(from: block.last - 1, through: block.first, by: -1) {
+                    for e in stride(from: block.last - 1, through: head, by: -1) {
                         if runs[e + 1].lowerBound - runs[e].upperBound < needed { continue }
-                        if runs[e].upperBound - runs[block.first].lowerBound < options.minRun { break }
+                        if runs[e].upperBound - runs[head].lowerBound < options.minRun { break }
                         var shorter = kept
                         mark(block, through: e, in: &shorter)
                         if shorter == kept { return }
@@ -297,11 +319,12 @@ enum TalkPlanner {
                 // 頭から最初の間まで使う(間が無ければ丸ごと)。音の途中では切らない
                 let block = list[top]
                 let runs = prepared[block.track].runs
+                let head = opening(block)
                 var end = block.last
-                if block.last > block.first {
-                    for e in block.first..<block.last
+                if block.last > head {
+                    for e in head..<block.last
                     where runs[e + 1].lowerBound - runs[e].upperBound >= options.phraseGap
-                        && runs[e].upperBound - runs[block.first].lowerBound >= options.minRun {
+                        && runs[e].upperBound - runs[head].lowerBound >= options.minRun {
                         end = e
                         break
                     }
@@ -316,13 +339,18 @@ enum TalkPlanner {
         // 切れ端にする。短すぎる切れ端は広げる
         var cut: [[Span]] = []
         for (t, item) in prepared.enumerated() {
-            let raw = spans(runs: item.runs, kept: kept[t], room: room, lower: item.lower, upper: item.upper,
-                            options: options, tails: tails[t])
+            let raw = spans(item, kept: kept[t], room: room, options: options, tails: tails[t])
             cut.append(lengthened(raw, runs: item.runs, lower: item.lower, upper: item.upper, options: options))
         }
         // 広げても短い切れ端は使わない(必ず残す場面と、ほかに何も無いときは残す)
         func isForced(_ span: Span, track: Int) -> Bool {
             (span.first...span.last).contains { forced[track][$0] }
+        }
+        /// 言い直し・言いよどみを外した所のすぐ隣か(短くても、続いている話の一部なので外さない)
+        func isBesideDrop(_ span: Span, track: Int) -> Bool {
+            let dropped = prepared[track].dropped
+            return (span.first > 0 && dropped[span.first - 1])
+                || (span.last + 1 < dropped.count && dropped[span.last + 1])
         }
         let count = cut.reduce(0) { $0 + $1.count }
         var longest: (track: Int, index: Int, length: Double)? = nil
@@ -337,7 +365,7 @@ enum TalkPlanner {
             for (k, span) in items.enumerated() where span.end > span.start {
                 let short = span.end - span.start < options.minPiece - 0.05
                 let only = count <= 1 || (longest?.track == t && longest?.index == k)
-                if short, !only, !isForced(span, track: t) { continue }
+                if short, !only, !isForced(span, track: t), !isBesideDrop(span, track: t) { continue }
                 rows.append(span.start...span.end)
             }
             pieces.append(rows)
@@ -367,6 +395,31 @@ enum TalkPlanner {
             }
         }
         return result
+    }
+
+    /// 言い直し・言いよどみ(drops)の所で音を分ける。ひと続きに見える音でも、その前・その所・そのあとの 3 つにする。
+    /// dropped: その所か(runs と同じ並び)
+    static func separated(_ runs: [ClosedRange<Double>],
+                          drops: [SpokenTidy.Drop]) -> (runs: [ClosedRange<Double>], dropped: [Bool]) {
+        guard !drops.isEmpty else { return (runs, [Bool](repeating: false, count: runs.count)) }
+        let sorted = drops.sorted { $0.start < $1.start }
+        var parts: [ClosedRange<Double>] = []
+        var flags: [Bool] = []
+        func add(_ from: Double, _ to: Double, _ isDropped: Bool) {
+            guard to - from >= 0.05 else { return }
+            parts.append(from...to)
+            flags.append(isDropped)
+        }
+        for run in runs {
+            var cursor = run.lowerBound
+            for drop in sorted where min(run.upperBound, drop.end) - max(run.lowerBound, drop.start) > 0.02 {
+                add(cursor, min(run.upperBound, drop.before), false)
+                add(max(run.lowerBound, drop.start), min(run.upperBound, drop.end), true)
+                cursor = max(cursor, drop.after)
+            }
+            add(cursor, run.upperBound, false)
+        }
+        return (parts, flags)
     }
 
     /// 話のまとまり(runs の番号の範囲)。blockGap 以上の間で分け、maxBlock より長いまとまりは、いちばん長い間
@@ -463,25 +516,26 @@ enum TalkPlanner {
     }
 
     /// 話のまとまりの点数: 見どころの点数の平均(見どころの外は 0.15)に、長く話している・声と確かめられた分を足し、
-    /// ひと声だけのまとまりは下げる
-    private static func score(first: Int, last: Int, track: Track, runs: [ClosedRange<Double>], options: Options) -> Double {
+    /// ひと声だけのまとまりは下げる(使わない音は数えない)
+    private static func score(first: Int, last: Int, track: Track, item: Prepared, options: Options) -> Double {
+        let runs = item.runs
         let start = runs[first].lowerBound
         let end = runs[last].upperBound
         let length = max(end - start, 0.01)
         var covered = 0.0
         var weighted = 0.0
-        for item in track.scores {
-            let lo = max(item.start, start)
-            let hi = min(item.end, end)
+        for part in track.scores {
+            let lo = max(part.start, start)
+            let hi = min(part.end, end)
             if hi > lo {
                 covered += hi - lo
-                weighted += (hi - lo) * item.score
+                weighted += (hi - lo) * part.score
             }
         }
         var value = min(1, (weighted + max(0, length - covered) * 0.15) / length)
         var sound = 0.0
         var sure = 0.0
-        for i in first...last {
+        for i in first...last where !item.dropped[i] {
             sound += runs[i].upperBound - runs[i].lowerBound
             sure += overlap(runs[i], track.confirmed)
         }
@@ -494,8 +548,11 @@ enum TalkPlanner {
     /// kept の音を残したときの切れ端。音の前後に room 秒を残し、取り除く長さが minRemoval より短い間は切らない。
     /// 外した音との間には、pad(間が短ければその半分)を残す。素材の最初と最後の切れ端の外側は edgeRoom 以上。
     /// tails[i] > 0 の音は、そのあとの見せ場までを続けて残す(余白がそれより大きければ余白の方)
-    private static func spans(runs: [ClosedRange<Double>], kept: [Bool], room: Double, lower: Double, upper: Double,
-                              options: Options, tails: [Double]? = nil) -> [Span] {
+    private static func spans(_ item: Prepared, kept: [Bool], room: Double, options: Options,
+                              tails: [Double]? = nil) -> [Span] {
+        let runs = item.runs
+        let lower = item.lower
+        let upper = item.upper
         let n = runs.count
         guard let firstKept = kept.firstIndex(of: true), let lastKept = kept.lastIndex(of: true) else { return [] }
         var result: [Span] = []
@@ -514,7 +571,10 @@ enum TalkPlanner {
                 start = runs[i].lowerBound - room
             } else {
                 let gap = runs[i].lowerBound - runs[i - 1].upperBound
-                start = runs[i].lowerBound - min(headRoom, gap - min(options.pad, gap / 2))
+                let most = gap - min(options.pad, gap / 2)
+                // 言い直し・言いよどみを外したあとは、その前の間が残っているので、頭の余白は pad までにする
+                let afterDrop = item.dropped[i - 1] && i != firstKept
+                start = runs[i].lowerBound - min(headRoom, afterDrop ? min(options.pad, most) : most)
             }
             var j = i
             var end = upper
@@ -550,8 +610,7 @@ enum TalkPlanner {
                                tails: [[Double]]? = nil) -> Double {
         var total = 0.0
         for (t, item) in prepared.enumerated() {
-            for span in spans(runs: item.runs, kept: kept[t], room: room, lower: item.lower, upper: item.upper,
-                              options: options, tails: tails?[t]) {
+            for span in spans(item, kept: kept[t], room: room, options: options, tails: tails?[t]) {
                 total += span.end - span.start
             }
         }

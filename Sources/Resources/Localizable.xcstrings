@@ -139325,6 +139325,213 @@
           }
         }
       }
+    },
+    "話のある動画では、声を iPhone の中だけで文字にして、「えー」や言い直しを探します。ポイントは使いません。長い動画では少し時間がかかります。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "For videos with talking, speech is turned into text on this iPhone only, to find \"um\" and retakes. No points are used. Long videos take a little longer."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "En los videos en los que se habla, la voz se convierte en texto solo en este iPhone para encontrar los «eh» y las repeticiones. No usa puntos. Los videos largos tardan un poco más."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Em vídeos com fala, a voz é transformada em texto só neste iPhone para encontrar os \"é…\" e as repetições. Não usa pontos. Vídeos longos demoram um pouco mais."
+          }
+        }
+      }
+    },
+    "この端末では話した言葉を文字にできないため、言い直しや言いよどみは調べていません": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This device can't turn the speech into text, so retakes and filler words weren't checked"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este dispositivo no puede convertir la voz en texto, así que no se buscaron repeticiones ni muletillas"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este aparelho não consegue transformar a fala em texto, então repetições e hesitações não foram verificadas"
+          }
+        }
+      }
+    },
+    "言い直しや言いよどみは調べていません。設定アプリの Video Mania で「音声認識」をオンにすると、次から調べます": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Retakes and filler words weren't checked. Turn on Speech Recognition for Video Mania in the Settings app to check them next time"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se buscaron repeticiones ni muletillas. Activa Reconocimiento de voz para Video Mania en Ajustes y se buscarán la próxima vez"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Repetições e hesitações não foram verificadas. Ative Reconhecimento de Fala para o Video Mania em Ajustes para verificar na próxima vez"
+          }
+        }
+      }
+    },
+    "音声認識のデータをダウンロードしているため、今回は言い直しや言いよどみを調べていません。終わったあとに作り直すと調べます": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Speech recognition data is still downloading, so retakes and filler words weren't checked this time. Create the video again once it's done to check them"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Los datos de reconocimiento de voz aún se están descargando, así que esta vez no se buscaron repeticiones ni muletillas. Vuelve a crear el video cuando terminen para buscarlas"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Os dados de reconhecimento de fala ainda estão sendo baixados, então repetições e hesitações não foram verificadas desta vez. Crie o vídeo de novo quando terminar para verificar"
+          }
+        }
+      }
+    },
+    "話した言葉を文字にできなかった所があるため、言い直しや言いよどみは一部しか調べていません": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Some of the speech couldn't be turned into text, so retakes and filler words were only partly checked"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Una parte de la voz no se pudo convertir en texto, así que las repeticiones y muletillas solo se revisaron en parte"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Parte da fala não pôde ser transformada em texto, então repetições e hesitações foram verificadas só em parte"
+          }
+        }
+      }
+    },
+    "時間内に話を読み終わらなかったため、言い直しや言いよどみは一部しか調べていません": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "There wasn't enough time to go through all the speech, so retakes and filler words were only partly checked"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No hubo tiempo para revisar toda la voz, así que las repeticiones y muletillas solo se revisaron en parte"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não deu tempo de analisar toda a fala, então repetições e hesitações foram verificadas só em parte"
+          }
+        }
+      }
+    },
+    "話した言葉を文字にしています": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Turning speech into text"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Convirtiendo la voz en texto"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Transformando a fala em texto"
+          }
+        }
+      }
+    },
+    "音声認識の許可を確かめています": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Checking speech recognition permission"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Comprobando el permiso de reconocimiento de voz"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verificando a permissão de reconhecimento de fala"
+          }
+        }
+      }
+    },
+    "話した言葉を文字にする準備をしています(初回は時間がかかります)": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Getting ready to turn speech into text (takes longer the first time)"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Preparando la conversión de voz en texto (la primera vez tarda más)"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Preparando para transformar a fala em texto (demora mais na primeira vez)"
+          }
+        }
+      }
     }
   },
   "version": "1.0"
