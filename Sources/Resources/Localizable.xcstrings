@@ -139326,25 +139326,25 @@
         }
       }
     },
-    "話のある動画では、声を iPhone の中だけで文字にして、「えー」や言い直しを探します。ポイントは使いません。長い動画では少し時間がかかります。": {
+    "話のある動画では、iPhone の中で声を文字にして、「えー」や言い直しを探します。この文字起こしにポイントは使いません。長い動画では少し時間がかかります。": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "For videos with talking, speech is turned into text on this iPhone only, to find \"um\" and retakes. No points are used. Long videos take a little longer."
+            "value": "For videos with talking, speech is turned into text on this iPhone to find \"um\" and retakes. This transcription uses no points. Long videos take a little longer."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "En los videos en los que se habla, la voz se convierte en texto solo en este iPhone para encontrar los «eh» y las repeticiones. No usa puntos. Los videos largos tardan un poco más."
+            "value": "En los videos en los que se habla, la voz se convierte en texto en este iPhone para encontrar los «eh» y las repeticiones. Esta transcripción no usa puntos. Los videos largos tardan un poco más."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Em vídeos com fala, a voz é transformada em texto só neste iPhone para encontrar os \"é…\" e as repetições. Não usa pontos. Vídeos longos demoram um pouco mais."
+            "value": "Em vídeos com fala, a voz é transformada em texto neste iPhone para encontrar os \"é…\" e as repetições. Esta transcrição não usa pontos. Vídeos longos demoram um pouco mais."
           }
         }
       }

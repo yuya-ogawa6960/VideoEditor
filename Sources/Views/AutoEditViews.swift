@@ -1235,7 +1235,7 @@ struct AutoEditSheetView: View {
                 }
             }
             if onlyClipID == nil, settings.cutNonSpeech || settings.cutRetakes {
-                Text("話のある動画では、声を iPhone の中だけで文字にして、「えー」や言い直しを探します。ポイントは使いません。長い動画では少し時間がかかります。")
+                Text("話のある動画では、iPhone の中で声を文字にして、「えー」や言い直しを探します。この文字起こしにポイントは使いません。長い動画では少し時間がかかります。")
                     .font(VM.Font.caption)
                     .foregroundStyle(VM.Palette.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
