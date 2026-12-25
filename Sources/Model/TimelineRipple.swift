@@ -818,7 +818,12 @@ extension EditorProject {
             return result
         }
         // キーフレームは部品の先頭からの秒なので、先頭が切られたぶん前へずらし、速度を変えたクリップの上では伸び縮みさせる
-        let carried: [TextClip] = textClips.flatMap { $0.isMosaic ? remap.mosaicPieces($0) : [$0] }
+        // 重ねた素材(ワイプ)の上のモザイクは分けない(素材は分けずに動くので、分けると素材に映った顔が途中から見えていた)
+        let current = self.snapshot()
+        let carried: [TextClip] = textClips.flatMap { item -> [TextClip] in
+            guard item.isMosaic, !MosaicCarry.hidesOnlyOverlay(item, in: current) else { return [item] }
+            return remap.mosaicPieces(item)
+        }
         textClips = carried.compactMap { item in
             // モザイクは短い切れ端も残す(消すと、その一瞬だけ顔が映る)
             guard let span = remap.span(item.start, item.end,

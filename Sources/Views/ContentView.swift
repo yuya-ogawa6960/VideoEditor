@@ -4749,12 +4749,11 @@ struct ContentView: View {
             showToast(String(localized: "1 秒より長い動画で使えます"), style: .info)
             return
         }
+        let heldTrial = PlanTrial.hold(.editCheck)
         analysis.run(title: String(localized: "動画をチェックしています"), robot: .consensus) { report in
             // 無料プランの試用(ポイント)は、結果が出たときだけ確定する(失敗・中止したときは返す)
             var finished = false
-            defer {
-                if finished { PlanTrial.commit(.editCheck) } else { PlanTrial.refund(.editCheck) }
-            }
+            defer { PlanTrial.finish(held: heldTrial, used: finished) }
             let sensitivity = PacingSensitivity(rawValue: UserDefaults.standard.string(forKey: "pacing.sensitivity") ?? "") ?? .normal
             let useAI: Bool = UserDefaults.standard.bool(forKey: "pacing.useAI")
             let platform = TargetPlatform(rawValue: UserDefaults.standard.string(forKey: "pacing.platform") ?? "") ?? .youtube
@@ -5039,6 +5038,7 @@ struct ContentView: View {
         }
         player.pause()
         mediaToolTask?.cancel()
+        let heldTrial = PlanTrial.hold(.endScreen)
         mediaToolTask = Task { @MainActor in
             mediaToolProgress = ClipFXProgress(title: String(localized: "終了画面を作成中"), fraction: nil)
             do {
@@ -5062,7 +5062,7 @@ struct ContentView: View {
                 }
                 mediaToolProgress = nil
                 if Task.isCancelled {
-                    PlanTrial.refund(.endScreen)
+                    PlanTrial.finish(held: heldTrial, used: false)
                     return
                 }
                 let size = MediaStore.imagePixelSize(of: imageURL) ?? last.displaySize
@@ -5100,11 +5100,11 @@ struct ContentView: View {
                     }
                 }
                 // 無料プランの試用(ポイント)は、作れたときだけ確定する
-                PlanTrial.commit(.endScreen)
+                PlanTrial.finish(held: heldTrial, used: true)
                 showToast(String(localized: "最後に \(Int(seconds)) 秒の余白を足しました"), undo: true)
             } catch {
                 mediaToolProgress = nil
-                PlanTrial.refund(.endScreen)
+                PlanTrial.finish(held: heldTrial, used: false)
                 showToast(String(localized: "余白を作れませんでした: \(error.localizedDescription)"), style: .warning)
             }
         }

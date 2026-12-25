@@ -3218,7 +3218,8 @@ struct EditorAutoEditTemplatePanel: View {
             options.cutFillers = cutsFillers
             return options
         }()
-        let usedTrial = trial
+        // この回で払った試用
+        let paidTrial = trial ? PlanTrial.hold(.fillerCut) : nil
         // 字幕が無いときは、話を文字にして言いよどみを探す(前は、字幕が無いと何も言わずに詰めていなかった)
         let readsSpoken = finish == .tempoTalk && cutsFillers && snapshot.subtitles.isEmpty
         let afterBuild: Double = (finish == nil && !cleanup.isEnabled) ? 1 : 0.7
@@ -3227,7 +3228,8 @@ struct EditorAutoEditTemplatePanel: View {
         runID = id
         analysis.run(title: String(localized: "テンプレートを適用中")) { report in
             // 途中で止めた・失敗したときは、試用のポイントを返す(うまくいったときは、下で決める)
-            defer { if usedTrial { PlanTrial.refund(.fillerCut) } }
+            var heldTrial = paidTrial
+            defer { PlanTrial.finish(held: heldTrial, used: false) }
             // 詰めた言いよどみの数(試用のポイントを確定するか返すかに使う)
             var fillerCount = 0
             var missedBeats = false
@@ -3315,10 +3317,10 @@ struct EditorAutoEditTemplatePanel: View {
             if let cleanupNote { lines.append(cleanupNote) }
             if let spokenTrouble { lines.append(spokenTrouble) }
             // 言いよどみカットの試用: 詰めたら確定、1 つも無ければポイントを返す
-            if usedTrial {
-                if fillerCount > 0 {
-                    PlanTrial.commit(.fillerCut)
-                } else if PlanTrial.refund(.fillerCut) {
+            if heldTrial != nil {
+                PlanTrial.finish(held: heldTrial, used: fillerCount > 0)
+                heldTrial = nil
+                if fillerCount == 0 {
                     lines.append(String(localized: "言いよどみは見つからなかったので、ポイントを戻しました。"))
                 }
             }

@@ -335,19 +335,24 @@ private struct SubtitleTranslationModifier: ViewModifier {
             let uneven = groups.filter { group in
                 group.indices.contains { SubtitleTranslationGrouping.isBlank(translatedByID[cues[$0].id]) }
             }.flatMap { $0.indices }
-            var next = 0
-            while next < uneven.count {
-                let end = min(next + batchSize, uneven.count)
-                let batch = uneven[next..<end].map { cueIndex in
-                    TranslationSession.Request(sourceText: cues[cueIndex].text.trimmingCharacters(in: .whitespacesAndNewlines),
-                                               clientIdentifier: String(cueIndex))
+            do {
+                var next = 0
+                while next < uneven.count {
+                    let end = min(next + batchSize, uneven.count)
+                    let batch = uneven[next..<end].map { cueIndex in
+                        TranslationSession.Request(sourceText: cues[cueIndex].text.trimmingCharacters(in: .whitespacesAndNewlines),
+                                                   clientIdentifier: String(cueIndex))
+                    }
+                    for response in try await session.translations(from: batch) {
+                        guard let identifier = response.clientIdentifier, let cueIndex = Int(identifier),
+                              cues.indices.contains(cueIndex), !SubtitleTranslationGrouping.isBlank(response.targetText) else { continue }
+                        translatedByID[cues[cueIndex].id] = response.targetText.trimmingCharacters(in: .whitespacesAndNewlines)
+                    }
+                    next = end
                 }
-                for response in try await session.translations(from: batch) {
-                    guard let identifier = response.clientIdentifier, let cueIndex = Int(identifier),
-                          cues.indices.contains(cueIndex), !SubtitleTranslationGrouping.isBlank(response.targetText) else { continue }
-                    translatedByID[cues[cueIndex].id] = response.targetText.trimmingCharacters(in: .whitespacesAndNewlines)
-                }
-                next = end
+            } catch {
+                // 訳し直しだけの失敗なら、もう訳せた分はそのまま使う(訳の無い字幕の数は、終わりに伝える)
+                if error is CancellationError || Task.isCancelled { throw error }
             }
 
             // 訳の無いものは入れない・数えない

@@ -341,8 +341,15 @@ enum PlanTrial {
         return pending.removeValue(forKey: feature)
     }
 
-    /// 預かった試用を決める。used: 使えた(返さない)
-    static func finish(held trialID: String, used: Bool) {
+    /// 時間のかかる処理を始めるときに、その回の試用を預かる。中止した前の回があとから終わっても、
+    /// 次の回で払った試用を返したり確定したりしないように(その回の分だけを finish(held:used:) で決める)
+    static func hold(_ feature: PlanFeature) -> String? {
+        pending.removeValue(forKey: feature)
+    }
+
+    /// 預かった試用を決める(nil なら何もしない)。used: 使えた(返さない)
+    static func finish(held trialID: String?, used: Bool) {
+        guard let trialID else { return }
         if used {
             AccountService.shared.closeFeatureTrial(trialID)
         } else {

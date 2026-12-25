@@ -266,12 +266,20 @@ final class RecognizedPhrases: @unchecked Sendable {
     private var collected: [TranscriptionWord] = []
     private var isBroken = false
     private var hasMovedTimes = false
+    private var isIncomplete = false
 
-    /// 届いた時刻のまま、全部をつなげたか(つなげなかった・時刻を直してつないだときは false)
+    /// 届いた時刻のまま、全部をつなげたか(つなげなかった・時刻を直してつないだ・途中で終わったときは false)
     var isSure: Bool {
         lock.lock()
         defer { lock.unlock() }
-        return !isBroken && !hasMovedTimes
+        return !isBroken && !hasMovedTimes && !isIncomplete
+    }
+
+    /// 全部を読めたとは言えない(途中で終わった・時刻の無い結果で代わりにした)
+    func markIncomplete() {
+        lock.lock()
+        defer { lock.unlock() }
+        isIncomplete = true
     }
 
     /// つないだ言葉。時刻が信用できないときは空
@@ -288,15 +296,20 @@ final class RecognizedPhrases: @unchecked Sendable {
         guard let first = words.first, words.contains(where: { $0.start > 0 || $0.duration > 0 }) else { return }
         lock.lock()
         defer { lock.unlock() }
-        if let opening = collected.first, let last = collected.last, first.start < last.end - 0.05, first.start < opening.start + 0.3 {
-            // 時刻が頭まで戻った: はじめからの全部が届いたなら入れ替える。別の言葉なら、時刻の数え方が分からないので使わない
-            let before = collected.map { $0.text }.joined().prefix(2)
-            let now = words.map { $0.text }.joined().prefix(2)
-            if before == now {
+        // 言葉の時刻が、話し始めの時刻よりずっと前 = 区切りごとに 0 から数え直している
+        let isRestarted = speechStart.map { $0 - first.start > 0.5 } ?? false
+        if let opening = collected.first, let last = collected.last,
+           isRestarted || (first.start < last.end - 0.05 && first.start < opening.start + 0.3) {
+            // 時刻が頭まで戻った: はじめからの全部が届いたなら入れ替える。次の区切りだけなら、話し始めの時刻へ置く。
+            // どちらか分からなければ、時刻の数え方が分からないので使わない
+            if Self.repeats(collected, in: words) {
+                // 同じ言い出しの言い直しが、たまたま同じ間合いで重なることもある。言葉が少ないうちは確かだと言わない
+                if isRestarted, collected.count < 4 { hasMovedTimes = true }
                 collected = words
-            } else if let speechStart, speechStart >= last.end - 0.3 {
+            } else if let speechStart, isRestarted {
                 hasMovedTimes = true
-                collected += words.map { word in
+                // 同じ区切りがもう一度届いたら(途中の結果のあとの最後の結果)、入れ替える
+                collected = collected.filter { $0.end <= speechStart + 0.05 } + words.map { word in
                     var moved = word
                     moved.start += speechStart - first.start
                     return moved
@@ -308,6 +321,15 @@ final class RecognizedPhrases: @unchecked Sendable {
         }
         // この結果より前に言い終えた言葉は、前の区切りのもの。残す
         collected = collected.filter { $0.end <= first.start + 0.05 } + words
+    }
+
+    /// words が、earlier をはじめから全部言い直した結果か(言い出しが同じで、同じ所まで届いていて、ほとんどの言葉が同じ時刻にある)。
+    /// 前は言い出しの 2 文字だけで決めていたので、「今日は…」と 2 回言うと、1 回目の言葉が消えていた
+    private static func repeats(_ earlier: [TranscriptionWord], in words: [TranscriptionWord]) -> Bool {
+        guard let last = earlier.last, let end = words.map({ $0.end }).max(), end >= last.end - 0.3 else { return false }
+        guard earlier.map({ $0.text }).joined().prefix(2) == words.map({ $0.text }).joined().prefix(2) else { return false }
+        let same = earlier.filter { old in words.contains { abs($0.start - old.start) <= 0.15 } }.count
+        return Double(same) >= Double(earlier.count) * 0.7
     }
 }
 
@@ -950,8 +972,7 @@ final class TranscriptionService {
                             recognizer = created
                         }
                         let read = try await recognizeClipWithSFSpeech(job: job, recognizer: recognizer, tempDir: tempDir,
-                                                                       doneUnits: doneUnits, totalUnits: totalUnits,
-                                                                       needsSureTimes: false)
+                                                                       doneUnits: doneUnits, totalUnits: totalUnits)
                         sourceTokens = read.tokens
                         joinsEveryPhrase = read.isSure
                     }
@@ -1736,10 +1757,12 @@ final class TranscriptionService {
                         recognizers[language] = created
                         recognizer = created
                     }
-                    words = try await recognizeClipWithSFSpeech(job: part.job, recognizer: recognizer, tempDir: tempDir,
-                                                                doneUnits: doneUnits, totalUnits: totalUnits, needsSureTimes: true).tokens
+                    let read = try await recognizeClipWithSFSpeech(job: part.job, recognizer: recognizer, tempDir: tempDir,
+                                                                   doneUnits: doneUnits, totalUnits: totalUnits)
+                    // 全部を確かにつなげたときだけ使う(まちがった所で声を切らないため。使わない所は切らないだけ)
+                    words = read.isSure ? read.tokens : nil
                 }
-                readCount += 1
+                if words != nil { readCount += 1 }
             } catch {
                 if error is CancellationError || Task.isCancelled || isCancelRequested { throw CancellationError() }
                 // 読めない部分があっても、ほかの部分は読む(読めなかった所は切らないだけ)
@@ -1758,12 +1781,11 @@ final class TranscriptionService {
 
     /// クリップをチャンクごとに認識し、元素材上の秒に揃えたトークン列(クリップ全体)を返す。
     /// 間が空くたびに届く区切りごとの結果をつなぐ(RecognizedPhrases。前は最後の結果だけを使い、間の前の言葉が抜けることがあった)。
-    /// needsSureTimes: 時刻が信用できずにつなげないときは、言葉を返さない(おまかせ編集。まちがった所で声を切らないため)。
-    /// false なら、つなげないときは最後の結果の言葉を使う(字幕)。
+    /// 時刻が信用できずにつなげないときは、最後の結果の言葉を使う。
     /// isSure: 時刻をずらしたり、最後の結果で代わりにしたりせずに、全部をそのままつなげたか
+    /// (おまかせ編集は、true のときの言葉だけを使う。まちがった所で声を切らないため)
     private func recognizeClipWithSFSpeech(job: ClipJob, recognizer: SFSpeechRecognizer, tempDir: URL,
-                                           doneUnits: Int, totalUnits: Int,
-                                           needsSureTimes: Bool) async throws -> (tokens: [TimedToken], isSure: Bool) {
+                                           doneUnits: Int, totalUnits: Int) async throws -> (tokens: [TimedToken], isSure: Bool) {
         var tokens: [TimedToken] = []
         var isSure = true
         for (index, chunk) in job.chunks.enumerated() {
@@ -1776,7 +1798,7 @@ final class TranscriptionService {
             try await exportAudio(from: job.clip.url, start: chunk.start, end: chunk.end, to: fileURL)
             try checkCancelled()
 
-            let read = try await recognize(fileURL: fileURL, recognizer: recognizer, needsSureTimes: needsSureTimes)
+            let read = try await recognize(fileURL: fileURL, recognizer: recognizer)
             var words = read.words
             if !read.isSure { isSure = false }
             try? FileManager.default.removeItem(at: fileURL)
@@ -1798,8 +1820,7 @@ final class TranscriptionService {
     /// 言葉の抜けが無いと確かめた読み取りの記録の名前(iOS 25 まで。TranscriptCache の variant)
     static let sureVariant = "joined-sure"
 
-    private func recognize(fileURL: URL, recognizer: SFSpeechRecognizer,
-                           needsSureTimes: Bool) async throws -> (words: [TranscriptionWord], isSure: Bool) {
+    private func recognize(fileURL: URL, recognizer: SFSpeechRecognizer) async throws -> (words: [TranscriptionWord], isSure: Bool) {
         let request = SFSpeechURLRecognitionRequest(url: fileURL)
         let gathered = RecognizedPhrases()
         request.shouldReportPartialResults = true
@@ -1817,13 +1838,17 @@ final class TranscriptionService {
                 let task = recognizer.recognitionTask(with: request) { [weak self] result, error in
                     if let result, result.isFinal || result.speechRecognitionMetadata != nil {
                         gathered.add(TranscriptionService.words(from: result.bestTranscription),
-                                     speechStart: needsSureTimes ? nil : result.speechRecognitionMetadata?.speechStartTimestamp)
+                                     speechStart: result.speechRecognitionMetadata?.speechStartTimestamp)
                     }
                     if let result, result.isFinal {
                         if resumeGuard.claim() {
-                            let joined = gathered.words
-                            continuation.resume(returning: joined.isEmpty && !needsSureTimes
-                                                    ? TranscriptionService.words(from: result.bestTranscription) : joined)
+                            var joined = gathered.words
+                            if joined.isEmpty {
+                                // つなげなかった: 最後の結果の言葉を代わりに使う(全部とは限らない)
+                                joined = TranscriptionService.words(from: result.bestTranscription)
+                                if !joined.isEmpty { gathered.markIncomplete() }
+                            }
+                            continuation.resume(returning: joined)
                         }
                         return
                     }
@@ -1831,12 +1856,15 @@ final class TranscriptionService {
                         guard resumeGuard.claim() else { return }
                         if self?.isCancelRequested == true {
                             continuation.resume(throwing: CancellationError())
-                        } else if !gathered.words.isEmpty {
-                            // 途中まで読めた言葉は使う
+                            return
+                        }
+                        switch TranscriptionService.ending(for: error, hasWords: !gathered.words.isEmpty) {
+                        case .complete:
                             continuation.resume(returning: gathered.words)
-                        } else if TranscriptionService.isNoSpeechError(error) {
-                            continuation.resume(returning: [])
-                        } else {
+                        case .incomplete:
+                            gathered.markIncomplete()
+                            continuation.resume(returning: gathered.words)
+                        case .failed:
                             continuation.resume(throwing: TranscriptionError.recognitionFailed(error.localizedDescription))
                         }
                     }
@@ -1859,6 +1887,20 @@ final class TranscriptionService {
             TranscriptionWord(text: segment.substring, start: segment.timestamp, duration: segment.duration,
                               confidence: segment.confidence > 0 ? Double(segment.confidence) : nil)
         }
+    }
+
+    /// 認識がエラーで終わったときの扱い
+    enum ReadEnding { case complete, incomplete, failed }
+
+    /// 声が無くて終わっただけなら、それまでの言葉をそのまま使う。「もう一度」のエラーは、その先に声が無いとは言えない。
+    /// ほかのエラー(途中で止まった)は失敗にする。前は 1 つでも言葉があれば全部読めたことにして、続きの字幕が黙って抜けていた
+    static func ending(for error: Error, hasWords: Bool) -> ReadEnding {
+        guard isNoSpeechError(error) else { return .failed }
+        guard hasWords else { return .complete }
+        let nsError = error as NSError
+        let isSilence = (nsError.domain == "kAFAssistantErrorDomain" && nsError.code == 1110)
+            || nsError.localizedDescription.lowercased().contains("no speech")
+        return isSilence ? .complete : .incomplete
     }
 
     /// 「音声が検出されなかった」系のエラー(空の結果として扱う)

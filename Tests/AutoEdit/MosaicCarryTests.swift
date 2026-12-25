@@ -177,6 +177,31 @@ final class MosaicCarryTests: XCTestCase {
         check(project, from: 4.2, to: 17.8, hidden: false, "関係のない所にモザイクがかかった")
     }
 
+    /// 切れ目をまたぐワイプの上のモザイクは、ワイプと一緒に 1 つのまま動く(分けると、ワイプの顔が途中から見える)
+    func testMosaicOnASpanningOverlayStaysWithIt() throws {
+        var overlay = OverlayClip(url: URL(fileURLWithPath: "/tmp/w.jpg"), isImage: true, name: "w",
+                                  naturalSize: CGSize(width: 1080, height: 1920), preferredTransform: .identity,
+                                  sourceDuration: 3600, start: 8, duration: 6)
+        overlay.frame = NormalizedRect(x: 0.6, y: 0.05, width: 0.35, height: 0.35)
+        var item = mosaic(8, 6)
+        item.center = NormalizedPoint(x: 0.775, y: 0.225)
+        item.widthRatio = 0.1
+        item.mosaic?.heightRatio = 0.06
+        item.mosaic?.coversOverlays = true
+        var all = snapshot([clip("a", seconds: 10), clip("b", seconds: 10)], [item])
+        all.overlays = [overlay]
+        let project = EditorProject()
+        project.restore(all)
+        let layout = project.captureClipLayout()
+        project.clips.swapAt(0, 1)
+        project.rippleTimelineItems(from: layout)
+        let moved = try XCTUnwrap(project.overlays.first)
+        let mosaics = project.textClips.filter { $0.isMosaic }
+        XCTAssertEqual(mosaics.count, 1)
+        XCTAssertEqual(mosaics.first?.start ?? 0, moved.start, accuracy: 0.001)
+        XCTAssertEqual(mosaics.first?.end ?? 0, moved.start + moved.duration, accuracy: 0.001, "ワイプの顔が途中から見えている")
+    }
+
     /// 前後が離れないなら、1 つのモザイクのまま(細かく分けない)
     func testTrimmedClipKeepsOneMosaic() {
         let project = makeProject([clip("a", seconds: 10), clip("b", seconds: 10)], [mosaic(8, 6)])

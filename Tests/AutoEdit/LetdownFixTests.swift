@@ -190,6 +190,50 @@ final class LetdownFixTests: XCTestCase {
         broken.add([word("今日は", 0.1)])
         XCTAssertTrue(broken.words.isEmpty)
         XCTAssertFalse(broken.isSure)
+
+        // 同じ言い出しで 2 回話しても、1 回目の言葉は消えない(前は 2 文字が同じだと入れ替えていた)
+        let twice = RecognizedPhrases()
+        twice.add([word("今日は", 0.2), word("駅前の", 0.8), word("お店に", 1.4), word("行きます", 2.0)])
+        twice.add([word("今日は", 0.1), word("雨", 0.6)], speechStart: 5)
+        XCTAssertEqual(twice.words.map { $0.text }, ["今日は", "駅前の", "お店に", "行きます", "今日は", "雨"])
+        XCTAssertFalse(twice.isSure)
+        // 最後の区切りがもう一度届いても、2 回にならず、前の言葉も消えない
+        twice.add([word("今日は", 0.1), word("雨です", 0.6)], speechStart: 5)
+        XCTAssertEqual(twice.words.map { $0.text }, ["今日は", "駅前の", "お店に", "行きます", "今日は", "雨です"])
+        // 話し始めの時刻が分からなければ、どちらか決められないので使わない
+        let unknown = RecognizedPhrases()
+        unknown.add([word("今日は", 0.2), word("駅前の", 0.8), word("お店に", 1.4), word("行きます", 2.0)])
+        unknown.add([word("今日は", 0.1), word("雨", 0.6)])
+        XCTAssertTrue(unknown.words.isEmpty)
+        XCTAssertFalse(unknown.isSure)
+        // 数え直した時刻が、前の言い出しより少し後ろから始まっていても、前の言葉は消えない
+        let late = RecognizedPhrases()
+        late.add([word("こんにちは", 0.1), word("みなさん", 2.0)])
+        late.add([word("今日は", 0.9)], speechStart: 4)
+        XCTAssertEqual(late.words.map { $0.text }, ["こんにちは", "みなさん", "今日は"])
+    }
+
+    /// 途中のエラーで止まったのに、そこまでの言葉を「全部読めた」ことにしない
+    func testReadingThatStopsHalfwayIsNotComplete() {
+        func error(_ domain: String, _ code: Int) -> NSError {
+            NSError(domain: domain, code: code, userInfo: [NSLocalizedDescriptionKey: "x"])
+        }
+        let silence = error("kAFAssistantErrorDomain", 1110)
+        let again = error("kAFAssistantErrorDomain", 203)
+        let stopped = error("kAFAssistantErrorDomain", 1101)
+        XCTAssertEqual(TranscriptionService.ending(for: silence, hasWords: true), .complete)
+        XCTAssertEqual(TranscriptionService.ending(for: silence, hasWords: false), .complete)
+        XCTAssertEqual(TranscriptionService.ending(for: again, hasWords: true), .incomplete)
+        XCTAssertEqual(TranscriptionService.ending(for: again, hasWords: false), .complete)
+        XCTAssertEqual(TranscriptionService.ending(for: stopped, hasWords: true), .failed)
+        XCTAssertEqual(TranscriptionService.ending(for: stopped, hasWords: false), .failed)
+
+        let read = RecognizedPhrases()
+        read.add([TranscriptionWord(text: "こんにちは", start: 0.5, duration: 0.4, confidence: nil)])
+        XCTAssertTrue(read.isSure)
+        read.markIncomplete()
+        XCTAssertFalse(read.isSure, "途中までの言葉を、全部として覚えてしまう")
+        XCTAssertEqual(read.words.count, 1)
     }
 
     // MARK: 吹き替え: 訳の無い行
