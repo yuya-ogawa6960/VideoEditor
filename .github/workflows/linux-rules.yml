@@ -1,0 +1,16 @@
+name: Linux rules (temporary)
+on:
+  push:
+    branches: [ "exp/linux-rules" ]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    container: swift:6.0-noble
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: swift build --build-tests 2>&1 | tail -n 60
+      - run: swift test --skip-build --parallel 2>&1 | tail -n 120
+        shell: bash
