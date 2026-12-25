@@ -218,7 +218,13 @@ enum AutoEditor {
 
     // MARK: - おまかせ編集
 
+    /// readSpoken: 話のクリップを受け取り、言い直し・言いよどみの所(クリップの ID → 元素材の秒)を返す(SpokenReader)。
+    /// どの話を残すかを決める前に 1 回だけ呼ぶ。nil なら、音の間だけを見て作る。
+    /// foundBeats: ビートに合わせるとき、曲のビートを読み取れたか(読めなければ、合わせずに作る)。
+    /// songStart: 曲が鳴り始める所(できあがりの秒。クリップ 1 つだけを作るときは、前から鳴っているので負になる)
     static func build(snapshot: ProjectSnapshot, settings: AutoEditSettings, highlights: [HighlightSegment]?,
+                      readSpoken: (([Clip]) async throws -> [UUID: [SpokenTidy.Drop]])? = nil,
+                      foundBeats: ((Bool) -> Void)? = nil, songStart: Double = 0,
                       progress: ((Double) -> Void)?) async throws -> ProjectSnapshot {
         guard !snapshot.clips.isEmpty else { throw AutoEditorError.noClips }
         progress?(0.02)
@@ -242,7 +248,15 @@ enum AutoEditor {
         let shape = ShotShape(settings: settings)
         // 人が話しているクリップは、音のない間だけを切る(声の途中で切らない。TalkPlanner)。
         // ほかのクリップは、残りの長さの分を今までどおり見どころから選ぶ
-        let talk = talkPlan(clips: snapshot.clips, settings: settings, highlights: segments, guardSpeech: guardSpeech)
+        let talking = talkClipIndexes(clips: snapshot.clips, settings: settings, guardSpeech: guardSpeech)
+        // 話した言葉を読んで、言い直し・言いよどみの所を先に外しておく
+        var drops: [UUID: [SpokenTidy.Drop]] = [:]
+        if let readSpoken, !talking.isEmpty {
+            drops = try await readSpoken(talking.map { snapshot.clips[$0] })
+            try Task.checkCancellation()
+        }
+        let talk = talkPlan(indexes: talking, clips: snapshot.clips, settings: settings, highlights: segments,
+                            guardSpeech: guardSpeech, drops: drops)
         var pieces: [Piece]
         if talk.pieces.isEmpty {
             pieces = plan(clips: snapshot.clips, settings: settings, highlights: segments, guardSpeech: guardSpeech, shape: shape)
@@ -254,25 +268,30 @@ enum AutoEditor {
         guard !pieces.isEmpty else { throw AutoEditorError.noMaterial }
         var transitions = cutTransitions(pieces: pieces, settings: settings)
 
-        // AI カットは、AI が選んだ所をそのまま使う(拍や長さに合わせて切れ目を動かさない)
+        // AI カットは、AI が選んだ所の外を映さない(長さに合わせて延ばさない。拍には、終わりを少し早めて合わせる)
         let exclusive = settings.planHints?.exclusiveShots == true && settings.targetDuration > 0
-        if settings.useBGMBeats, !exclusive, let bgmURL = snapshot.audio.bgmURL {
+        if settings.useBGMBeats, let bgmURL = snapshot.audio.bgmURL {
             var beats: [Double] = []
             do {
                 // 使う長さ(できあがりの長さ + 少し)だけを読む(1 時間の曲を全部読むとメモリを使いすぎる)
-                let covering = pieces.reduce(0) { $0 + $1.outputDuration } + 5
+                let covering = pieces.reduce(0) { $0 + $1.outputDuration } + 5 + max(0, -songStart)
                 beats = try await BeatDetector.detectBGMBeats(url: bgmURL, covering: covering,
                                                               sourceStart: snapshot.audio.bgmSourceStart, sensitivity: 0.5)
+                if songStart != 0 { beats = beats.map { $0 + songStart }.filter { $0 >= 0 } }
             } catch is CancellationError {
                 throw CancellationError()
             } catch {
                 beats = []
             }
             try Task.checkCancellation()
+            foundBeats?(!beats.isEmpty)
             if !beats.isEmpty {
                 // 長さを決めて作るときは、曲のテンポから拍の格子を作り、1 カットを拍の倍数(テンポで 2・4・8 拍など)にして
                 // カットを拍の上に置く。「全部使う」と、テンポが読めない曲は、前と同じく近い拍に寄せるだけ
-                if settings.targetDuration > 0, let grid = beatGrid(onsets: beats) {
+                if exclusive {
+                    alignToBeats(&pieces, transitions: transitions, beats: beats, clips: snapshot.clips, guardSpeech: guardSpeech,
+                                 onlyShortens: true)
+                } else if settings.targetDuration > 0, let grid = beatGrid(onsets: beats) {
                     fitToBeatGrid(&pieces, transitions: transitions, grid: grid, shape: shape,
                                   clips: snapshot.clips, guardSpeech: guardSpeech)
                 } else {
@@ -364,8 +383,25 @@ enum AutoEditor {
 
         // 出力タイムライン上の部品を移し替える
         let mapper = TimeMapper(originals: snapshot.clips, pieces: pieces)
+        // 言い直し・言いよどみとして外した所(元の出力タイムラインの秒)
+        var dropped: [SpokenTidy.Drop] = []
+        for index in talk.clipIndexes.sorted() {
+            let clip = snapshot.clips[index]
+            let origin = mapper.originalStarts[index]
+            for drop in drops[clip.id] ?? [] {
+                func moved(_ source: Double) -> Double { origin + clip.outputOffset(atSourceTime: source) }
+                dropped.append(SpokenTidy.Drop(before: moved(drop.before), start: moved(drop.start), end: moved(drop.end),
+                                               after: moved(drop.after), kind: drop.kind))
+            }
+        }
         var subtitles: [SubtitleCue] = []
         for cue in snapshot.subtitles {
+            // 外した所にかかる字幕は、残った言葉だけにする
+            let touching = dropped.filter { min($0.end, cue.end) - max($0.start, cue.start) > 0.1 }
+            if !touching.isEmpty, let map = mapper.squeezed(from: cue.start, to: cue.end) {
+                if let rest = remaining(cue, without: touching, map: map) { subtitles.append(rest) }
+                continue
+            }
             guard let range = mapper.mapRange(start: cue.start, end: cue.end) else { continue }
             var moved = cue
             let delta = range.start - cue.start
@@ -534,6 +570,53 @@ enum AutoEditor {
                                cover: snapshot.cover,
                                videoEffects: videoEffects,
                                sponsorBrief: snapshot.sponsorBrief)
+    }
+
+    /// 外した所(drops。元の出力タイムラインの秒)にかかる字幕を、残った言葉だけにして移す。言葉が残らなければ nil。
+    /// 言葉の時刻が分からない字幕は、文をそのままにして「要確認」の印を付ける(EditorProject.removeOutputRanges と同じ)。
+    /// map: 切った所を詰めた時刻(TimeMapper.squeezed)
+    private static func remaining(_ cue: SubtitleCue, without drops: [SpokenTidy.Drop],
+                                  map: (Double) -> Double) -> SubtitleCue? {
+        var moved = cue
+        moved.start = map(cue.start)
+        moved.end = map(cue.end)
+        guard moved.end - moved.start >= 0.1 else { return nil }
+        let spelled = cue.words.map { $0.text }.joined().filter { !$0.isWhitespace }
+        guard cue.cutTimed, !cue.words.isEmpty, spelled == cue.text.filter({ !$0.isWhitespace }) else {
+            moved.words = []
+            moved.cutTimed = false
+            moved.cutReview = true
+            moved.issueDismissed = false
+            return moved
+        }
+        var removed = Set<Int>()
+        var words: [SubtitleWord] = []
+        for (i, word) in cue.words.enumerated() {
+            // 認識した言葉の時刻は、前後の間まで伸びていることがある。どの話の言葉かは、始まりと、重なりの長さで見る
+            let isGone = drops.contains { drop in
+                if word.end <= drop.start + 0.02 || word.start >= drop.end - 0.02 || word.start < drop.before - 0.04 { return false }
+                let shared = min(word.end, drop.end) - max(word.start, drop.start)
+                return shared >= word.end - drop.after
+            }
+            if isGone {
+                removed.insert(i)
+                continue
+            }
+            var kept = word
+            kept.start = max(moved.start, map(word.start))
+            kept.end = min(moved.end, max(kept.start + 0.02, map(word.end)))
+            if kept.end > kept.start { words.append(kept) }
+        }
+        moved.words = words
+        if !removed.isEmpty {
+            let text = TranscriptEditor.textRemovingWords(cue.text, words: cue.words, removed: removed)
+            guard !words.isEmpty, !text.isEmpty else { return nil }
+            moved.text = text
+            moved.translatedText = nil
+            moved.doubtfulWords.removeAll { !CaptionIssueCheck.containsWord($0, in: text) }
+        }
+        moved.cutTimed = true
+        return moved
     }
 
     /// 最後の確認。何か変えたら true
@@ -722,20 +805,36 @@ enum AutoEditor {
         return share >= 0.25 && share <= 0.9 && longest <= 45
     }
 
-    /// 話のクリップを、音のない間だけで切る。話のクリップが無い・全部使う・AI カットや順番の指定があるときは空
-    private static func talkPlan(clips: [Clip], settings: AutoEditSettings, highlights: [HighlightSegment],
-                                 guardSpeech: SpeechGuard) -> TalkPlan {
-        var result = TalkPlan()
+    /// 音のない間だけで切る、話のクリップの番号。全部使う・AI カットや順番の指定があるときは空
+    private static func talkClipIndexes(clips: [Clip], settings: AutoEditSettings, guardSpeech: SpeechGuard) -> [Int] {
         let target = settings.targetDuration
         let hints = settings.planHints
         // AI カット・使う所や順番を外から決められたときは、そのとおりに作る(今までどおり)
         guard target > 0, hints?.exclusiveShots != true, (hints?.shots ?? []).isEmpty,
-              (hints?.clipOrder ?? []).isEmpty, hints?.openingClipID == nil, hints?.endingClipID == nil else { return result }
+              (hints?.clipOrder ?? []).isEmpty, hints?.openingClipID == nil, hints?.endingClipID == nil else { return [] }
         let excluded = Set(hints?.excludedClipIDs ?? [])
-        var footage = 0.0
-        for clip in clips where !excluded.contains(clip.id) { footage += clip.outputDuration }
         // 素材が頼んだ長さとほぼ同じか短いなら、全部をそのまま使う(切る所がない。plan と同じ)
-        guard footage > target * 1.02 else { return result }
+        guard usableFootage(clips, excluded: excluded) > target * 1.02 else { return [] }
+        return clips.indices.filter {
+            !excluded.contains(clips[$0].id) && isTalkClip(clips[$0], index: $0, guardSpeech: guardSpeech)
+        }
+    }
+
+    /// 使ってよいクリップの長さの合計(秒)
+    private static func usableFootage(_ clips: [Clip], excluded: Set<UUID>) -> Double {
+        var total = 0.0
+        for clip in clips where !excluded.contains(clip.id) { total += clip.outputDuration }
+        return total
+    }
+
+    /// 話のクリップ(indexes)を、音のない間だけで切る。話のクリップが無いときは空。
+    /// drops: 使わない所(言い直し・言いよどみ。クリップの ID → 元素材の秒)
+    private static func talkPlan(indexes: [Int], clips: [Clip], settings: AutoEditSettings, highlights: [HighlightSegment],
+                                 guardSpeech: SpeechGuard, drops: [UUID: [SpokenTidy.Drop]]) -> TalkPlan {
+        var result = TalkPlan()
+        guard !indexes.isEmpty else { return result }
+        let hints = settings.planHints
+        let footage = usableFootage(clips, excluded: Set(hints?.excludedClipIDs ?? []))
 
         // 話していない間の頭を少し見せる長さ(秒)。テンポが速いほど短く
         let glimpse: (shortest: Double, longest: Double)
@@ -744,11 +843,10 @@ enum AutoEditor {
         case .normal: glimpse = (1.2, 2.0)
         case .slow: glimpse = (1.5, 2.5)
         }
-        var indexes: [Int] = []
         var tracks: [TalkPlanner.Track] = []
         var talkFootage = 0.0
-        for (index, clip) in clips.enumerated() where !excluded.contains(clip.id) {
-            guard isTalkClip(clip, index: index, guardSpeech: guardSpeech) else { continue }
+        for index in indexes {
+            let clip = clips[index]
             let runs = TalkPlanner.normalized(guardSpeech.soundRuns(clip: index), lower: clip.startTime, upper: clip.endTime)
             var track = TalkPlanner.Track(lower: clip.startTime, upper: clip.endTime, runs: runs)
             // 言葉のあと 3 秒以上話していない所(食べる・手を動かす・見せるなど)は、頭を少し見せる
@@ -757,13 +855,12 @@ enum AutoEditor {
             track.confirmed = HighlightAnalyzer.voiceRuns(for: clip.id)
             track.scores = highlights.filter { $0.clipID == clip.id }.map { (start: $0.start, end: $0.end, score: $0.score) }
             track.keeps = (hints?.keeps ?? []).filter { $0.clipID == clip.id && $0.end > $0.start }.map { $0.start...$0.end }
-            indexes.append(index)
+            track.drops = drops[clip.id] ?? []
             tracks.append(track)
             talkFootage += clip.outputDuration
         }
-        guard !tracks.isEmpty else { return result }
         // 頼まれた長さを、話のクリップとほかのクリップに、素材の長さの割合で分ける
-        let budget = target * talkFootage / footage
+        let budget = settings.targetDuration * talkFootage / max(footage, 0.01)
         var options = TalkPlanner.Options()
         switch settings.pace {
         case .fast: options.roomMinimum = 0.2
@@ -2004,9 +2101,10 @@ enum AutoEditor {
         return removed
     }
 
-    /// 各カット(トランジションの中央)が近いビートに乗るよう、区間の終わりを前後させる
+    /// 各カット(トランジションの中央)が近いビートに乗るよう、区間の終わりを前後させる。
+    /// onlyShortens: 延ばさない(手前のビートだけを見る)
     private static func alignToBeats(_ pieces: inout [Piece], transitions: [ClipTransition], beats: [Double], clips: [Clip],
-                                     guardSpeech: SpeechGuard) {
+                                     guardSpeech: SpeechGuard, onlyShortens: Bool = false) {
         guard pieces.count >= 2, !beats.isEmpty else { return }
         let sorted = beats.sorted()
         var cursor = 0.0
@@ -2026,6 +2124,7 @@ enum AutoEditor {
             var nearest: Double? = nil
             var bestDistance = Double.greatestFiniteMagnitude
             for beat in sorted {
+                if onlyShortens, beat > cutTime { break }
                 let distance = abs(beat - cutTime)
                 if distance < bestDistance {
                     bestDistance = distance
@@ -2338,6 +2437,24 @@ enum AutoEditor {
                 result.append((oldStart, oldEnd, newStart, newEnd, map))
             }
             return result
+        }
+
+        /// 区間の中で残った所だけをつないだ、元の時刻 → 新しい時刻(切った所の時刻は、次に残った所の頭になる)。
+        /// 何も残らない・間にほかの場面が入るときは nil
+        func squeezed(from: Double, to: Double) -> ((Double) -> Double)? {
+            let parts = fragments(from: from, to: to).sorted { $0.oldStart < $1.oldStart }
+            guard let first = parts.first, let last = parts.last else { return nil }
+            for (a, b) in zip(parts, parts.dropFirst()) {
+                guard b.newStart > a.newStart, b.newStart <= a.newEnd + 0.05 else { return nil }
+            }
+            return { time in
+                if time <= first.oldStart { return first.newStart }
+                for part in parts {
+                    if time < part.oldStart { return part.newStart }
+                    if time <= part.oldEnd { return part.map(time) }
+                }
+                return last.newEnd
+            }
         }
 
         /// 区間 [start, end] の移し替え。片側だけ残るときは残った区間の端に合わせる

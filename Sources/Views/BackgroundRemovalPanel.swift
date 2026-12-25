@@ -301,6 +301,97 @@ struct EditorOverlayBackgroundRemovalPanel: View {
     }
 }
 
+// MARK: - 切り抜けるものがあるか
+
+/// 「背景を消す」(自動)で、残す人物・物が見つかるかを、いくつかのコマで確かめる。
+/// 無料プランの試用で、何も切り抜けなかったのにポイントを使ったことにしないため(ContentView の closePanel)
+enum BackgroundRemovalCheck {
+    /// 確かめる素材
+    enum Source {
+        case photo(URL)
+        /// times: 調べる時刻(素材の秒。先に調べたい順)
+        case video(URL, times: [Double])
+
+        /// first: 利用者が見ていたコマ(素材の秒)。範囲の中ならいちばん先に調べる
+        init(_ clip: Clip, first: Double? = nil) {
+            if let still = clip.stillImageURL {
+                self = .photo(still)
+            } else {
+                self = .video(clip.url, times: BackgroundRemovalCheck.times(from: clip.startTime, to: clip.endTime, first: first))
+            }
+        }
+
+        init(_ overlay: OverlayClip, first: Double? = nil) {
+            if overlay.isImage {
+                self = .photo(overlay.url)
+            } else {
+                let length = overlay.duration * max(overlay.speed, 0.01)
+                let end = min(overlay.sourceStart + length, max(overlay.sourceStart, overlay.sourceDuration))
+                self = .video(overlay.url, times: BackgroundRemovalCheck.times(from: overlay.sourceStart, to: end, first: first))
+            }
+        }
+    }
+
+    /// 範囲の中の 9 か所(見ていたコマがあれば、それを先頭に)
+    static func times(from start: Double, to end: Double, first: Double?) -> [Double] {
+        let last = max(start, end - 0.05)
+        var result: [Double] = []
+        if let first, first >= start, first <= end { result.append(min(first, last)) }
+        for step in [5, 2, 8, 3, 7, 1, 9, 4, 6] {
+            result.append(min(last, start + (end - start) * Double(step) / 10))
+        }
+        return result
+    }
+
+    /// 1 コマでも切り抜けるものがあれば true。コマを 1 つも読めず、確かめられなかったときも true(今までどおりの扱いにする)
+    static func finds(_ target: BackgroundRemovalTarget, in source: Source) async -> Bool {
+        var checked = 0
+        switch source {
+        case .photo(let url):
+            guard let image = BackgroundRemovalFrames.photo(url: url)?.cgImage else { return true }
+            return await cutsOut(target, in: image)
+        case .video(let url, let times):
+            for time in times {
+                guard let image = await BackgroundRemovalFrames.videoFrame(url: url, seconds: time)?.cgImage else { continue }
+                checked += 1
+                if await cutsOut(target, in: image) { return true }
+            }
+        }
+        return checked == 0
+    }
+
+    /// 残す所と消す所の両方があるか(何も見つからない・画面いっぱいで消す所が無いなら、絵は変わらない)
+    private static func cutsOut(_ target: BackgroundRemovalTarget, in image: CGImage) async -> Bool {
+        await Task.detached(priority: .userInitiated) {
+            let frame = CIImage(cgImage: image)
+            let kind: SegmentationMasks.Kind
+            switch target {
+            case .person: kind = .person(accurate: false)
+            case .subject: kind = .foreground(point: nil)
+            }
+            guard let mask = SegmentationMasks.mask(for: frame, in: frame.extent, kind: kind) else { return false }
+            return changesPicture(shareKept: averageRed(of: mask))
+        }.value
+    }
+
+    /// 残す所の割合(0〜1)から、絵が変わると言えるか
+    static func changesPicture(shareKept: Double) -> Bool {
+        shareKept >= 0.002 && shareKept <= 0.998
+    }
+
+    private static func averageRed(of image: CIImage) -> Double {
+        let average = image.applyingFilter("CIAreaAverage", parameters: [
+            kCIInputExtentKey: CIVector(cgRect: image.extent)
+        ])
+        var pixel = [Float](repeating: 0, count: 4)
+        context.render(average, toBitmap: &pixel, rowBytes: 16, bounds: CGRect(x: 0, y: 0, width: 1, height: 1),
+                       format: .RGBAf, colorSpace: nil)
+        return Double(pixel[0])
+    }
+
+    private static let context = CIContext(options: [.workingColorSpace: NSNull()])
+}
+
 // MARK: - コマの読み込みと色の取り出し
 
 enum BackgroundRemovalFrames {

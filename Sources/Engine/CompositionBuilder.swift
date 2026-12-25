@@ -48,6 +48,9 @@ struct UnreadableMedia: Sendable {
     let affectsAudio: Bool
     /// 読めないのではなく、同時に重ねられる数を超えて入れられなかった
     var isOverLimit: Bool = false
+    /// 読めないのではなく、音声効果(声の変化・スピーチを強調など)の処理ができなかった。
+    /// 前は黙って元の声のまま書き出していた(声を変えて誰か分からないようにしている人の、元の声が出てしまう)
+    var isEffectFailure: Bool = false
 }
 
 /// 出力タイムライン上のクリップの位置(トランジションの重なりを反映した後の秒)
@@ -90,7 +93,7 @@ enum CompositionBuilder {
     @TaskLocal static var waitsForAudioMaterials: Bool = false
 
     /// クリップ音声の最大音量(originalVolume × gain × クリップ音量 の上限)
-    private static let maxClipVolume: Float = 4
+    static let maxClipVolume: Float = 4
 
     /// 速度カーブを等速区間に分ける数
     private static let speedCurveSegmentCount = 24
@@ -489,10 +492,16 @@ enum CompositionBuilder {
             if !clip.isMuted && clip.hasAudio && clipAudioAudible(clip) {
                 var audioURL = sourceURL
                 var origin = CMTime.zero
-                if !clip.audio.effects.isIdentity,
-                let f = await processedAudioURL(fxPlan, sourceURL, clip.audio.effects, purpose) {
-                    audioURL = f.url
-                    origin = CMTime(seconds: f.start, preferredTimescale: timescale)
+                if !clip.audio.effects.isIdentity {
+                    if let f = await processedAudioURL(fxPlan, sourceURL, clip.audio.effects, purpose) {
+                        audioURL = f.url
+                        origin = CMTime(seconds: f.start, preferredTimescale: timescale)
+                    } else if purpose == .export || waitsForAudioMaterials,
+                              snapshot.audio.originalVolume > 0.001, clip.audio.volume > 0.001 {
+                        // 加工できなかった: 元の声のまま「書き出し完了」にしない(聞こえない音は数えない)
+                        unreadable.append(UnreadableMedia(name: mediaName(clip.name, fallback: clip.url.lastPathComponent),
+                                                          affectsAudio: true, isEffectFailure: true))
+                    }
                 }
                 // 音声も、同じファイルは 1 回だけ開く(元の素材のままなら、映像で開いたものを使う)
                 var cachedAudio: CompositionAudioSource? = audioSources[audioURL]
@@ -903,7 +912,8 @@ enum CompositionBuilder {
             subtitles: subtitles,
             subtitleStyle: snapshot.subtitleStyle,
             // テキストはトラック(段)の順に重ねる(V の番号が小さい段から。上の段ほど上に重なる)
-            textClips: Self.sortedByLane(snapshot.textClips
+            // (つなぎの前後に少し見えるクリップの外側の映像にも、モザイクをかける。MosaicCarry)
+            textClips: Self.sortedByLane(MosaicCarry.coveringTransitions(snapshot.textClips, in: snapshot, layout: layout)
                 .filter { $0.duration > 0 && $0.end > 0 && $0.start < totalSeconds },
                 lanes: TimelineMetrics.textLanes(snapshot.textClips)),
             drawings: snapshot.drawings
@@ -1682,10 +1692,15 @@ enum CompositionBuilder {
             guard timelineDuration > 0.01 else { continue }
 
             var url = clip.url
-            if !clip.effects.isIdentity,
-            let f = await processedAudioURL(fxPlan, clip.url, clip.effects, purpose) {
-                url = f.url
-                sourceStartSec -= f.start
+            if !clip.effects.isIdentity {
+                if let f = await processedAudioURL(fxPlan, clip.url, clip.effects, purpose) {
+                    url = f.url
+                    sourceStartSec -= f.start
+                } else if purpose == .export || waitsForAudioMaterials {
+                    // 加工できなかった: 元の声のまま「書き出し完了」にしない(音量 0 のものは上で飛ばしている)
+                    unreadable.append(UnreadableMedia(name: mediaName(clip.name, fallback: clip.url.lastPathComponent),
+                                                      affectsAudio: true, isEffectFailure: true))
+                }
             }
             // 読めなかったときに知らせる内容(音量を 0 にしているものは、鳴らないのは同じなので数えない)
             let unreadableSound = UnreadableMedia(name: mediaName(clip.name, fallback: clip.url.lastPathComponent),
@@ -1759,6 +1774,10 @@ enum CompositionBuilder {
         let file: URL? = await FXPlan.$span.withValue(r) {
             if let hit = AudioEffectsRenderer.cachedProcessedURL(for: url, effects: fx) { return hit }
             if purpose == .export || waitsForAudioMaterials {
+                if let made = try? await AudioEffectsRenderer.processedURL(for: url, effects: fx) { return made }
+                // 一時的な失敗(メモリ不足など)のことがあるので、もう一度だけ試す。
+                // それでもだめなら nil(呼び出し側が、書き出す前に止めて知らせる)
+                if Task.isCancelled { return nil }
                 return try? await AudioEffectsRenderer.processedURL(for: url, effects: fx)
             }
             AudioEffectsRenderer.prepareInBackground(url, effects: fx)

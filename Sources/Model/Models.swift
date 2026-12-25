@@ -1112,9 +1112,21 @@ final class EditorProject {
         let edge = outputRange(ofClip: id)?.end
         let nextStart: Double? = i + 1 < clips.count ? outputRange(ofClip: clips[i + 1].id)?.start : nil
         let before = layoutDuration
+        let original = snapshot()
+        let shown = outputRange(ofClip: id)
         clips.insert(clips[i].duplicated(), at: i + 1)
         if let edge {
             insertTimelineGap(at: edge, length: layoutDuration - before, overlapStart: nextStart)
+        }
+        // 隠した所(モザイク)は、写した映像の同じ所にも付ける(前は複製した方だけ、隠した顔が映っていた)
+        let layout = CompositionBuilder.timelineLayout(for: snapshot())
+        if let shown, i + 1 < layout.count {
+            let copies = MosaicCarry.copies(in: original, from: shown.start, to: shown.end,
+                                            shift: layout[i + 1].start - shown.start)
+            if !copies.isEmpty {
+                textClips.append(contentsOf: copies)
+                sortTextClips()
+            }
         }
     }
 

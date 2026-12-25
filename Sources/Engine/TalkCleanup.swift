@@ -7,9 +7,10 @@ import Vision
 //   - 話していない所 : 声の無い区間(HighlightAnalyzer の声の区間と字幕のどちらにも入らない所)を、
 //                      前後 0.15 秒を残して詰める。0.6 秒未満の息つぎは切らない。
 //                      雑音だけの所も「声が無い」とみなす(音量ではなく声の特徴で見るため)。
-//   - 言いよどみ     : 「えー」「あのー」だけの所(FillerDetector)も詰める
+//   - 言いよどみ     : 「えー」「あのー」だけの所も詰める(話した言葉から見つけた所(SpokenReader)と、
+//                      字幕の言葉(FillerDetector))
 //   - 言い直し       : 同じ出だしをすぐ(2.5 秒以内)にもう一度話していたら、前の回を捨てて最後の回だけ残す。
-//                      字幕があれば言葉で比べる。無いときは「短い一言 → 間 → 長い話」の形だけで推測(自信は低い)
+//                      話した言葉(SpokenReader)か、字幕の言葉で比べる。どちらも無ければ切らない
 //   - 景色の場面     : 声が無くても、顔が映っていない(景色を撮っている)所は切らずに残す
 //   - 調べ物の場面   : 声の無い 2 秒以上の所。字幕で「調べ」「検索」などに触れていれば残し、
 //                      カットの直後(場面の変わり目から 2 秒以内)も残す。切った所にはマーカー「調べ物をカット」を置く
@@ -64,9 +65,14 @@ struct TalkCleanupPlan {
         var reason: Reason
         /// 字幕なしで形だけから推測した言い直し(当たりはずれがある)
         var lowConfidence = false
+        /// 話した言葉から見つけた所(SpokenTidy)
+        var spoken = false
     }
 
     var cuts: [Cut] = []
+    /// どの話を残すかを決めるときに、先に外した所の数(TalkPlanner。cuts には入らない)
+    var plannedRetakes = 0
+    var plannedFillers = 0
     /// 調べ物らしいが、字幕で触れていたので残した数
     var keptLookupCount = 0
     /// 声は無いが景色を撮っていたので残した数
@@ -74,9 +80,27 @@ struct TalkCleanupPlan {
 
     var isEmpty: Bool { cuts.isEmpty }
     var nonSpeechCount: Int { cuts.filter { $0.reason == .nonSpeech }.count }
-    var retakeCount: Int { cuts.filter { $0.reason == .retake }.count }
-    var thinkingCount: Int { cuts.filter { $0.reason == .thinking }.count }
+    var retakeCount: Int { cuts.filter { $0.reason == .retake }.count + plannedRetakes }
+    var thinkingCount: Int { cuts.filter { $0.reason == .thinking }.count + plannedFillers }
     var lookupCount: Int { cuts.filter { $0.reason == .lookup }.count }
+    /// 残す話を決めるときに外した分を、数に入れる
+    mutating func count(_ dropped: [AutoEditReport.DroppedTalk]) {
+        plannedRetakes = dropped.filter { $0.drop.kind == .retake }.count
+        plannedFillers = dropped.count - plannedRetakes
+    }
+    /// できあがりが短くなりすぎないようにする(built: 組み立てたあとの長さ・秒)。
+    /// 4 分の 1 を超えて縮むなら「話していない所」を詰めるのをやめ、それでも超えるなら字幕の言葉から見つけた所もやめる。
+    /// 話した言葉から見つけた言い直し・言いよどみは残す(できあがりがほとんど無くなるときだけ、全部やめる)
+    mutating func limit(to built: Double) {
+        guard built > 0, totalSeconds > built * 0.25 else { return }
+        cuts.removeAll { $0.reason == .nonSpeech || $0.reason == .lookup }
+        if totalSeconds > built * 0.25 { cuts.removeAll { !$0.spoken } }
+        if totalSeconds > built * 0.7 { cuts = [] }
+    }
+    /// 話した言葉から見つけた所と重なるか(字幕の言葉でも見つかった同じ所を、2 回数えないように)
+    func hasSpokenCut(from start: Double, to end: Double) -> Bool {
+        cuts.contains { $0.spoken && $0.start < end && $0.end > start }
+    }
     /// 取り除く合計秒(重なりはまとめる)
     var totalSeconds: Double {
         TalkCleanup.merged(cuts.map { (start: $0.start, end: $0.end) }).reduce(0.0) { $0 + ($1.end - $1.start) }
@@ -134,8 +158,10 @@ enum TalkCleanup {
 
     // MARK: - 計画
 
-    /// 取り除く区間を決める(まだ何も変えない)。声の区間が無いクリップは先に音声を解析する
+    /// 取り除く区間を決める(まだ何も変えない)。声の区間が無いクリップは先に音声を解析する。
+    /// spoken: 話した言葉から見つけた言い直し・言いよどみ(クリップの ID → 元素材の秒。SpokenReader)
     static func plan(snapshot: ProjectSnapshot, subtitles: [SubtitleCue], options: TalkCleanupOptions,
+                     spoken: [UUID: [SpokenTidy.Drop]] = [:],
                      progress: ((Double) -> Void)? = nil) async throws -> TalkCleanupPlan {
         var result = TalkCleanupPlan()
         guard options.isEnabled, !snapshot.clips.isEmpty else {
@@ -159,6 +185,18 @@ enum TalkCleanup {
             guard clip.hasAudio, !clip.isStill, !clip.isMuted, !clip.isReversed else { continue }
             let placement = layout[index]
             guard placement.end - placement.start > 1.0 else { continue }
+            // トランジションで前後のクリップと重なる所(removeOutputRanges の扱い): 前のクリップの終わりと後ろのクリップの頭が
+            // どちらも話していないときだけ、重なりごと詰める。そのときも話の前後には重なりの長さぶんの余白を残す
+            // (重なりの中に声が入ると、前の文末と次の文頭がディゾルブの中で重なってフェードし、字幕もつなぎ目ごとに遅れていた)。
+            // 片方だけが話していないときは、重なりの 2 倍は切られずに残る
+            let inOverlap = index > 0 ? max(0, layout[index - 1].end - placement.start) : 0
+            let outOverlap = index + 1 < layout.count ? max(0, placement.end - layout[index + 1].start) : 0
+
+            // 0. 話した言葉から見つけた言い直し・言いよどみ
+            // (言葉で確かめてあるので、下の「声が少しだけのクリップは触らない」より先に見る)
+            result.cuts += spokenCuts(spoken[clip.id] ?? [], clip: clip, start: placement.start, end: placement.end,
+                                      inOverlap: inOverlap, outOverlap: outOverlap, options: options)
+
             let talks = utterances(for: clip, placement: placement, cues: cues)
             // 声がまったく無いクリップは風景などの B ロールとみなして触らない
             guard !talks.isEmpty else { continue }
@@ -167,13 +205,6 @@ enum TalkCleanup {
                 let spoken = talks.reduce(0.0) { $0 + $1.duration }
                 if spoken < options.minimumSpeechShare * (placement.end - placement.start) { continue }
             }
-            // トランジションで前後のクリップと重なる所(removeOutputRanges の扱い): 前のクリップの終わりと後ろのクリップの頭が
-            // どちらも話していないときだけ、重なりごと詰める。そのときも話の前後には重なりの長さぶんの余白を残す
-            // (重なりの中に声が入ると、前の文末と次の文頭がディゾルブの中で重なってフェードし、字幕もつなぎ目ごとに遅れていた)。
-            // 片方だけが話していないときは、重なりの 2 倍は切られずに残る
-            let inOverlap = index > 0 ? max(0, layout[index - 1].end - placement.start) : 0
-            let outOverlap = index + 1 < layout.count ? max(0, placement.end - layout[index + 1].start) : 0
-
             // 1. 声の無い区間(前後 speechPad を残す)
             var gaps: [(start: Double, end: Double)] = []
             var cursor = placement.start
@@ -253,7 +284,7 @@ enum TalkCleanup {
                     guard first.start - speechPad >= placement.start + 2 * inOverlap - 0.001 else { continue }
                     let start = max(placement.start, first.start - speechPad)
                     let end = min(placement.end, second.start - speechPad)
-                    guard end - start >= 0.1 else { continue }
+                    guard end - start >= 0.1, !result.hasSpokenCut(from: start, to: end) else { continue }
                     result.cuts.append(.init(start: start, end: end, reason: .retake, lowConfidence: low))
                 }
             }
@@ -261,17 +292,78 @@ enum TalkCleanup {
 
         // 3. 言いよどみ(字幕があるときだけ。cutFillers と同じ 0.03 秒の余白)
         if options.cutNonSpeech, options.cutFillers, !cues.isEmpty {
-            for span in FillerDetector.spans(in: cues) {
+            for span in FillerDetector.spans(in: cues) where !result.hasSpokenCut(from: span.start, to: span.end) {
                 result.cuts.append(.init(start: max(0, span.start - 0.03), end: span.end + 0.03, reason: .thinking))
             }
         }
 
         result.cuts.sort { $0.start < $1.start }
+        // 話した言葉から見つけた所と、隣の切る所との間が 0.2 秒も無ければ、つなげる
+        // (音の無い一瞬だけのカットを残さない。話の前後には余白を残してあるので、言葉は入らない)
+        for i in result.cuts.indices.dropFirst() where result.cuts[i].spoken || result.cuts[i - 1].spoken {
+            let gap = result.cuts[i].start - result.cuts[i - 1].end
+            if gap > 0, gap < 0.2 { result.cuts[i].start = result.cuts[i - 1].end }
+        }
         progress?(1)
         return result
     }
 
+    /// 話した言葉から見つけた所だけを詰める計画(テンプレートの仕上げの前に使う。声の無い所や字幕の言葉は見ない)
+    static func spokenPlan(snapshot: ProjectSnapshot, options: TalkCleanupOptions,
+                           spoken: [UUID: [SpokenTidy.Drop]]) -> TalkCleanupPlan {
+        var result = TalkCleanupPlan()
+        let layout = CompositionBuilder.timelineLayout(for: snapshot)
+        for (index, clip) in snapshot.clips.enumerated() where index < layout.count {
+            guard let drops = spoken[clip.id], clip.hasAudio, !clip.isStill, !clip.isMuted, !clip.isReversed else { continue }
+            let placement = layout[index]
+            let inOverlap = index > 0 ? max(0, layout[index - 1].end - placement.start) : 0
+            let outOverlap = index + 1 < layout.count ? max(0, placement.end - layout[index + 1].start) : 0
+            result.cuts += spokenCuts(drops, clip: clip, start: placement.start, end: placement.end,
+                                      inOverlap: inOverlap, outOverlap: outOverlap, options: options)
+        }
+        result.cuts.sort { $0.start < $1.start }
+        return result
+    }
+
+    /// 話した言葉から見つけた所(drops。元素材の秒)のうち、start〜end に置いた切れ端で詰める所。
+    /// 前の間は残し、あとの間は speechPad まで詰める
+    private static func spokenCuts(_ drops: [SpokenTidy.Drop], clip: Clip, start: Double, end: Double,
+                                   inOverlap: Double, outOverlap: Double, options: TalkCleanupOptions) -> [TalkCleanupPlan.Cut] {
+        var cuts: [TalkCleanupPlan.Cut] = []
+        for drop in drops {
+            guard drop.kind == .retake ? options.cutRetakes : (options.cutNonSpeech && options.cutFillers) else { continue }
+            // 話し直した回(次の話)が、この切れ端に残っているときだけ
+            guard clip.endTime - drop.after >= 0.3 else { continue }
+            // 前に話が無ければ、クリップの頭から切る(音の無い一瞬だけのカットを残さない)
+            let from = drop.before <= clip.startTime + 0.05
+                ? clip.startTime : drop.start - min(speechPad, (drop.start - drop.before) / 2)
+            let to = drop.after - min(speechPad, (drop.after - drop.end) / 2)
+            let cutStart = start + ClipFXTimeline.outputOffset(sourceTime: from, clip: clip)
+            let cutEnd = start + ClipFXTimeline.outputOffset(sourceTime: to, clip: clip)
+            // トランジションの重なりの近くは切られずに残るので、言葉の切れ端が残らないよう、そこにかかる所は切らない
+            guard cutEnd - cutStart >= 0.1,
+                  inOverlap <= 0.001 || cutStart >= start + 2 * inOverlap,
+                  outOverlap <= 0.001 || cutEnd <= end - 2 * outOverlap else { continue }
+            cuts.append(.init(start: cutStart, end: cutEnd, reason: drop.kind == .retake ? .retake : .thinking, spoken: true))
+        }
+        return cuts
+    }
+
     // MARK: - 適用
+
+    /// 言い直しを切った所に置くマーカーの名前
+    private static var retakeMarkerName: String { String(localized: "言い直しをカット") }
+
+    /// 残す話を決めるときに外した言い直しの所にも、マーカーを置く。
+    /// built: 組み立てたあとの作品(project はその写し)。apply より前に呼ぶ(詰めるときに一緒に動く)
+    @MainActor
+    static func mark(_ dropped: [AutoEditReport.DroppedTalk], built: ProjectSnapshot, on project: EditorProject) {
+        let layout = CompositionBuilder.timelineLayout(for: built)
+        for item in dropped where item.drop.kind == .retake && item.piece < layout.count {
+            project.markers.append(TimelineMarker(time: layout[item.piece].start, name: retakeMarkerName, kind: .note))
+        }
+        project.sortMarkers()
+    }
 
     /// 区間を取り除き、調べ物・言い直しを切った所にマーカーを置く。実際に短くなった秒を返す
     @MainActor
@@ -282,7 +374,7 @@ enum TalkCleanup {
         // マーカーは切る所の頭に先に置いておく(removeOutputRanges が消さずに詰めた先へ寄せる)。
         // 言い直しは当たりはずれがあるので、どこを切ったか分かるように印を残す(対談で相手の受け答えを切っていないか確かめられる)
         for cut in plan.cuts where cut.reason == .lookup || cut.reason == .retake {
-            let name = cut.reason == .lookup ? String(localized: "調べ物をカット") : String(localized: "言い直しをカット")
+            let name = cut.reason == .lookup ? String(localized: "調べ物をカット") : retakeMarkerName
             project.markers.append(TimelineMarker(time: max(0, cut.start), name: name, kind: .note))
         }
         let removed = project.removeOutputRanges(ranges)
@@ -305,6 +397,17 @@ enum TalkCleanup {
             }
         }
         return result
+    }
+
+    /// 話が中心の切れ端か(声かもしれない音が share 以上)。おまかせ編集が、話した言葉を読む切れ端を選ぶのに使う
+    static func isMostlyTalk(_ clip: Clip, share: Double) -> Bool {
+        guard clip.hasAudio, !clip.isStill, !clip.isMuted, !clip.isReversed, clip.trimmedDuration >= 2,
+              HighlightAnalyzer.hasVoiceAnalysis(for: clip) else { return false }
+        var sound = 0.0
+        for run in HighlightAnalyzer.protectedRuns(for: clip.id) {
+            sound += max(0, min(run.upperBound, clip.endTime) - max(run.lowerBound, clip.startTime))
+        }
+        return sound >= max(1, share * clip.trimmedDuration)
     }
 
     /// クリップの中の発話(声の区間と字幕をつなぎ、joinGap 未満の間は同じ話とみなす)。出力タイムラインの秒

@@ -819,6 +819,11 @@ struct ContentView: View {
             guard let id = note.userInfo?["projectID"] as? UUID, id == projectID else { return }
             saveFailed = (note.userInfo?["failed"] as? Bool) ?? false
         }
+        // 音声効果を裏で作れなかった(プレビューは元の音のまま。書き出しは、もう一度作ってみてだめなら止まって知らせる)
+        .onReceive(NotificationCenter.default.publisher(for: .audioEffectsDidFail).receive(on: DispatchQueue.main)) { note in
+            guard let url = note.userInfo?["url"] as? URL, let name = nameOfSound(url) else { return }
+            showToast(String(localized: "「\(name)」に音声効果をかけられませんでした。プレビューは元の音のままです"), style: .warning)
+        }
         // 取り込めずに残したカメラの撮影の置き場所を覚えておく(アプリが終了しても、次に開いたときにまた聞けるように)
         .onChange(of: keptCameraTakes) { _, takes in
             let saved: [URL] = KeptCameraTakesStore.save(takes)
@@ -2673,7 +2678,10 @@ struct ContentView: View {
             finishDrawing(announce: true)
         } else {
             // 無料プランの試用(画質補正・背景を消す)は、何か変えて閉じたときだけ確定する(何も変えなければポイントを返す)
-            PlanTrial.settle(panel: panel, applied: panelSnapshot.map { project.snapshot() != $0 } ?? true)
+            let changed = panelSnapshot.map { project.snapshot() != $0 } ?? true
+            if !changed || !settleBackgroundRemovalTrial(panel) {
+                PlanTrial.settle(panel: panel, applied: changed)
+            }
             // 文字が空のままのテキスト・字幕は残さない(足したばかりなら、足す前の状態に戻る)
             removeEmptyTextOrCaption(editedIn: panel, announce: true)
             activePanel = nil
@@ -2687,6 +2695,60 @@ struct ContentView: View {
                 showToast(String(localized: "読み上げる文章は残してあります"), style: .info)
             }
         }
+    }
+
+    /// 「背景を消す」を試用のポイントで使って ✓ で閉じたとき: 切り抜ける人物・物があるかを確かめてから確定する。
+    /// 見つからなければ効果を外して、ポイントを返す(前は、絵が変わっていなくても 50 ポイントを使い切っていた)。
+    /// 確かめるものが無い(試用ではない・自動の切り抜きではない)ときは false
+    private func settleBackgroundRemovalTrial(_ panel: EditorPanel) -> Bool {
+        let settings: BackgroundRemoval
+        let original: BackgroundRemoval
+        let source: BackgroundRemovalCheck.Source
+        switch panel {
+        case .backgroundRemoval(let clipID):
+            guard let clip = project.clips.first(where: { $0.id == clipID }) else { return false }
+            settings = clip.backgroundRemoval
+            original = panelSnapshot?.clips.first(where: { $0.id == clipID })?.backgroundRemoval ?? BackgroundRemoval()
+            source = .init(clip, first: project.sourceTime(timelineTime: player.currentTime, inClip: clipID))
+        case .overlayBackgroundRemoval(let overlayID):
+            guard let overlay = project.overlays.first(where: { $0.id == overlayID }) else { return false }
+            settings = overlay.backgroundRemoval
+            original = panelSnapshot?.overlays.first(where: { $0.id == overlayID })?.backgroundRemoval ?? BackgroundRemoval()
+            source = .init(overlay, first: overlay.sourceStart + (player.currentTime - overlay.start) * max(overlay.speed, 0.01))
+        default:
+            return false
+        }
+        guard settings.mode == .auto, !original.isActive, let trialID = PlanTrial.hold(panel) else { return false }
+        Task { @MainActor in
+            let found = await BackgroundRemovalCheck.finds(settings.target, in: source)
+            // 確かめている間に設定を変えていたら、使ったものとして扱う
+            guard !found, restoreBackgroundRemoval(of: panel, from: settings, to: original) else {
+                PlanTrial.finish(held: trialID, used: true)
+                return
+            }
+            history.discardLastIfUnchanged(project)
+            PlanTrial.finish(held: trialID, used: false)
+            showToast(String(localized: "切り抜ける人物や物が見つからなかったので、元に戻しました。\(PlanFeature.trialPoints)ポイントも戻しました"),
+                      style: .warning)
+        }
+        return true
+    }
+
+    /// 「背景を消す」の設定が from のままなら to に戻す。変わっていた・部品が無くなっていたら false
+    private func restoreBackgroundRemoval(of panel: EditorPanel, from settings: BackgroundRemoval,
+                                          to original: BackgroundRemoval) -> Bool {
+        switch panel {
+        case .backgroundRemoval(let clipID):
+            guard let i = project.index(of: clipID), project.clips[i].backgroundRemoval == settings else { return false }
+            project.clips[i].backgroundRemoval = original
+        case .overlayBackgroundRemoval(let overlayID):
+            guard let i = project.overlays.firstIndex(where: { $0.id == overlayID }),
+                  project.overlays[i].backgroundRemoval == settings else { return false }
+            project.overlays[i].backgroundRemoval = original
+        default:
+            return false
+        }
+        return true
     }
 
     /// 字幕を直して ✓ で閉じたとき、変えた言葉がほかの字幕にもあれば、まとめて直すか聞く
@@ -3663,9 +3725,12 @@ struct ContentView: View {
                                     enabled: !running && !noClips, disabledReason: noClips ? needClips : Self.analysisBusyReason) {
             showPunchInDialog = true
         })
+        // 1 秒以下では調べるものが無い(前は、試用のポイントを使ってから空の結果が出ていた)
+        let tooShortToCheck = project.totalDuration <= PacingAnalyzer.shortestLength
         items.append(EditorToolItem(String(localized: "編集チェック"), systemImage: "gauge.with.dots.needle.33percent", id: "ai-editcheck",
-                                    enabled: !running && !noClips,
-                                    disabledReason: noClips ? needClips : Self.analysisBusyReason) {
+                                    enabled: !running && !noClips && !tooShortToCheck,
+                                    disabledReason: noClips ? needClips
+                                        : (tooShortToCheck ? String(localized: "1 秒より長い動画で使えます") : Self.analysisBusyReason)) {
             runPacingCheck()
         })
         // 何も選んでいないときは全クリップにかける(クリップごとに変えるときはクリップの AI から)
@@ -3959,6 +4024,14 @@ struct ContentView: View {
         return items
     }
 
+    /// 音のファイル url を使っている部品の名前(このプロジェクトに無ければ nil)
+    private func nameOfSound(_ url: URL) -> String? {
+        if let i = project.clips.firstIndex(where: { ($0.url == url || $0.reversedURL == url) && !$0.audio.effects.isIdentity }) {
+            return String(localized: "クリップ\(i + 1)")
+        }
+        return project.narration.first(where: { $0.url == url && !$0.effects.isIdentity })?.name
+    }
+
     /// 全クリップ(音声のある動画)のスピーチを強調する(0 でオフ)。クリップごとの調整は音声効果のパネルで
     private func applySpeechEnhanceToAll(_ amount: Double) {
         let targets = project.clips.indices.filter { project.clips[$0].hasAudio && !project.clips[$0].isStill }
@@ -3971,7 +4044,8 @@ struct ContentView: View {
             project.clips[i].audio.effects.noiseReduction = amount
         }
         if amount > 0 {
-            showToast(String(localized: "\(targets.count) 本のクリップのスピーチを強調しました"), undo: true)
+            // 音の処理はこのあと裏で進む(できなかったクリップは audioEffectsDidFail で知らせる)
+            showToast(String(localized: "\(targets.count) 本のクリップのスピーチを強調します。処理が終わるとプレビューに入ります"), undo: true)
         } else {
             showToast(String(localized: "\(targets.count) 本のクリップのスピーチ強調をオフにしました"), undo: true)
         }
@@ -4670,12 +4744,16 @@ struct ContentView: View {
     private func runPacingCheck() {
         player.pause()
         let snapshot = project.snapshot()
+        guard PacingAnalyzer.canCheck(snapshot) else {
+            PlanTrial.refund(.editCheck)
+            showToast(String(localized: "1 秒より長い動画で使えます"), style: .info)
+            return
+        }
+        let heldTrial = PlanTrial.hold(.editCheck)
         analysis.run(title: String(localized: "動画をチェックしています"), robot: .consensus) { report in
             // 無料プランの試用(ポイント)は、結果が出たときだけ確定する(失敗・中止したときは返す)
             var finished = false
-            defer {
-                if finished { PlanTrial.commit(.editCheck) } else { PlanTrial.refund(.editCheck) }
-            }
+            defer { PlanTrial.finish(held: heldTrial, used: finished) }
             let sensitivity = PacingSensitivity(rawValue: UserDefaults.standard.string(forKey: "pacing.sensitivity") ?? "") ?? .normal
             let useAI: Bool = UserDefaults.standard.bool(forKey: "pacing.useAI")
             let platform = TargetPlatform(rawValue: UserDefaults.standard.string(forKey: "pacing.platform") ?? "") ?? .youtube
@@ -4684,7 +4762,8 @@ struct ContentView: View {
             if Task.isCancelled { return }
             timeline.pacing = result.segments
             timeline.pacingChecks = result.checks
-            if useAI && !result.usedAI && !snapshot.subtitles.isEmpty {
+            timeline.pacingAI = result.ai
+            if result.ai == .failed {
                 showToast(String(localized: "AI を使えなかったため、映像と音だけで判定しました"), style: .warning)
             }
             pacingClipsKey = Self.clipsKey(snapshot)
@@ -4890,8 +4969,7 @@ struct ContentView: View {
             for segment in segments {
                 guard let index = snapshot.clips.firstIndex(where: { $0.id == segment.clipID }), index < layout.count else { continue }
                 let clip = snapshot.clips[index]
-                let speed = max(clip.speed, 0.01)
-                let timelineStart = layout[index].start + (segment.start - clip.startTime) / speed
+                let timelineStart = layout[index].start + clip.shownOutputRange(from: segment.start, to: segment.end).start
                 guard timelineStart >= 8 else { continue }
                 let s = guardSpeech.safeStart(segment.start, clip: index, lower: clip.startTime)
                 var e = guardSpeech.safeEnd(min(segment.end, s + 5), clip: index, upper: clip.endTime)
@@ -4905,13 +4983,18 @@ struct ContentView: View {
             }
             let source = snapshot.clips[best.clipIndex]
             var piece = source.duplicated()
-            piece.startTime = best.start
-            piece.endTime = best.end
+            // 切れ端として切り出す(速度カーブ・被写体フラッシュも、この場面の分だけにする)
+            piece.restrictToSource(best.start, best.end, of: source)
+            let cutHead = best.start > source.startTime + 0.01
+            let cutTail = best.end < source.endTime - 0.01
+            piece.clearCutEdges(head: source.showsReversed ? cutTail : cutHead,
+                                tail: source.showsReversed ? cutHead : cutTail)
             piece.transition = ClipTransition(type: .fadeBlack, duration: 0.4)
             let length = piece.outputDuration
-            let speed = max(source.speed, 0.01)
-            let segStart = layout[best.clipIndex].start + (best.start - source.startTime) / speed
-            let segEnd = segStart + (best.end - best.start) / speed
+            // この場面が、元の作品で映っている時間(速度カーブ・逆再生も考える)
+            let shown = source.shownOutputRange(from: best.start, to: best.end)
+            let segStart = layout[best.clipIndex].start + shown.start
+            let segEnd = layout[best.clipIndex].start + shown.end
             history.record(project)
             // 後ろの部品は、実際に伸びた長さ(フェード(黒)の重なりを引いた長さ)だけずらす(前は 0.4 秒遅れていた)
             let durationBefore = project.layoutDuration
@@ -4934,6 +5017,12 @@ struct ContentView: View {
             }
             project.subtitles.append(contentsOf: copies)
             project.sortSubtitles()
+            // 隠した所(モザイク・スタンプ)も、写した映像の同じ所に付ける(前は先頭だけ、隠した顔が映っていた)
+            let hidden = MosaicCarry.copies(in: snapshot, from: segStart, to: segEnd, shift: -segStart, includingStickers: true)
+            if !hidden.isEmpty {
+                project.textClips.append(contentsOf: hidden)
+                project.sortTextClips()
+            }
             player.seek(to: 0)
             showToast(String(localized: "見どころ(\(clipFXSeconds(best.end - best.start)))を先頭に差し込みました"), undo: true)
         } onError: { error in
@@ -4949,25 +5038,31 @@ struct ContentView: View {
         }
         player.pause()
         mediaToolTask?.cancel()
+        let heldTrial = PlanTrial.hold(.endScreen)
         mediaToolTask = Task { @MainActor in
             mediaToolProgress = ClipFXProgress(title: String(localized: "終了画面を作成中"), fraction: nil)
             do {
                 let imageURL: URL
+                var usedAngleFrame = false
+                // 最後に映っているコマの、元素材の秒。逆再生のクリップで最後に映っているのは、元素材の始めのコマ
+                let lastTime = last.showsReversed
+                    ? min(last.endTime, last.startTime + 0.1)
+                    : max(last.startTime, last.endTime - 0.1)
                 if last.isStill, let still = last.stillImageURL {
                     imageURL = still
                 } else {
                     // マルチカメラで別のカメラに切り替えたまま終わっていれば、そのカメラのコマを使う
-                    let lastTime = max(last.startTime, last.endTime - 0.1)
                     if let angle = last.angleFrame(atSourceTime: lastTime),
                        let angleImage = try? await MediaTools.freezeFrameImage(from: angle.url, at: angle.time) {
                         imageURL = angleImage
+                        usedAngleFrame = true
                     } else {
                         imageURL = try await MediaTools.freezeFrameImage(from: last.url, at: lastTime)
                     }
                 }
                 mediaToolProgress = nil
                 if Task.isCancelled {
-                    PlanTrial.refund(.endScreen)
+                    PlanTrial.finish(held: heldTrial, used: false)
                     return
                 }
                 let size = MediaStore.imagePixelSize(of: imageURL) ?? last.displaySize
@@ -4982,24 +5077,34 @@ struct ContentView: View {
                 still.stillImageURL = imageURL
                 still.startTime = 0
                 still.endTime = seconds
-                // 最後のクリップの切り抜き・ズーム・回転・反転・色を写す(前は外れたコマになっていた)
-                still.geometry = last.geometry
-                still.mask = last.mask
-                still.enhance = last.enhance
-                still.filter = last.filter
+                // 最後のクリップの切り抜き・ズーム・回転・反転・色・動きの最後の値を写す(前は外れたコマになっていた)
+                still.holdLook(of: last, at: lastTime, usedAngleFrame: usedAngleFrame, photoZoom: last.photoZoomAtEnd)
                 // 終了画面の部品(次の動画・登録ボタン)が目立つよう少し暗くする
                 still.filter.adjustments.brightness = max(-0.5, last.filter.adjustments.brightness - 0.25)
+                let before = project.snapshot()
                 history.record(project)
                 if project.clips.indices.last.map({ project.clips[$0].transition.type == .none }) ?? false {
                     project.clips[project.clips.count - 1].transition = ClipTransition(type: .dissolve, duration: 0.5)
                 }
                 project.clips.append(still)
+                // 最後のコマで隠していた所(モザイク・スタンプ)は、止めた画面でも隠したままにする
+                // (前は終了画面の間、隠した顔がずっと映っていた)
+                if let place = project.outputRange(ofClip: still.id),
+                   let end = CompositionBuilder.timelineLayout(for: before).last(where: { $0.clipID == last.id })?.end {
+                    let hidden = MosaicCarry.held(in: before, at: max(0, end - 0.1 / max(last.speed, 0.01)),
+                                                  start: place.start, duration: place.end - place.start,
+                                                  includingStickers: true)
+                    if !hidden.isEmpty {
+                        project.textClips.append(contentsOf: hidden)
+                        project.sortTextClips()
+                    }
+                }
                 // 無料プランの試用(ポイント)は、作れたときだけ確定する
-                PlanTrial.commit(.endScreen)
+                PlanTrial.finish(held: heldTrial, used: true)
                 showToast(String(localized: "最後に \(Int(seconds)) 秒の余白を足しました"), undo: true)
             } catch {
                 mediaToolProgress = nil
-                PlanTrial.refund(.endScreen)
+                PlanTrial.finish(held: heldTrial, used: false)
                 showToast(String(localized: "余白を作れませんでした: \(error.localizedDescription)"), style: .warning)
             }
         }
@@ -5040,8 +5145,8 @@ struct ContentView: View {
             if Task.isCancelled { return }
             guard !plan.mosaics.isEmpty else {
                 if plan.skippedCovered {
-                    // もう一度押したとき: すでにかかっている顔には重ねない
-                    showToast(String(localized: "見つかった顔には、もうモザイクがかかっています"))
+                    // もう一度押したとき: すでにかかっている顔には重ねない(横顔や小さい顔は見つけられないことがあるので、確かめてもらう)
+                    showToast(String(localized: "見つかった顔には、もうモザイクがかかっています。共有する前に、再生して顔が隠れているか確かめてください"))
                 } else {
                     showToast(String(localized: "このクリップに顔が見つかりませんでした"), style: .warning)
                 }
@@ -6945,39 +7050,13 @@ struct ContentView: View {
                 still.stillImageURL = imageURL
                 still.startTime = 0
                 still.endTime = 2
-                still.filter = clip.filter
-                // 切り抜き・ズーム・回転・反転・画面分割の位置、マスク、画質補正、背景を消すも写す
-                // (前は色だけで、止まっている間だけ構図が飛んでいた)
-                still.geometry = clip.geometry
-                still.mask = clip.mask
-                still.enhance = clip.enhance
-                still.backgroundRemoval = clip.backgroundRemoval
-                // キーフレーム・手ぶれ補正・自動リフレームは、止めた瞬間の値を固定の値として写す
+                // 切り抜き・ズーム・回転・反転・画面分割の位置、マスク、画質補正、色、背景を消すも写し、
+                // キーフレーム・手ぶれ補正・自動リフレームは、止めた瞬間の値で固定する
                 // (前は写さず、ズームや追いかけている構図が止まっている 2 秒だけ元に戻っていた)
-                if !clip.keyframes.isEmpty {
-                    let held = KeyframeInterpolator.value(at: sourceTime, keyframes: clip.keyframes,
-                                                          fallback: ClipKeyframeTrack.identity)
-                    still.keyframes = [Keyframe(time: 0, center: held.center, scale: held.scale,
-                                                rotation: held.rotation, opacity: held.opacity)]
-                }
-                if !usedAngleFrame {
-                    // 同じ値を 2 つ並べて、動かない値として持たせる(コンポジタは静止画では 0 秒の値を使う)
-                    if clip.stabilization.isActive, let sample = clip.stabilization.sample(at: sourceTime) {
-                        var fixed = clip.stabilization
-                        fixed.samples = [StabilizationSample(time: 0, dx: sample.dx, dy: sample.dy, rotation: sample.rotation),
-                                         StabilizationSample(time: 1, dx: sample.dx, dy: sample.dy, rotation: sample.rotation)]
-                        still.stabilization = fixed
-                    }
-                    if clip.reframe.isActive {
-                        let center = clip.reframe.center(at: sourceTime)
-                        var fixed = clip.reframe
-                        fixed.samples = [ReframeSample(time: 0, center: center, confidence: 1),
-                                         ReframeSample(time: 1, center: center, confidence: 1)]
-                        still.reframe = fixed
-                    }
-                }
+                still.holdLook(of: clip, at: sourceTime, usedAngleFrame: usedAngleFrame)
 
                 guard let i = project.index(of: clipID) else { return }
+                let before = project.snapshot()
                 history.record(project)
                 let minimum = 0.2
                 // 静止画を入れた位置より後ろの部品も、静止画の長さだけ後ろへずらす
@@ -7001,6 +7080,15 @@ struct ContentView: View {
                 }
                 if let rippleTime {
                     project.insertTimelineGap(at: rippleTime, length: project.layoutDuration - durationBefore)
+                }
+                // 止めたコマで隠していた所(モザイク)は、止まっている間も隠したままにする
+                if let place = project.outputRange(ofClip: still.id) {
+                    let hidden = MosaicCarry.held(in: before, at: freezeTime,
+                                                  start: place.start, duration: place.end - place.start)
+                    if !hidden.isEmpty {
+                        project.textClips.append(contentsOf: hidden)
+                        project.sortTextClips()
+                    }
                 }
                 selection = .clip(still.id)
                 showToast(String(localized: "フレーム保持を追加しました"), undo: true)
@@ -7591,6 +7679,7 @@ struct ContentView: View {
             // クリップを編集したら結果は古くなるので帯を消す
             timeline.pacing = []
             timeline.pacingChecks = []
+            timeline.pacingAI = .off
         }
         isDirty = true
         ProjectStore.scheduleSave(snapshot, projectID: projectID)

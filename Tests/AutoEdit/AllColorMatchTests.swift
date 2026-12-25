@@ -304,7 +304,7 @@ final class AllColorMatchTests: XCTestCase {
     }
 
     @MainActor
-    func testTwoHundredCutsAreMeasuredOnlyOnce() async throws {
+    func testTwoHundredCutsOfOneSceneShareOneValue() async throws {
         let reference = clip("A")
         let cuts = (0..<200).map {
             clip("B", start: Double($0), end: Double($0 + 1))
@@ -327,11 +327,77 @@ final class AllColorMatchTests: XCTestCase {
             progress: { progress.append($0) }
         )
 
-        XCTAssertEqual(reads, [reference.id, cuts[0].id])
+        // 場面が変わっていないかを確かめるために何コマか見るが、200 本全部は開かない。値は 1 つだけ
+        XCTAssertEqual(reads.first, reference.id)
+        XCTAssertLessThanOrEqual(reads.count, Plan.maxReads + 1)
+        XCTAssertEqual(Set(reads).count, reads.count)
         XCTAssertEqual(measured?.count, 1)
         XCTAssertEqual(progress.first, 0)
         XCTAssertEqual(progress.last, 1)
         XCTAssertEqual(progress, progress.sorted())
+    }
+
+    /// 1 本で撮った動画の、屋外の所(お手本)と屋内の所。前は測らずに「変更不要」にしていた
+    @MainActor
+    func testAnotherSceneOfTheSameTakeIsMatched() async throws {
+        let outdoors = clip("A", start: 0, end: 8)
+        let outdoorsLater = clip("A", start: 20, end: 26)
+        let indoors = clip("A", start: 60, end: 70)
+        let indoorsLater = clip("A", start: 80, end: 86)
+        let input = [outdoors, outdoorsLater, indoors, indoorsLater]
+        let plan = try XCTUnwrap(Plan(clips: input, referenceID: outdoors.id))
+
+        let measured = await plan.measure(
+            read: { c, _ in self.stats(c.startTime >= 60 ? 0.25 : 0.6) },
+            isCurrent: { true },
+            progress: { _ in }
+        )
+
+        let result = try XCTUnwrap(plan.applying(try XCTUnwrap(measured), to: input))
+        XCTAssertEqual(result.changedCount, 2)
+        XCTAssertEqual(result.unchangedCount, 1)
+        XCTAssertEqual(result.clips[1], outdoorsLater)
+        XCTAssertGreaterThan(result.clips[2].filter.adjustments.brightness, 0.2)
+        XCTAssertEqual(result.clips[2].filter, result.clips[3].filter)
+    }
+
+    /// お手本に手で付けた色は、同じ場面のクリップへそのまま写す(場面を確かめるために測っても、値は丸めない)
+    @MainActor
+    func testSameSceneStillCopiesTheReferenceExactly() async throws {
+        var reference = clip("A", start: 0, end: 8)
+        reference.filter.adjustments.brightness = 0.12345
+        let other = clip("A", start: 60, end: 70)
+        let plan = try XCTUnwrap(Plan(clips: [reference, other], referenceID: reference.id))
+
+        let measured = await plan.measure(
+            read: { _, settings in self.stats(settings.adjustments.brightness > 0 ? 0.55 : 0.45) },
+            isCurrent: { true },
+            progress: { _ in }
+        )
+
+        XCTAssertEqual(measured?.count, 0)
+        let result = try XCTUnwrap(plan.applying(try XCTUnwrap(measured), to: [reference, other]))
+        XCTAssertEqual(result.clips[1].filter, reference.filter)
+    }
+
+    /// お手本とは別の素材でも、場面ごとに合わせる
+    @MainActor
+    func testScenesInsideAnotherTakeGetTheirOwnValues() async throws {
+        let reference = clip("A")
+        let dark = clip("B", start: 0, end: 30)
+        let bright = clip("B", start: 100, end: 110)
+        let input = [reference, dark, bright]
+        let plan = try XCTUnwrap(Plan(clips: input, referenceID: reference.id))
+
+        let measured = await plan.measure(
+            read: { c, _ in self.stats(c.id == reference.id ? 0.5 : (c.id == dark.id ? 0.2 : 0.8)) },
+            isCurrent: { true },
+            progress: { _ in }
+        )
+
+        let result = try XCTUnwrap(plan.applying(try XCTUnwrap(measured), to: input))
+        XCTAssertGreaterThan(result.clips[1].filter.adjustments.brightness, 0.2)
+        XCTAssertLessThan(result.clips[2].filter.adjustments.brightness, -0.2)
     }
 
     @MainActor

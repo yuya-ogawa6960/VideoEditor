@@ -139325,6 +139325,857 @@
           }
         }
       }
+    },
+    "話のある動画では、iPhone の中で声を文字にして、「えー」や言い直しを探します。この文字起こしにポイントは使いません。長い動画では少し時間がかかります。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "For videos with talking, speech is turned into text on this iPhone to find \"um\" and retakes. This transcription uses no points. Long videos take a little longer."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "En los videos en los que se habla, la voz se convierte en texto en este iPhone para encontrar los «eh» y las repeticiones. Esta transcripción no usa puntos. Los videos largos tardan un poco más."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Em vídeos com fala, a voz é transformada em texto neste iPhone para encontrar os \"é…\" e as repetições. Esta transcrição não usa pontos. Vídeos longos demoram um pouco mais."
+          }
+        }
+      }
+    },
+    "この端末では話した言葉を文字にできないため、言い直しや言いよどみは調べていません": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This device can't turn the speech into text, so retakes and filler words weren't checked"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este dispositivo no puede convertir la voz en texto, así que no se buscaron repeticiones ni muletillas"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este aparelho não consegue transformar a fala em texto, então repetições e hesitações não foram verificadas"
+          }
+        }
+      }
+    },
+    "言い直しや言いよどみは調べていません。設定アプリの Video Mania で「音声認識」をオンにすると、次から調べます": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Retakes and filler words weren't checked. Turn on Speech Recognition for Video Mania in the Settings app to check them next time"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se buscaron repeticiones ni muletillas. Activa Reconocimiento de voz para Video Mania en Ajustes y se buscarán la próxima vez"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Repetições e hesitações não foram verificadas. Ative Reconhecimento de Fala para o Video Mania em Ajustes para verificar na próxima vez"
+          }
+        }
+      }
+    },
+    "音声認識のデータをダウンロードしているため、今回は言い直しや言いよどみを調べていません。終わったあとに作り直すと調べます": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Speech recognition data is still downloading, so retakes and filler words weren't checked this time. Create the video again once it's done to check them"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Los datos de reconocimiento de voz aún se están descargando, así que esta vez no se buscaron repeticiones ni muletillas. Vuelve a crear el video cuando terminen para buscarlas"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Os dados de reconhecimento de fala ainda estão sendo baixados, então repetições e hesitações não foram verificadas desta vez. Crie o vídeo de novo quando terminar para verificar"
+          }
+        }
+      }
+    },
+    "話した言葉を文字にできなかった所があるため、言い直しや言いよどみは一部しか調べていません": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Some of the speech couldn't be turned into text, so retakes and filler words were only partly checked"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Una parte de la voz no se pudo convertir en texto, así que las repeticiones y muletillas solo se revisaron en parte"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Parte da fala não pôde ser transformada em texto, então repetições e hesitações foram verificadas só em parte"
+          }
+        }
+      }
+    },
+    "時間内に話を読み終わらなかったため、言い直しや言いよどみは一部しか調べていません": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "There wasn't enough time to go through all the speech, so retakes and filler words were only partly checked"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No hubo tiempo para revisar toda la voz, así que las repeticiones y muletillas solo se revisaron en parte"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não deu tempo de analisar toda a fala, então repetições e hesitações foram verificadas só em parte"
+          }
+        }
+      }
+    },
+    "話した言葉を文字にしています": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Turning speech into text"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Convirtiendo la voz en texto"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Transformando a fala em texto"
+          }
+        }
+      }
+    },
+    "音声認識の許可を確かめています": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Checking speech recognition permission"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Comprobando el permiso de reconocimiento de voz"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verificando a permissão de reconhecimento de fala"
+          }
+        }
+      }
+    },
+    "話した言葉を文字にする準備をしています(初回は時間がかかります)": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Getting ready to turn speech into text (takes longer the first time)"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Preparando la conversión de voz en texto (la primera vez tarda más)"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Preparando para transformar a fala em texto (demora mais na primeira vez)"
+          }
+        }
+      }
+    },
+    "圧縮した動画（約%lldMB）と字幕をOpenAIのGPT-6.3 Astraに送ります。処理が終わったらすぐに動画を削除します（通信が切れたときなども、1時間以内に消えます）。Wi-Fiをおすすめします。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A compressed video (about %lld MB) and captions are sent to OpenAI's GPT-6.3 Astra. The video is deleted as soon as processing ends (within an hour even if the connection drops). Wi-Fi is recommended."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se envían un video comprimido (unos %lld MB) y los subtítulos a GPT-6.3 Astra de OpenAI. El video se borra en cuanto termina el proceso (como máximo en una hora, aunque se corte la conexión). Se recomienda Wi-Fi."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Um vídeo comprimido (cerca de %lld MB) e as legendas são enviados ao GPT-6.3 Astra da OpenAI. O vídeo é apagado assim que o processamento termina (em até uma hora, mesmo se a conexão cair). Recomendamos Wi-Fi."
+          }
+        }
+      }
+    },
+    "「%@」に音声効果をかけられませんでした。元の声のまま書き出さないように、書き出しを止めました。もう一度書き出してください。続けて止まるときは、iPhone の空き容量を増やすか、その音の「音声効果」で「リセット」を押すと書き出せます。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn't apply the audio effect to “%@”. The export was stopped so the original voice wouldn't be exported. Please export again. If it keeps stopping, free up space on your iPhone, or tap Reset in Audio Effects for that sound to export without the effect."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo aplicar el efecto de audio a «%@». Se detuvo la exportación para no exportar la voz original. Vuelve a exportar. Si se sigue deteniendo, libera espacio en el iPhone o toca «Restablecer» en «Efectos de audio» de ese sonido para exportar sin el efecto."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível aplicar o efeito de áudio a “%@”. A exportação foi interrompida para não exportar a voz original. Exporte de novo. Se continuar parando, libere espaço no iPhone ou toque em “Redefinir” em “Efeitos de áudio” desse som para exportar sem o efeito."
+          }
+        }
+      }
+    },
+    "「%@」に音声効果をかけられませんでした。プレビューは元の音のままです": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn't apply the audio effect to “%@”. The preview still plays the original sound"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo aplicar el efecto de audio a «%@». La vista previa sigue con el sonido original"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível aplicar o efeito de áudio a “%@”. A prévia continua com o som original"
+          }
+        }
+      }
+    },
+    "中身を調べられなかった場面": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scenes that couldn't be analyzed"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Escenas que no se pudieron analizar"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cenas que não puderam ser analisadas"
+          }
+        }
+      }
+    },
+    "音や動きが少なめの場面": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quieter, calmer scenes"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Escenas con poco sonido y movimiento"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cenas com pouco som e movimento"
+          }
+        }
+      }
+    },
+    "%lld 件は直す前のままです": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld captions were left as they were"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld subtítulos quedaron como estaban"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld legendas ficaram como estavam"
+          }
+        }
+      }
+    },
+    "写真を送って作る": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Send photos instead"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enviar fotos en su lugar"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enviar fotos no lugar"
+          }
+        }
+      }
+    },
+    "AI に頼む前に止めたので、カットのポイントは使っていません。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "It stopped before asking the AI, so no points were used for the cut."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se detuvo antes de consultar a la IA, así que no se usaron puntos para el corte."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Parou antes de consultar a IA, então nenhum ponto foi usado no corte."
+          }
+        }
+      }
+    },
+    "動画の代わりに写真を送って作ることもできます(約%lldポイント、最大%lldポイント)。動きと音は AI に伝わりません。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You can also send photos instead of the video (about %lld points, up to %lld). The AI won't see motion or hear sound."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "También puedes enviar fotos en lugar del video (unos %lld puntos, máximo %lld). La IA no verá el movimiento ni oirá el sonido."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Você também pode enviar fotos em vez do vídeo (cerca de %lld pontos, no máximo %lld). A IA não verá movimento nem ouvirá o som."
+          }
+        }
+      }
+    },
+    "曲のビートを読み取れなかったので、カットはビートに合わせていません": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn't detect the song's beat, so the cuts aren't synced to it"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo detectar el ritmo de la canción, así que los cortes no van al ritmo"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível detectar a batida da música, então os cortes não estão no ritmo"
+          }
+        }
+      }
+    },
+    "このテンプレートは、話の中の「えー」「あのー」も詰めます。言いよどみカットを使わずに適用することもできます。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This template also trims fillers like \"um\" and \"uh\" from the speech. You can also apply it without Filler Cut."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta plantilla también quita de la voz muletillas como «eh» y «este». También puedes aplicarla sin el corte de muletillas."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este modelo também corta da fala vícios de linguagem como \"é…\" e \"tipo\". Você também pode aplicá-lo sem o corte de vícios."
+          }
+        }
+      }
+    },
+    "BGM が無いので、カットはビートに合いません。合わせるときは、先に「BGM・音量」で曲を入れてください。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "There's no background music, so the cuts won't be synced to a beat. To sync them, add a song in Music & Volume first."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No hay música de fondo, así que los cortes no irán al ritmo. Para que vayan al ritmo, añade primero una canción en «Música y volumen»."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não há música de fundo, então os cortes não ficarão no ritmo. Para sincronizar, adicione antes uma música em “Música e volume”."
+          }
+        }
+      }
+    },
+    "BGM が無いので、カットはビートに合わせていません。合わせるときは「元に戻す」で戻し、曲を入れてからもう一度適用してください。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "There's no background music, so the cuts aren't synced to a beat. To sync them, tap Undo, add a song, then apply the template again."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No hay música de fondo, así que los cortes no van al ritmo. Para que vayan al ritmo, toca «Deshacer», añade una canción y aplica la plantilla de nuevo."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não há música de fundo, então os cortes não estão no ritmo. Para sincronizar, toque em “Desfazer”, adicione uma música e aplique o modelo de novo."
+          }
+        }
+      }
+    },
+    "字幕が無いので、iPhone の中で声を文字にして「えー」や言い直しを探します。長い動画では少し時間がかかります。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "There are no captions, so speech is turned into text on this iPhone to find \"um\" and retakes. Long videos take a little longer."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No hay subtítulos, así que la voz se convierte en texto en este iPhone para encontrar los «eh» y las repeticiones. Los videos largos tardan un poco más."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não há legendas, então a voz é transformada em texto neste iPhone para encontrar os \"é…\" e as repetições. Vídeos longos demoram um pouco mais."
+          }
+        }
+      }
+    },
+    "言いよどみは見つからなかったので、ポイントを戻しました。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No fillers were found, so your points were returned."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se encontraron muletillas, así que se devolvieron tus puntos."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nenhum vício de linguagem foi encontrado, então seus pontos foram devolvidos."
+          }
+        }
+      }
+    },
+    "切り抜ける人物や物が見つからなかったので、元に戻しました。%lldポイントも戻しました": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No person or object to cut out was found, so the change was undone. %lld points were returned"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se encontró ninguna persona ni objeto que recortar, así que se deshizo el cambio. Se devolvieron %lld puntos"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nenhuma pessoa ou objeto para recortar foi encontrado, então a mudança foi desfeita. %lld pontos foram devolvidos"
+          }
+        }
+      }
+    },
+    "1 秒より長い動画で使えます": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Works with videos longer than 1 second"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Funciona con videos de más de 1 segundo"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Funciona com vídeos de mais de 1 segundo"
+          }
+        }
+      }
+    },
+    "%lld 本のクリップのスピーチを強調します。処理が終わるとプレビューに入ります": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enhancing speech in %lld clips. You'll hear it in the preview when it's done"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Realzando la voz de %lld clips. Se oirá en la vista previa cuando termine"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Realçando a fala de %lld clipes. Você ouvirá na prévia quando terminar"
+          }
+        }
+      }
+    },
+    "見つかった顔には、もうモザイクがかかっています。共有する前に、再生して顔が隠れているか確かめてください": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The faces found already have a mosaic. Before sharing, play the video to check that the faces are hidden"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Las caras encontradas ya tienen mosaico. Antes de compartir, reproduce el video para comprobar que las caras estén ocultas"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Os rostos encontrados já têm mosaico. Antes de compartilhar, reproduza o vídeo para conferir se os rostos estão escondidos"
+          }
+        }
+      }
+    },
+    "この行は、元の声をそのまま残しました。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The original voice was kept for these lines."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "En estas líneas se conservó la voz original."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nessas linhas, a voz original foi mantida."
+          }
+        }
+      }
+    },
+    "速さを変えたクリップなどは声だけを残せないので、クリップ全体の音を小さくして残しました。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": " For clips with a changed speed and similar, the voice alone can't be kept, so the whole clip was kept at a lower volume."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": " En los clips con la velocidad cambiada y similares no se puede conservar solo la voz, así que se dejó todo el clip a un volumen más bajo."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": " Em clipes com a velocidade alterada e similares, não dá para manter só a voz, então o clipe inteiro ficou com o volume mais baixo."
+          }
+        }
+      }
+    },
+    "「再チェック」を押すと、AI で話の中身も見ます。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tap Check Again and the AI will also look at what's being said."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Toca «Revisar de nuevo» y la IA también revisará lo que se dice."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Toque em “Verificar de novo” e a IA também analisará o que é dito."
+          }
+        }
+      }
+    },
+    "字幕が無いので、AI は話の中身を見ていません(映像と音だけで判定しました)。字幕を作ってから「再チェック」してください。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "There are no captions, so the AI didn't look at what's being said (only video and sound were checked). Create captions, then tap Check Again."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No hay subtítulos, así que la IA no revisó lo que se dice (solo se revisaron la imagen y el sonido). Crea los subtítulos y toca «Revisar de nuevo»."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não há legendas, então a IA não analisou o que é dito (só imagem e som foram verificados). Crie as legendas e toque em “Verificar de novo”."
+          }
+        }
+      }
+    },
+    "%lld 件は訳せませんでした。もう一度「翻訳」を押すと、訳の無い分だけ訳せます。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld captions couldn't be translated. Tap Translate again to translate only the ones still missing."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld subtítulos no se pudieron traducir. Toca «Traducir» otra vez para traducir solo los que faltan."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld legendas não puderam ser traduzidas. Toque em “Traduzir” de novo para traduzir só as que faltam."
+          }
+        }
+      }
+    },
+    "もう一度お試しください。続くときは「AI翻訳」をオンにしてください。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Please try again. If it keeps happening, turn on AI Translate."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inténtalo de nuevo. Si sigue ocurriendo, activa «Traducción con IA»."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tente de novo. Se continuar acontecendo, ative “Tradução com IA”."
+          }
+        }
+      }
+    },
+    "「%@」の声にできなかったので、元の声のまま入れました。あとから、そのナレーションの「音声効果」で変えられます": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn't apply the “%@” voice, so the original voice was added. You can change it later in Audio Effects for that narration"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo aplicar la voz «%@», así que se añadió la voz original. Puedes cambiarla después en «Efectos de audio» de esa narración"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível aplicar a voz “%@”, então a voz original foi adicionada. Você pode mudar depois em “Efeitos de áudio” dessa narração"
+          }
+        }
+      }
+    },
+    "この型には曲が入っていないので、合う BGM を1曲選んで、どの動画にも付けます。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This style has no song, so one matching song will be chosen and added to every video."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este estilo no tiene canción, así que se elegirá una adecuada y se añadirá a todos los videos."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este estilo não tem música, então uma música adequada será escolhida e adicionada a todos os vídeos."
+          }
+        }
+      }
+    },
+    "合う BGM を用意できなかったため、BGM なしで作りました。通信できる場所でプロジェクトを開いて、「BGM・音量」から入れてください。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn't get a matching song, so videos were made without background music. When you're online, open the project and add one from Music & Volume."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo conseguir una canción adecuada, así que los videos se hicieron sin música de fondo. Con conexión, abre el proyecto y añádela en «Música y volumen»."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível obter uma música adequada, então os vídeos foram feitos sem música de fundo. Com conexão, abra o projeto e adicione uma em “Música e volume”."
+          }
+        }
+      }
     }
   },
   "version": "1.0"

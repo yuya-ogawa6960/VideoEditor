@@ -22,7 +22,7 @@ import { verifyAppTransaction, isSandbox } from "./appTransaction.js";
 import { isBGMPath, serveBGM } from "./bgm.js";
 import { askMessages, sanitizeQuestions } from "./autoEditAsk.js";
 import { PLAN_MAX_BODY_CHARS, parsePlanContent, parsePlanRequest, planMessages, sanitizePlan } from "./autoEditPlan.js";
-import { CUT_MAX_BODY_CHARS, CUT_MODEL, VIDEO_TOKEN_PATTERN, cutCostPoints, cutPayload, cutReservePoints, cutSpeechText, cutOrderText, parseCutOutput, parseCutRequest, sanitizeCut } from "./aiCut.js";
+import { CUT_MAX_BODY_CHARS, CUT_MAX_CLIPS, CUT_MODEL, VIDEO_TOKEN_PATTERN, cutCostPoints, cutPayload, cutReservePoints, cutSpeechText, cutOrderText, parseCutOutput, parseCutRequest, sanitizeCut } from "./aiCut.js";
 import { ensureSubscriptionTables, expirePlanPoints, forgetSubscriptions, handleNotification, subscriptionState, syncSubscriptions } from "./subscriptions.js";
 
 const POINTS = {
@@ -163,6 +163,9 @@ const FEATURE_TRIAL_REFUND_MS = 6 * 3600 * 1000;
 // 同じ本文の送り直しでもう一度は確保しない
 const REQUEST_REPEAT_MS = 3600 * 1000;
 const REQUEST_REPEAT_LIMIT = 2;
+// チャットの応答が届いたのに使えなかった(長すぎて途中で切れた JSON など)とき、ポイントを戻すのは 1 人 1 時間にこの回数まで
+// (わざと読めない答えを出させて、ポイントを使わずに AI を使い続けられないように)
+const CHAT_UNUSABLE_REFUNDS_PER_HOUR = 20;
 const MODERATION_MODEL = "omni-moderation-latest";
 const MODERATION_MAX_CHARS = 20000;
 // 使い方の統計(events)を残す日数。cron(wrangler.toml の [triggers])で古い行を消す
@@ -225,6 +228,7 @@ export default {
       if (request.method === "POST" && path === "/v1/autoedit/ask") return await autoEditAsk(request, user, env);
       if (request.method === "POST" && path === "/v1/autoedit/cut") return await autoEditCut(request, user, env, ctx);
       if (request.method === "POST" && path === "/v1/autoedit/video") return await autoEditVideo(request, user, env);
+      if (request.method === "POST" && path === "/v1/autoedit/video/delete") return await autoEditVideoDelete(request, user, env);
       if (request.method === "POST" && path === "/v1/ads/claim") return await adClaim(request, user, env);
       if (request.method === "POST" && path === "/v1/subscription/sync") {
         const result = await syncSubscriptions(await request.json().catch(() => ({})), user.id, env);
@@ -2364,15 +2368,28 @@ async function chat(request, user, env) {
     await giveBack();
     return error(502, "AI のサービスにつながりませんでした", "upstream_unreachable");
   }
+  let refunded = false;
   if (!upstream.ok) {
     await giveBack();
     if (upstream.status === 401 || upstream.status === 403) return upstreamAuthError();
+  } else if (taken && !chatResponseUsable(upstream.text, options.format)) {
+    // 応答は届いたが使えない(長すぎて途中で切れた JSON・空の本文): 使えない答えの分は引かない。
+    // 前は引いたままで、アプリが半分ずつ送り直すたびにもう一度引いていた(字幕 80 件で目安 20pt のところ最大 60pt)
+    const rateKey = "chatback:" + (await hmacHex("chatback|" + user.id, env)).slice(0, 32);
+    if (await countEventPost(env, rateKey, CHAT_UNUSABLE_REFUNDS_PER_HOUR)) {
+      await giveBack();
+      refunded = true;
+    }
   }
-  return new Response(upstream.text, {
-    status: upstream.status,
-    // x-vm-model: 実際に使ったモデル(読み替えの確認用。アプリは読まない)
-    headers: { "content-type": "application/json; charset=utf-8", "x-vm-points": String(await balance(env, user.id)), "x-vm-model": upstream.model },
-  });
+  const headers = {
+    "content-type": "application/json; charset=utf-8",
+    "x-vm-points": String(await balance(env, user.id)),
+    // 実際に使ったモデル(読み替えの確認用。アプリは読まない)
+    "x-vm-model": upstream.model,
+  };
+  // 使えない応答の分のポイントを戻した(アプリは、足りない分をもう一度頼んでも目安を超えないと分かる)
+  if (refunded) headers["x-vm-refunded"] = "1";
+  return new Response(upstream.text, { status: upstream.status, headers });
 }
 
 // ---------------------------------------------------------------------
@@ -2612,7 +2629,8 @@ async function finishCut({ user, env, parsed, fileIDs, videoClips, repeat }, { t
 
 // ---------------------------------------------------------------------
 // AI カットの「動画で見せる」の預け入れ(POST /v1/autoedit/video。本文は小さくした mp4 そのもの)
-// - OpenAI の Files API(purpose user_data)にそのまま流し込み、1 時間で消える設定にする(使ったら autoEditCut がすぐ消す)
+// - OpenAI の Files API(purpose user_data)にそのまま流し込み、1 時間で消える設定にする
+//   (使ったら autoEditCut が、使わずに終わったらアプリが /v1/autoedit/video/delete で、すぐ消す)
 // - 返すのは file id に利用者ごとの署名を付けた印。/v1/autoedit/cut はこの印だけを受ける(ほかの人の file は使えない)
 // - ポイントは引かない(AI の費用は /v1/autoedit/cut で、見た分だけ)。1 人 1 時間に VIDEO_UPLOADS_PER_HOUR 回まで
 // ---------------------------------------------------------------------
@@ -2649,6 +2667,23 @@ async function autoEditVideo(request, user, env) {
   } catch (_) {}
   if (!/^file-[A-Za-z0-9_-]{6,80}$/.test(fileID)) return error(502, "AI のサービスの答えを読めませんでした。", "bad_ai_response");
   return json({ video: fileID + "." + (await videoSignature(fileID, user.id, env)), bytes: length });
+}
+
+/** 預けたのに使わずに終わった動画を消す(POST /v1/autoedit/video/delete。本文は { videos: [印, …] })。
+ *  途中で中止した・失敗したときにアプリが呼ぶ。消すのは、この利用者が預けたものだけ。呼ばれなくても 1 時間で消える */
+async function autoEditVideoDelete(request, user, env) {
+  const body = await request.json().catch(() => null);
+  const tokens = body && Array.isArray(body.videos) ? body.videos.slice(0, CUT_MAX_CLIPS) : [];
+  if (!tokens.length) return error(400, "形式が正しくありません", "bad_request");
+  const rateKey = "aivideodel:" + (await hmacHex("aivideodel|" + user.id, env)).slice(0, 32);
+  if (!(await countEventPost(env, rateKey, VIDEO_UPLOADS_PER_HOUR))) return tooManyEvents();
+  const fileIDs = new Set();
+  for (const token of tokens) {
+    const fileID = await videoFileFromToken(token, user.id, env);
+    if (fileID) fileIDs.add(fileID);
+  }
+  await Promise.all([...fileIDs].map((fileID) => deleteOpenAIFile(fileID, env)));
+  return json({ ok: true });
 }
 
 async function videoSignature(fileID, userID, env) {

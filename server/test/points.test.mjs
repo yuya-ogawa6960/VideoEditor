@@ -689,6 +689,46 @@ test("チャットが失敗してポイントを戻したら、同じ印の送�
   assert.deepEqual({ points: row(env).points, sub: row(env).sub_points }, { points: 80, sub: 30 });
 });
 
+test("チャットの応答が途中で切れて読めないときは、ポイントを戻して印を付ける(プランの分はプランの分に戻る)", async () => {
+  for (const cut of ['{"items":[{"i":0,"t":"こんにちは"},{"i":1,"t":"きょう', ""]) {
+    const env = setup({ points: 100, subPoints: 50 });
+    const sent = [];
+    mockChat(sent, () => chatOK(cut));
+    const marked = { "x-vm-request-id": "8E0F4A52-6C1B-4D39-9A7E-2B5C1D3F4A60" };
+    const result = await call(env, "POST", "/v1/chat/completions", { body: chatBody, extraHeaders: marked });
+    // 届いた文はそのまま返す(アプリが、終わりまで書けている行だけを拾う)
+    assert.equal(result.status, 200);
+    assert.equal(result.body.choices[0].message.content, cut);
+    assert.equal(result.headers.get("x-vm-refunded"), "1");
+    assert.equal(result.headers.get("x-vm-points"), "100");
+    assert.deepEqual({ points: row(env).points, sub: row(env).sub_points }, { points: 100, sub: 50 });
+    // 次に読める応答が来たら、いつもどおり 1 回分を引く
+    mockChat(sent, () => chatOK('{"items":[{"i":0,"t":"こんにちは"}]}'));
+    const again = await call(env, "POST", "/v1/chat/completions", { body: chatBody, extraHeaders: marked });
+    assert.equal(again.headers.get("x-vm-refunded"), null);
+    assert.deepEqual({ points: row(env).points, sub: row(env).sub_points }, { points: 80, sub: 30 });
+  }
+});
+
+test("読めない応答のポイントを戻すのは 1 人 1 時間に 20 回まで(その先は今までどおり引く。JSON を頼んでいない文は対象外)", async () => {
+  const env = setup({ points: 1000 });
+  const sent = [];
+  mockChat(sent, () => chatOK("途中で切れた {"));
+  for (let i = 0; i < 20; i++) {
+    const result = await call(env, "POST", "/v1/chat/completions", { body: chatBody });
+    assert.equal(result.headers.get("x-vm-refunded"), "1");
+  }
+  assert.equal(row(env).points, 1000);
+  const over = await call(env, "POST", "/v1/chat/completions", { body: chatBody });
+  assert.equal(over.headers.get("x-vm-refunded"), null);
+  assert.equal(row(env).points, 980);
+  // JSON を頼んでいないときは、JSON でなくても使える応答
+  const other = setup({ points: 100 });
+  const plain = await call(other, "POST", "/v1/chat/completions", { body: { messages: chatBody.messages } });
+  assert.equal(plain.headers.get("x-vm-refunded"), null);
+  assert.equal(row(other).points, 80);
+});
+
 // ---------------------------------------------------------------------
 // プランのポイントの期限切れ
 // ---------------------------------------------------------------------

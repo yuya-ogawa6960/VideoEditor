@@ -80,6 +80,8 @@ final class TimelineState {
     var pacing: [PacingSegment] = []
     /// 編集チェック(YouTuber・インフルエンサーが気をつける点)の結果
     var pacingChecks: [EditingCheck] = []
+    /// その結果で、AI が話の中身も見たか
+    var pacingAI: PacingAIUse = .off
 
     /// タイムラインで選んだオーバーレイの段(0 = V2。左端の V2・V3 … の札をタップ)。
     /// 選んでいる間はオーバーレイの追加(動画・写真)をこの段の再生位置に置く

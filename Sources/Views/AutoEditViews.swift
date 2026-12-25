@@ -149,6 +149,8 @@ struct AutoEditSheetView: View {
     /// AI カットができなかった理由(いつもの自動で作るかを聞く)
     @State private var aiCutFailure: String?
     @State private var cutRecovery: CloudAIRecovery = .none
+    /// 動画を送れずに止まった(AI にはまだ頼んでいない)ので、写真に替えて作るかを聞く
+    @State private var offersStills = false
     /// AI カットで見せるもの("video" = 動画、"stills" = 静止画。前回の選択を覚える)
     @AppStorage("vm.autoEdit.aiCutSource") private var aiCutSourceRaw = "video"
 
@@ -286,6 +288,12 @@ struct AutoEditSheetView: View {
             .alert("「中身を見て編集」を完了できませんでした", isPresented: aiCutFailureIsPresented) {
                 if cutRecovery == .points || cutRecovery == .signIn {
                     Button(cutRecovery.accountButtonTitle) { showFailurePoints = true }
+                } else if offersStills {
+                    Button("写真を送って作る") {
+                        guard !analysis.isRunning, !isConfirming else { return }
+                        aiCutSourceRaw = AICutSource.stills.rawValue
+                        build()
+                    }
                 } else {
                     Button("残高を確認") { showFailurePoints = true }
                 }
@@ -1234,6 +1242,12 @@ struct AutoEditSheetView: View {
                                         isOn: autoMusicBinding)
                 }
             }
+            if onlyClipID == nil, settings.cutNonSpeech || settings.cutRetakes {
+                Text("話のある動画では、iPhone の中で声を文字にして、「えー」や言い直しを探します。この文字起こしにポイントは使いません。長い動画では少し時間がかかります。")
+                    .font(VM.Font.caption)
+                    .foregroundStyle(VM.Palette.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             if onlyClipID == nil, settings.addTitleCard {
                 TextField("タイトル", text: $settings.titleText)
                     .textFieldStyle(.plain)
@@ -2163,6 +2177,14 @@ struct AutoEditSheetView: View {
         return snapshot
     }
 
+    /// BGM が鳴り始める所(clipOnlySnapshot の 0 秒から数えた秒。前から鳴っていれば負)。
+    /// 前は、どのクリップでも曲の頭のビートに合わせていて、途中のクリップでは切れ目がビートとずれていた
+    private func songStart(inClip id: UUID) -> Double {
+        guard let clip = project.clips.first(where: { $0.id == id }), let range = project.outputRange(ofClip: id) else { return 0 }
+        let head = window.active ? window.offsets(clip.outputDuration).lowerBound : 0
+        return project.audio.bgmStart - (range.start + head)
+    }
+
     /// このクリップだけを編集する: おまかせ編集が選んだ見どころ(このクリップの素材の区間)を残し、
     /// それ以外を出力タイムラインから詰める(字幕・テキストなどもクリップを詰めたときと同じように動く)
     private func buildClip(_ id: UUID) {
@@ -2170,6 +2192,7 @@ struct AutoEditSheetView: View {
         let expected = project.snapshot()
         let selection = window
         let current = settingsWithKeeps(reduced).forClipCut(hasBGM: reduced.audio.bgmURL != nil)
+        let musicStart = songStart(inClip: id)
         let chosen = highlights
         player.pause()
         let idForBuild = UUID()
@@ -2185,7 +2208,9 @@ struct AutoEditSheetView: View {
                 }
             }
             let resolved = try await Self.resolvedSettings(current, snapshot: reduced) { fraction in report(0.05 * fraction) }
+            var missedBeats = false
             let result = try await AutoEditor.build(snapshot: reduced, settings: resolved, highlights: chosen,
+                                                    foundBeats: { missedBeats = !$0 }, songStart: musicStart,
                                                     progress: { fraction in report(0.05 + 0.95 * fraction) })
             if Task.isCancelled { return }
             guard expected == project.snapshot(), selection == window,
@@ -2241,7 +2266,8 @@ struct AutoEditSheetView: View {
             meter.completed = true
             player.seek(to: placement.start)
             dismiss()
-            onApplied(String(localized: "このクリップの \(String(format: "%.1f", seconds)) 秒を詰めて、見どころだけにしました"))
+            let done = String(localized: "このクリップの \(String(format: "%.1f", seconds)) 秒を詰めて、見どころだけにしました")
+            onApplied(missedBeats ? done + "\n" + Self.missedBeatsNote : done)
         } onError: { error in
             errorText = String(localized: "もう一度「このクリップを編集」を押してください。続くときは、長さを変えてお試しください。\n\n詳細: ") + error.localizedDescription
         }
@@ -2284,6 +2310,7 @@ struct AutoEditSheetView: View {
         if let have = AccountService.shared.points, have < maximum {
             GrowthRules.blocked(.cut)
             cutRecovery = .points
+            offersStills = false
             aiCutFailure = String(localized: "カットには最大\(maximum)ポイントが必要です。残高は\(have)ポイントで、あと\(maximum - have)ポイント必要です。今回のカット分は引いていません。")
             return
         }
@@ -2379,23 +2406,14 @@ struct AutoEditSheetView: View {
             var requests: [AutoEditReport.Request] = []
             var reasons: [AutoEditReport.Reason] = []
             if aiCut {
+                // AI に頼んだか(頼む前に止まったなら、カットのポイントは引かれていない)
+                var hasAsked = false
                 do {
-                    var input: AICutEditor.Input
-                    do {
-                        input = try await AICutEditor.collect(snapshot: snapshot, source: cutSource) { fraction in
-                            report(0.04 + 0.16 * fraction)
-                        }
-                    } catch let failure where cutSource == .video && !(failure is CancellationError) && !Task.isCancelled
-                        && (failure as? AICutError) != .unavailable {
-                        // 動画を作れない・送れないときは、静止画で見せる(ポイントはまだ引いていない)
-                        if case .sessionExpired? = failure as? ScriptWriterError { throw failure }
-                        input = try await AICutEditor.collect(snapshot: snapshot, source: .stills) { fraction in
-                            report(0.04 + 0.16 * fraction)
-                        }
-                        aiNotes.append(String(localized: "動画を送れなかったため、代わりに写真を送りました"))
+                    let input = try await AICutEditor.collect(snapshot: snapshot, source: cutSource) { fraction in
+                        report(0.04 + 0.16 * fraction)
                     }
-                    try Task.checkCancellation()
                     report(0.22)
+                    hasAsked = true
                     let cutPlan = try await AICutEditor.request(input, targetSeconds: current.targetDuration,
                                                                 wishes: wishes, clipIDs: snapshot.clips.map(\.id))
                     try Task.checkCancellation()
@@ -2404,8 +2422,9 @@ struct AutoEditSheetView: View {
                         current.planHints = applied.hints
                         current.targetDuration = max(1, applied.seconds)
                         candidates = []
-                        // 言い直しは AI が選び分けたので、整理では切らない(間を詰めるのはそのまま)
-                        talkOptions.cutRetakes = false
+                        // 言い直しは、話を見聞きした AI が選び分けたので、整理では切らない(間を詰めるのはそのまま)。
+                        // 字幕が無く、写真だけを見せたときは、AI には話の中身が分からないので整理で切る
+                        if input.mode == "video" || !snapshot.subtitles.isEmpty { talkOptions.cutRetakes = false }
                         requests = (cutPlan.requests ?? []).map { item in
                             var shown = item
                             shown.request = AutoEditTalk.withoutClipMarks(item.request)
@@ -2427,6 +2446,7 @@ struct AutoEditSheetView: View {
                         if !summary.isEmpty { aiNotes.append(summary) }
                     } else {
                         cutRecovery = .none
+                        offersStills = false
                         aiCutFailure = String(localized: "使える場面が見つかりませんでした。ポイントが引かれた可能性があります。作り直す前に残高を確認してください。")
                         return
                     }
@@ -2435,7 +2455,18 @@ struct AutoEditSheetView: View {
                 } catch {
                     if Task.isCancelled { throw CancellationError() }
                     cutRecovery = CloudAIGateway.recovery(for: error)
-                    aiCutFailure = Self.aiCutFailureNote(error)
+                    // 動画を送れなかったら、ここで止めて聞く(前は、動画を選んでいても黙って写真で作り、ポイントも引いていた)
+                    offersStills = !hasAsked && cutSource == .video && AICutEditor.mayWorkWithStills(error)
+                    if hasAsked {
+                        aiCutFailure = Self.aiCutFailureNote(error)
+                    } else {
+                        var lines = [error.localizedDescription, String(localized: "AI に頼む前に止めたので、カットのポイントは使っていません。")]
+                        if offersStills {
+                            let cost = AICutEditor.estimate(snapshot: snapshot, source: .stills, wishes: wishes)
+                            lines.append(String(localized: "動画の代わりに写真を送って作ることもできます(約\(cost.typical)ポイント、最大\(cost.maximum)ポイント)。動きと音は AI に伝わりません。"))
+                        }
+                        aiCutFailure = lines.joined(separator: "\n")
+                    }
                     return
                 }
             }
@@ -2467,12 +2498,27 @@ struct AutoEditSheetView: View {
                 }
             }
             try Task.checkCancellation()
+            // 話した言葉を端末の中で文字にして、言い直し・言いよどみを探す係(どこにも送らず、ポイントも使わない)
+            let reader = SpokenReader(originals: original.clips, captions: original.subtitles,
+                                      options: SpokenTidy.Options(retakes: talkOptions.cutRetakes,
+                                                                  fillers: talkOptions.cutNonSpeech && talkOptions.cutFillers,
+                                                                  level: talkOptions.retakeLevel)) { title in
+                guard buildID == idForBuild else { return }
+                analysis.progress?.title = title ?? String(localized: "おまかせ編集で作成中")
+            }
             let buildSnapshot = snapshot
             let buildSettings = current
             let buildHighlights = candidates
+            var missedBeats = false
             let result = try await AutoEditor.build(snapshot: buildSnapshot,
                                                     settings: buildSettings,
                                                     highlights: buildHighlights,
+                                                    readSpoken: { clips in
+                                                        try await reader.plan(in: clips) { fraction in
+                                                            report(buildStart + (buildEnd - buildStart) * (0.72 + 0.13 * fraction))
+                                                        }
+                                                    },
+                                                    foundBeats: { missedBeats = !$0 },
                                                     progress: { fraction in
                                                         report(buildStart + (buildEnd - buildStart) * fraction)
                                                     })
@@ -2482,8 +2528,12 @@ struct AutoEditSheetView: View {
             var plan = TalkCleanupPlan()
             if talkOptions.isEnabled {
                 do {
-                    plan = try await TalkCleanup.plan(snapshot: result, subtitles: result.subtitles, options: talkOptions) { fraction in
-                        report(0.8 + 0.2 * fraction)
+                    let spoken = try await reader.dropsForCleanup(in: result.clips, share: talkOptions.minimumSpeechShare) { fraction in
+                        report(0.8 + 0.1 * fraction)
+                    }
+                    plan = try await TalkCleanup.plan(snapshot: result, subtitles: result.subtitles, options: talkOptions,
+                                                      spoken: spoken) { fraction in
+                        report(0.9 + 0.1 * fraction)
                     }
                 } catch is CancellationError {
                     return
@@ -2493,19 +2543,14 @@ struct AutoEditSheetView: View {
                 if Task.isCancelled { return }
                 // 必ず残す場面の中は詰めない
                 plan.protect(AutoEditScenes.outputRanges(of: keptScenes, originals: original.clips, in: result))
-                // 整理で頼んだ長さから大きく縮むときは、「話していない所」を詰めるのをやめる
-                // (言い直し・言いよどみだけ残す)。それでも 4 分の 1 を超えて縮むなら整理しない
-                let built = CompositionBuilder.timelineLayout(for: result).last?.end ?? 0
-                if built > 0, current.targetDuration > 0 {
-                    let limit = built * 0.25
-                    if plan.totalSeconds > limit {
-                        plan.cuts.removeAll { $0.reason == .nonSpeech || $0.reason == .lookup }
-                    }
-                    if plan.totalSeconds > limit {
-                        plan = TalkCleanupPlan()
-                    }
+                // 整理で、頼んだ長さから大きく縮まないようにする
+                if current.targetDuration > 0 {
+                    plan.limit(to: CompositionBuilder.timelineLayout(for: result).last?.end ?? 0)
                 }
             }
+            // 残す話を決めるときに外した、言い直し・言いよどみ(お知らせの数と、カットした場面の理由に入れる)
+            let dropped = AutoEditReport.droppedTalk(reader.planned, originals: original.clips, built: result.clips)
+            plan.count(dropped)
             // 作品のコピーにすべての変更を適用する。
             // 失敗、中止、解析中の別編集では現在の作品を置き換えない。
             guard !Task.isCancelled,
@@ -2519,6 +2564,7 @@ struct AutoEditSheetView: View {
 
             let completed = EditorProject()
             completed.restore(result)
+            TalkCleanup.mark(dropped, built: result, on: completed)
 
             if !plan.isEmpty {
                 TalkCleanup.apply(plan, to: completed)
@@ -2566,7 +2612,9 @@ struct AutoEditSheetView: View {
                 notes.append(String(localized: "素材が足りないため、\(AutoEditOrder.durationText(current.targetDuration))ではなく\(AutoEditOrder.durationText(finalLength))になりました。クリップを足すと長くできます"))
             }
             if let summary = plan.summaryText { notes.append(summary) }
+            if let trouble = reader.troubleText { notes.append(trouble) }
             if let musicNote { notes.append(musicNote) }
+            if missedBeats { notes.append(Self.missedBeatsNote) }
             if let preferences {
                 let matched = preferences.matchingResult(completedSnapshot, settings: chosenSettings, seconds: finalLength)
                 if let line = PatternChoice.appliedNote(matched, music: EditMusic.hasMusic(completedSnapshot)) {
@@ -2586,6 +2634,8 @@ struct AutoEditSheetView: View {
                 )
             }
             // 何をカットしたかの記録(結果の画面と、あとから「戻す」ため)
+            reasons += AutoEditReport.reasons(for: dropped)
+            reasons += AutoEditReport.reasons(for: plan, built: result, originals: original.clips)
             var made = chosenSettings
             made.useBGMBeats = current.useBGMBeats
             let patternOriginal = VideoPatternRules.prepared(
@@ -2594,7 +2644,7 @@ struct AutoEditSheetView: View {
             )
 
             var edit = AutoEditReport(original: patternOriginal,
-                                      reasons: reasons + AutoEditReport.reasons(for: plan, built: result, originals: original.clips),
+                                      reasons: reasons,
                                       requests: requests, notes: notes, usedAI: aiCut,
                                       recipe: AutoEditReport.Recipe(
                                           settings: made,
@@ -2643,6 +2693,11 @@ struct AutoEditSheetView: View {
             let guidance = String(localized: "もう一度「\(action)」を押してください。続くときは、長さを変えるかクリップを減らしてお試しください。")
             errorText = guidance + "\n\n" + error.localizedDescription
         }
+    }
+
+    /// ビートに合わせると選んであるのに、曲のビートを読み取れなかったときの一言
+    static var missedBeatsNote: String {
+        String(localized: "曲のビートを読み取れなかったので、カットはビートに合わせていません")
     }
 
     /// AI に送れなかったときの一言
@@ -2992,6 +3047,8 @@ struct EditorAutoEditTemplatePanel: View {
     @State private var lastTemplateResult: ProjectSnapshot?
     /// 言いよどみカットを使えないプランで、言いよどみを詰めるテンプレートを選んだ(使うか聞く)
     @State private var fillerChoice: AutoEditor.Template?
+    /// いま適用している回(止めたあとに遅れて届いた見出しで、次の回の見出しを書き替えないように)
+    @State private var runID = UUID()
 
     private var confirmIsPresented: Binding<Bool> {
         Binding<Bool>(
@@ -3047,7 +3104,7 @@ struct EditorAutoEditTemplatePanel: View {
             }
             Button("キャンセル", role: .cancel) { fillerChoice = nil }
         } message: {
-            Text("このテンプレートは、字幕の「えー」「あのー」も詰めます。言いよどみカットを使わずに適用することもできます。")
+            Text("このテンプレートは、話の中の「えー」「あのー」も詰めます。言いよどみカットを使わずに適用することもできます。")
         }
         .confirmationDialog("「\(pending?.name ?? "")」を適用しますか?",
                             isPresented: confirmIsPresented,
@@ -3068,8 +3125,22 @@ struct EditorAutoEditTemplatePanel: View {
                 pending = nil
             }
         } message: {
-            Text("クリップの並びや色味が置き換わります。「元に戻す」で戻せます。")
+            Text(confirmMessage)
         }
+    }
+
+    /// 適用する前の確認(置き換わるものと、このままではできないこと・時間がかかること)
+    private var confirmMessage: String {
+        var lines = [String(localized: "クリップの並びや色味が置き換わります。「元に戻す」で戻せます。")]
+        if let template = pending {
+            if template.settings.useBGMBeats, project.audio.bgmURL == nil {
+                lines.append(String(localized: "BGM が無いので、カットはビートに合いません。合わせるときは、先に「BGM・音量」で曲を入れてください。"))
+            }
+            if readsTalk(template) {
+                lines.append(String(localized: "字幕が無いので、iPhone の中で声を文字にして「えー」や言い直しを探します。長い動画では少し時間がかかります。"))
+            }
+        }
+        return lines.joined(separator: "\n")
     }
 
     private func summary(_ template: AutoEditor.Template) -> String {
@@ -3101,9 +3172,15 @@ struct EditorAutoEditTemplatePanel: View {
         .vmCard(padding: VM.Space.m)
     }
 
-    /// このテンプレートが言いよどみを詰めるか(キャプションがあるときだけ詰める)
+    /// 言いよどみを詰めるのが売りのテンプレートで、字幕が無いか(iPhone の中で話を文字にして探す)
+    private func readsTalk(_ template: AutoEditor.Template) -> Bool {
+        template.finish == .tempoTalk && project.subtitles.isEmpty
+            && project.clips.contains { $0.hasAudio && !$0.isMuted && !$0.isStill && !$0.isReversed }
+    }
+
+    /// このテンプレートが言いよどみを詰めるか(字幕があれば、字幕の言葉で探す)
     private func usesFillerCut(_ template: AutoEditor.Template) -> Bool {
-        guard !project.subtitles.isEmpty else { return false }
+        guard !project.subtitles.isEmpty else { return readsTalk(template) }
         let cleanupCuts = template.settings.preferSpeech && template.settings.cutNonSpeech
         return template.finish == .tempoTalk || cleanupCuts
     }
@@ -3125,7 +3202,8 @@ struct EditorAutoEditTemplatePanel: View {
             templateBase = before
         }
         var settings = template.settings
-        if project.audio.bgmURL == nil {
+        let lacksMusic = settings.useBGMBeats && project.audio.bgmURL == nil
+        if lacksMusic {
             settings.useBGMBeats = false
         }
         // タイトルが空ならスタイルの既定のタイトル(「ある日の記録」など)を使う
@@ -3140,20 +3218,52 @@ struct EditorAutoEditTemplatePanel: View {
             options.cutFillers = cutsFillers
             return options
         }()
-        let usedTrial = trial
-        let buildShare: Double = (finish == nil && !cleanup.isEnabled) ? 1 : 0.7
+        // この回で払った試用
+        let paidTrial = trial ? PlanTrial.hold(.fillerCut) : nil
+        // 字幕が無いときは、話を文字にして言いよどみを探す(前は、字幕が無いと何も言わずに詰めていなかった)
+        let readsSpoken = finish == .tempoTalk && cutsFillers && snapshot.subtitles.isEmpty
+        let afterBuild: Double = (finish == nil && !cleanup.isEnabled) ? 1 : 0.7
+        let buildShare = readsSpoken ? 0.4 : afterBuild
+        let id = UUID()
+        runID = id
         analysis.run(title: String(localized: "テンプレートを適用中")) { report in
+            // 途中で止めた・失敗したときは、試用のポイントを返す(うまくいったときは、下で決める)
+            var heldTrial = paidTrial
+            defer { PlanTrial.finish(held: heldTrial, used: false) }
             // 詰めた言いよどみの数(試用のポイントを確定するか返すかに使う)
             var fillerCount = 0
+            var missedBeats = false
             let result = try await AutoEditor.build(snapshot: snapshot,
                                                     settings: chosenSettings,
                                                     highlights: nil,
+                                                    foundBeats: { missedBeats = !$0 },
                                                     progress: { fraction in
                                                         report(buildShare * fraction)
                                                     })
             if Task.isCancelled { return }
+            // 話した言葉を端末の中で文字にして、言いよどみ・言い直しを探す(どこにも送らず、文字にするのにポイントは使わない)
+            var spokenPlan = TalkCleanupPlan()
+            var spokenTrouble: String?
+            if readsSpoken {
+                try await HighlightAnalyzer.ensureVoiceRuns(snapshot: result, progress: nil)
+                let reader = SpokenReader(originals: snapshot.clips, captions: [],
+                                          options: SpokenTidy.Options(retakes: cleanup.cutRetakes, fillers: true)) { title in
+                    guard runID == id else { return }
+                    analysis.progress?.title = title ?? String(localized: "テンプレートを適用中")
+                }
+                let spoken = try await reader.dropsForCleanup(in: result.clips, share: 0.35) { fraction in
+                    report(buildShare + (afterBuild - buildShare) * fraction)
+                }
+                if Task.isCancelled { return }
+                spokenPlan = TalkCleanup.spokenPlan(snapshot: result, options: cleanup, spoken: spoken)
+                spokenTrouble = reader.troubleText
+            }
             history.record(project)
             project.restore(result)
+            if !spokenPlan.isEmpty {
+                fillerCount += spokenPlan.thinkingCount
+                TalkCleanup.apply(spokenPlan, to: project)
+            }
             if let finish {
                 // リール風の仕上げ(無音カット・寄り引き・フラッシュ・キャプションの見た目など)。
                 // 途中で止めたら、適用前に戻す(履歴は上で 1 回だけ記録済み)
@@ -3167,13 +3277,13 @@ struct EditorAutoEditTemplatePanel: View {
                     throw error
                 }
             }
-            var cleanupNote: String?
+            var cleanupNote = spokenPlan.summaryText
             if cleanup.isEnabled {
                 // 仕上げのあとに話の整理。途中で止めたら適用前に戻し、ほかの失敗はそのまま使う
                 do {
                     let current = project.snapshot()
                     // 仕上げが無いときは、組み立ての続き(buildShare)から進める
-                    let base = finish == nil ? buildShare : 0.9
+                    let base = finish == nil ? afterBuild : 0.9
                     let plan = try await TalkCleanup.plan(snapshot: current, subtitles: current.subtitles, options: cleanup) { fraction in
                         report(base + (1 - base) * fraction)
                     }
@@ -3184,36 +3294,45 @@ struct EditorAutoEditTemplatePanel: View {
                     if !plan.isEmpty {
                         fillerCount += plan.cuts.filter { $0.reason == .thinking }.count
                         TalkCleanup.apply(plan, to: project)
-                        cleanupNote = plan.summaryText
+                        // 先に詰めた言い直し・言いよどみも、数に入れて伝える
+                        var counted = plan
+                        counted.plannedRetakes += spokenPlan.retakeCount
+                        counted.plannedFillers += spokenPlan.thinkingCount
+                        cleanupNote = counted.summaryText
                     }
                 } catch is CancellationError {
                     project.restore(before)
                     throw CancellationError()
                 } catch {
-                    cleanupNote = nil
+                    // 話の整理ができなくても、適用した分はそのまま使う
                 }
             }
             player.seek(to: 0)
+            var lines: [String] = []
             if finish != nil && project.subtitles.isEmpty {
-                message = String(localized: "「\(name)」を適用しました。「自動字幕」で字幕を入れると、このテンプレの見た目で出ます。")
+                lines.append(String(localized: "「\(name)」を適用しました。「自動字幕」で字幕を入れると、このテンプレの見た目で出ます。"))
             } else {
-                message = String(localized: "「\(name)」を適用しました")
+                lines.append(String(localized: "「\(name)」を適用しました"))
             }
-            if let cleanupNote {
-                message = (message ?? "") + "\n" + cleanupNote
-            }
-            lastTemplateResult = project.snapshot()
+            if let cleanupNote { lines.append(cleanupNote) }
+            if let spokenTrouble { lines.append(spokenTrouble) }
             // 言いよどみカットの試用: 詰めたら確定、1 つも無ければポイントを返す
-            if usedTrial {
-                if fillerCount > 0 {
-                    PlanTrial.commit(.fillerCut)
-                } else {
-                    PlanTrial.refund(.fillerCut)
+            if heldTrial != nil {
+                PlanTrial.finish(held: heldTrial, used: fillerCount > 0)
+                heldTrial = nil
+                if fillerCount == 0 {
+                    lines.append(String(localized: "言いよどみは見つからなかったので、ポイントを戻しました。"))
                 }
             }
+            if lacksMusic {
+                lines.append(String(localized: "BGM が無いので、カットはビートに合わせていません。合わせるときは「元に戻す」で戻し、曲を入れてからもう一度適用してください。"))
+            } else if missedBeats {
+                lines.append(AutoEditSheetView.missedBeatsNote)
+            }
+            message = lines.joined(separator: "\n")
+            lastTemplateResult = project.snapshot()
             onApplied()
         } onError: { error in
-            if usedTrial { PlanTrial.refund(.fillerCut) }
             errorText = String(localized: "もう一度「適用」を押してください。続くときは別のテンプレートをお試しください。\n\n詳細: ") + error.localizedDescription
         }
     }

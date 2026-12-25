@@ -5,7 +5,7 @@ import XCTest
 // 話のクリップの切り方(TalkPlanner)の検査(1.12.138)。
 // 「声かもしれない音の途中では切らない。切るのは音のない間だけ」を、数字だけで確かめる。動画は使わない。
 // 期待の数字は、同じ計算を別に書いたもので出して、本物の動画の音の測定でも確かめてある。
-// 話していない間(食べる・手を動かす所)を少し見せる分も、ここで確かめる。
+// 話していない間(食べる・手を動かす所)を少し見せる分と、言い直し・言いよどみを外す分(1.12.139)も、ここで確かめる。
 // =====================================================================
 
 final class TalkPlannerTests: XCTestCase {
@@ -24,6 +24,11 @@ final class TalkPlannerTests: XCTestCase {
         let tidy = TalkPlanner.normalized(item.runs, lower: lower, upper: upper)
         item.scenes = TalkPlanner.quietScenes(after: tidy, upper: upper)
         return item
+    }
+
+    /// 使わない音(前の音の終わり・始まり・終わり・次の音の始まり)
+    private func drop(_ before: Double, _ start: Double, _ end: Double, _ after: Double) -> SpokenTidy.Drop {
+        SpokenTidy.Drop(before: before, start: start, end: end, after: after, kind: .retake)
     }
 
     /// 2〜8 秒に 2 つ(間 0.4 秒)、12〜15 秒に 1 つ、30〜36 秒に 2 つ(間 0.3 秒)の音がある 60 秒の素材
@@ -305,6 +310,122 @@ final class TalkPlannerTests: XCTestCase {
                 }
                 assertClean(outcome, tracks, "trial \(trial) ratio \(ratio)")
                 XCTAssertTrue(outcome.pieces.contains { !$0.isEmpty }, "切れ端が 1 つも無い: trial \(trial) ratio \(ratio)")
+            }
+        }
+    }
+
+    /// 言い直しの前の回は、長さが余っていても使わない。その前の間は残し、話し直した回の頭は 0.15 秒だけあける
+    func test18_droppedSoundIsNeverUsed() throws {
+        var item = track(0, 20, [(1, 4), (4.8, 6.0), (6.7, 10), (10.5, 13)])
+        item.drops = [drop(4, 4.8, 6.0, 6.7)]
+        let roomy = try XCTUnwrap(TalkPlanner.plan(tracks: [item], budget: 20))
+        assertClean(roomy, [item])
+        assertPieces(roomy.pieces[0], [(0, 4.65), (6.55, 20)])
+        let fitted = try XCTUnwrap(TalkPlanner.plan(tracks: [item], budget: 12))
+        assertClean(fitted, [item])
+        assertPieces(fitted.pieces[0], [(0, 4.65), (6.55, 13.9)])
+        XCTAssertEqual(fitted.droppedBlocks, 0)
+
+        // 頭の言いよどみ: 話の少し前から始める
+        var opening = track(0, 15, [(1, 1.6), (2.2, 6), (6.5, 9)])
+        opening.drops = [drop(0, 1, 1.6, 2.2)]
+        let started = try XCTUnwrap(TalkPlanner.plan(tracks: [opening], budget: 9))
+        assertClean(started, [opening])
+        assertPieces(started.pieces[0], [(1.75, 10.75)])
+
+        // 使わない音しか無ければ、話としては何も選ばない
+        var nothing = track(0, 20, [(1, 2)])
+        nothing.drops = [drop(0, 1, 2, 20)]
+        XCTAssertNil(TalkPlanner.plan(tracks: [nothing], budget: 10))
+    }
+
+    /// 間が短くて 1 つの音に見えていても、使わない所の前後の音のない所で分ける
+    func test19_dropInsideOneSoundSplitsIt() throws {
+        let parts = TalkPlanner.separated([1.0...9.0, 12.0...14.0], drops: [drop(4.0, 4.25, 5.0, 5.3)])
+        assertPieces(parts.runs, [(1, 4), (4.25, 5), (5.3, 9), (12, 14)])
+        XCTAssertEqual(parts.dropped, [false, true, false, false])
+        var item = track(0, 12, [(1, 9)])
+        item.drops = [drop(4.0, 4.25, 5.0, 5.3)]
+        let outcome = try XCTUnwrap(TalkPlanner.plan(tracks: [item], budget: 20))
+        assertPieces(outcome.pieces[0], [(0, 4.125), (5.15, 12)])
+    }
+
+    /// 必ず残す場面の中は、言い直しでも外さない
+    func test20_mustKeepSceneWinsOverDrops() throws {
+        var item = track(0, 20, [(1, 4), (4.8, 6.0), (6.7, 10), (10.5, 13)], keeps: [(4.5, 6.2)])
+        item.drops = [drop(4, 4.8, 6.0, 6.7)]
+        let outcome = try XCTUnwrap(TalkPlanner.plan(tracks: [item], budget: 20))
+        assertPieces(outcome.pieces[0], [(0, 20)])
+    }
+
+    /// 言いよどみにはさまれた短い言葉は、1 秒より短くても残す(続いている話の一部)
+    func test21_shortWordBesideDropsStays() throws {
+        var item = track(0, 20, [(1, 1.5), (2.0, 2.3), (2.6, 3.0), (3.4, 8.0), (14, 18)])
+        item.drops = [drop(0, 1, 1.5, 2.0), drop(2.3, 2.6, 3.0, 3.4)]
+        let outcome = try XCTUnwrap(TalkPlanner.plan(tracks: [item], budget: 14))
+        assertClean(outcome, [item])
+        assertPieces(outcome.pieces[0], [(1.65, 2.45), (3.25, 9.225), (12.775, 20)])
+    }
+
+    /// 前の回を外した分だけ、ほかの話が入る
+    func test22_droppedSoundLeavesRoomForTalk() throws {
+        var item = track(0, 30, [(1, 6), (6.8, 11), (11.8, 17), (19, 25)])
+        let without = try XCTUnwrap(TalkPlanner.plan(tracks: [item], budget: 19))
+        XCTAssertEqual(without.droppedBlocks, 1)
+        item.drops = [drop(6, 6.8, 11, 11.8)]
+        let outcome = try XCTUnwrap(TalkPlanner.plan(tracks: [item], budget: 19))
+        assertClean(outcome, [item])
+        assertPieces(outcome.pieces[0], [(0, 6.412), (11.65, 17.412), (18.588, 25.412)])
+        XCTAssertEqual(outcome.droppedBlocks, 0)
+    }
+
+    /// いろいろな並びで 1,500 通り作っても、使わない音は入らず、音の途中でも切らない
+    func test23_manyPatternsNeverUseDroppedSounds() {
+        var seed: UInt64 = 777
+        func next() -> Double {
+            seed = seed &* 6364136223846793005 &+ 1442695040888963407
+            return Double((seed >> 33) % 10000) / 10000
+        }
+        for trial in 0..<300 {
+            var tracks: [TalkPlanner.Track] = []
+            let trackCount = 1 + Int(next() * 3)
+            for _ in 0..<trackCount {
+                let lower = next() * 20
+                var t = lower + next() * 3
+                var runs: [(Double, Double)] = []
+                let runCount = 2 + Int(next() * 30)
+                for _ in 0..<runCount {
+                    let length = 0.2 + next() * next() * 10
+                    runs.append((t, t + length))
+                    t += length + 0.1 + next() * next() * 4
+                }
+                let upper = t + next() * 3
+                var item = trial % 2 == 0 ? track(lower, upper, runs) : withScenes(lower, upper, runs)
+                let tidy = TalkPlanner.normalized(item.runs, lower: lower, upper: upper)
+                for i in tidy.indices where next() < 0.25 {
+                    item.drops.append(drop(i > 0 ? tidy[i - 1].upperBound : lower, tidy[i].lowerBound, tidy[i].upperBound,
+                                           i + 1 < tidy.count ? tidy[i + 1].lowerBound : upper))
+                }
+                tracks.append(item)
+            }
+            let footage = tracks.reduce(0.0) { $0 + ($1.upper - $1.lower) }
+            for ratio in [0.05, 0.3, 0.6, 0.95, 1.2] {
+                var options = TalkPlanner.Options()
+                options.maxBlock = min(20, max(8, footage * ratio / 4))
+                options.edgeRoom = trial % 2 == 1 ? 0.4 : 0
+                options.roomMinimum = [0.2, 0.3, 0.45][trial % 3]
+                // 全部が使わない音なら nil
+                guard let outcome = TalkPlanner.plan(tracks: tracks, budget: footage * ratio, options: options) else { continue }
+                let note = "trial \(trial) ratio \(ratio)"
+                assertClean(outcome, tracks, note)
+                for (k, rows) in outcome.pieces.enumerated() {
+                    for row in rows {
+                        for item in tracks[k].drops {
+                            XCTAssertLessThanOrEqual(min(row.upperBound, item.end) - max(row.lowerBound, item.start), 0.011,
+                                                     "使わない音が入った: \(row) \(note)")
+                        }
+                    }
+                }
             }
         }
     }

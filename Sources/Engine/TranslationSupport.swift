@@ -71,6 +71,11 @@ enum SubtitleTranslationGrouping {
     /// この間隔(秒)を超えて離れている字幕は別の文とみなす
     static let maxGap: Double = 1.0
 
+    /// 空白だけの文か(nil も)
+    static func isBlank(_ text: String?) -> Bool {
+        (text ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
     /// 文末記号で終わらない字幕を次の字幕と同じグループにする
     static func makeGroups(_ cues: [SubtitleCue]) -> [Group] {
         // 開始時刻順に処理するが、index は元配列のまま保持する
@@ -325,7 +330,33 @@ private struct SubtitleTranslationModifier: ViewModifier {
                 }
             }
 
-            let result = translatedByID
+            // 訳文が短くて、つないだ字幕の全部には分けられなかった文は、字幕ごとに訳し直す
+            // (前は、空の訳文の字幕も「訳した」と数えて、訳の無いまま終わっていた)
+            let uneven = groups.filter { group in
+                group.indices.contains { SubtitleTranslationGrouping.isBlank(translatedByID[cues[$0].id]) }
+            }.flatMap { $0.indices }
+            do {
+                var next = 0
+                while next < uneven.count {
+                    let end = min(next + batchSize, uneven.count)
+                    let batch = uneven[next..<end].map { cueIndex in
+                        TranslationSession.Request(sourceText: cues[cueIndex].text.trimmingCharacters(in: .whitespacesAndNewlines),
+                                                   clientIdentifier: String(cueIndex))
+                    }
+                    for response in try await session.translations(from: batch) {
+                        guard let identifier = response.clientIdentifier, let cueIndex = Int(identifier),
+                              cues.indices.contains(cueIndex), !SubtitleTranslationGrouping.isBlank(response.targetText) else { continue }
+                        translatedByID[cues[cueIndex].id] = response.targetText.trimmingCharacters(in: .whitespacesAndNewlines)
+                    }
+                    next = end
+                }
+            } catch {
+                // 訳し直しだけの失敗なら、もう訳せた分はそのまま使う(訳の無い字幕の数は、終わりに伝える)
+                if error is CancellationError || Task.isCancelled { throw error }
+            }
+
+            // 訳の無いものは入れない・数えない
+            let result = translatedByID.filter { !SubtitleTranslationGrouping.isBlank($0.value) }
             await MainActor.run {
                 // シートを閉じた(request = nil)・別の要求に置き換わった後は、字幕を書き換えない
                 guard request?.id == pending.id else { return }

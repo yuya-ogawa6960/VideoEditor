@@ -60,6 +60,8 @@ extension EditorProject {
         let minimumLength = 0.2
         // BGM の拍のマーカーは曲に付いたままにするので、BGM を流し始める位置が動いた分だけ最後に動かす
         let bgmStartBefore = audio.bgmStart
+        // 重ねた素材(ワイプ・Bロール)の上のモザイクは、最後に素材と一緒に動かす(素材の中身は、区間の中でも続いているため)
+        let onOverlays = mosaicsOnOverlays()
 
         // 字幕
         if !keepingSubtitlesAndMarkers {
@@ -232,6 +234,7 @@ extension EditorProject {
             }
         }
         moveBGMBeatMarkers(fromBGMStart: bgmStartBefore)
+        followOverlays(onOverlays)
     }
 
     /// 流す範囲が無くなった BGM を外す(その曲の拍のマーカーも一緒に消す)
@@ -337,8 +340,22 @@ extension EditorProject {
     /// overlapStart: 差し込んだ所の後ろのクリップの頭(トランジションで前のクリップと重なっているとき)。
     /// 重なりの中から始まり前のクリップの終わり(time)より後ろまで続く部品は、後ろのクリップのものとして一緒にずらす
     /// (クリップを複製したとき、後ろのクリップの冒頭の字幕などが複製したクリップの上に残っていた)
-    func insertTimelineGap(at time: Double, length: Double, overlapStart: Double? = nil) {
+    /// splitsMosaics: 差し込んだ所をまたぐモザイクを 2 つに分け、後ろの半分を後ろの映像と一緒にずらす
+    /// (前は分けずに残していたので、後ろの映像の隠した所が、差し込んだ長さだけ見えていた)。
+    /// 呼ぶ側で先に分けてあるときは false
+    func insertTimelineGap(at time: Double, length: Double, overlapStart: Double? = nil, splitsMosaics: Bool = true) {
         guard length > 0.001 else { return }
+        // 重ねた素材の上のモザイクは分けずに、最後に素材と一緒に動かす(素材がその場に残るなら、モザイクも残る)
+        let onOverlays = splitsMosaics ? mosaicsOnOverlays() : []
+        if splitsMosaics {
+            // 前のクリップの終わり。overlapStart があるときの time はその終わり。無いときの time は次のクリップの頭なので、
+            // 重なりがあれば前のクリップはもう少し後ろまで映っている(差し込んでも、前のクリップの位置は変わらない)
+            let previousEnd = overlapStart == nil
+                ? CompositionBuilder.timelineLayout(for: snapshot()).last(where: { $0.start < time - 0.001 })?.end ?? time
+                : time
+            splitMosaics(at: max(time, previousEnd), nextStart: overlapStart ?? time,
+                         except: Set(onOverlays.map { $0.item.id }))
+        }
         let edge = time - 0.001
         let bgmStartBefore = audio.bgmStart
         // クリップはもう入っているので、差し込む前の長さは length を引いて求める
@@ -425,6 +442,7 @@ extension EditorProject {
             }
         }
         moveBGMBeatMarkers(fromBGMStart: bgmStartBefore)
+        followOverlays(onOverlays)
     }
 
     /// 章ラベルの開始は、章の頭をコマの頭へ切り下げた値(applyChapterText)。
@@ -672,8 +690,8 @@ private struct TimelineRemap {
         return candidate
     }
 
-    /// 部品の範囲を動かす。短くなりすぎたら nil
-    func span(_ start: Double, _ end: Double) -> Span? {
+    /// 部品の範囲を動かす。短くなりすぎたら nil(minimum: 残す最低の長さ。モザイクは切れ端でも残す)
+    func span(_ start: Double, _ end: Double, minimum: Double = TimelineRemap.minimumLength) -> Span? {
         let later = startsWithLaterClip(start, end)
         let s = map(start, preferLater: later)
         let e = map(end, isEnd: true)
@@ -681,12 +699,33 @@ private struct TimelineRemap {
         if e.clamped < s.clamped - 0.0005 {
             // 両端が別のクリップに付いていて、並べ替えで前後が入れ替わった: 先頭に付いて行き、長さはそのまま
             let length = (end - start) - removedHead
-            guard length >= Self.minimumLength else { return nil }
+            guard length >= minimum else { return nil }
             return Span(start: s.clamped, end: s.clamped + length, removedHead: removedHead, swapped: true,
                         preferLater: later)
         }
-        guard e.clamped - s.clamped >= Self.minimumLength else { return nil }
+        guard e.clamped - s.clamped >= minimum else { return nil }
         return Span(start: s.clamped, end: e.clamped, removedHead: removedHead, swapped: false, preferLater: later)
+    }
+
+    /// 2 本以上のクリップにまたがるモザイクは、並べ替えなどでその映像が離れるときだけ、元のクリップごとに分ける
+    /// (分けないと、前後が入れ替わったときに片方の映像の隠した所が見えていた)。離れないなら元のまま 1 つ
+    func mosaicPieces(_ item: TextClip) -> [TextClip] {
+        let owners = before.filter { min(item.end, $0.end) - max(item.start, $0.start) > 0.01 }
+        guard owners.count > 1 else { return [item] }
+        var pieces: [TextClip] = []
+        for owner in owners {
+            // 重なり(トランジション)の間は、前後どちらのクリップにも付ける
+            let from = max(item.start, owner.start)
+            let to = min(item.end, owner.end)
+            var piece = item.mosaicSlice(from: from, to: to, newStart: from, newEnd: to) { $0 }
+            if !pieces.isEmpty { piece.id = UUID() }
+            pieces.append(piece)
+        }
+        let spans = pieces.compactMap { span($0.start, $0.end, minimum: 0.01) }
+        let together = spans.count < 2 || zip(spans, spans.dropFirst()).allSatisfy { a, b in
+            b.start >= a.start && b.start - a.end < 0.05
+        }
+        return together ? [item] : pieces
     }
 
     /// 部品の先頭からの相対秒で持つキーフレームを、動かした後の相対秒にする。
@@ -786,8 +825,18 @@ extension EditorProject {
             return result
         }
         // キーフレームは部品の先頭からの秒なので、先頭が切られたぶん前へずらし、速度を変えたクリップの上では伸び縮みさせる
-        textClips = textClips.compactMap { item in
-            guard let span = remap.span(item.start, item.end) else { return nil }
+        // 重ねた素材(ワイプ)の上のモザイクは分けず、最後に素材と一緒に動かす
+        // (素材は分けずに動くので、分けると素材に映った顔が途中から見えていた)
+        let onOverlays = mosaicsOnOverlays(clips: snapshot.entries.map { $0.clip })
+        let whole = Set(onOverlays.map { $0.item.id })
+        let carried: [TextClip] = textClips.flatMap { item -> [TextClip] in
+            guard item.isMosaic, !whole.contains(item.id) else { return [item] }
+            return remap.mosaicPieces(item)
+        }
+        textClips = carried.compactMap { item in
+            // モザイクは短い切れ端も残す(消すと、その一瞬だけ顔が映る)
+            guard let span = remap.span(item.start, item.end,
+                                        minimum: item.isMosaic ? 0.01 : TimelineRemap.minimumLength) else { return nil }
             var result = item
             result.start = span.start
             result.duration = span.end - span.start
@@ -864,6 +913,7 @@ extension EditorProject {
             }
         }
         moveBGMBeatMarkers(fromBGMStart: bgmStartBefore)
+        followOverlays(onOverlays)
 
         sortSubtitles()
         titleCards.sort { $0.start < $1.start }

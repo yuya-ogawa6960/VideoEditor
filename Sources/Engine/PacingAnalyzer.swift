@@ -200,10 +200,22 @@ private struct ClipVisualStats {
     var faceSeconds: Int = 0
 }
 
+/// 編集チェックで、AI が話の中身(字幕の文)も見たか
+enum PacingAIUse: Equatable {
+    /// AI を使う設定にしていない
+    case off
+    /// AI が採点した
+    case used
+    /// 字幕が無くて、読むものが無かった
+    case noCaptions
+    /// 使えなかった(端末が対応していない・送るのをやめた・通信エラーなど)
+    case failed
+}
+
 struct PacingReport: Equatable {
     var segments: [PacingSegment] = []
     var checks: [EditingCheck] = []
-    var usedAI = false
+    var ai: PacingAIUse = .off
 }
 
 /// 1 秒ごとの特徴(0...1)
@@ -234,13 +246,19 @@ private struct PacingSecond {
 }
 
 enum PacingAnalyzer {
+    /// これ以下の長さ(秒)では調べられない(1 秒ごとに見るため)
+    static let shortestLength = 1.0
+
+    static func canCheck(_ snapshot: ProjectSnapshot) -> Bool {
+        (CompositionBuilder.timelineLayout(for: snapshot).last?.end ?? 0) > shortestLength
+    }
 
     static func analyze(snapshot: ProjectSnapshot, sensitivity: PacingSensitivity, useAI: Bool,
                         platform: TargetPlatform = .youtube,
                         progress: ((Double) -> Void)?) async throws -> PacingReport {
         let placements = CompositionBuilder.timelineLayout(for: snapshot)
         let total = placements.last?.end ?? 0
-        guard total > 1 else { return PacingReport() }
+        guard total > shortestLength else { return PacingReport() }
         let seconds = Int(total.rounded(.up))
         var timeline = [PacingSecond](repeating: PacingSecond(), count: seconds)
         let mediaShare: Double = (useAI && !snapshot.subtitles.isEmpty) ? 0.85 : 1.0
@@ -282,8 +300,9 @@ enum PacingAnalyzer {
             fillGaps(&timeline, from: first, to: last)
             visuals.append(Self.summarize(video))
 
-            // 音(動画の音声 + 雰囲気の聞き分け)
-            if clip.hasAudio, !clip.isMuted, !clip.isStill {
+            // 音(動画の音声 + 雰囲気の聞き分け)。音量 0 で聞こえないクリップの音は見ない
+            if clip.hasAudio, !clip.isMuted, !clip.isStill, playedLoudness(0, of: clip) != nil,
+               snapshot.audio.originalVolume > 0.001 {
                 if let audio = try? await analyzeAudio(clip: clip) {
                     for (sourceSecond, value) in audio.enumerated() {
                         let out = placement.start + Double(sourceSecond) / speed
@@ -296,11 +315,12 @@ enum PacingAnalyzer {
                         timeline[s].nature = max(timeline[s].nature, value.nature)
                     }
                 }
-                // クリップごとの音量(LUFS)。ばらつきと BGM との比較に使う
+                // クリップごとの音量(LUFS)。ばらつきと BGM との比較に使う。書き出しと同じ大きさにして比べる
+                // (前は素材のままの大きさで、「音量をそろえる」のあとも「違います」と出ていた)
                 if snapshot.clips.count <= 40,
                    let measured = try? await LoudnessAnalyzer.measure(url: clip.url, start: clip.startTime, end: clip.endTime),
                    measured.isValid {
-                    clipLoudness[index] = measured.integratedLUFS
+                    clipLoudness[index] = playedLoudness(measured.integratedLUFS, of: clip)
                 }
             }
             progress?(base + share)
@@ -315,13 +335,15 @@ enum PacingAnalyzer {
         if snapshot.audio.bgmURL != nil {
             for s in 0..<seconds { timeline[s].music = max(timeline[s].music, 0.6) }
         }
-        for item in snapshot.narration {
-            // 追加した曲(2 曲目以降の BGM)は音楽として数える(話し声として数えると「話している所に字幕がありません」と誤って出る)
-            if item.isMusic {
-                mark(&timeline, start: item.start, end: item.start + item.duration) { $0.music = max($0.music, 0.6) }
-                continue
+        for item in snapshot.narration where item.effectiveVolume > 0.001 {
+            switch soundKind(of: item) {
+            case .music:
+                mark(&timeline, start: item.start, end: item.end) { $0.music = max($0.music, 0.6) }
+            case .effect:
+                mark(&timeline, start: item.start, end: item.end) { $0.loud = max($0.loud, 0.5) }
+            case .voice:
+                mark(&timeline, start: item.start, end: item.end) { $0.speech = max($0.speech, 0.8) }
             }
-            mark(&timeline, start: item.start, end: item.start + item.duration) { $0.speech = max($0.speech, 0.8) }
         }
         for cue in snapshot.subtitles {
             mark(&timeline, start: cue.start, end: cue.end) { $0.speech = max($0.speech, 0.7) }
@@ -340,22 +362,43 @@ enum PacingAnalyzer {
         recomputeShotAge(&timeline)
 
         // AI に話の面白さを採点してもらう(字幕があるときだけ)
-        var usedAI = false
-        if useAI, !snapshot.subtitles.isEmpty {
+        var ai = PacingAIUse.off
+        if useAI, snapshot.subtitles.isEmpty {
+            ai = .noCaptions
+        } else if useAI {
             let start: Double = mediaShare
-            usedAI = await applyAIReview(snapshot.subtitles, to: &timeline) { fraction in
+            let scored = await applyAIReview(snapshot.subtitles, to: &timeline) { fraction in
                 progress?(start + (1 - start) * fraction)
             }
+            ai = scored ? .used : .failed
         }
 
         progress?(1)
         let segments = makeSegments(from: timeline, sensitivity: sensitivity)
         let checks = makeChecks(snapshot: snapshot, timeline: timeline, total: total,
                                 visuals: visuals, loudness: clipLoudness, bgmLUFS: bgmLUFS, platform: platform)
-        return PacingReport(segments: segments, checks: checks, usedAI: usedAI)
+        return PacingReport(segments: segments, checks: checks, ai: ai)
     }
 
     // MARK: - 手がかりの追加
+
+    /// 音声の部品の種類。効果音と 2 曲目以降の BGM は話し声に数えない
+    /// (数えると「話している所に字幕がありません」と誤って出る)
+    enum SoundKind { case voice, music, effect }
+
+    static func soundKind(of item: NarrationClip) -> SoundKind {
+        if item.isMusic { return .music }
+        return item.soundRecipeID != nil || SoundEffectLibrary.isGenerated(item.url) ? .effect : .voice
+    }
+
+    /// 素材を測った大きさ(LUFS)に、「音量をそろえる」とクリップの音量を足した、書き出しでの大きさ。聞こえない音量なら nil
+    static func playedLoudness(_ measured: Double, of clip: Clip) -> Double? {
+        let gain = clip.audio.gain.isFinite ? max(0, clip.audio.gain) : 1
+        let volume = clip.audio.volume.isFinite ? max(0, clip.audio.volume) : 1
+        let level = Double(min(gain * volume, CompositionBuilder.maxClipVolume))
+        guard level > 0.001 else { return nil }
+        return measured + 20 * log10(level)
+    }
 
     /// カットが変わってからの秒数(クリップの境目・クリップ内の場面転換・オーバーレイの登場で 0 に戻る)
     private static func recomputeShotAge(_ timeline: inout [PacingSecond]) {

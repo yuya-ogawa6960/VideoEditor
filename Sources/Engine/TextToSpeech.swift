@@ -244,13 +244,16 @@ enum TTSResumeCache {
     private static let lock = NSLock()
     private static var urls: [String: URL] = [:]
 
-    static func key(choice: TTSVoiceChoice, text: String, rate: Float, pitch: Float, extra: String = "") -> String {
+    /// 登録した読み方に置き換えたあとの文で見分ける(読み方を登録し直したら、前の声を使わずに作り直す)
+    static func key(choice: TTSVoiceChoice, text: String, rate: Float, pitch: Float, extra: String = "",
+                    readings: ReadingDictionary.Table = ReadingDictionary.table()) -> String {
         let voice: String
         switch choice {
         case .device(let identifier): voice = "device:" + (identifier ?? "")
         case .cloud(let cloud): voice = "cloud:" + cloud.rawValue
         }
-        return [voice, String(format: "%.3f", rate), String(format: "%.3f", pitch), extra, text].joined(separator: "|")
+        return [voice, String(format: "%.3f", rate), String(format: "%.3f", pitch), extra, readings.apply(to: text)]
+            .joined(separator: "|")
     }
 
     static func url(for key: String) -> URL? {

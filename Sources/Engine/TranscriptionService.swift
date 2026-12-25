@@ -144,7 +144,7 @@ struct UntranslatedCaptions {
 }
 
 /// SFSpeech の認識結果の1単語(チャンク先頭からの秒)
-private struct TranscriptionWord {
+struct TranscriptionWord: Equatable {
     var text: String
     var start: Double
     var duration: Double
@@ -255,6 +255,89 @@ private final class TranscriptionResumeGuard {
         if resumed { return false }
         resumed = true
         return true
+    }
+}
+
+/// 端末の中の認識(SFSpeechRecognizer)が、間が空くたびに区切って返した言葉をつなぐ。
+/// 最後の結果には、はじめからの全部が入っていることも、最後の区切りの言葉だけのこともある
+/// (iOS 18 では、最後の結果に最後の区切りだけが入り、間の前に話した言葉が抜けると報告されている)
+final class RecognizedPhrases: @unchecked Sendable {
+    private let lock = NSLock()
+    private var collected: [TranscriptionWord] = []
+    private var isBroken = false
+    private var hasMovedTimes = false
+    private var isIncomplete = false
+    private var hasStoppedEarly = false
+
+    /// 届いた時刻のまま、全部をつなげたか(つなげなかった・時刻を直してつないだ・途中で終わったときは false)
+    var isSure: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return !isBroken && !hasMovedTimes && !isIncomplete
+    }
+
+    /// 途中で止まらずに、最後まで読んだか
+    var isWhole: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return !hasStoppedEarly
+    }
+
+    /// 全部を読めたとは言えない(最後の結果で代わりにした・stoppedEarly: 途中で止まった)
+    func markIncomplete(stoppedEarly: Bool = false) {
+        lock.lock()
+        defer { lock.unlock() }
+        if stoppedEarly { hasStoppedEarly = true }
+        isIncomplete = true
+    }
+
+    /// つないだ言葉。時刻が信用できないときは空
+    var words: [TranscriptionWord] {
+        lock.lock()
+        defer { lock.unlock() }
+        return isBroken ? [] : collected
+    }
+
+    /// 区切りの終わりに届いた結果 1 つを足す。
+    /// speechStart: その区切りの話し始めの時刻(分かるときだけ。区切りごとに時刻が 0 から数え直されるときに使う)
+    func add(_ words: [TranscriptionWord], speechStart: Double? = nil) {
+        // 時刻がまだ付いていない途中の結果は使わない
+        guard let first = words.first, words.contains(where: { $0.start > 0 || $0.duration > 0 }) else { return }
+        lock.lock()
+        defer { lock.unlock() }
+        // 言葉の時刻が、話し始めの時刻よりずっと前 = 区切りごとに 0 から数え直している
+        let isRestarted = speechStart.map { $0 - first.start > 0.5 } ?? false
+        if let opening = collected.first, let last = collected.last,
+           isRestarted || (first.start < last.end - 0.05 && first.start < opening.start + 0.3) {
+            // 時刻が頭まで戻った: はじめからの全部が届いたなら入れ替える。次の区切りだけなら、話し始めの時刻へ置く。
+            // どちらか分からなければ、時刻の数え方が分からないので使わない
+            if Self.repeats(collected, in: words) {
+                // 同じ言い出しの言い直しが、たまたま同じ間合いで重なることもある。言葉が少ないうちは確かだと言わない
+                if isRestarted, collected.count < 4 { hasMovedTimes = true }
+                collected = words
+            } else if let speechStart, isRestarted {
+                hasMovedTimes = true
+                let shift = speechStart - first.start
+                var moved = words
+                for i in moved.indices { moved[i].start += shift }
+                // 同じ区切りがもう一度届いたら(途中の結果のあとの最後の結果)、入れ替える
+                collected = collected.filter { $0.end <= speechStart + 0.05 } + moved
+            } else {
+                isBroken = true
+            }
+            return
+        }
+        // この結果より前に言い終えた言葉は、前の区切りのもの。残す
+        collected = collected.filter { $0.end <= first.start + 0.05 } + words
+    }
+
+    /// words が、earlier をはじめから全部言い直した結果か(言い出しが同じで、同じ所まで届いていて、ほとんどの言葉が同じ時刻にある)。
+    /// 前は言い出しの 2 文字だけで決めていたので、「今日は…」と 2 回言うと、1 回目の言葉が消えていた
+    private static func repeats(_ earlier: [TranscriptionWord], in words: [TranscriptionWord]) -> Bool {
+        guard let last = earlier.last, let end = words.map({ $0.end }).max(), end >= last.end - 0.3 else { return false }
+        guard earlier.map({ $0.text }).joined().prefix(2) == words.map({ $0.text }).joined().prefix(2) else { return false }
+        let same = earlier.filter { old in words.contains { abs($0.start - old.start) <= 0.15 } }.count
+        return Double(same) >= Double(earlier.count) * 0.7
     }
 }
 
@@ -712,10 +795,21 @@ final class TranscriptionService {
         // 準備が長くて「Apple 音声認識で今すぐ作る」が押されたら、この回だけ Apple 音声認識で作る
         var switchedToApple = false
         // 前回の文字起こしの結果(素材・範囲・方式・モデル・言語が同じなら、音声を送り直さずに使う)
+        /// 言葉の抜けが無いと確かめた読み取りの記録(おまかせ編集が、言い直しを探すのに使う。SpokenReader)
+        func sureKey(_ job: ClipJob) -> String {
+            TranscriptCache.key(engine: TranscriptionEngine.apple.rawValue, variant: Self.sureVariant,
+                                language: caption(of: job).spoken, clip: job.clip)
+        }
         func cacheKey(_ job: ClipJob, engine: TranscriptionEngine) -> String {
             let variant: String
             switch engine {
-            case .apple: variant = seriesLocal ? "series-device" : "apple"
+            case .apple:
+                // iOS 25 までの読み方は、間の前の言葉も残すように変えた(1.12.139)。前に作った、言葉の抜けた結果を使い回さない
+                if #available(iOS 26.0, *) {
+                    variant = seriesLocal ? "series-device" : "apple"
+                } else {
+                    variant = seriesLocal ? "series-device-joined" : "apple-joined"
+                }
             case .whisper: variant = settings.whisperModel
             case .cloud: variant = settings.cloudQuality.rawValue
             }
@@ -857,6 +951,10 @@ final class TranscriptionService {
 
             // 元素材上の秒で揃えたトークン列
             var sourceTokens: [TimedToken]? = nil
+            // iOS 25 までの読み方で、区切りごとの結果を全部つなげたか
+            var joinsEveryPhrase = false
+            // 途中で止まった読み取りは覚えない(作り直したときに、もう一度読むように)
+            var isWholeRead = true
 
             if let cached = cachedTokens[jobIndex] {
                 sourceTokens = cached
@@ -883,8 +981,11 @@ final class TranscriptionService {
                             legacyRecognizers[jobLanguage] = created
                             recognizer = created
                         }
-                        sourceTokens = try await recognizeClipWithSFSpeech(job: job, recognizer: recognizer, tempDir: tempDir,
-                                                                           doneUnits: doneUnits, totalUnits: totalUnits)
+                        let read = try await recognizeClipWithSFSpeech(job: job, recognizer: recognizer, tempDir: tempDir,
+                                                                       doneUnits: doneUnits, totalUnits: totalUnits)
+                        sourceTokens = read.tokens
+                        joinsEveryPhrase = read.isSure
+                        isWholeRead = read.isWhole
                     }
                 case .whisper:
                     // Whisper は継続処理中でもバックグラウンドでは推論しない(フォアグラウンドに戻るまで待つ)
@@ -920,8 +1021,11 @@ final class TranscriptionService {
                         (start: job.clipTimelineStart + job.clip.outputOffset(atSourceTime: range.start),
                             end: job.clipTimelineStart + job.clip.outputOffset(atSourceTime: range.end))
                     }
-                } else {
+                } else if isWholeRead {
                     TranscriptCache.shared.store(sourceTokens ?? [], for: cacheKey(job, engine: engine))
+                    if joinsEveryPhrase, let sourceTokens, !sourceTokens.isEmpty {
+                        TranscriptCache.shared.store(sourceTokens, for: sureKey(job))
+                    }
                 }
             }
             doneUnits += job.chunks.count
@@ -1541,12 +1645,163 @@ final class TranscriptionService {
     }
     #endif
 
+    // MARK: - おまかせ編集: 話した言葉を読む(言い直し・言いよどみを探すため。SpokenReader)
+
+    /// spokenWords で読むクリップ 1 つ
+    struct SpokenRequest {
+        var clip: Clip
+        var language: TranscriptionLanguage
+        /// 音のない所(元素材の秒)。長いクリップは、ここで区切って読む
+        var quiet: [ClosedRange<Double>]
+    }
+
+    /// 端末の中で読む準備(必要なら、iOS の音声認識のデータをダウンロードする)。この端末・言語で読めなければ false
+    func prepareSpokenWords(language: TranscriptionLanguage) async -> Bool {
+        #if compiler(>=6.2)
+        if #available(iOS 26.0, *) {
+            if await prepareAnalyzer(language: language) { return true }
+        }
+        #endif
+        guard let recognizer = SFSpeechRecognizer(locale: language.locale) else { return false }
+        return recognizer.isAvailable && recognizer.supportsOnDeviceRecognition
+    }
+
+    #if compiler(>=6.2)
+    @available(iOS 26.0, *)
+    private func prepareAnalyzer(language: TranscriptionLanguage) async -> Bool {
+        let locale = language.locale
+        let supported = await SpeechTranscriber.supportedLocales
+        guard supported.contains(where: { $0.identifier(.bcp47) == locale.identifier(.bcp47) }) else { return false }
+        let transcriber = SpeechTranscriber(locale: locale,
+                                            transcriptionOptions: [],
+                                            reportingOptions: [],
+                                            attributeOptions: [.audioTimeRange, .transcriptionConfidence])
+        do {
+            if let request = try await AssetInventory.assetInstallationRequest(supporting: [transcriber]) {
+                await setAppleModelDownload(true)
+                try await request.downloadAndInstall()
+            }
+            await setAppleModelDownload(false)
+            return true
+        } catch {
+            await setAppleModelDownload(false)
+            return false
+        }
+    }
+    #endif
+
+    /// クリップの話を言葉にする(元素材の秒。「えー」や言い直しも、認識したまま。字幕は作らない)。
+    /// 端末の中だけで読み、音声も言葉もどこにも送らない。長いクリップは音のない所で区切って順に読み、
+    /// 1 つ読むたびに onPart で渡す(途中でやめても、そこまでは使える)。
+    /// onPart: 何番目のクリップか・その部分の言葉(読めなければ nil)・どこまで進んだか(元素材の秒)
+    func spokenWords(in requests: [SpokenRequest],
+                     onPart: @escaping (Int, [TimedToken]?, Double) async -> Void) async throws {
+        lock.lock()
+        if busy {
+            lock.unlock()
+            throw TranscriptionError.alreadyRunning
+        }
+        busy = true
+        cancelRequested = false
+        lock.unlock()
+        await updateUI(running: true, progress: 0, status: "")
+        do {
+            try await readSpokenWords(in: requests, onPart: onPart)
+            finishRun()
+            await updateUI(running: false, progress: 1, status: "")
+        } catch {
+            finishRun()
+            await updateUI(running: false, status: "")
+            throw error
+        }
+    }
+
+    private func readSpokenWords(in requests: [SpokenRequest],
+                                 onPart: @escaping (Int, [TimedToken]?, Double) async -> Void) async throws {
+        // 一度に読む長さ(秒)。古い読み方(SFSpeechRecognizer)は 1 回 1 分までなので、さらに chunkLength で分ける
+        var limit = Self.chunkLength
+        #if compiler(>=6.2)
+        if #available(iOS 26.0, *) { limit = 240 }
+        #endif
+        var parts: [(index: Int, job: ClipJob)] = []
+        for (index, request) in requests.enumerated() {
+            for range in SpokenTidy.parts(from: request.clip.startTime, to: request.clip.endTime,
+                                          limit: limit, quiet: request.quiet) {
+                var clip = request.clip
+                clip.startTime = range.start
+                clip.endTime = range.end
+                let chunks = SpokenTidy.parts(from: range.start, to: range.end, limit: Self.chunkLength, quiet: request.quiet)
+                    .map { SourceRange(start: $0.start, end: $0.end) }
+                parts.append((index: index, job: ClipJob(clip: clip, clipTimelineStart: 0, chunks: chunks)))
+            }
+        }
+        let totalUnits = max(1, parts.reduce(0) { $0 + $1.job.chunks.count })
+
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("Transcription-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        var recognizers: [TranscriptionLanguage: SFSpeechRecognizer] = [:]
+        var doneUnits = 0
+        var readCount = 0
+        var failure: Error? = nil
+        for part in parts {
+            try checkCancelled()
+            let language = requests[part.index].language
+            var words: [TimedToken]? = nil
+            do {
+                #if compiler(>=6.2)
+                if #available(iOS 26.0, *) {
+                    words = try await recognizeClipWithAnalyzer(job: part.job, language: language, tempDir: tempDir,
+                                                                doneUnits: doneUnits, totalUnits: totalUnits)
+                }
+                #endif
+                if words == nil {
+                    let recognizer: SFSpeechRecognizer
+                    if let existing = recognizers[language] {
+                        recognizer = existing
+                    } else {
+                        guard let created = SFSpeechRecognizer(locale: language.locale), created.isAvailable else {
+                            throw TranscriptionError.recognizerUnavailable(language.displayName)
+                        }
+                        recognizers[language] = created
+                        recognizer = created
+                    }
+                    let read = try await recognizeClipWithSFSpeech(job: part.job, recognizer: recognizer, tempDir: tempDir,
+                                                                   doneUnits: doneUnits, totalUnits: totalUnits)
+                    // 全部を確かにつなげたときだけ使う(まちがった所で声を切らないため。使わない所は切らないだけ)
+                    words = read.isSure ? read.tokens : nil
+                }
+                if words != nil { readCount += 1 }
+            } catch {
+                if error is CancellationError || Task.isCancelled || isCancelRequested { throw CancellationError() }
+                // 読めない部分があっても、ほかの部分は読む(読めなかった所は切らないだけ)
+                failure = error
+                words = nil
+            }
+            try checkCancelled()
+            doneUnits += part.job.chunks.count
+            await updateUI(progress: Double(doneUnits) / Double(totalUnits), status: nil)
+            await onPart(part.index, words, part.job.clip.endTime)
+        }
+        if readCount == 0, let failure { throw failure }
+    }
+
     // MARK: - iOS 18〜25: SFSpeechRecognizer(チャンク認識)
 
-    /// クリップをチャンクごとに認識し、元素材上の秒に揃えたトークン列(クリップ全体)を返す
+    /// クリップをチャンクごとに認識し、元素材上の秒に揃えたトークン列(クリップ全体)を返す。
+    /// 間が空くたびに届く区切りごとの結果をつなぐ(RecognizedPhrases。前は最後の結果だけを使い、間の前の言葉が抜けることがあった)。
+    /// 時刻が信用できずにつなげないときは、最後の結果の言葉を使う。
+    /// isSure: 時刻をずらしたり、最後の結果で代わりにしたりせずに、全部をそのままつなげたか
+    /// (おまかせ編集は、true のときの言葉だけを使う。まちがった所で声を切らないため)。
+    /// isWhole: 途中で止まらずに、最後まで読んだか(字幕は、false の読み取りも使うが覚えない)
     private func recognizeClipWithSFSpeech(job: ClipJob, recognizer: SFSpeechRecognizer, tempDir: URL,
-                                           doneUnits: Int, totalUnits: Int) async throws -> [TimedToken] {
+                                           doneUnits: Int, totalUnits: Int) async throws
+        -> (tokens: [TimedToken], isSure: Bool, isWhole: Bool) {
         var tokens: [TimedToken] = []
+        var isSure = true
+        var isWhole = true
         for (index, chunk) in job.chunks.enumerated() {
             try checkCancelled()
             let unit = doneUnits + index
@@ -1557,7 +1812,10 @@ final class TranscriptionService {
             try await exportAudio(from: job.clip.url, start: chunk.start, end: chunk.end, to: fileURL)
             try checkCancelled()
 
-            var words = try await recognize(fileURL: fileURL, recognizer: recognizer)
+            let read = try await recognize(fileURL: fileURL, recognizer: recognizer)
+            var words = read.words
+            if !read.isSure { isSure = false }
+            if !read.isWhole { isWhole = false }
             try? FileManager.default.removeItem(at: fileURL)
             try checkCancelled()
 
@@ -1571,12 +1829,17 @@ final class TranscriptionService {
 
             await updateUI(progress: Double(unit + 1) / Double(totalUnits), status: nil)
         }
-        return tokens
+        return (tokens, isSure, isWhole)
     }
 
-    private func recognize(fileURL: URL, recognizer: SFSpeechRecognizer) async throws -> [TranscriptionWord] {
+    /// 言葉の抜けが無いと確かめた読み取りの記録の名前(iOS 25 まで。TranscriptCache の variant)
+    static let sureVariant = "joined-sure"
+
+    private func recognize(fileURL: URL, recognizer: SFSpeechRecognizer) async throws
+        -> (words: [TranscriptionWord], isSure: Bool, isWhole: Bool) {
         let request = SFSpeechURLRecognitionRequest(url: fileURL)
-        request.shouldReportPartialResults = false
+        let gathered = RecognizedPhrases()
+        request.shouldReportPartialResults = true
         if seriesLocal && !recognizer.supportsOnDeviceRecognition {
             throw TranscriptionError.recognizerUnavailable(recognizer.locale.identifier)
         }
@@ -1589,9 +1852,19 @@ final class TranscriptionService {
         let words: [TranscriptionWord] = try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<[TranscriptionWord], Error>) in
                 let task = recognizer.recognitionTask(with: request) { [weak self] result, error in
+                    if let result, result.isFinal || result.speechRecognitionMetadata != nil {
+                        gathered.add(TranscriptionService.words(from: result.bestTranscription),
+                                     speechStart: result.speechRecognitionMetadata?.speechStartTimestamp)
+                    }
                     if let result, result.isFinal {
                         if resumeGuard.claim() {
-                            continuation.resume(returning: TranscriptionService.words(from: result.bestTranscription))
+                            var joined = gathered.words
+                            if joined.isEmpty {
+                                // つなげなかった: 最後の結果の言葉を代わりに使う(全部とは限らない)
+                                joined = TranscriptionService.words(from: result.bestTranscription)
+                                if !joined.isEmpty { gathered.markIncomplete() }
+                            }
+                            continuation.resume(returning: joined)
                         }
                         return
                     }
@@ -1599,9 +1872,15 @@ final class TranscriptionService {
                         guard resumeGuard.claim() else { return }
                         if self?.isCancelRequested == true {
                             continuation.resume(throwing: CancellationError())
-                        } else if TranscriptionService.isNoSpeechError(error) {
-                            continuation.resume(returning: [])
-                        } else {
+                            return
+                        }
+                        switch TranscriptionService.ending(for: error, hasWords: !gathered.words.isEmpty) {
+                        case .complete:
+                            continuation.resume(returning: gathered.words)
+                        case .incomplete:
+                            gathered.markIncomplete(stoppedEarly: true)
+                            continuation.resume(returning: gathered.words)
+                        case .failed:
                             continuation.resume(throwing: TranscriptionError.recognitionFailed(error.localizedDescription))
                         }
                     }
@@ -1616,7 +1895,7 @@ final class TranscriptionService {
         }
 
         setCurrentTask(nil)
-        return words
+        return (words, gathered.isSure, gathered.isWhole)
     }
 
     private static func words(from transcription: SFTranscription) -> [TranscriptionWord] {
@@ -1624,6 +1903,20 @@ final class TranscriptionService {
             TranscriptionWord(text: segment.substring, start: segment.timestamp, duration: segment.duration,
                               confidence: segment.confidence > 0 ? Double(segment.confidence) : nil)
         }
+    }
+
+    /// 認識がエラーで終わったときの扱い
+    enum ReadEnding { case complete, incomplete, failed }
+
+    /// 声が無くて終わっただけなら、それまでの言葉をそのまま使う。「もう一度」のエラーは、その先に声が無いとは言えない。
+    /// ほかのエラー(途中で止まった)は失敗にする。前は 1 つでも言葉があれば全部読めたことにして、続きの字幕が黙って抜けていた
+    static func ending(for error: Error, hasWords: Bool) -> ReadEnding {
+        guard isNoSpeechError(error) else { return .failed }
+        guard hasWords else { return .complete }
+        let nsError = error as NSError
+        let isSilence = (nsError.domain == "kAFAssistantErrorDomain" && nsError.code == 1110)
+            || nsError.localizedDescription.lowercased().contains("no speech")
+        return isSilence ? .complete : .incomplete
     }
 
     /// 「音声が検出されなかった」系のエラー(空の結果として扱う)

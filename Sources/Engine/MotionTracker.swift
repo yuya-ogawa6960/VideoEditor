@@ -491,6 +491,7 @@ enum FaceMosaicPlanner {
 
         // すでにあるモザイク(かかっている顔には重ねてかけない)
         let existing = snapshot.textClips.filter { $0.isMosaic }
+        let canvas = CompositionBuilder.renderSize(for: snapshot, purpose: .preview)
         let notes = ScanNotes()
         // 範囲に掛かる重ねた素材(そこに映った顔は、重ねた素材の上にかける)
         let overlays = visible.overlays.filter { $0.end > rangeStart && $0.start < mainEnd }
@@ -503,7 +504,7 @@ enum FaceMosaicPlanner {
         let mainScan = try await MotionTracker.trackFaces(
             built: mainBuilt, start: scanStart, end: scanEnd, playhead: t, scanInterval: scanInterval,
             accept: { face, at in
-                if FaceMosaicPlanner.isCovered(face, time: at, by: existing, onOverlay: false) {
+                if FaceMosaicPlanner.isCovered(face, time: at, by: existing, onOverlay: false, canvas: canvas) {
                     notes.skippedCovered = true
                     return nil
                 }
@@ -534,7 +535,7 @@ enum FaceMosaicPlanner {
                         guard let covering = FaceMosaicPlanner.coveringOverlay(at: center, time: at, in: overlays) else {
                             return nil
                         }
-                        if FaceMosaicPlanner.isCovered(face, time: at, by: existing, onOverlay: true) {
+                        if FaceMosaicPlanner.isCovered(face, time: at, by: existing, onOverlay: true, canvas: canvas) {
                             notes.skippedCovered = true
                             return nil
                         }
@@ -585,22 +586,31 @@ enum FaceMosaicPlanner {
         plan.mosaics.append(mosaic)
     }
 
-    /// face に、time の時点ですでにモザイクがかかっているか(位置と時刻で比べる。回転は見ない)。
-    /// 顔の中心がモザイクの中にあり、モザイクが顔よりずっと小さくなければ、かかっているとみなす。
+    /// これだけ隠れていれば「もうかかっている」とみなす(顔の範囲のうち隠れている割合)。
+    /// 自動でかけたモザイクは顔よりひと回り大きいので、もう一度押しても増えない。
+    /// 前は顔の中心が入っていて大きさが 7 割あればよく、顔の 4 分の 1 しか隠れていなくても「かかっている」と伝えていた
+    static let coveredShare = 0.85
+
+    /// face に、time の時点ですでにモザイクがかかっているか(形と回転も見て、顔の範囲がどれだけ隠れているかで決める)。
     /// onOverlay: 重ねた素材に映った顔。重ねた素材の上にかけるモザイクだけを数える
-    private static func isCovered(_ face: NormalizedRect, time: Double, by mosaics: [TextClip], onOverlay: Bool) -> Bool {
-        let unit = CGSize(width: 1, height: 1)
-        let x = CGFloat(face.midX)
-        let y = CGFloat(face.midY)
-        for clip in mosaics where time >= clip.start - 0.0005 && time < clip.end {
-            if onOverlay, !(clip.mosaic?.coversOverlays ?? false) { continue }
-            guard let rect = clip.mosaicRect(at: time, in: unit) else { continue }
-            guard x >= rect.minX, x <= rect.maxX, y >= rect.minY, y <= rect.maxY else { continue }
-            if rect.width >= CGFloat(face.width) * 0.7, rect.height >= CGFloat(face.height) * 0.7 {
-                return true
+    static func isCovered(_ face: NormalizedRect, time: Double, by mosaics: [TextClip], onOverlay: Bool,
+                          canvas: CGSize) -> Bool {
+        let active = mosaics.filter { clip in
+            time >= clip.start - 0.0005 && time < clip.end && (!onOverlay || (clip.mosaic?.coversOverlays ?? false))
+        }
+        guard !active.isEmpty, canvas.width > 1, canvas.height > 1 else { return false }
+        // 顔の範囲を 9×9 の点で調べる
+        let steps = 9
+        var hidden = 0
+        for row in 0..<steps {
+            for column in 0..<steps {
+                let x = face.x + face.width * (Double(column) + 0.5) / Double(steps)
+                let y = face.y + face.height * (Double(row) + 0.5) / Double(steps)
+                let point = CGPoint(x: CGFloat(x) * canvas.width, y: CGFloat(y) * canvas.height)
+                if active.contains(where: { $0.mosaicCovers(point, at: time, in: canvas) }) { hidden += 1 }
             }
         }
-        return false
+        return Double(hidden) >= Double(steps * steps) * coveredShare
     }
 
     /// 再生位置で point に映っている重ねた素材(いちばん小さい枠。全面の B ロールの上のワイプを選ぶ)。無ければ nil(V1 の顔)

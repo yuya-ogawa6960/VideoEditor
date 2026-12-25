@@ -20,8 +20,9 @@ import FoundationModels
 //
 // 字幕はバッチ(クラウド 80 件 / 端末内 16 件)に分けて送る。クラウドは最大 3 バッチを同時に送り、
 // 端末内モデルは 1 本ずつ。結果はバッチ順にまとめる。
-// 応答が届いたのに読めなかったバッチは半分に割って送り直す(クラウドは 1 リクエストごとにポイントがかかるので 1 段だけ。
-// 応答が無かった = エラーのときは割らない。端末内はコンテキストが小さいので nil でも割り、3 段まで)。
+// 応答が途中で切れていたら、終わりまで書けている行だけを使い、残りをもう一度頼む。ただしクラウドで頼み直すのは、
+// サーバーが読めない応答の分のポイントを戻したとき(x-vm-refunded)か、自分の API キーのときだけ(目安より多くは使わない)。
+// 応答が無かった = エラーのときは頼み直さない。端末内はコンテキストが小さいので、1 件も読めなければ半分に割り、3 段まで。
 // 失敗しても例外は投げず、入力をそのまま返す(バッチ単位で部分的に適用される)。直近の失敗は lastError に残す。
 // id・時刻・単語タイミングはできる限り保持し、本文が変わった cue の単語は新しい本文に合わせて再配分する。
 //
@@ -85,15 +86,22 @@ enum SubtitlePolisher {
         engine == .cloud ? cloudMaxConcurrentBatches : 1
     }
 
-    /// 応答が届いたのに読めなかったバッチを半分に割って送り直す深さの上限。
-    /// クラウドは 1 リクエストごとにポイント(利用料)がかかるので 1 段だけ(80 件のバッチで最大 3 リクエスト)。
+    /// 読めなかった分を頼み直す回数の上限。クラウドは 2 回まで(頼み直してよいのは Reply.mayAskAgain のときだけ)。
     /// 端末内モデルは無料だがコンテキストが小さいので 3 段まで(16 → 8 → 4 件)
     private static func maxSplitDepth(for engine: ResolvedEngine) -> Int {
-        engine == .onDevice ? 3 : 1
+        engine == .onDevice ? 3 : 2
+    }
+
+    /// AI の返事
+    struct Reply: Sendable {
+        var text: String
+        /// 読めなかった分をもう一度頼んでも、利用料が目安を超えない
+        /// (サーバーがその分のポイントを戻した・端末の中の AI・自分の API キーで返事が途中で切れた)
+        var mayAskAgain: Bool
     }
 
     /// クラウド(ポイント)で lineCount 件を校正・翻訳したときの目安のポイント。
-    /// cloudBatchSize 件ごとに 1 リクエスト、1 リクエストはサーバーの "chat" の値段(読めなかった応答の送り直しは含まない)
+    /// cloudBatchSize 件ごとに 1 リクエスト、1 リクエストはサーバーの "chat" の値段(読めなかった応答の分はサーバーが戻す)
     static func estimatedPoints(lineCount: Int) -> Int {
         guard lineCount > 0 else { return 0 }
         let requests = (lineCount + cloudBatchSize - 1) / cloudBatchSize
@@ -267,8 +275,12 @@ enum SubtitlePolisher {
         if Task.isCancelled { return (cues: cues, failure: nil) }
         // 1 件も直しが返らなかった: 応答は届いたのに読めなかっただけ(失敗の記録が無い)なら、その旨を理由にする
         if replies.isEmpty { setUnreadableReplyErrorIfNeeded() }
-        // 直しが返らなかった字幕があるときだけ理由を返す(端末内 AI が 1 度失敗しても、半分に割った送り直しで全部直せたなら失敗ではない)
-        let failure: SubtitlePolisherError? = replies.count < cues.count ? lastError : nil
+        // 直しが返らなかった字幕があるときだけ理由を返す(端末内 AI が 1 度失敗しても、半分に割った送り直しで全部直せたなら失敗ではない)。
+        // エラーは無かったのに一部の行だけ返事に無かったときも、何件そのままなのかを伝える(前は黙って直す前のままだった)
+        let left = cues.count - replies.count
+        let failure: SubtitlePolisherError? = left > 0
+            ? (lastError ?? .failed(String(localized: "\(left) 件は直す前のままです")))
+            : nil
         if replies.isEmpty { return (cues: cues, failure: failure) }
         return (cues: apply(replies, to: cues, language: language), failure: failure)
     }
@@ -300,8 +312,9 @@ enum SubtitlePolisher {
         let mark = toEnglish ? continuesMarkEnglish : continuesMarkJapanese
 
         let replies = await runBatches(count: cues.count, engine: engine) { indices in
-            // 1 回に送る分の最後の行は、次の行が見えないので印を付けない
-            let inBatch = continuing.intersection(indices.dropLast())
+            // 次の行がいっしょに送る中に無いとき(1 回に送る分の最後の行など)は、続きが見えないので印を付けない
+            let sent = Set(indices)
+            let inBatch = continuing.filter { sent.contains($0) && sent.contains($0 + 1) }
             let prompt = SubtitlePolisher.itemsPrompt(header: header, items: indices.map { ($0, texts[$0]) },
                                                       continuing: inBatch, mark: mark)
             return await SubtitlePolisher.generate(engine: engine, instructions: instructions, prompt: prompt,
@@ -351,7 +364,7 @@ enum SubtitlePolisher {
         let prompt = "次の文章を要約してください。\n\n" + body
         guard let raw = await generate(engine: engine, instructions: instructions, prompt: prompt,
                                        apiKey: settings.cloudCredential,
-                                       network: CloudRequestState(pauseReporter: nil, usage: .summary)) else { return nil }
+                                       network: CloudRequestState(pauseReporter: nil, usage: .summary))?.text else { return nil }
         if Task.isCancelled { return nil }
         if let object = extractJSON(raw) as? [String: Any] {
             for key in ["summary", "text", "result", "output"] {
@@ -467,11 +480,11 @@ enum SubtitlePolisher {
     // MARK: - バッチ実行
 
     /// count 件をエンジンごとのバッチサイズで処理し、index → 応答テキストを集める。
-    /// 読めなかったバッチは半分に割って送り直す(process)。クラウドは最大 cloudMaxConcurrentBatches 本を同時に処理する。
+    /// 読めなかった分は頼み直す(process)。クラウドは最大 cloudMaxConcurrentBatches 本を同時に処理する。
     /// 結果はバッチ順にまとめる
     /// readsContinuation: 応答の "c":true(文が次の字幕に続く)を読み、応答テキストの終わりに continuationMarker を付ける(校正だけ)
     private static func runBatches(count: Int, engine: ResolvedEngine, readsContinuation: Bool = false,
-                                   generate: @escaping @Sendable ([Int]) async -> String?) async -> [Int: String] {
+                                   generate: @escaping @Sendable ([Int]) async -> Reply?) async -> [Int: String] {
         let size = max(1, batchSize(for: engine))
         let maxConcurrent = maxConcurrentBatches(for: engine)
         let batches: [[Int]] = stride(from: 0, to: count, by: size).map { (first: Int) -> [Int] in
@@ -524,19 +537,29 @@ enum SubtitlePolisher {
     }
 
     /// indices を 1 回のリクエストで処理し、index → 応答テキストを返す。
-    /// 応答が届いたのに読めなかったときは半分に割って送り直す(maxSplitDepth まで)。
-    /// 応答が無かった(通信・サーバーのエラー・ポイント不足・ログインの期限切れ)ときは、割って送り直しても同じ結果で
-    /// ポイントだけ減りかねないので、クラウドは諦める。端末内モデルはコンテキスト超過で失敗(nil)することがあるので割る
-    private static func process(indices: [Int], depth: Int, engine: ResolvedEngine, readsContinuation: Bool = false,
-                                generate: ([Int]) async -> String?) async -> [Int: String] {
+    /// 返事に無かった行(長すぎて途中で切れた・読めなかった)は、利用料が目安を超えないとき(mayAskAgain)だけ頼み直す
+    /// (maxSplitDepth まで)。前は読めない返事のたびに半分ずつ送り直し、そのたびにポイントを引いていた(80 件で目安の 3 倍まで)。
+    /// 応答が無かった(通信・サーバーのエラー・ポイント不足・ログインの期限切れ)ときは、クラウドは諦める。
+    /// 端末内モデルはコンテキスト超過で失敗(nil)することがあるので、1 件も読めなければ半分に割る
+    static func process(indices: [Int], depth: Int, engine: ResolvedEngine, readsContinuation: Bool = false,
+                        generate: ([Int]) async -> Reply?) async -> [Int: String] {
         if Task.isCancelled || indices.isEmpty { return [:] }
-        let raw = await generate(indices)
-        if let raw, let parsed = parseItems(raw, readsContinuation: readsContinuation) {
-            let valid = parsed.filter { indices.contains($0.key) }
-            if !valid.isEmpty { return valid }
+        let reply = await generate(indices)
+        var valid: [Int: String] = [:]
+        if let reply, let parsed = parseItems(reply.text, readsContinuation: readsContinuation) {
+            let asked = Set(indices)
+            valid = parsed.filter { asked.contains($0.key) }
         }
-        if raw == nil, engine != .onDevice { return [:] }
-        guard indices.count > 4, depth < maxSplitDepth(for: engine) else { return [:] }
+        let missing = indices.filter { valid[$0] == nil }
+        guard !missing.isEmpty, depth < maxSplitDepth(for: engine) else { return valid }
+        if engine != .onDevice || !valid.isEmpty {
+            // 残りだけを 1 回で頼み直す(半分に割ると、その数だけ利用料がかかる)
+            guard reply?.mayAskAgain == true else { return valid }
+            let rest = await process(indices: missing, depth: depth + 1, engine: engine,
+                                     readsContinuation: readsContinuation, generate: generate)
+            return valid.merging(rest) { _, new in new }
+        }
+        guard indices.count > 4 else { return [:] }
         let mid = indices.count / 2
         let left = await process(indices: Array(indices[0..<mid]), depth: depth + 1, engine: engine,
                                  readsContinuation: readsContinuation, generate: generate)
@@ -548,10 +571,10 @@ enum SubtitlePolisher {
     // MARK: - 生成
 
     private static func generate(engine: ResolvedEngine, instructions: String, prompt: String, apiKey: String,
-                                 network: CloudRequestState) async -> String? {
+                                 network: CloudRequestState) async -> Reply? {
         switch engine {
         case .onDevice:
-            return await generateOnDevice(instructions: instructions, prompt: prompt)
+            return await generateOnDevice(instructions: instructions, prompt: prompt).map { Reply(text: $0, mayAskAgain: true) }
         case .cloud:
             return await chatCompletion(instructions: instructions, prompt: prompt, apiKey: apiKey, network: network)
         case .none:
@@ -582,7 +605,7 @@ enum SubtitlePolisher {
     /// フォアグラウンドなら 2・4・8・16 秒おいて合計 TransientNetworkRetry.maxAttempts 回まで送り直す。
     /// 使い切ったら network に記録し、同じ実行の残りのリクエストはすぐに諦める
     private static func chatCompletion(instructions: String, prompt: String, apiKey: String,
-                                       network: CloudRequestState) async -> String? {
+                                       network: CloudRequestState) async -> Reply? {
         let key = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !key.isEmpty else {
             setLastError(.notConfigured)
@@ -704,7 +727,10 @@ enum SubtitlePolisher {
                 setLastError(.failed(String(localized: "OpenAI の応答を読み取れませんでした")))
                 return nil
             }
-            return content
+            // 途中で切れた返事などの分は、サーバーがポイントを戻して印を付ける(server/src/index.js の chat)。
+            // 自分の API キーのときは、JSON として読めない返事だけ頼み直す
+            let givenBack = (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "x-vm-refunded") == "1"
+            return Reply(text: content, mayAskAgain: viaServer ? givenBack : extractJSON(content) == nil)
         }
     }
 
@@ -714,9 +740,12 @@ enum SubtitlePolisher {
     /// 応答テキストの終わりに付ける印(文が次の字幕に続く。apply が読んで外す)。字幕の文には出てこない制御文字
     static let continuationMarker = "\u{1F}c"
 
-    /// readsContinuation のときは、"c":true の付いた項目のテキストの終わりに continuationMarker を付ける
+    /// readsContinuation のときは、"c":true の付いた項目のテキストの終わりに continuationMarker を付ける。
+    /// 長すぎて途中で切れた返事からは、終わりまで書けている項目だけを読む
     static func parseItems(_ raw: String, readsContinuation: Bool = false) -> [Int: String]? {
-        guard let object = extractJSON(raw) else { return nil }
+        guard let object = extractJSON(raw) else {
+            return texts(of: completeObjects(in: raw), readsContinuation: readsContinuation)
+        }
         var array: [Any]? = object as? [Any]
         if array == nil, let dict = object as? [String: Any] {
             for key in ["items", "cues", "results", "subtitles", "data", "output"] {
@@ -740,6 +769,46 @@ enum SubtitlePolisher {
             }
         }
         guard let items = array else { return nil }
+        return texts(of: items, readsContinuation: readsContinuation)
+    }
+
+    /// 途中で切れた JSON の中から、閉じている { … }(中に { を含まないもの)を順に取り出す
+    static func completeObjects(in raw: String) -> [Any] {
+        let scalars = raw.unicodeScalars
+        var objects: [Any] = []
+        var start: String.UnicodeScalarView.Index? = nil
+        var inString = false
+        var escaped = false
+        var index = scalars.startIndex
+        while index < scalars.endIndex {
+            let scalar = scalars[index]
+            let next = scalars.index(after: index)
+            if inString {
+                if escaped {
+                    escaped = false
+                } else if scalar == "\\" {
+                    escaped = true
+                } else if scalar == "\"" {
+                    inString = false
+                }
+            } else if scalar == "\"" {
+                inString = true
+            } else if scalar == "{" {
+                start = index
+            } else if scalar == "}", let from = start {
+                let slice = String(String.UnicodeScalarView(scalars[from..<next]))
+                if let data = slice.data(using: .utf8), let object = try? JSONSerialization.jsonObject(with: data) {
+                    objects.append(object)
+                }
+                start = nil
+            }
+            index = next
+        }
+        return objects
+    }
+
+    /// 返事の項目(番号と文)→ 番号ごとの文(1 件も無ければ nil)
+    private static func texts(of items: [Any], readsContinuation: Bool) -> [Int: String]? {
         var result: [Int: String] = [:]
         for case let item as [String: Any] in items {
             let index = intValue(item["i"]) ?? intValue(item["index"]) ?? intValue(item["id"]) ?? intValue(item["n"])

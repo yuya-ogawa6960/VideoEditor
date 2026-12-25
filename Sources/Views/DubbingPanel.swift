@@ -416,7 +416,8 @@ struct EditorDubbingPanel: View {
                 numbers[cue.id] = n + 1
             }
             // 訳が無くて読み上げなかった行(前は何も知らせずに飛ばしていた)
-            let skippedLabels: [String] = planned.filter { ($0.text ?? "").isEmpty }.map { line in
+            let skippedLines = planned.filter { ($0.text ?? "").isEmpty }
+            let skippedLabels: [String] = skippedLines.map { line in
                 Self.lineLabel(number: numbers[line.cueID] ?? 0, text: line.source)
             }
             var created: [NarrationClip] = []
@@ -463,12 +464,13 @@ struct EditorDubbingPanel: View {
             // 3. 反映(履歴は 1 回)。途中で止まった回は、作り直せた行の前の吹き替えだけを置き換え、元の音声の音量は変えない
             let stoppedMidway = failure != nil
             history.record(project)
-            let replaced = DubbingRenderer.apply(clips: created, translations: translations,
-                                                 originalAudio: chosenAudio, showTranslation: chosenShowTranslation,
-                                                 to: project,
-                                                 onlyClipID: chosenClipID,
-                                                 onlyRange: chosenClipID.flatMap { project.ownOutputRange(ofClip: $0) },
-                                                 partial: stoppedMidway)
+            let (replaced, lowered) = DubbingRenderer.apply(clips: created, translations: translations,
+                                                            originalAudio: chosenAudio, showTranslation: chosenShowTranslation,
+                                                            to: project,
+                                                            onlyClipID: chosenClipID,
+                                                            onlyRange: chosenClipID.flatMap { project.ownOutputRange(ofClip: $0) },
+                                                            skipped: Set(skippedLines.map { $0.cueID }),
+                                                            partial: stoppedMidway)
             player.seek(to: 0)
             var message = String(localized: "\(created.count) 件の吹き替えを追加しました。")
             if replaced > 0 {
@@ -482,6 +484,12 @@ struct EditorDubbingPanel: View {
             }
             if !skippedLabels.isEmpty {
                 message += "\n" + String(localized: "訳が無いため読み上げなかった行(\(skippedLabels.count) 件): \(Self.lineList(skippedLabels))")
+                if !stoppedMidway, chosenAudio != .keep {
+                    message += "\n" + String(localized: "この行は、元の声をそのまま残しました。")
+                    if lowered > 0 {
+                        message += String(localized: "速さを変えたクリップなどは声だけを残せないので、クリップ全体の音を小さくして残しました。")
+                    }
+                }
             }
             if stoppedMidway, chosenAudio != .keep {
                 message += "\n" + String(localized: "途中で止まったため、オリジナル音声の音量は変えていません。最後まで作ると変わります。")

@@ -9,8 +9,8 @@ import AVFoundation
 // 流れは AutoEditViews.swift の AutoEditSheetView.build() と同じ:
 //   1. 目標が 0 より大きければ HighlightAnalyzer.analyze で見どころを探す(build の中で探すのと同じ。数を表に出すため先に呼ぶ)
 //   2. AutoEditor.build
-//   3. TalkCleanup.plan(minimumSpeechShare = 0.35)。目標があり、4 分の 1 を超えて縮むなら
-//      「話していない所」「調べ物」をやめ、それでも超えるなら整理しない
+//   3. TalkCleanup.plan(minimumSpeechShare = 0.35)。目標があれば、縮みすぎないようにする(TalkCleanupPlan.limit)。
+//      話した言葉(SpokenReader)は、シミュレータでは読めないので使わない(SpokenCutTests で、決めた所を渡して確かめる)
 //   4. EditorProject に restore して TalkCleanup.apply、できあがりの長さは CompositionBuilder.totalDuration
 // 書き出しは ExportPipeline(アプリの書き出しと同じ AVAssetReader → AVAssetWriter)を 720p・15 fps で直接使う。
 // =====================================================================
@@ -180,15 +180,8 @@ enum AutoEditHarness {
                 plan = TalkCleanupPlan()
             }
             plannedSeconds = plan.totalSeconds
-            let layoutEnd = CompositionBuilder.timelineLayout(for: built).last?.end ?? 0
-            if layoutEnd > 0, settings.targetDuration > 0 {
-                let limit = layoutEnd * 0.25
-                if plan.totalSeconds > limit {
-                    plan.cuts.removeAll { $0.reason == .nonSpeech || $0.reason == .lookup }
-                }
-                if plan.totalSeconds > limit {
-                    plan = TalkCleanupPlan()
-                }
+            if settings.targetDuration > 0 {
+                plan.limit(to: CompositionBuilder.timelineLayout(for: built).last?.end ?? 0)
             }
         }
         let finalSnapshot = await applyCleanup(plan, to: built)
