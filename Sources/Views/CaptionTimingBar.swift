@@ -92,7 +92,7 @@ struct CaptionTimingBar: View {
                         .frame(width: max(12, endX - startX), height: Self.barHeight)
                         .overlay {
                             Text(cue.text.isEmpty ? " " : cue.text)
-                                .font(.caption.weight(.semibold))
+                                .font(VM.Font.label(.caption))
                                 .foregroundStyle(VM.Palette.onAccentLabel)
                                 .lineLimit(2)
                                 .padding(.horizontal, 6)

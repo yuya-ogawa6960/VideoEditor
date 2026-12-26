@@ -107,7 +107,7 @@ struct RevisionSpotsBanner: View {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(alignment: .firstTextBaseline) {
                     Label("修正した \(spots.count) か所", systemImage: "checklist")
-                        .font(.subheadline.weight(.semibold))
+                        .font(VM.Font.label(.subheadline))
 
                     Spacer(minLength: 8)
 
@@ -135,7 +135,7 @@ struct RevisionSpotsBanner: View {
                     } label: {
                         Label(playing == nil ? "続けて見る" : "止める",
                               systemImage: playing == nil ? "play.fill" : "pause.fill")
-                            .font(.subheadline.weight(.semibold))
+                            .font(VM.Font.label(.subheadline))
                             .frame(maxWidth: .infinity, minHeight: 36)
                     }
                         .buttonStyle(.borderedProminent)

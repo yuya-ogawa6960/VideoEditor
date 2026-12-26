@@ -165,7 +165,7 @@ struct BGMLibrarySection: View {
     private func chip(title: String, symbol: String, selected: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Label(title, systemImage: symbol)
-                .font(.subheadline.weight(selected ? .semibold : .regular))
+                .font(VM.Font.label(.subheadline, selected ? .semibold : .regular))
                 .labelStyle(.titleAndIcon)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 7)
@@ -247,7 +247,7 @@ struct BGMLibrarySection: View {
         } else if store.downloaded.contains(track.id) {
             if project.audio.bgmName == track.name {
                 Label("使用中", systemImage: "checkmark")
-                    .font(.subheadline.weight(.semibold))
+                    .font(VM.Font.label(.subheadline))
                     .foregroundStyle(VM.Palette.accentInk)
             } else {
                 if project.narration.contains(where: { $0.isMusic && $0.name == track.name }) {
@@ -259,7 +259,7 @@ struct BGMLibrarySection: View {
                     use(track)
                 } label: {
                     Text("使う")
-                        .font(.subheadline.weight(.semibold))
+                        .font(VM.Font.label(.subheadline))
                         .padding(.horizontal, 14)
                         .padding(.vertical, 6)
                         .background(VM.Palette.accentDeep, in: VM.pill)
@@ -272,7 +272,7 @@ struct BGMLibrarySection: View {
                 download(track)
             } label: {
                 Label("ダウンロード", systemImage: "arrow.down.circle")
-                    .font(.subheadline.weight(.semibold))
+                    .font(VM.Font.label(.subheadline))
                     .lineLimit(1)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 6)

@@ -73,7 +73,7 @@ struct EditorColorScreenPanel: View {
                                     .frame(width: 30, height: 30)
                                     .overlay(Circle().stroke(VM.Palette.ink, lineWidth: selected ? 2.5 : 0.5))
                                 Text(preset.name)
-                                    .font(.system(size: 10))
+                                    .font(VM.Font.fixed(10))
                                     .foregroundStyle(selected ? VM.Palette.ink : VM.Palette.textSecondary)
                             }
                             .padding(.horizontal, 2)
@@ -87,7 +87,7 @@ struct EditorColorScreenPanel: View {
                             .labelsHidden()
                             .frame(width: 30, height: 30)
                         Text("自由に")
-                            .font(.system(size: 10))
+                            .font(VM.Font.fixed(10))
                             .foregroundStyle(VM.Palette.textSecondary)
                     }
                 }

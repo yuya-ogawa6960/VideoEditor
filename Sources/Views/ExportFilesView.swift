@@ -204,7 +204,7 @@ private struct ExportFileRow: View {
                 .clipShape(RoundedRectangle(cornerRadius: 6))
             VStack(alignment: .leading, spacing: 3) {
                 Text(file.name)
-                    .font(.subheadline.weight(.semibold))
+                    .font(VM.Font.label(.subheadline))
                     .lineLimit(1)
                     .truncationMode(.middle)
                 Text(file.date, format: .dateTime.year().month().day().hour().minute())

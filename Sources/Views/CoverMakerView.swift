@@ -429,7 +429,7 @@ struct CoverMakerView: View {
                                         .frame(width: 14, height: 14)
                                         .overlay(Circle().strokeBorder(Color.black.opacity(0.15), lineWidth: 1))
                                     Text(paper.displayName)
-                                        .font(.subheadline.weight(selected ? .semibold : .regular))
+                                        .font(VM.Font.label(.subheadline, selected ? .semibold : .regular))
                                 }
                                 .padding(.horizontal, 12)
                                 .padding(.vertical, 7)

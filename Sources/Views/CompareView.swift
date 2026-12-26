@@ -596,7 +596,7 @@ struct CompareView: View {
                 if let record = currentRecord {
                     VStack(alignment: .leading, spacing: 3) {
                         Text("前回の書き出し: \(record.date.formatted(date: .long, time: .shortened))")
-                            .font(.subheadline.weight(.semibold))
+                            .font(VM.Font.label(.subheadline))
                         Text("\(record.canvasDescription) ・ \(MediaTimeText.mmss(record.duration))")
                             .font(.caption)
                             .foregroundStyle(VM.Palette.textSecondary)

@@ -40,7 +40,7 @@ struct VideoPatternUpdateButton: View {
                         ? "checkmark.circle.fill"
                         : "arrow.triangle.2.circlepath"
                 )
-                    .font(.subheadline.weight(.semibold))
+                    .font(VM.Font.label(.subheadline))
                     .frame(maxWidth: .infinity, minHeight: 40)
             }
                 .buttonStyle(.bordered)

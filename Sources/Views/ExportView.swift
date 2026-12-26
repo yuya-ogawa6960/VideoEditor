@@ -638,7 +638,7 @@ struct ExportView: View {
                         }
                     }
                 Text(preset.title)
-                    .font(.subheadline.weight(.semibold))
+                    .font(VM.Font.label(.subheadline))
                     .foregroundStyle(selected ? VM.Palette.ink : Color.primary)
                 // 実際に書き出す解像度(プランの上限で下がっていることが分かるように)
                 Text(locked ? preset.resolution.displayName : preset.resolution.capped(at: cap).displayName)
@@ -678,14 +678,14 @@ struct ExportView: View {
                         VStack(alignment: .leading, spacing: 2) {
                             if matched {
                                 Text("\(fps)fps で書き出します")
-                                    .font(.subheadline.weight(.semibold))
+                                    .font(VM.Font.label(.subheadline))
                                     .foregroundStyle(Color.primary)
                                 Text("素材と同じです。もう一度押すと \(baseRate)fps に戻します。")
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                             } else {
                                 Text("\(fps)fps に変更")
-                                    .font(.subheadline.weight(.semibold))
+                                    .font(VM.Font.label(.subheadline))
                                     .foregroundStyle(Color.primary)
                                 Text("素材は \(fps)fps です。いまの設定は \(project.canvas.frameRate)fps です。")
                                     .font(.caption)
@@ -2051,7 +2051,7 @@ struct ExportView: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
                 Text(record.date.formatted(.relative(presentation: .named, unitsStyle: .wide)))
-                    .font(.subheadline.weight(.semibold))
+                    .font(VM.Font.label(.subheadline))
                 Spacer()
                 Text(exportDurationString(record.duration))
                     .font(.caption.monospacedDigit())

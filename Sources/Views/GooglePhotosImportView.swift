@@ -339,7 +339,7 @@ struct GooglePhotosImportView: View {
     private func stepRow(number: Int, text: String) -> some View {
         HStack(alignment: .top, spacing: 10) {
             Text(String(number))
-                .font(.footnote.weight(.bold))
+                .font(VM.Font.label(.footnote, .bold))
                 .foregroundStyle(Color.white)
                 .frame(width: 22, height: 22)
                 .background(Circle().fill(BrandStyle.progress))

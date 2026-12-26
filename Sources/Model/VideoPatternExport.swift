@@ -110,7 +110,7 @@ struct VideoPatternExportRow: View {
                     Label {
                         VStack(alignment: .leading, spacing: 3) {
                             Text("「\(pattern.name)」の書き出し設定にする")
-                                .font(.subheadline.weight(.semibold))
+                                .font(VM.Font.label(.subheadline))
                             Text(verbatim: saved.summary(cap: cap))
                                 .font(.caption)
                                 .foregroundStyle(.secondary)

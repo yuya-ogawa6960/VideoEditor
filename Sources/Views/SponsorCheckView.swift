@@ -21,7 +21,7 @@ struct SponsorSummaryRow: View {
                 .frame(width: 26)
             VStack(alignment: .leading, spacing: 2) {
                 Text("案件チェック")
-                    .font(.subheadline.weight(.semibold))
+                    .font(VM.Font.label(.subheadline))
                     .foregroundStyle(VM.Palette.ink)
                 Text(summary(total: items.count, failed: failed, unknown: unknown))
                     .font(.caption)
@@ -209,7 +209,7 @@ struct SponsorCheckView: View {
                                                          : (item.status == .fail ? Text("約束と違います") : Text("確かめられません")))
             VStack(alignment: .leading, spacing: 2) {
                 Text(item.title)
-                    .font(.subheadline.weight(.semibold))
+                    .font(VM.Font.label(.subheadline))
                 Text(item.detail)
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -217,11 +217,11 @@ struct SponsorCheckView: View {
             Spacer(minLength: 4)
             if item.kind == .label, item.status == .fail {
                 Button("PR を入れる") { addLabel() }
-                    .font(.caption.weight(.semibold))
+                    .font(VM.Font.label(.caption))
                     .buttonStyle(.bordered)
             } else if let time = item.time, let onJump {
                 Button("見る") { onJump(time) }
-                    .font(.caption.weight(.semibold))
+                    .font(VM.Font.label(.caption))
                     .buttonStyle(.bordered)
             }
         }

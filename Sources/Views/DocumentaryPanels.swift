@@ -89,7 +89,7 @@ private struct DocumentaryActionRow: View {
                 onMoveToPlayhead()
             } label: {
                 Label("再生位置から始める", systemImage: "arrow.right.to.line")
-                    .font(.footnote.weight(.semibold))
+                    .font(VM.Font.label(.footnote))
                     .foregroundStyle(VM.Palette.ink)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 8)
@@ -106,7 +106,7 @@ private struct DocumentaryActionRow: View {
                 onDelete()
             } label: {
                 Label("削除", systemImage: "trash")
-                    .font(.footnote.weight(.semibold))
+                    .font(VM.Font.label(.footnote))
                     .foregroundStyle(VM.Palette.danger)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 8)
@@ -219,7 +219,7 @@ struct EditorDocumentaryPanel: View {
                         Image(systemName: "sparkles")
                             .font(.system(size: 18, weight: .semibold))
                         Text("おまかせでドキュメンタリー風にする")
-                            .font(.subheadline.weight(.bold))
+                            .font(VM.Font.label(.subheadline, .bold))
                         Spacer(minLength: 0)
                     }
                     .foregroundStyle(VM.Palette.onAccent)

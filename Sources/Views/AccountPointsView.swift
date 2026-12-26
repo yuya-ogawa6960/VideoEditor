@@ -215,7 +215,7 @@ struct AccountPointsView: View {
                         ProgressView()
                     } else if account.dailyAvailable {
                         Text(verbatim: "+\(account.dailyPoints)")
-                            .font(.subheadline.weight(.bold))
+                            .font(VM.Font.label(.subheadline, .bold))
                             .foregroundStyle(VM.Palette.accentInk)
                     } else {
                         Label("受け取り済み", systemImage: "checkmark")

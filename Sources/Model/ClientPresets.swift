@@ -194,7 +194,7 @@ struct ClientPresetRows: View {
                             }
                         } label: {
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(preset.name).font(.subheadline.weight(.semibold))
+                                Text(preset.name).font(VM.Font.label(.subheadline))
                                 if !preset.summary.isEmpty {
                                     Text(preset.summary).font(.caption).foregroundStyle(.secondary)
                                 }

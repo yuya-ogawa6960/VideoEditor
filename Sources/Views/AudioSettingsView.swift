@@ -260,7 +260,7 @@ struct AudioSettingsView: View {
                         Image(systemName: "music.note.list")
                             .font(.system(size: 20, weight: .semibold))
                         Text("ファイルから曲を選ぶ")
-                            .font(.system(size: 17, weight: .semibold))
+                            .font(VM.Font.fixed(17, weight: .semibold))
                     }
                     .foregroundStyle(.white)
                     .frame(maxWidth: .infinity, minHeight: 52)

@@ -357,6 +357,19 @@ struct SkinFonts: Sendable {
         fixedName.map { Font.custom($0, fixedSize: size) } ?? .system(size: size, weight: weight)
     }
 
+    /// 太さを付けた小さめの文字(ボタンや項目の名前)。「文字サイズ」の設定に合わせて大きさが変わる
+    func label(_ style: Font.TextStyle, _ weight: Font.Weight) -> Font {
+        guard let fixedName else { return .system(style).weight(weight) }
+        let size: CGFloat = switch style {
+        case .subheadline: 15
+        case .footnote: 13
+        case .caption: 12
+        case .caption2: 11
+        default: 17
+        }
+        return .custom(fixedName, size: size, relativeTo: style)
+    }
+
     // 自作の文字(.custom)は、外側に .fontDesign を付けると iPhone の標準の文字に戻ってしまう。英数字を丸くするのは、ここで 1 つずつ指定する
 
     /// 自作の「ぷにまるポップ」と、丸いゴシック(どちらも同梱。BundledFonts)

@@ -925,7 +925,7 @@ struct EditorToastView: View {
                     onUndo()
                 } label: {
                     Text("元に戻す")
-                        .font(.subheadline.weight(.bold))
+                        .font(VM.Font.label(.subheadline, .bold))
                         .foregroundStyle(VM.Palette.accent)
                         .frame(minHeight: 44)
                         .padding(.horizontal, 4)

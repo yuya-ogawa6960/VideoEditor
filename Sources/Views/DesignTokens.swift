@@ -140,6 +140,10 @@ enum VM {
         static func fixed(_ size: CGFloat, weight: SwiftUI.Font.Weight = .regular) -> SwiftUI.Font {
             values.fonts.fixed(size, weight: weight)
         }
+        /// 太さを付けた小さめの文字(ボタンや項目の名前)
+        static func label(_ style: SwiftUI.Font.TextStyle, _ weight: SwiftUI.Font.Weight = .semibold) -> SwiftUI.Font {
+            values.fonts.label(style, weight)
+        }
     }
 
     // MARK: 角丸・余白

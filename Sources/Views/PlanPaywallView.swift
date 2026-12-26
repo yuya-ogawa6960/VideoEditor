@@ -447,7 +447,7 @@ private struct PlanMarketingHeader: View {
                 .frame(width: 26)
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
-                    .font(.subheadline.weight(.semibold))
+                    .font(VM.Font.label(.subheadline))
                 Text(detail)
                     .font(.footnote)
                     .foregroundStyle(.secondary)

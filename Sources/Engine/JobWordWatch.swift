@@ -79,7 +79,7 @@ struct JobWordBanner: View {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(alignment: .firstTextBaseline) {
                     Label("案件で使わない言葉が入っています", systemImage: "exclamationmark.triangle.fill")
-                        .font(.subheadline.weight(.semibold))
+                        .font(VM.Font.label(.subheadline))
                         .foregroundStyle(.yellow)
 
                     Spacer(minLength: 8)

@@ -440,7 +440,7 @@ struct TimelineView: View {
         .overlay(alignment: .top) {
             if let trackDropHint {
                 Text(trackDropHint)
-                    .font(.caption.weight(.semibold))
+                    .font(VM.Font.label(.caption))
                     .foregroundStyle(VM.Palette.onAccent)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 5)
@@ -648,7 +648,7 @@ struct TimelineView: View {
                 Image(systemName: "plus")
                     .font(.system(size: 11, weight: .bold))
                 Text("追加")
-                    .font(.system(size: 12, weight: .semibold))
+                    .font(VM.Font.fixed(12, weight: .semibold))
             }
             .foregroundStyle(VM.Palette.textPrimary.opacity(0.85))
             .padding(.horizontal, 12)
@@ -664,7 +664,7 @@ struct TimelineView: View {
 
     private var hintView: some View {
         Text("タップで選ぶ → 端をドラッグで長さ調整・長押しで並べ替え")
-            .font(.system(size: 11, weight: .semibold))
+            .font(VM.Font.fixed(11, weight: .semibold))
             .lineLimit(2)
             .multilineTextAlignment(.center)
             .minimumScaleFactor(0.7)
@@ -1057,7 +1057,7 @@ struct TimelineView: View {
                     onAdd(.overlay)
                 } label: {
                     Label("動画・写真を追加", systemImage: "plus")
-                        .font(.system(size: 11, weight: .semibold))
+                        .font(VM.Font.fixed(11, weight: .semibold))
                         .labelStyle(.titleAndIcon)
                         .foregroundStyle(VM.Palette.onAccent)
                         .padding(.horizontal, 8)
@@ -1264,7 +1264,7 @@ struct TimelineView: View {
 
                 if isEmpty {
                     Text("動画・写真を追加")
-                        .font(.system(size: 11, weight: .medium))
+                        .font(VM.Font.fixed(11, weight: .medium))
                         .foregroundStyle(VM.Palette.textSecondary)
                         .frame(height: h)
                         .offset(x: tileX + tileW + 8)
@@ -1541,7 +1541,7 @@ struct TimelineView: View {
             Image(systemName: "person.text.rectangle")
                 .font(.system(size: 10, weight: .semibold))
             Text(title)
-                .font(.system(size: 10, weight: .semibold))
+                .font(VM.Font.fixed(10, weight: .semibold))
                 .lineLimit(1)
         }
         .foregroundStyle(VM.skin == .cute ? VM.Track.onSoft : VM.Palette.onAccent)

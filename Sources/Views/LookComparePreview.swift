@@ -162,7 +162,7 @@ struct LookCompareHeaderButton: View {
 
     var body: some View {
         Text("比較")
-            .font(.system(size: 12, weight: .semibold))
+            .font(VM.Font.fixed(12, weight: .semibold))
             .padding(.horizontal, 10)
             .padding(.vertical, 5)
             .background(VM.Palette.wash.opacity(pressing ? 0.35 : 0.15), in: VM.pill)

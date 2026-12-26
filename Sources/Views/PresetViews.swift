@@ -101,7 +101,7 @@ struct ExportPresetBar: View {
                 Image(systemName: "plus.circle.fill")
                 Text("設定を保存")
             }
-            .font(.subheadline.weight(.semibold))
+            .font(VM.Font.label(.subheadline))
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
             .background(VM.pill.strokeBorder(VM.Palette.accent, lineWidth: 1))
@@ -133,7 +133,7 @@ struct PresetChipView: View {
         // 名前だけ。中身は長押しのメニューで見せる
         Button(action: action) {
             Text(preset.name)
-                .font(.subheadline.weight(isSelected ? .semibold : .regular))
+                .font(VM.Font.label(.subheadline, isSelected ? .semibold : .regular))
                 .lineLimit(1)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 8)

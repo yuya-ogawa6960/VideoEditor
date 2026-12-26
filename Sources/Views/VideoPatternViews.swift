@@ -20,7 +20,7 @@ struct SaveVideoPatternButton: View {
                     ? "checkmark.circle.fill"
                     : "square.stack.3d.up"
             )
-                .font(.subheadline.weight(.semibold))
+                .font(VM.Font.label(.subheadline))
                 .frame(maxWidth: .infinity, minHeight: 40)
         }
             .buttonStyle(.bordered)

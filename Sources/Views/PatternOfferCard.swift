@@ -35,7 +35,7 @@ struct PatternOfferCard: View {
             } else if pattern != nil, !fields.isEmpty {
                 VStack(alignment: .leading, spacing: 8) {
                     Label("最近の手直しからの提案", systemImage: "slider.horizontal.3")
-                        .font(.subheadline.weight(.semibold))
+                        .font(VM.Font.label(.subheadline))
 
                     ForEach(fields) { field in
                         HStack(alignment: .firstTextBaseline, spacing: 6) {
@@ -66,7 +66,7 @@ struct PatternOfferCard: View {
                         }
                             .buttonStyle(.bordered)
                     }
-                        .font(.subheadline.weight(.semibold))
+                        .font(VM.Font.label(.subheadline))
                 }
                     .padding(12)
                     .frame(maxWidth: .infinity, alignment: .leading)

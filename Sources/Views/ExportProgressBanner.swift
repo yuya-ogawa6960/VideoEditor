@@ -69,10 +69,10 @@ struct ExportProgressBanner: View {
                             let savingToPhotos = ExportManager.shared.isSavingToPhotos
                             if savingToPhotos {
                                 Text("写真に保存しています")
-                                    .font(.caption.weight(.semibold))
+                                    .font(VM.Font.label(.caption))
                             } else {
                                 Text("書き出し中 \(Int((progress * 100).rounded()))%")
-                                    .font(.caption.weight(.semibold).monospacedDigit())
+                                    .font(VM.Font.label(.caption).monospacedDigit())
                             }
                             if let remaining, !savingToPhotos {
                                 Text(remaining)
@@ -136,7 +136,7 @@ struct ExportProgressBanner: View {
                         .font(.subheadline)
                         .foregroundStyle(failed ? VM.Palette.warning : VM.Palette.success)
                     Text(text)
-                        .font(.caption.weight(.semibold))
+                        .font(VM.Font.label(.caption))
                     if failed && canOpen {
                         Text("理由を見る")
                             .font(.caption2)

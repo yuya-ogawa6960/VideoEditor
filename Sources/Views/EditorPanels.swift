@@ -1330,7 +1330,7 @@ struct EditorTextEditPanel: View {
                         .font(.system(size: 11, weight: .bold))
                 }
                 Text(title)
-                    .font(.caption.weight(.semibold))
+                    .font(VM.Font.label(.caption))
                     .lineLimit(1)
                 if !imageLeads {
                     Image(systemName: systemImage)
@@ -1362,7 +1362,7 @@ struct EditorTextEditPanel: View {
                     focusedField = nil
                 } label: {
                     Text("完了")
-                        .font(.caption.weight(.semibold))
+                        .font(VM.Font.label(.caption))
                         .foregroundStyle(VM.Palette.accent)
                         // 見た目はそのままで、押せる範囲を 44pt に広げる
                         .padding(.vertical, 14)
@@ -1544,7 +1544,7 @@ struct EditorSubtitleStylePanel: View {
                         alignedCount = count
                     } label: {
                         Label("全部を全体のデザインにそろえる", systemImage: "arrow.uturn.backward")
-                            .font(.subheadline.weight(.medium))
+                            .font(VM.Font.label(.subheadline, .medium))
                             .frame(minHeight: 44)
                     }
                     .buttonStyle(.plain)
@@ -1607,7 +1607,7 @@ struct EditorSubtitleStylePanel: View {
         if let cueID, let cue = selectedCue {
             VStack(alignment: .leading, spacing: 8) {
                 Text(verbatim: cue.text)
-                    .font(.subheadline.weight(.semibold))
+                    .font(VM.Font.label(.subheadline))
                     .lineLimit(2)
 
                 if cue.individualStyle != nil || cue.placement != nil {
@@ -1618,7 +1618,7 @@ struct EditorSubtitleStylePanel: View {
                         // 置き場所(ドラッグで決めた位置)も一緒に戻るときは、名前でそれを伝える
                         Label(cue.placement != nil ? String(localized: "全体の見た目と位置に戻す") : String(localized: "全体の見た目に戻す"),
                               systemImage: "arrow.uturn.backward")
-                            .font(.subheadline.weight(.medium))
+                            .font(VM.Font.label(.subheadline, .medium))
                             .frame(minHeight: 44)
                     }
                         .buttonStyle(.plain)

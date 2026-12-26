@@ -241,7 +241,7 @@ struct EditorDubbingPanel: View {
                 } label: {
                     HStack(spacing: 6) {
                         Text(currentVoiceName)
-                            .font(.system(size: 13))
+                            .font(VM.Font.fixed(13))
                             .lineLimit(1)
                         Image(systemName: "chevron.up.chevron.down")
                             .font(.caption2)
@@ -298,7 +298,7 @@ struct EditorDubbingPanel: View {
                     Image(systemName: "waveform.badge.mic")
                     Text(startTitle)
                 }
-                .font(.system(size: 16, weight: .semibold))
+                .font(VM.Font.fixed(16, weight: .semibold))
                 .foregroundStyle(.white)
                 .frame(maxWidth: .infinity, minHeight: 48)
                 .background(VM.Palette.accentDeep, in: RoundedRectangle(cornerRadius: VM.Radius.adjusted(12), style: .continuous))

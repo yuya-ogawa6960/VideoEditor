@@ -71,7 +71,7 @@ struct ExportFeedbackCard: View {
                 VStack(alignment: .leading, spacing: 10) {
                     HStack {
                         Text("使い心地はどうでしたか?")
-                            .font(.subheadline.weight(.semibold))
+                            .font(VM.Font.label(.subheadline))
                         Spacer()
                         Button {
                             withAnimation { step = .closed }
@@ -112,7 +112,7 @@ struct ExportFeedbackCard: View {
             case .reasons:
                 VStack(alignment: .leading, spacing: 10) {
                     Text("どこで迷いましたか?")
-                        .font(.subheadline.weight(.semibold))
+                        .font(VM.Font.label(.subheadline))
                     FlowChips(reasons: reasons) { key in
                         ExportFeedback.send(rating: "bad", reason: key)
                         withAnimation { step = .thanks }

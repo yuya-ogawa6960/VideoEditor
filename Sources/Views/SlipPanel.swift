@@ -61,7 +61,7 @@ struct EditorSlipPanel: View {
                     playFromClipStart()
                 } label: {
                     Label("この部分を再生", systemImage: "play.fill")
-                        .font(.caption.weight(.semibold))
+                        .font(VM.Font.label(.caption))
                         .foregroundStyle(VM.Palette.ink)
                         .padding(.horizontal, 10)
                         .padding(.vertical, 7)
@@ -256,7 +256,7 @@ struct EditorSlipPanel: View {
             seekToClipStart()
         } label: {
             Text(title)
-                .font(.caption.weight(.semibold))
+                .font(VM.Font.label(.caption))
                 .monospacedDigit()
                 .foregroundStyle(VM.Palette.ink)
                 .padding(.horizontal, 8)

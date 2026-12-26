@@ -84,7 +84,7 @@ struct ReviewCopySection: View {
                 Label {
                     VStack(alignment: .leading, spacing: 3) {
                         Text("企業確認用の動画を書き出す")
-                            .font(.subheadline.weight(.semibold))
+                            .font(VM.Font.label(.subheadline))
                         Text("第\(number)稿・時刻入り・軽い画質")
                             .font(.caption)
                             .foregroundStyle(.secondary)

@@ -339,7 +339,7 @@ struct VideoPatternStartBar: View {
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(pattern.name)
-                    .font(.subheadline.weight(.semibold))
+                    .font(VM.Font.label(.subheadline))
                     .lineLimit(1)
 
                 Text(caption)
@@ -353,7 +353,7 @@ struct VideoPatternStartBar: View {
             Button("この型で作る") {
                 onStart()
             }
-                .font(.subheadline.weight(.semibold))
+                .font(VM.Font.label(.subheadline))
                 .buttonStyle(VMPrimaryButtonStyle())
                 .disabled(!enabled)
 

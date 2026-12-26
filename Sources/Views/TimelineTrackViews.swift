@@ -577,7 +577,7 @@ struct TimelineCameraBar: View {
                               style: StrokeStyle(lineWidth: 1, dash: hasFootage ? [] : [3, 3]))
             if width >= 44 {
                 Text(hasFootage ? String(localized: "アングル\(angle)") : String(localized: "映像なし"))
-                    .font(.system(size: 10, weight: .semibold))
+                    .font(VM.Font.fixed(10, weight: .semibold))
                     .foregroundStyle(hasFootage ? Color.white : VM.Palette.ink)
                     .lineLimit(1)
                     .padding(.horizontal, 6)
@@ -1590,7 +1590,7 @@ struct TimelineOverlayBar: View {
                     .font(.system(size: 9, weight: .bold))
                     .padding(.leading, showsThumb ? 0 : 6)
                 Text(overlay.name.isEmpty ? " " : overlay.name)
-                    .font(.system(size: 10, weight: .semibold))
+                    .font(VM.Font.fixed(10, weight: .semibold))
                     .lineLimit(1)
                 if overlay.blendMode != nil {
                     Image(systemName: "circle.lefthalf.filled")
@@ -1653,7 +1653,7 @@ struct TimelineNarrationBar: View {
                 Image(systemName: clip.isMusic ? "music.note" : iconName)
                     .font(.system(size: 9, weight: .bold))
                 Text(clip.name.isEmpty ? " " : (clip.isMusic ? BGMTrack.displayName(forStoredName: clip.name) : clip.name))
-                    .font(.system(size: 10, weight: .semibold))
+                    .font(VM.Font.fixed(10, weight: .semibold))
                     .lineLimit(1)
             }
             .foregroundStyle(VM.Track.onStrong)
@@ -1695,7 +1695,7 @@ struct TimelineSubtitleCapsule: View {
                         .font(.system(size: 10, weight: .bold))
                 }
                 Text(text.isEmpty ? " " : text)
-                    .font(.system(size: 10, weight: .semibold))
+                    .font(VM.Font.fixed(10, weight: .semibold))
                     .lineLimit(1)
             }
             .foregroundStyle(isFlagged ? Color.white : VM.Track.onSoft)
@@ -1733,7 +1733,7 @@ struct TimelineTextBar: View {
             Image(systemName: systemImage)
                 .font(.system(size: 8, weight: .bold))
             Text(title)
-                .font(.system(size: 9, weight: .bold))
+                .font(VM.Font.fixed(9, weight: .bold))
                 .lineLimit(1)
             badges
         }
@@ -1772,13 +1772,13 @@ struct TimelineTextBar: View {
                     if let kind = textClip.vectorSticker {
                         kindRow(String(localized: "ステッカー"), systemImage: kind.category.systemImage)
                         Text(kind.hasText && !label.isEmpty ? oneLine : kind.displayName)
-                            .font(.system(size: 11, weight: .semibold))
+                            .font(VM.Font.fixed(11, weight: .semibold))
                             .lineLimit(1)
                     } else {
                         kindRow(String(localized: "テキスト"), systemImage: "textformat")
                         if !oneLine.isEmpty {
                             Text(oneLine)
-                                .font(.system(size: 11, weight: .semibold))
+                                .font(VM.Font.fixed(11, weight: .semibold))
                                 .lineLimit(1)
                         }
                     }
@@ -1795,7 +1795,7 @@ struct TimelineTextBar: View {
                     Image(systemName: kind.category.systemImage)
                         .font(.system(size: 9, weight: .bold))
                     Text(kind.hasText && !label.isEmpty ? label : kind.displayName)
-                        .font(.system(size: 10, weight: .semibold))
+                        .font(VM.Font.fixed(10, weight: .semibold))
                         .lineLimit(1)
                 } else if isSticker {
                     // ステッカーは絵文字そのものを大きく見せる
@@ -1812,13 +1812,13 @@ struct TimelineTextBar: View {
                     Image(systemName: "checkerboard.rectangle")
                         .font(.system(size: 9, weight: .bold))
                     Text(mosaic.kind.displayName)
-                        .font(.system(size: 10, weight: .semibold))
+                        .font(VM.Font.fixed(10, weight: .semibold))
                         .lineLimit(1)
                 } else {
                     Image(systemName: "textformat")
                         .font(.system(size: 9, weight: .bold))
                     Text(label.isEmpty ? String(localized: "テキスト") : label)
-                        .font(.system(size: 10, weight: .semibold))
+                        .font(VM.Font.fixed(10, weight: .semibold))
                         .lineLimit(1)
                 }
                 if textClip.animIn != TextAnimationType.none || textClip.animOut != TextAnimationType.none {
@@ -1871,7 +1871,7 @@ struct TimelineDrawingBar: View {
                     .font(.system(size: 9, weight: .bold))
                 if visibleWidth - labelX >= 48 {
                     Text(label)
-                        .font(.system(size: 9, weight: .semibold))
+                        .font(VM.Font.fixed(9, weight: .semibold))
                         .lineLimit(1)
                 }
             }
@@ -1923,7 +1923,7 @@ struct TimelineAudioBar: View {
                 Image(systemName: "music.note")
                     .font(.system(size: 10, weight: .bold))
                 Text(name)
-                    .font(.system(size: 10, weight: .semibold))
+                    .font(VM.Font.fixed(10, weight: .semibold))
                     .lineLimit(1)
             }
             .foregroundStyle(VM.Track.onStrong)
@@ -1982,7 +1982,7 @@ struct TimelineMarkerFlag: View {
                     .font(.system(size: 8, weight: .bold))
                 if !name.isEmpty {
                     Text(name)
-                        .font(.system(size: 9, weight: .semibold))
+                        .font(VM.Font.fixed(9, weight: .semibold))
                         .lineLimit(1)
                         .truncationMode(.tail)
                 }

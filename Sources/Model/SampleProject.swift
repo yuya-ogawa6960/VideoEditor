@@ -206,7 +206,7 @@ struct SampleProjectButton: View {
         } label: {
             VStack(spacing: 2) {
                 Label("素材なしで試す(サンプル)", systemImage: "play.rectangle")
-                    .font(.subheadline.weight(.semibold))
+                    .font(VM.Font.label(.subheadline))
                 Text("写真へのアクセスもポイントも使いません")
                     .font(.caption)
                     .foregroundStyle(.secondary)

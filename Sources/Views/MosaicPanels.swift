@@ -348,12 +348,12 @@ struct EditorPacingPanel: View {
         HStack(alignment: .top, spacing: 8) {
             Circle().fill(TimelinePacingStrip.color(for: check.level)).frame(width: 10, height: 10).padding(.top, 4)
             VStack(alignment: .leading, spacing: 3) {
-                Text(check.title).font(.subheadline.weight(.semibold))
+                Text(check.title).font(VM.Font.label(.subheadline))
                 Text(check.detail).font(.caption).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                 if let fix = check.fix, let title = check.fixTitle {
                     Button(title) { onFix(fix) }
-                        .font(.caption.weight(.semibold))
+                        .font(VM.Font.label(.caption))
                         .foregroundStyle(VM.Palette.accentInk)
                         .frame(minHeight: 32)
                 }

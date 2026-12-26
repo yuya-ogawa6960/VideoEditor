@@ -195,7 +195,7 @@ struct SafeAreaCheckRow: View {
                     Label {
                         VStack(alignment: .leading, spacing: 3) {
                             Text("SNS の安全エリアを確認")
-                                .font(.subheadline.weight(.semibold))
+                                .font(VM.Font.label(.subheadline))
                             Text("字幕や文字が、投稿先のボタンや説明文に隠れないか確かめます")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
@@ -266,7 +266,7 @@ struct SafeAreaCheckView: View {
                         } label: {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(verbatim: "\(SponsorCheck.clock(row.time))  \(row.title)")
-                                    .font(.subheadline.weight(.semibold))
+                                    .font(VM.Font.label(.subheadline))
                                 Text(row.note).font(.caption).foregroundStyle(VM.skin == .standard ? Color.orange : VM.Palette.warning)
                             }
                         }
@@ -301,7 +301,7 @@ struct SafeAreaCheckView: View {
                     raiseCaptions(by: lift)
                 } label: {
                     Label("字幕を重ならない高さへ上げる", systemImage: "arrow.up.to.line")
-                        .font(.subheadline.weight(.semibold))
+                        .font(VM.Font.label(.subheadline))
                         .frame(minHeight: 44, alignment: .leading)
                 }
             } else {

@@ -195,7 +195,7 @@ struct RevisionRecheckSection: View {
                     restore()
                 } label: {
                     Text("元に戻す")
-                        .font(.caption.weight(.semibold))
+                        .font(VM.Font.label(.caption))
                         .frame(minHeight: 44)
                         .contentShape(Rectangle())
                 }

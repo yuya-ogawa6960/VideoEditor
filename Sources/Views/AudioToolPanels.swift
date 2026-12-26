@@ -39,7 +39,7 @@ struct AudioToolProgressOverlay: View {
                     onCancel()
                 } label: {
                     Text("キャンセル")
-                        .font(.subheadline.weight(.semibold))
+                        .font(VM.Font.label(.subheadline))
                         .foregroundStyle(VM.Palette.ink)
                         .padding(.horizontal, 18)
                         .padding(.vertical, 8)
@@ -97,7 +97,7 @@ struct EditorNarrationRecordPanel: View {
             HStack {
                 if recorder.isRecording {
                     Label("録音中", systemImage: "record.circle")
-                        .font(.subheadline.weight(.semibold))
+                        .font(VM.Font.label(.subheadline))
                         .foregroundStyle(VM.Palette.danger)
                 } else {
                     Text("再生位置 \(EditorTimeFormat.short(player.currentTime)) から録音します")
@@ -142,7 +142,7 @@ struct EditorNarrationRecordPanel: View {
                     Button("設定を開く") {
                         openSystemSettings()
                     }
-                    .font(.caption.weight(.semibold))
+                    .font(VM.Font.label(.caption))
                 }
             } else if let resultText {
                 Text(resultText)
@@ -155,7 +155,7 @@ struct EditorNarrationRecordPanel: View {
                         player.play()
                     } label: {
                         Label("いまの録音を聞く", systemImage: "play.circle")
-                            .font(.caption.weight(.semibold))
+                            .font(VM.Font.label(.caption))
                     }
                 }
             }

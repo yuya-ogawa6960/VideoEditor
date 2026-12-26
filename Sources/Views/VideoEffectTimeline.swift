@@ -32,7 +32,7 @@ struct TimelineEffectBar: View {
                     .font(.system(size: 9, weight: .bold))
                 if visibleWidth - labelX >= 40 {
                     Text(effect.type.displayName)
-                        .font(.system(size: 9, weight: .semibold))
+                        .font(VM.Font.fixed(9, weight: .semibold))
                         .lineLimit(1)
                 }
             }

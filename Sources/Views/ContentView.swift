@@ -986,7 +986,7 @@ struct ContentView: View {
                     Image(systemName: "chevron.left")
                         .font(.system(size: 17, weight: .semibold))
                     Text("一覧")
-                        .font(.system(size: 15))
+                        .font(VM.Font.fixed(15))
                 }
                 .foregroundStyle(VM.Palette.ink)
                 .frame(minWidth: 44, minHeight: 44)
@@ -1006,7 +1006,7 @@ struct ContentView: View {
             } label: {
                 HStack(spacing: 4) {
                     Text(projectName)
-                        .font(.system(size: 14, weight: .medium))
+                        .font(VM.Font.fixed(14, weight: .medium))
                         .lineLimit(1)
                         .truncationMode(.tail)
                     Image(systemName: "pencil")
@@ -1135,7 +1135,7 @@ struct ContentView: View {
                     undoFromButton()
                 } label: {
                     Label("元に戻す", systemImage: "arrow.uturn.backward")
-                        .font(.subheadline.weight(.medium))
+                        .font(VM.Font.label(.subheadline, .medium))
                         .foregroundStyle(VM.Palette.textSecondary)
                         .frame(minHeight: 44)
                         .contentShape(Rectangle())
@@ -1200,7 +1200,7 @@ struct ContentView: View {
             action()
         } label: {
             Label(title, systemImage: systemImage)
-                .font(.subheadline.weight(.medium))
+                .font(VM.Font.label(.subheadline, .medium))
                 .lineLimit(1)
                 .foregroundStyle(VM.Palette.textSecondary)
                 .frame(minHeight: 44)
@@ -1342,7 +1342,7 @@ struct ContentView: View {
                 closeProject()
             } label: {
                 Text(String(localized: "プロジェクト一覧へ戻る"))
-                    .font(.subheadline.weight(.medium))
+                    .font(VM.Font.label(.subheadline, .medium))
                     .foregroundStyle(VM.Palette.textSecondary)
                     .frame(minHeight: 44)
                     .contentShape(Rectangle())
@@ -1367,7 +1367,7 @@ struct ContentView: View {
             Image(systemName: "exclamationmark.triangle.fill")
                 .foregroundStyle(VM.Palette.warning)
             Text(String(localized: "保存できませんでした。iPhone の空き容量を確保してください"))
-                .font(.footnote.weight(.medium))
+                .font(VM.Font.label(.footnote, .medium))
                 .foregroundStyle(VM.Palette.ink)
                 .lineLimit(2)
                 .fixedSize(horizontal: false, vertical: true)
@@ -1377,7 +1377,7 @@ struct ContentView: View {
                 retrySave()
             } label: {
                 Text(String(localized: "もう一度保存"))
-                    .font(.footnote.weight(.bold))
+                    .font(VM.Font.label(.footnote, .bold))
                     .foregroundStyle(VM.Palette.ink)
                     .padding(.horizontal, 10)
                     .frame(minHeight: 44)
@@ -1473,7 +1473,7 @@ struct ContentView: View {
                 closeProject()
             } label: {
                 Text(String(localized: "プロジェクト一覧へ戻る"))
-                    .font(.subheadline.weight(.medium))
+                    .font(VM.Font.label(.subheadline, .medium))
                     .foregroundStyle(VM.Palette.textSecondary)
                     .frame(minHeight: 44)
                     .contentShape(Rectangle())
@@ -5776,7 +5776,7 @@ struct ContentView: View {
                     importTask?.cancel()
                 } label: {
                     Text("キャンセル")
-                        .font(.subheadline.weight(.semibold))
+                        .font(VM.Font.label(.subheadline))
                         .foregroundStyle(VM.Palette.ink)
                         .padding(.horizontal, 18)
                         .padding(.vertical, 8)
