@@ -153,6 +153,16 @@ struct SubtitleSegmenter {
         "て", "ば", "たら", "なら", "し", "ながら", "つつ", "ても", "でも",
         "のは", "には", "では", "とは", "って", "けども",
     ]
+    /// 日本語: 前の言葉に付く助詞・語尾。この言葉の直前では、できるだけ行も字幕も分けない(「でき／た」「カフェ／に」にしない)
+    static let japaneseAttached: Set<String> = [
+        "は", "が", "を", "に", "へ", "の", "と", "も", "や", "で", "から", "まで", "より", "だけ", "しか", "ほど", "くらい", "ぐらい", "など",
+        "とか", "って", "という", "には", "では", "とは", "にも", "とも", "のは", "のに", "ので", "けど", "けれど", "けども", "ながら", "つつ",
+        "て", "た", "だ", "ば", "たら", "だら", "たり", "だり", "なら", "ても", "ちゃ", "ちゃっ", "ちゃう", "てる", "でる", "とく", "とい", "てい",
+        "ます", "まし", "ませ", "ましょ", "ました", "ません", "ましょう", "です", "でし", "でした", "でしょ", "でしょう", "だっ", "だった", "だろ", "だろう",
+        "ない", "なかっ", "なかった", "なく", "なけれ", "なきゃ", "たい", "たく", "たかっ", "たかった", "ん", "ず", "ぬ", "う", "よう",
+        "れ", "れる", "られ", "られる", "せ", "せる", "させ", "させる", "し", "い", "よ", "ね", "な", "か", "さ", "わ", "ぞ", "ぜ", "っけ", "っぽい",
+        "さん", "くん", "ちゃん", "さま", "様", "君", "たち", "達", "らしい", "みたい",
+    ]
     /// 英語: この語の直前は分割候補(優先度 2)
     static let englishBreakWords: Set<String> = [
         "and", "but", "because", "so", "or", "which", "that", "when", "while",
@@ -1219,11 +1229,12 @@ struct SubtitleSegmenter {
         return nil
     }
 
-    /// [優先度1: 読点・ダッシュ, 優先度2: 助詞/接続語, 優先度3: 単語境界]
+    /// [優先度1: 読点・ダッシュ, 優先度2: 助詞/接続語, 優先度3: 単語境界, 優先度4: 語尾や助詞の直前(ほかに無いときだけ)]
     private func breakCandidates(in r: Range<Int>, layout: Layout) -> [[Int]] {
         var tier1: [Int] = []
         var tier2: [Int] = []
         var tier3: [Int] = []
+        var tier4: [Int] = []
 
         // 優先度1: 読点・セミコロン・ダッシュの直後
         for i in r {
@@ -1246,25 +1257,31 @@ struct SubtitleSegmenter {
         tokenizer.string = text
         tokenizer.setLanguage(nlLanguage)
         let base = r.lowerBound
+        var found: [(lo: Int, hi: Int, word: String)] = []
         tokenizer.enumerateTokens(in: text.startIndex..<text.endIndex) { wordRange, _ in
-            let lo = base + view.distance(from: view.startIndex, to: wordRange.lowerBound)
-            let hi = base + view.distance(from: view.startIndex, to: wordRange.upperBound)
-            let word = String(text[wordRange])
-            if isJapanese {
-                // 「あの」「この」のすぐ後ろでは分けない(「あの」/「店は…」)
-                if ["あの", "この", "その", "どの"].contains(word) { return true }
-                if Self.japaneseBreakParticles.contains(word) {
-                    tier2.append(hi)
-                } else if let last = word.unicodeScalars.last, last == "て" || last == "で" {
-                    tier2.append(hi)
-                }
-                tier3.append(hi)
-            } else {
-                if Self.englishBreakWords.contains(word.lowercased()) {
-                    tier2.append(lo)
-                }
-            }
+            found.append((lo: base + view.distance(from: view.startIndex, to: wordRange.lowerBound),
+                          hi: base + view.distance(from: view.startIndex, to: wordRange.upperBound),
+                          word: String(text[wordRange])))
             return true
+        }
+        for (k, item) in found.enumerated() {
+            guard isJapanese else {
+                if Self.englishBreakWords.contains(item.word.lowercased()) { tier2.append(item.lo) }
+                continue
+            }
+            // 「あの」「この」のすぐ後ろでは分けない(「あの」/「店は…」)
+            if ["あの", "この", "その", "どの"].contains(item.word) { continue }
+            // 続きが語尾や助詞なら、言葉の途中(「でき」/「た」、「に」/「は」)
+            if k + 1 < found.count, found[k + 1].lo == item.hi, Self.japaneseAttached.contains(found[k + 1].word) {
+                tier4.append(item.hi)
+                continue
+            }
+            if Self.japaneseBreakParticles.contains(item.word) {
+                tier2.append(item.hi)
+            } else if let last = item.word.unicodeScalars.last, last == "て" || last == "で" {
+                tier2.append(item.hi)
+            }
+            tier3.append(item.hi)
         }
 
         if !isJapanese {
@@ -1272,7 +1289,7 @@ struct SubtitleSegmenter {
                 tier3.append(i)
             }
         }
-        return [tier1, tier2, tier3]
+        return [tier1, tier2, tier3, tier4]
     }
 
     // MARK: - 短い断片の結合

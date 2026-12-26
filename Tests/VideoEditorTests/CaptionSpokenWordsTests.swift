@@ -96,6 +96,33 @@ final class CaptionSpokenWordsTests: XCTestCase {
         XCTAssertGreaterThan(cues.last?.start ?? 0, 3, "後ろの言葉が、話すより前に出ない")
     }
 
+    /// 長い文を分けるとき、助詞や語尾から始まる字幕を作らない
+    func testALongSentenceIsNotDividedBeforeAParticle() {
+        let made = captions("昨日|は|友達|と|駅|の|近く|に|新しく|できた|カフェ|に|行って|コーヒー|と|ケーキ|を|ゆっくり|食べて|きました")
+        XCTAssertGreaterThan(made.count, 1)
+        XCTAssertEqual(made.joined(), "昨日は友達と駅の近くに新しくできたカフェに行ってコーヒーとケーキをゆっくり食べてきました")
+        for text in made {
+            XCTAssertLessThanOrEqual(text.count, SubtitleSegmenter.characterLimit(.japanese), text)
+            XCTAssertFalse(["は", "と", "の", "に", "を", "た", "が"].contains(String(text.prefix(1))), text)
+        }
+    }
+
+    #if canImport(UIKit)
+    /// 2 行に分けるときも、「でき／た」のように言葉の途中では分けない
+    func testLinesAreNotBrokenInsideAWord() {
+        let text = "今日は友達と新しくできたカフェに行ってきました"
+        let tiers = SubtitleRenderer.lineBreakCandidates(Array(text), text: text, japanese: true)
+        let good = Set(tiers.prefix(3).flatMap { $0 })
+        XCTAssertFalse(good.contains(11), "でき／た: \(tiers)")
+        XCTAssertTrue(good.contains(12), "できた／カフェ: \(tiers)")
+        XCTAssertFalse(good.contains(15), "カフェ／に: \(tiers)")
+        XCTAssertTrue(good.contains(16), "カフェに／行って: \(tiers)")
+        // 読点の後ろは、助詞と同じ字でも分けてよい
+        let other = "そうだね、でももう行こう"
+        XCTAssertTrue(SubtitleRenderer.lineBreakCandidates(Array(other), text: other, japanese: true)[0].contains(5))
+    }
+    #endif
+
     func testMeasuredTimesAreMarked() {
         let cues = SubtitleSegmenter(language: .japanese).segment([
             TimedToken(text: "今日", start: 0.1, end: 0.42), TimedToken(text: "は", start: 0.42, end: 0.55),
