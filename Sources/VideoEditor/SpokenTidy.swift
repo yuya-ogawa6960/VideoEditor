@@ -510,7 +510,7 @@ enum SpokenTidy {
         }
 
         /// a 番目から b 番目の手前までに話した言葉(言いよどみは抜く)
-        func said(from a: Int, before b: Int) -> String {
+        func talk(from a: Int, before b: Int) -> String {
             SpokenTidy.joined((a..<b).filter { fillers[$0] != .sure }.map { phrases[$0].text })
         }
 
@@ -539,7 +539,7 @@ enum SpokenTidy {
                     if finished, clear == nil || choice != nil { break }
                     if !phrases[i].text.isEmpty,
                        SpokenTidy.sameStart(first: phrases[i].text, second: second, least: clear != nil ? 3 : 4)
-                        || (i < f - 1 && SpokenTidy.holdsStart(of: second, in: said(from: i, before: f))) {
+                        || (i < f - 1 && SpokenTidy.holdsStart(of: second, in: talk(from: i, before: f))) {
                         choice = i
                     }
                     if finished { break }
