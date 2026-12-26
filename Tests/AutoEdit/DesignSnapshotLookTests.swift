@@ -29,6 +29,18 @@ extension DesignSnapshotTests {
                 AnyView(NavigationStack { AppSettingsView() }.vmSkinRoot())
             }
         }
+        // 画面を開いたまま変えたとき(初めからその見た目で開いた絵と同じになるはず)
+        for (from, to) in [(AppSkin.standard, AppSkin.cute), (.cute, .cool), (.cool, .standard)] {
+            try render(name: "look-\(to.rawValue)-6-switched-home.png", wait: 1.5, look: from, switchedTo: to) {
+                AnyView(ProjectLibraryView(openedPackageURL: .constant(nil), onOpen: { _, _, _ in }).vmSkinRoot())
+            }
+            try render(name: "look-\(to.rawValue)-7-switched-settings.png", look: from, switchedTo: to) {
+                AnyView(NavigationStack { AppSettingsView() }.vmSkinRoot())
+            }
+            try render(name: "look-\(to.rawValue)-8-switched-editor.png", wait: 2.5, look: from, switchedTo: to) {
+                AnyView(ContentView(projectID: meta.id, onClose: { _ in }).vmSkinRoot())
+            }
+        }
         // 素材をまだ入れていない編集画面(ロボットと大きなボタン)
         let empty = ProjectLibrary.shared.create(mediaMode: .appCopy)
         defer { ProjectLibrary.shared.delete(id: empty.id) }

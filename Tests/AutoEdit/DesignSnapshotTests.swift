@@ -409,10 +409,11 @@ final class DesignSnapshotTests: XCTestCase {
 
     /// ignoresSafeArea: 部品を並べた絵では、端末の右の列や下の余白のぶん中身がずれて左が切れるので true にする
     /// scrolled: いちばん上から、この長さ(pt)だけ下へスクロールしてから描く
+    /// switchedTo: look で開いた後、画面を閉じずにこの見た目へ変えてから描く(設定で選んだときと同じ)
     @MainActor
     func render(name: String, wait: TimeInterval = 1.0, size: CGSize = DesignSnapshotTests.size, scale: CGFloat = 3,
                 ignoresSafeArea: Bool = false, scrolled: CGFloat = 0, look: AppSkin = DesignSnapshotTests.look,
-                view make: () -> AnyView) throws {
+                switchedTo: AppSkin? = nil, view make: () -> AnyView) throws {
         guard let directory = outputDirectory else {
             throw XCTSkip("AUTO_EDIT_OUTPUT_DIR が無いので書き出さない")
         }
@@ -446,6 +447,12 @@ final class DesignSnapshotTests: XCTestCase {
             let scroller = try XCTUnwrap(Self.firstScrollView(in: host.view), "スクロールする所が無い")
             scroller.setContentOffset(CGPoint(x: 0, y: scrolled - scroller.adjustedContentInset.top), animated: false)
             RunLoop.main.run(until: Date().addingTimeInterval(1))
+        }
+        if let switchedTo {
+            // 明るさは画面のほうで固定していると変わらないので、選ぶ見た目に任せる
+            window.overrideUserInterfaceStyle = .unspecified
+            SkinChrome.change(to: switchedTo)
+            RunLoop.main.run(until: Date().addingTimeInterval(1.5))
         }
 
         let format = UIGraphicsImageRendererFormat()
