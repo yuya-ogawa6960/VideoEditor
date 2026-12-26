@@ -77,7 +77,7 @@ final class CaptionSpokenWordsTests: XCTestCase {
         XCTAssertEqual(captions("早く|早く|始まる|よ").joined(), "早く早く始まるよ")
         XCTAssertEqual(captions("もっと|もっと|近く|で|見たい").joined(), "もっともっと近くで見たい")
         XCTAssertEqual(captions("it|was|very|very|good", .english).joined(separator: " "), "it was very very good")
-        XCTAssertEqual(captions("so,|some|people|came", .english).joined(separator: " "), "so, some people came")
+        XCTAssertEqual(captions("it|rained,|so,|some|people|left", .english).joined(separator: " "), "it rained, so, some people left")
     }
 
     func testStumblesAreStillRemoved() {
