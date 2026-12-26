@@ -533,12 +533,15 @@ struct AutoEditSheetView: View {
     }
 
     /// 提案のうち、選んだ分を足した会話(AI カットに渡す文の元)
-    private var proposedTalk: AutoEditTalk {
+    private var proposedTalk: AutoEditTalk { proposedTalk(forDisplay: false) }
+
+    private func proposedTalk(forDisplay: Bool) -> AutoEditTalk {
         guard let plan = activeProposal else { return talk }
         let input = source
         var copy = talk
         copy.proposalNote = plan.note(text: proposalText, choices: choices, protected: userKeeps + requiredKeeps,
-                                      clips: input.clips, video: aiCutSource == .video && AICutEditor.canUseVideo(input))
+                                      clips: input.clips, video: aiCutSource == .video && AICutEditor.canUseVideo(input),
+                                      forDisplay: forDisplay)
         return copy
     }
 
@@ -596,7 +599,7 @@ struct AutoEditSheetView: View {
             duration: sourceTotal,
             allowsMusic: !removesMusic && !EditMusic.hasMusic(input),
             voice: voiceState(input),
-            orderPreview: AutoEditTalk.withoutClipMarks(proposedTalk.completeOrderText(clipIDs: input.clips.map(\.id))),
+            orderPreview: AutoEditTalk.withoutClipMarks(proposedTalk(forDisplay: true).completeOrderText(clipIDs: input.clips.map(\.id))),
             onLength: { setLength($0) },
             onVoice: { findVoices() },
             onCancelVoice: stopVoices,

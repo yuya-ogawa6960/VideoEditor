@@ -114,6 +114,10 @@ final class EditConsultTests: XCTestCase {
         XCTAssertFalse(quiet.contains("8.0-16.0s"))
         XCTAssertFalse(quiet.contains("ひみつの言葉"), "端末の中で読んだ言葉を送っている")
         XCTAssertEqual(quiet.split(separator: "\n").count, 2)
+        // 画面では、候補の行と同じ時刻(元素材の秒)で見せる
+        let shown = plan.note(text: "", choices: [:], protected: [], clips: clips, video: true, forDisplay: true)
+        XCTAssertTrue(shown.contains("1. 0:12–0:20 / 1. 0:20–0:30 / 2. 0:16–0:24"), shown)
+        XCTAssertFalse(shown.contains("clip"))
 
         // 選んだものは、そのとおりに。「残す」は文ではなく区間で渡す。必ず残す場面と重なる候補は、短く・外すと言わない
         let choices: [String: ProposalChoice] = ["s0": .keep, "s1": .omit, "s2": .shorten, "s3": .omit, "s4": .omit]
@@ -158,10 +162,10 @@ final class EditConsultTests: XCTestCase {
     }
 
     func testRequestWordsForTheSearch() {
-        let cake = SpokenReader.searchTerms("ケーキ食べるやつ")
-        XCTAssertTrue(cake.contains("ケーキ"), "\(cake)")
-        XCTAssertTrue(cake.contains("食"), "\(cake)")
-        XCTAssertFalse(cake.contains("やつ"))
+        let noodles = SpokenReader.searchTerms("ラーメン食べるところ")
+        XCTAssertTrue(noodles.contains("ラーメン"), "\(noodles)")
+        XCTAssertTrue(noodles.contains("食"), "\(noodles)")
+        XCTAssertFalse(noodles.contains("ところ"))
         XCTAssertTrue(SpokenReader.searchTerms("いい感じにまとめてください").isEmpty, "\(SpokenReader.searchTerms("いい感じにまとめてください"))")
         XCTAssertTrue(SpokenReader.searchTerms("").isEmpty)
     }

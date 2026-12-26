@@ -1,7 +1,7 @@
 import Foundation
 
 // =====================================================================
-// おまかせ編集の「編集の提案」。「ケーキ食べるやつ」のような短い依頼から、そのまま使える指示文・おすすめの設定・
+// おまかせ編集の「編集の提案」。「ラーメン食べるところ」のような短い依頼から、そのまま使える指示文・おすすめの設定・
 // 残す場面の候補を返す(画面は EditProposalViews、サーバーは server/src/autoEditAsk.js)。
 //   - 提案を作る AI は動画を見ていない。場面の候補には必ず根拠(字幕の言葉か、写っているもの)を付け、ここでも手元の素材と照らし合わせる
 //   - 出しただけでは何も変えない。利用者が選んだ分だけを、AI カットに文(note)と必ず残す区間(keeps)で渡す
@@ -159,20 +159,25 @@ extension AutoEditTalk.Proposal {
     }
 
     /// AI カットに渡す文。text: 画面で直したあとの指示文。protected: 必ず残す場面(重なる候補には、短く・外すと言わない)。
-    /// video: 動画で見せるか(動画はトリム後のファイルの頭、静止画は元素材の頭が 0 秒。aiCut.js と同じ)
+    /// video: 動画で見せるか(動画はトリム後のファイルの頭、静止画は元素材の頭が 0 秒。aiCut.js と同じ)。
+    /// forDisplay: 画面で見せるとき(場面の番号の代わりに、候補の行と同じ時刻で書く)
     func note(text: String, choices: [String: ProposalChoice], protected: [AutoEditShotHint],
-              clips: [Clip], video: Bool) -> String {
+              clips: [Clip], video: Bool, forDisplay: Bool = false) -> String {
         func marks(_ wanted: (Moment) -> Bool) -> String? {
             let list = moments.compactMap { moment -> String? in
                 guard wanted(moment), !protected.contains(where: { $0.overlaps(moment.hint) }),
                       clips.indices.contains(moment.clipIndex) else { return nil }
                 let clip = clips[moment.clipIndex]
                 guard clip.id == moment.hint.clipID else { return nil }
+                if forDisplay {
+                    let range = SponsorCheck.clock(moment.hint.start) + "–" + SponsorCheck.clock(moment.hint.end)
+                    return clips.count > 1 ? "\(moment.clipIndex + 1). " + range : range
+                }
                 let base = video && !clip.isStill ? clip.startTime : 0
                 return String(format: "[clip %d: %.1f-%.1fs]", locale: Locale(identifier: "en_US_POSIX"),
                               moment.clipIndex, moment.hint.start - base, moment.hint.end - base)
             }
-            return list.isEmpty ? nil : list.joined(separator: " ")
+            return list.isEmpty ? nil : list.joined(separator: forDisplay ? " / " : " ")
         }
         var lines: [String] = []
         let wish = text.trimmingCharacters(in: .whitespacesAndNewlines)

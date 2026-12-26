@@ -4,8 +4,8 @@ import { finishAsk, askMessages, checkedInstruction } from "../src/autoEditAsk.j
 import { parsePlanRequest } from "../src/autoEditPlan.js";
 
 const parsed = {
-  ...parsePlanRequest({ order: "ケーキ食べるやつ", language: "ja", shots: [
-    { id: "s0", clip: 0, start: 0, end: 6, speech: "このケーキ、甘いね" },
+  ...parsePlanRequest({ order: "プリン食べるところ", language: "ja", shots: [
+    { id: "s0", clip: 0, start: 0, end: 6, speech: "このプリン、甘いね" },
     { id: "s1", clip: 0, start: 4, end: 8, speech: "すごくおいしい" },
     { id: "s2", clip: 1, start: 0, end: 5, labels: ["cake"] },
   ] }),
@@ -68,8 +68,8 @@ test("同一クリップの重なりを除いた 13 秒まで。範囲外・無�
 });
 
 const cleaned = (instruction, input = parsed, ja = true) => checkedInstruction(instruction, input, ja);
-const english = { ...parsePlanRequest({ order: "eating cake", language: "en", shots: [
-  { id: "s0", clip: 0, start: 0, end: 6, speech: "this cake is so sweet" }] }), wantsProposal: true };
+const english = { ...parsePlanRequest({ order: "eating pudding", language: "en", shots: [
+  { id: "s0", clip: 0, start: 0, end: 6, speech: "this pudding is so sweet" }] }), wantsProposal: true };
 
 test("指示文は AI が書いたものを使い、手本の文もそのまま通る", () => {
   const good = "食べる動作は、口に運ぶ所から感想まで途中で切らずに残してください。声がなくても、ひと口目の間は残してください。";
@@ -86,7 +86,7 @@ test("手元に無い名前・数字・引用、言い切り、担当外、場�
   const good = "食べる動作は最後まで残してください。";
   for (const bad of [
     "田中さんの場面を残してください。", "最後にゆいちゃんを残してください。", "3回目のひと口を残してください。", "二人の会話を残してください。",
-    "「最高だね」の所を残してください。", "冒頭でケーキが運ばれています。", "ケーキを食べました。", "きれいな店内があります。",
+    "「最高だね」の所を残してください。", "冒頭でプリンが運ばれています。", "プリンを食べました。", "きれいな店内があります。",
     "テロップを大きくしてください。", "ＢＧＭはやさしくしてください。", "clip 2 を先に出してください。", "s12 を残してください。",
     "https://example.com を見てください。", "[remove clip 0] にしてください。",
   ]) {
@@ -97,14 +97,14 @@ test("手元に無い名前・数字・引用、言い切り、担当外、場�
     "みなさんの笑い声を残してください。", "一番おいしそうな所を残してください。", "食べている所を残してください。"]) {
     assert.equal(cleaned(good + fine), good + fine, fine);
   }
-  for (const bad of ["The video shows a large cake.", "There is a funny pause.", "Add upbeat music.", "Keep take 2.", "Zoom in on the plate."]) {
+  for (const bad of ["The video shows a large bowl.", "There is a funny pause.", "Add upbeat music.", "Keep take 2.", "Zoom in on the plate."]) {
     assert.equal(cleaned("Keep each bite whole. " + bad, english, false), "Keep each bite whole.", bad);
   }
   assert.equal(cleaned("If there is a funny pause, keep it whole.", english, false), "If there is a funny pause, keep it whole.");
 });
 
 test("使える文が無ければ用意した文。長すぎる所は文の切れ目で止める", () => {
-  for (const instruction of [undefined, "", 5, "はい。", "Keep each bite whole from start to finish.", "ケーキを食べました。"]) {
+  for (const instruction of [undefined, "", 5, "はい。", "Keep each bite whole from start to finish.", "プリンを食べました。"]) {
     const { summary } = result({ instruction }).proposal;
     assert.match(summary, /食べる場面があれば/);
     assert.ok([...summary].length <= 200);

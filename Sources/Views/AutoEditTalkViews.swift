@@ -144,7 +144,7 @@ struct AutoEditTalkView: View {
                 .buttonStyle(.borderless)
             }
             caption(aiAvailable
-                    ? String(localized: "「ケーキを食べるところ」のような、ひとことで大丈夫です。空欄でも進めます。")
+                    ? String(localized: "「ラーメンを食べるところ」のような、ひとことで大丈夫です。空欄でも進めます。")
                     : String(localized: "空欄でも進めます。長さや残したい場面はあとで選べます。"))
             if aiAvailable {
                 caption(String(localized: "次に、無料で作るかポイントを使うかを選びます。"))

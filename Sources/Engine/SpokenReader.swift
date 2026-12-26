@@ -622,7 +622,7 @@ extension SpokenReader {
         return selected
     }
 
-    /// 依頼の文から、発言の中で探す言葉を取り出す。「ケーキ食べるやつ」→「ケーキ」「食」
+    /// 依頼の文から、発言の中で探す言葉を取り出す。「ラーメン食べるところ」→「ラーメン」「食」
     /// (「食べる」「食べて」「食べた」のどれでも見つかるよう、動きを表す言葉は送りがなを外す)
     nonisolated static func searchTerms(_ request: String) -> Set<String> {
         let order = String(request.prefix(500))

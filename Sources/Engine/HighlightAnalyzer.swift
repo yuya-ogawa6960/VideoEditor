@@ -463,15 +463,21 @@ enum HighlightAnalyzer {
         voiceLock.unlock()
     }
 
-    /// 話した言葉を読んで分かった、声の区間から漏れていた短い音(SpokenTidy.spokenIslands)を、声の区間に足す
+    /// 話した言葉を読んで分かった、声の区間から漏れていた短い音(SpokenTidy.spokenIslands)を、声の区間に足す。
+    /// 同じ素材の記録すべてに足す(あとで分けた切れ端が、どの記録を引き継ぐかは決まっていない。hasVoiceAnalysis)
     static func addSpoken(_ ranges: [ClosedRange<Double>], for clipID: UUID) {
         guard !ranges.isEmpty else { return }
         voiceLock.lock()
         defer { voiceLock.unlock() }
-        guard var entry = voiceCache[clipID] else { return }
-        entry.sound = joined(entry.sound + ranges)
-        entry.runs = joined(entry.runs + ranges)
-        voiceCache[clipID] = entry
+        guard let url = voiceCache[clipID]?.url else { return }
+        for (id, entry) in voiceCache where entry.url == url {
+            let inside = ranges.filter { $0.lowerBound >= entry.lower - 0.05 && $0.upperBound <= entry.upper + 0.05 }
+            guard !inside.isEmpty else { continue }
+            var wider = entry
+            wider.sound = joined(entry.sound + inside)
+            wider.runs = joined(entry.runs + inside)
+            voiceCache[id] = wider
+        }
     }
 
     /// 重なり・すき間 0.05 秒までをつないだ区間(始まりの順)

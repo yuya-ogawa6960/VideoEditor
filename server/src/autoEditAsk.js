@@ -3,7 +3,7 @@
 // - 本文はオーダー読み取り(/v1/autoedit/plan)と同じ形(src/autoEditPlan.js の parsePlanRequest)。動画・画像は受け取らない
 // - AI は、依頼と場面の一覧を読み、決めないと仕上がりが変わる所だけを、選べる形で 2 つまで聞く
 // - 長さ・作り方はアプリが自分で聞くので、ここでは聞かせない
-// - 提案モード(wantsProposal)では、「ケーキ食べるやつ」のような短い依頼から、そのまま使える指示文・おすすめの設定・
+// - 提案モード(wantsProposal)では、「ラーメン食べるところ」のような短い依頼から、そのまま使える指示文・おすすめの設定・
 //   残す場面の候補も返す。利用者が画面で確かめて、使うものだけを選ぶ
 // ポイントの確保と AI の呼び出しは src/index.js の autoEditAsk
 // =====================================================================
@@ -116,7 +116,7 @@ Reply in ONE JSON object containing both questions and proposal:
 - Example for "my dog at the beach": "Keep each run or splash whole, from the lead-in until it settles. Keep quiet moments when the dog's reaction is fun to watch. Trim waiting and near-identical shots."
 "scenes": at most 5 moments that clearly fit the request, one id each, spread over the footage. Empty is fine.
 - With speech: "quote" is a literal contiguous excerpt (2-60 characters) of that shot's speech. Never invent or paraphrase.
-- Without speech: only "keep", with "quote" empty and "seen" copied from that shot's own labels when it clearly shows what the request is about (cake, food or dessert for eating cake). Skip vague labels such as people, adult, indoor, structure.
+- Without speech: only "keep", with "quote" empty and "seen" copied from that shot's own labels when it clearly shows what the request is about (dog, beach or ocean for a dog at the beach). Skip vague labels such as people, adult, indoor, structure.
 Settings: use null when the request gives no hint. Seconds must be 5-3600 within the available footage.
 - style: vlog for daily life, eating out and trips, howto for explaining or reviewing, family for children and family records, short for a quick punchy clip, documentary only when asked.
 - music and transitions: "off" when voices, natural sound or one continuous action are the point (eating, chatting, jokes, how-to). "auto" / "on" for trips and memories.

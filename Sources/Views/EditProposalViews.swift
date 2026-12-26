@@ -341,6 +341,8 @@ private struct ProposalScenePreview: View {
     }
 
     private func play() {
+        // 言葉を聞いて選ぶので、マナーモードでも音を出す(できあがりのプレビューと同じ)
+        AudioSessionSetup.ensurePlayback()
         player.seek(to: CMTime(seconds: hint.start, preferredTimescale: 600),
                     toleranceBefore: .zero, toleranceAfter: .zero)
         player.play()

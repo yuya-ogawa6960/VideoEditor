@@ -140568,25 +140568,25 @@
         }
       }
     },
-    "「ケーキを食べるところ」のような、ひとことで大丈夫です。空欄でも進めます。": {
+    "「ラーメンを食べるところ」のような、ひとことで大丈夫です。空欄でも進めます。": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "A few words are enough, like “the part where we eat cake”. You can also leave it blank."
+            "value": "A few words are enough, like “the part where we eat ramen”. You can also leave it blank."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Bastan unas palabras, como «la parte en que comemos pastel». También puedes dejarlo en blanco."
+            "value": "Bastan unas palabras, como «la parte en que comemos ramen». También puedes dejarlo en blanco."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Poucas palavras bastam, como “a parte em que comemos bolo”. Você também pode deixar em branco."
+            "value": "Poucas palavras bastam, como “a parte em que comemos lámen”. Você também pode deixar em branco."
           }
         }
       }
