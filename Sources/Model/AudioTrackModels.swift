@@ -61,7 +61,11 @@ struct ClipAudioSettings: Equatable {
     /// 正規化ゲイン(線形、1 = 変更なし)
     var gain: Float = 1
     /// ユーザーが決めるクリップ音量(0...2、1 = 変更なし)。ミックス時は gain と掛け合わせる
-    var volume: Float = 1
+    var volume: Float = 1 {
+        didSet { if volume != oldValue { ownVolume = nil } }
+    }
+    /// おまかせ編集が、曲を聞かせるために小さくする前の音量。そのあとで音量を変えたら nil(自分で決めた音量になる)
+    var ownVolume: Float? = nil
     /// J カット: このクリップの映像より何秒早く音声を始めるか。
     /// 音声は元素材の (startTime - audioLeadIn) から取る。
     var audioLeadIn: Double = 0
@@ -73,4 +77,20 @@ struct ClipAudioSettings: Equatable {
 
     var isIdentity: Bool { gain == 1 && volume == 1 && audioLeadIn == 0 && audioTailOut == 0 }
     var hasSplitEdit: Bool { audioLeadIn > 0 || audioTailOut > 0 }
+
+    /// 曲の下で小さくする(level: 元の音量に掛ける)。もう小さくしてあれば、小さくする前の音量から数え直す
+    /// (前は、できあがりにもう一度おまかせ編集をかけるたびに小さくなって、聞こえなくなっていた)
+    mutating func lower(to level: Float) {
+        guard level < 1 else { return }
+        let own = ownVolume ?? max(0, volume)
+        volume = own * level
+        ownVolume = own
+    }
+
+    /// 曲の下で小さくした分を元に戻す。あとで音量を変えてあれば、何もしない
+    mutating func undoLowering() {
+        guard let own = ownVolume else { return }
+        volume = own
+        ownVolume = nil
+    }
 }

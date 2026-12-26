@@ -71,9 +71,9 @@ enum TrendFinisher {
     }
 
     /// 前の回に足したもの(最初の文字・選んだ曲・泡の音・色・曲の下で小さくした音)だけを外す。手で付けたものは残す。
-    /// before: おまかせ編集をかける前のクリップ(小さくした音を、元の大きさに戻すため)。next: このあと仕上げる作り方
-    /// (次も泡の音を流すなら、自分で決めた音量のまま使う)。keepsEditedOpening: 自分で直した「最初の文字」を残すか
-    static func removing(_ added: AutoEditReport.Additions?, from input: ProjectSnapshot, before: [Clip] = [],
+    /// next: このあと仕上げる作り方(次も泡の音を流すなら、自分で決めた音量のまま使う)。
+    /// keepsEditedOpening: 自分で直した「最初の文字」を残すか
+    static func removing(_ added: AutoEditReport.Additions?, from input: ProjectSnapshot,
                          next: TrendStyle? = nil, keepsEditedOpening: Bool = false) -> ProjectSnapshot {
         guard let added else { return input }
         var result = input
@@ -89,21 +89,13 @@ enum TrendFinisher {
         }
         let last = TrendStyle(stored: added.style)
         if added.bed == true, next?.bed == nil || result.audio.bed == last?.bed { result.audio.bed = nil }
-        guard let style = last else { return result }
-        let origins = ClipOrigin.assign(result.clips, to: before)
         for i in result.clips.indices {
-            if result.clips[i].filter.adjustments == style.color {
-                var plain = result.clips[i].filter
-                plain.adjustments = ColorAdjustments()
-                // ほかの加工(フィルター・LUT など)を自分で足してあれば、色も自分で決めたものとして残す
-                if plain.isIdentity { result.clips[i].filter = plain }
-            }
-            if let origin = origins[i], before.indices.contains(origin) {
-                let volume = before[origin].audio.volume
-                if volume != result.clips[i].audio.volume, abs(volume * style.ambientLevel - result.clips[i].audio.volume) < 0.002 {
-                    result.clips[i].audio.volume = volume
-                }
-            }
+            result.clips[i].audio.undoLowering()
+            guard let color = last?.color, result.clips[i].filter.adjustments == color else { continue }
+            var plain = result.clips[i].filter
+            plain.adjustments = ColorAdjustments()
+            // ほかの加工(フィルター・LUT など)を自分で足してあれば、色も自分で決めたものとして残す
+            if plain.isIdentity { result.clips[i].filter = plain }
         }
         return result
     }

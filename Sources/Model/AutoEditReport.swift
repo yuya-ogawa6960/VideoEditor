@@ -145,16 +145,13 @@ struct AutoEditReport: Equatable {
         static func merged(_ now: Additions?, _ before: Additions?, in result: ProjectSnapshot) -> Additions? {
             var all = Additions()
             // 作り方で仕上げた回は、前の回の色と文字を外してから作っている
-            if now?.style != nil {
-                all.style = now?.style
-                all.opening = now?.opening
-                all.openingMark = now?.openingMark
-            } else {
-                all.style = before?.style
-                if let id = before?.opening, result.textClips.contains(where: { $0.id == id }) {
-                    all.opening = id
-                    all.openingMark = before?.openingMark
-                }
+            all.style = now?.style ?? before?.style
+            all.opening = now?.opening
+            all.openingMark = now?.openingMark
+            // 前の回の文字がまだあれば、覚えておく(自分で直したので残した文字も。忘れると、次に文字を出すとき 2 つ重なる)
+            if all.opening == nil, let id = before?.opening, result.textClips.contains(where: { $0.id == id }) {
+                all.opening = id
+                all.openingMark = before?.openingMark
             }
             if result.audio.bed != nil { all.bed = now?.bed ?? before?.bed }
             let song = result.audio.bgmURL?.lastPathComponent
@@ -213,7 +210,7 @@ struct AutoEditReport: Equatable {
         if let before = previous.firstOriginal, TrendFinisher.canRestart(from: before, present: start.clips) {
             first = before
         } else {
-            first = TrendFinisher.removing(previous.additions, from: start, before: previous.firstOriginal?.clips ?? [])
+            first = TrendFinisher.removing(previous.additions, from: start)
         }
         // 曲や画面の形は、作り直すときにいまのものを使う。そのほかが同じなら、1 つだけ持つ
         if TrendFinisher.restart(from: first, present: start, added: nil) != start { original = [start, first] }
@@ -673,9 +670,14 @@ extension EditorProject {
         if let sibling = clips.first(where: { ClipOrigin.key($0) == key }) {
             clip.filter = sibling.filter
             // BGM に合わせて下げた音量も合わせる(戻した所だけ音が大きくならないように)
-            let loudest = clips.filter { ClipOrigin.key($0) == key }.map(\.audio.volume).max() ?? clip.audio.volume
+            let loudest = clips.filter { ClipOrigin.key($0) == key }.map(\.audio).max { $0.volume < $1.volume }
             // 話している場面は、静かな場面に合わせて小さくしない(声が聞こえなくなるため)
-            if loudest < clip.audio.volume, scene.text.isEmpty { clip.audio.volume = loudest }
+            if let loudest, loudest.volume < clip.audio.volume, scene.text.isEmpty {
+                let own = clip.audio.ownVolume ?? clip.audio.volume
+                clip.audio.volume = loudest.volume
+                // 次に作り直すとき、もう一度小さくしないように
+                if loudest.ownVolume != nil { clip.audio.ownVolume = own }
+            }
         } else if let common = clips.first?.filter, clips.allSatisfy({ $0.filter == common }) {
             clip.filter = common
         }

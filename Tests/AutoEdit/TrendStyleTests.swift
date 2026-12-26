@@ -349,7 +349,7 @@ final class TrendStyleTests: XCTestCase {
         let original = snapshot([quiet])
         var built = original
         built.clips[0].endTime = 12
-        built.clips[0].audio.volume = 0.8 * TrendStyle.poko.ambientLevel
+        built.clips[0].audio.lower(to: TrendStyle.poko.ambientLevel)
         built.audio.bgmURL = URL(fileURLWithPath: "/tmp/picked.m4a")
         let first = TrendFinisher.finish(built, pick: pick(.poko, title: "今日のおやつ"), colors: true, pickedMusic: true)
         let recipe = AutoEditReport.Recipe(settings: AutoEditSettings(), order: "", keeps: [])
@@ -452,7 +452,7 @@ final class TrendStyleTests: XCTestCase {
         quiet.audio.volume = 0.8
         let start = snapshot([quiet, clip("b", seconds: 5)], subtitles: [SubtitleCue(start: 0, end: 2, text: "おいしい")])
         var built = start
-        built.clips[0].audio.volume = 0.8 * TrendStyle.poko.ambientLevel
+        built.clips[0].audio.lower(to: TrendStyle.poko.ambientLevel)
         built.audio.bgmURL = URL(fileURLWithPath: "/tmp/picked.m4a")
         built.audio.bgmName = "picked.m4a"
         built.markers = [TimelineMarker(time: 1, fromBGM: true)]
@@ -461,7 +461,7 @@ final class TrendStyleTests: XCTestCase {
         var added = try XCTUnwrap(first.added)
         added.song = "picked.m4a"
 
-        let plain = TrendFinisher.removing(added, from: first.snapshot, before: start.clips)
+        let plain = TrendFinisher.removing(added, from: first.snapshot)
         XCTAssertEqual(plain.textClips.map(\.text), ["自分の文字"])
         XCTAssertNil(plain.audio.bgmURL, "アプリが選んだ曲は選び直す")
         XCTAssertNil(plain.audio.bed)
@@ -482,12 +482,14 @@ final class TrendStyleTests: XCTestCase {
         made.audio.bgmURL = URL(fileURLWithPath: "/tmp/mine.m4a")
         var done = TrendFinisher.finish(made, pick: pick(.poko, title: "おやつ"), colors: true, pickedMusic: false)
         done.snapshot.clips[1].filter.adjustments.saturation = 0.3
+        for i in done.snapshot.clips.indices { done.snapshot.clips[i].audio.lower(to: TrendStyle.poko.ambientLevel) }
         done.snapshot.clips[0].audio.volume = 0.6
-        let plain = TrendFinisher.removing(done.added, from: done.snapshot, before: made.clips, keepsEditedOpening: true)
+        let plain = TrendFinisher.removing(done.added, from: done.snapshot, keepsEditedOpening: true)
         XCTAssertTrue(plain.textClips.isEmpty, "出したままの文字は外す")
         XCTAssertEqual(plain.audio.bgmURL, made.audio.bgmURL)
         XCTAssertEqual(plain.clips[1].filter.adjustments.saturation, 0.3)
-        XCTAssertEqual(plain.clips[0].audio.volume, 0.6, accuracy: 0.001)
+        XCTAssertEqual(plain.clips[0].audio.volume, 0.6, accuracy: 0.001, "自分で変えた音量は残す")
+        XCTAssertEqual(plain.clips[1].audio.volume, 1, accuracy: 0.001)
 
         // 出る時刻や長さだけ変えた文字は「出したまま」。言葉や見た目を直した文字は、新しい文字を出すときだけ入れ替える
         done.snapshot.textClips[0].start = 2
@@ -546,8 +548,69 @@ final class TrendStyleTests: XCTestCase {
         // 次の作り方で仕上げたら、その回のもの
         let next = TrendFinisher.finish(snapshot([clip("a", seconds: 9)]), pick: pick(.cafe), colors: true, pickedMusic: false)
         XCTAssertEqual(Additions.merged(next.added, before, in: next.snapshot), Additions(style: "cafe"))
+        // 文字を出さない作り方に替えても、自分で直して残した文字は覚えておく(忘れると、次に文字を出すとき 2 つ重なる)
+        var edited = done.snapshot
+        edited.textClips[0].text = "おやつの時間"
+        let base = TrendFinisher.removing(before, from: edited, next: .cafe, keepsEditedOpening: true)
+        let silent = TrendFinisher.finish(base, pick: pick(.cafe), colors: true, pickedMusic: false)
+        XCTAssertEqual(silent.snapshot.textClips.map(\.text), ["おやつの時間"])
+        let kept = try XCTUnwrap(Additions.merged(silent.added, before, in: silent.snapshot))
+        XCTAssertTrue(TrendFinisher.removing(kept, from: silent.snapshot, next: .poko).textClips.isEmpty)
+        let stays = TrendFinisher.removing(kept, from: silent.snapshot, next: .poko, keepsEditedOpening: true)
+        XCTAssertEqual(stays.textClips.map(\.text), ["おやつの時間"])
         XCTAssertNil(Additions.merged(nil, nil, in: present))
         XCTAssertNil(Additions.merged(Additions(), nil, in: snapshot([])))
+    }
+
+    /// 曲の下で小さくした音は、何度作り直しても 1 回分だけ小さくする。自分で変えた音量は、そこから小さくする
+    func testSoundUnderMusicIsLoweredOnlyOnce() throws {
+        var sound = ClipAudioSettings()
+        sound.volume = 0.8
+        sound.lower(to: 0.25)
+        XCTAssertEqual(sound.volume, 0.2, accuracy: 0.001)
+        sound.lower(to: 0.25)
+        XCTAssertEqual(sound.volume, 0.2, accuracy: 0.001, "作り直すたびに小さくなる")
+        sound.lower(to: 0.5)
+        XCTAssertEqual(sound.volume, 0.4, accuracy: 0.001, "別の作り方では、元の音量からその分だけ")
+        sound.lower(to: 1)
+        XCTAssertEqual(sound.volume, 0.4, accuracy: 0.001, "手直しを守るときは変えない")
+
+        // 保存して開き直しても、元の音量を覚えている
+        var work = snapshot([clip("a", seconds: 5)])
+        work.clips[0].audio = sound
+        let opened = try XCTUnwrap(ProjectStore.snapshot(fromProjectFileData: ProjectStore.projectFileData(from: work)))
+        var again = try XCTUnwrap(opened.clips.first).audio
+        XCTAssertEqual(again.volume, 0.4, accuracy: 0.001)
+        again.undoLowering()
+        XCTAssertEqual(again.volume, 0.8, accuracy: 0.001)
+        XCTAssertNil(again.ownVolume)
+
+        // 自分で変えた音量は、元に戻さない
+        sound.volume = 0.6
+        sound.undoLowering()
+        XCTAssertEqual(sound.volume, 0.6, accuracy: 0.001)
+        sound.lower(to: 0.5)
+        XCTAssertEqual(sound.volume, 0.3, accuracy: 0.001)
+    }
+
+    /// カットした場面を戻すとき、残っている場面に合わせて小さくした音も、次に作り直すときにもう一度小さくしない
+    func testRestoredSceneIsNotLoweredAgain() throws {
+        let whole = clip("a", seconds: 30)
+        var piece = whole
+        piece.startTime = 10
+        piece.endTime = 20
+        piece.audio.lower(to: 0.25)
+        let project = EditorProject()
+        project.restore(snapshot([piece]))
+        let head = AutoEditScene(clipIndex: 0, clipID: whole.id, start: 0, end: 10)
+        XCTAssertNotNil(project.restoreCutScene(head, from: AutoEditReport(original: snapshot([whole]))))
+        XCTAssertEqual(project.clips.count, 2)
+        for clip in project.clips {
+            var sound = clip.audio
+            XCTAssertEqual(sound.volume, 0.25, accuracy: 0.001)
+            sound.lower(to: 0.25)
+            XCTAssertEqual(sound.volume, 0.25, accuracy: 0.001)
+        }
     }
 
     /// 「こだわり設定」で自分で変えた所は、作り方を選び直しても残る
@@ -574,6 +637,41 @@ final class TrendStyleTests: XCTestCase {
     }
 
     // MARK: 通しで作る
+
+    /// できあがりにもう一度おまかせ編集をかけても、話していない場面の音がさらに小さくならない
+    func testQuietScenesAreNotLoweredTwice() async throws {
+        let urls = try await FootageLibrary.shared.shortSet()
+        let music = try await FootageLibrary.shared.musicFile()
+        let input = try await AutoEditHarness.loadInput(urls: [urls[4], urls[5]], bgmURL: music)
+        let clips = input.snapshot.clips
+        var settings = AutoEditSettings()
+        settings.style = .vlog
+        settings.addTitleCard = false
+        settings.addTransitions = false
+        settings.useBGMBeats = false
+        // 2 本とも、音のない所
+        let shots = [AutoEditShotHint(clipID: clips[0].id, start: 7, end: 11),
+                     AutoEditShotHint(clipID: clips[1].id, start: 1, end: 5)]
+        settings.targetDuration = 8
+        settings.planHints = AutoEditPlanHints(shots: shots, exclusiveShots: true)
+        let once = try await AutoEditor.build(snapshot: input.snapshot, settings: settings, highlights: [], progress: nil)
+        let level = try XCTUnwrap(once.clips.first).audio.volume
+        XCTAssertLessThan(level, 0.5, "曲の下で、話していない場面の音を小さくしていない")
+
+        settings.targetDuration = 0
+        settings.planHints = nil
+        let twice = try await AutoEditor.build(snapshot: once, settings: settings, highlights: [], progress: nil)
+        XCTAssertFalse(twice.clips.isEmpty)
+        for clip in twice.clips { XCTAssertEqual(clip.audio.volume, level, accuracy: 0.001) }
+
+        // 「流行りの作り方」では、元の音量からその作り方の分だけ
+        var hints = AutoEditPlanHints()
+        TrendStyle.cafe.apply(to: &hints, pace: .normal)
+        settings.planHints = hints
+        let cafe = try await AutoEditor.build(snapshot: once, settings: settings, highlights: [], progress: nil)
+        XCTAssertFalse(cafe.clips.isEmpty)
+        for clip in cafe.clips { XCTAssertEqual(clip.audio.volume, TrendStyle.cafe.ambientLevel, accuracy: 0.001) }
+    }
 
     /// 合成した動画 2 本で、組み立てから仕上げ・再生の準備まで通す
     @MainActor

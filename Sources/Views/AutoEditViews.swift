@@ -136,6 +136,8 @@ struct AutoEditSheetView: View {
     @State private var trend = TrendPick()
     /// 前に作った作品で作り方を選んだときの、元の作品(切ったあとの動画に、もう一度別の作り方を重ねない)
     @State private var trendBase: ProjectSnapshot?
+    /// trendBase が、どの回もかける前の作品から作ったものか(いまの作品から作ったものなら false)
+    @State private var trendBaseIsFirst = false
     /// 切る前の動画を読み込んでいる間だけ入る(読み込み終わる前に進むと、切ったあとの動画から作ることになる)
     @State private var loadingFirst: UUID?
     private struct AskedQuestions {
@@ -1885,15 +1887,18 @@ struct AutoEditSheetView: View {
         guard let report = project.autoEditReport, let added = report.additions else { return nil }
         let present = project.snapshot()
         // 新しい文字を出さないなら、自分で直した文字は残す
-        let plain = TrendFinisher.removing(added, from: present, before: report.firstOriginal?.clips ?? [], next: trend.style,
-                                           keepsEditedOpening: trend.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        let plain = TrendFinisher.removing(added, from: present, next: trend.style, keepsEditedOpening: hasNoOpeningTitle)
         return plain == present ? nil : plain
     }
+
+    private var hasNoOpeningTitle: Bool { trend.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
     /// 切った場面だけで使う写真ライブラリの動画は、作品を開いたときには読み込んでいない。
     /// 作り方を選んだら読み込んで、切る前の動画から作り直せるようにする
     private func loadFirstVideos() async {
-        guard trend.style != nil, !talk.isStarted, let report = project.autoEditReport, let first = report.firstOriginal else {
+        guard trend.style != nil, !talk.isStarted, let report = project.autoEditReport, let first = report.firstOriginal,
+              // 動画を足したあとは、いまの作品から作る。読み込んでも使わないので、待たせない
+              TrendFinisher.canRestart(from: first, present: project.clips) else {
             loadingFirst = nil
             return
         }
@@ -1911,7 +1916,9 @@ struct AutoEditSheetView: View {
     private var isLoadingFirst: Bool { loadingFirst != nil && trend.style != nil && !talk.isStarted }
 
     private func enterTrendBase() {
-        guard let base = trendOriginal ?? presentWithoutAdditions else { return }
+        let first = trendOriginal
+        guard let base = first ?? presentWithoutAdditions else { return }
+        trendBaseIsFirst = first != nil
         keeps = VM3Keep.rebase(keeps, from: project.snapshot(), to: base)
         trendBase = base
     }
@@ -1919,7 +1926,8 @@ struct AutoEditSheetView: View {
     /// 会話の途中で結果の画面を開いて、場面を戻すなどしたとき。作り直す元の作品を、いまの作品に合わせる
     private func refreshTrendBase() {
         guard let old = trendBase else { return }
-        let fresh = trendOriginal ?? presentWithoutAdditions ?? project.snapshot()
+        // いまの作品から作ると決めたあとで元の動画が読めても、切る前の作品には替えない(手で直した所が、知らせずに消えるため)
+        let fresh = (trendBaseIsFirst ? trendOriginal : nil) ?? presentWithoutAdditions ?? project.snapshot()
         guard fresh != old else { return }
         keeps = VM3Keep.rebase(keeps, from: old, to: fresh)
         for i in talk.answers.indices {
@@ -1949,6 +1957,8 @@ struct AutoEditSheetView: View {
             settings.styleIsExplicit = before.styleIsExplicit
         }
         if settings.automaticLength != before.automaticLength { lengthIsExplicit = !settings.automaticLength }
+        // 「おまかせ」の長さは、変えたときの作り方の目安ではなく、いまの作り方の目安にする
+        if settings.automaticLength { settings.targetDuration = automaticTarget }
     }
 
     /// 依頼を受け取って質問を始める
@@ -2365,7 +2375,7 @@ struct AutoEditSheetView: View {
         trendBase = nil
         // もう一度仕上げるので、作り始めの作品に前の回の文字や色が入っていれば外しておく(文字が 2 つ出ないように)
         if trend.style != nil {
-            base = TrendFinisher.removing(report.additions, from: base, before: report.original.count > 1 ? report.original.last?.clips ?? [] : [])
+            base = TrendFinisher.removing(report.additions, from: base, keepsEditedOpening: hasNoOpeningTitle)
         }
         keeps = AutoEditScenes.merged(recipe.keeps + (recipe.restoredKeeps ?? []))
         cutEngine = report.usedAI ? "astra" : "standard"

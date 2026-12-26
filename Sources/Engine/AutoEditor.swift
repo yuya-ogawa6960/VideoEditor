@@ -357,10 +357,12 @@ enum AutoEditor {
                                 guardSpeech.soundCoverage(start: piece.start, end: piece.end, clip: piece.clipIndex))
                 // 長い切れ端(「全部使う」など)は、少しでも話していれば下げない(話の所まで小さくなるため)
                 let quiet = !piece.locked && (piece.outputDuration > 12 ? share < 0.1 : share < 0.3)
+                let level = settings.planHints?.ambientLevel ?? clipAudioUnderMusic(for: settings.style)
                 if quiet {
-                    clip.audio.volume = max(0, clip.audio.volume)
-                        * (settings.planHints?.ambientLevel ?? clipAudioUnderMusic(for: settings.style))
+                    clip.audio.lower(to: level)
                 } else {
+                    // 前の回に小さくした場面でも、話している所だけに切ったら、声は元の大きさに戻す(手直しを守るときの 1 では変えない)
+                    if level < 1 { clip.audio.undoLowering() }
                     anySpeechUnderMusic = true
                 }
             }
