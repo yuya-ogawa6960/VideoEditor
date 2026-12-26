@@ -247,7 +247,7 @@ struct VideoPatternProjectPicker: View {
                     ProgressView("編集の設定を読み込んでいます")
                         .padding(24)
                         .background(
-                            VM.Palette.floating,
+                            VM.skin == .standard ? AnyShapeStyle(.regularMaterial) : VM.Palette.floating,
                         in: RoundedRectangle(cornerRadius: VM.Radius.adjusted(16))
                     )
                 }
