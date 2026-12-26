@@ -3,6 +3,7 @@ import SwiftUI
 // =====================================================================
 // 「設定」(プロジェクト一覧の右上の歯車から開く)
 //
+// - アプリの見た目(スタンダード・かっこいい・かわいい。AppSkinSection)
 // - アカウントとポイント(AccountPointsView)
 // - 文字起こしとAI仕上げ(TranscriptionSettingsView)、用語の登録、読み方の登録
 // - プライバシーと広告(使い方の統計・広告の同意の見直し。AdPrivacySection)
@@ -68,6 +69,7 @@ struct AppSettingsView: View {
 
     var body: some View {
         Form {
+            AppSkinSection()
             // ポイントのサーバーが無いビルド(準備中)では出さない
             if AccountService.shared.isAvailable {
                 AccountPointsSection()

@@ -10,6 +10,9 @@ struct VideoEditorApp: App {
         // 作業ファイルを Documents から Application Support へ移す(1 回だけ。ほかの保存先を使う前に)
         StorageLocations.prepare()
         AppLifecycle.shared.start()
+        // 選んでいる「アプリの見た目」を画面の上の題名にも付ける(スタンダードは iPhone の標準のまま)
+        let skin = AppSkinStore.shared.skin
+        if skin != .standard { SkinChrome.prepare(skin) }
         // マナーモードでも動画の音が鳴るように(.playback)
         AudioSessionSetup.ensurePlayback()
         // 使い方の統計(匿名。設定で止められる)

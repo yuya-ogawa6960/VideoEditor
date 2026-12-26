@@ -452,6 +452,9 @@ private struct SkinRootModifier: ViewModifier {
             .tint(skin.tint)
             .fontDesign(skin.fontDesign)
             .environment(\.appSkin, skin)
+            .onAppear {
+                if skin != .standard { SkinChrome.apply(skin) }
+            }
     }
 }
 
@@ -491,12 +494,17 @@ extension View {
 /// SwiftUI の外にある部品(画面の上の題名・お知らせのボタン)を見た目に合わせる
 @MainActor
 enum SkinChrome {
-    /// アプリの起動時と、見た目を変えたときに呼ぶ
+    /// これから作る画面の題名を見た目に合わせる。アプリの起動時(まだ画面が無いとき)にも呼べる
+    static func prepare(_ skin: AppSkin) {
+        UINavigationBar.appearance().titleTextAttributes = titleAttributes(skin, large: false)
+        UINavigationBar.appearance().largeTitleTextAttributes = titleAttributes(skin, large: true)
+    }
+
+    /// 出ている画面も合わせる(最初の画面が出たときと、見た目を変えたとき)
     static func apply(_ skin: AppSkin) {
+        prepare(skin)
         let title = titleAttributes(skin, large: false)
         let largeTitle = titleAttributes(skin, large: true)
-        UINavigationBar.appearance().titleTextAttributes = title
-        UINavigationBar.appearance().largeTitleTextAttributes = largeTitle
         for window in windows {
             window.tintColor = skin.tint.map { UIColor($0) }
             // すでに出ている画面の題名

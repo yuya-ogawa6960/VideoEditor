@@ -261,6 +261,8 @@ struct ProjectLibraryView: View {
     @State private var pickedSource: MediaPickKind?
     /// 「カメラで撮る」(CameraRecorderView)
     @State private var showCameraRecorder = false
+    /// 「アプリの見た目」のシート(「その他」から開く)
+    @State private var showsSkinSheet = false
     /// カメラで撮った動画(閉じ終わってから、その動画で新しいプロジェクトを作って開く)
     @State private var cameraClipURL: URL?
 
@@ -360,6 +362,7 @@ struct ProjectLibraryView: View {
                     showAspectPicker = false
                 }
             }
+            .sheet(isPresented: $showsSkinSheet) { AppSkinSheet() }
             .fullScreenCover(isPresented: $showCameraRecorder, onDismiss: {
                 // 閉じ終わってから、撮った動画で新しいプロジェクトを作って開く(落とした動画・写真と同じ道で取り込む。
                 // 撮影は Media フォルダへ移して取り込み、取り込めなかったときは消さずに残して編集画面がどうするか聞く)
@@ -447,6 +450,11 @@ struct ProjectLibraryView: View {
                     }
                     .accessibilityLabel("設定")
                     Menu {
+                        Button {
+                            showsSkinSheet = true
+                        } label: {
+                            Label("アプリの見た目を変える", systemImage: "paintpalette")
+                        }
                         Button {
                             isImporterPresented = true
                         } label: {
@@ -1021,7 +1029,7 @@ private enum PackageShare {
 // MARK: - 比率を選ぶシート
 
 /// 「新しいプロジェクト」を押したときの画面の形の選択(大きなアイコンを 3 つずつ並べる)
-private struct NewProjectAspectSheet: View {
+struct NewProjectAspectSheet: View {
     @Binding var selected: CanvasAspect
     /// 動画の置き場所(前のプロジェクトで変えたものが引き継がれるので、黙って使わずにここに出す)
     let mediaMode: ProjectMediaMode
