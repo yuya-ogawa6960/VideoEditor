@@ -645,6 +645,8 @@ struct ExportView: View {
                     .font(.caption2.monospacedDigit())
                     .foregroundStyle(.secondary)
             }
+            // 絵と文字がカードのふちに当たらないように空ける
+            .padding(.vertical, 10)
             .frame(maxWidth: .infinity, minHeight: 76)
             .background(selected ? BrandStyle.surfaceStrong : BrandStyle.surface,
                         in: RoundedRectangle(cornerRadius: corner))
