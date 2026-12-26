@@ -40,6 +40,11 @@ extension DesignSnapshotTests {
     /// 段が全部そろったタイムラインと、下のツールバー。選んでいるもの(無し・クリップ・字幕・文字・音声・重ね)ごと
     @MainActor
     func testTimelineGallery() throws {
+        // 使い方の吹き出しが段に重なるので、ここでは出さない(吹き出しは look-…-2-editor に写る)
+        let hint = "timeline.reorderTrimHintShown"
+        let hintWasShown = UserDefaults.standard.bool(forKey: hint)
+        UserDefaults.standard.set(true, forKey: hint)
+        defer { UserDefaults.standard.set(hintWasShown, forKey: hint) }
         let (project, player) = try fullSample()
         let picks: [EditorSelection?] = [nil, .clip(project.clips[0].id), .subtitle(project.subtitles[0].id),
                                          .text(project.textClips[0].id), .narration(project.narration[0].id), .overlay(project.overlays[0].id)]
@@ -347,7 +352,8 @@ private struct TimelineSample: View {
             EditorTransportRow(player: player, canUndo: true, canRedo: false, onUndo: {}, onRedo: {})
                 .padding(.horizontal, 16)
                 .frame(height: 44)
-            TimelineView(project: project, player: player, history: EditorHistory(), timeline: state, selection: $selection, maxHeight: 600)
+            TimelineView(project: project, player: player, history: EditorHistory(), timeline: state, selection: $selection, maxHeight: 600,
+                         followsPanelSelection: true)
                 .frame(height: 600)
             EditorToolbar(items: Self.tools, onBack: selection == nil ? nil : {}, onDisabledTap: { _ in }, groupPath: $path,
                           pickerItems: .constant([]), overlayPickerItems: .constant([]), replacePickerItem: .constant(nil),
