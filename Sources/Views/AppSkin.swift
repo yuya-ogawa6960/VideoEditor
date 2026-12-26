@@ -576,37 +576,17 @@ private struct SkinBarModifier: ViewModifier {
     }
 }
 
-/// 文字を右へ少し倒す(日本語には斜体が無いので、形ごと傾ける)
-private struct SkinSlant: GeometryEffect {
-    var amount: CGFloat
-
-    func effectValue(size: CGSize) -> ProjectionTransform {
-        ProjectionTransform(CGAffineTransform(a: 1, b: 0, c: -amount, d: 1, tx: amount * size.height, ty: 0))
-    }
-}
-
-/// 一覧の画面のいちばん上の大きな題名(標準以外の見た目で、iPhone の題名の代わりに置く)。
-/// iPhone の大きな題名は、バーの地を色で塗った画面では文字の形を変えられないので、自分で描く
-struct SkinLargeTitle: View {
-    let title: LocalizedStringKey
-
-    /// iPhone の「大きな題名の場所」に、自分で描いた題名を置けるか(iOS 26 から)。
-    /// 置けるときは、題名の位置も、スクロールで小さくなる動きも標準の見た目と同じになる。
-    /// 置けない iPhone では、一覧のいちばん上に並べる
-    static var fitsInBar: Bool {
-        if #available(iOS 26.0, *) { return true }
-        return false
-    }
-
-    var body: some View {
-        let slant: CGFloat = VM.skin == .cool ? 0.14 : 0
-        Text(title)
-            .font(VM.Font.largeTitle)
-            .foregroundStyle(VM.Palette.textPrimary)
-            // 傾けた分、右上が外へ出る(バーの中では外側が切られるので、先に空けておく)
-            .padding(.trailing, slant * 60)
-            .modifier(SkinSlant(amount: slant))
-            .accessibilityAddTraits(.isHeader)
+/// 見た目を選ぶときに開いている画面(プロジェクト一覧)のバーの地。SkinBarModifier と同じく標準の見た目だけ塗る。
+/// 塗る指定は後ろに置いた空の View に付けて、見た目を変えても画面の中身が作り直されないようにする
+private struct SkinHomeBarModifier: ViewModifier {
+    func body(content: Content) -> some View {
+        content.background {
+            if AppSkinStore.shared.skin == .standard {
+                Color.clear
+                    .toolbarBackground(VM.Palette.background, for: .navigationBar)
+                    .toolbarColorScheme(.dark, for: .navigationBar)
+            }
+        }
     }
 }
 
@@ -624,6 +604,9 @@ extension View {
 
     /// 画面の上のバーの地(標準の見た目は画面の地と同じ色。ほかの見た目は塗らず、後ろの地を見せる)
     func vmBarBackground() -> some View { modifier(SkinBarModifier()) }
+
+    /// プロジェクト一覧のバーの地(見た目は vmBarBackground と同じ。見た目を変えても中身が作り直されない)
+    func vmHomeBarBackground() -> some View { modifier(SkinHomeBarModifier()) }
 
     /// 上のバーに並ぶアイコンの色を、星のアイコンとそろえる(標準の見た目では iPhone の標準のまま)。
     /// 決めずにおくと、ガラスの上のアイコンだけ iPhone が明るい別の色にすることがある
@@ -734,7 +717,8 @@ enum SkinChrome {
             return nil
         case .cool:
             // 少し斜めに倒した太い文字
-            let base = UIFont.systemFont(ofSize: large ? largeTitleSize : 17, weight: large ? .black : .heavy)
+            let base = large ? UIFont.systemFont(ofSize: largeTitleSize, weight: .black, width: .expanded)
+                : UIFont.systemFont(ofSize: 17, weight: .heavy)
             let slant = CGAffineTransform(a: 1, b: 0, c: large ? 0.16 : 0.1, d: 1, tx: 0, ty: 0)
             font = UIFont(descriptor: base.fontDescriptor.withMatrix(slant), size: base.pointSize)
         case .cute:
