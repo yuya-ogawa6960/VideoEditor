@@ -51,6 +51,8 @@ struct TimelineView: View {
     var maxHeight: CGFloat? = nil
     /// パネルが開いているときは編集対象の段が見える位置に合わせる。
     var followsPanelSelection: Bool = false
+    /// 右端のうち、上に重なる列(iPhone Duo の右のツール)で見えない幅
+    var coveredWidth: CGFloat = 0
 
     /// 全トラックを並べたときの高さ(互換用の固定値。画面側は preferredHeight(for:) を使う)
     static let totalHeight: CGFloat = TimelineMetrics.totalHeight
@@ -105,9 +107,11 @@ struct TimelineView: View {
          onOpenLowerThird: ((UUID) -> Void)? = nil,
          maxHeight: CGFloat? = nil,
          followsPanelSelection: Bool = false,
+         coveredWidth: CGFloat = 0,
          onNotice: ((String, Bool) -> Void)? = nil) {
          self.maxHeight = maxHeight
          self.followsPanelSelection = followsPanelSelection
+        self.coveredWidth = coveredWidth
         self.project = project
         self.player = player
         self.history = history
@@ -426,7 +430,8 @@ struct TimelineView: View {
 
             if showsHint {
                 hintView
-                    .frame(width: width)
+                    .padding(.horizontal, 8)
+                    .frame(width: max(120, width - coveredWidth))
                     .offset(y: rowsTop + 2)
             }
         }
@@ -660,12 +665,13 @@ struct TimelineView: View {
     private var hintView: some View {
         Text("タップで選ぶ → 端をドラッグで長さ調整・長押しで並べ替え")
             .font(.system(size: 11, weight: .semibold))
-            .lineLimit(1)
+            .lineLimit(2)
+            .multilineTextAlignment(.center)
             .minimumScaleFactor(0.7)
             .foregroundStyle(Color.black)
             .padding(.horizontal, 10)
             .padding(.vertical, 5)
-            .background(Color.white.opacity(0.92), in: Capsule())
+            .background(Color.white.opacity(0.92), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             .shadow(color: Color.black.opacity(0.4), radius: 3, x: 0, y: 1)
             .onTapGesture {
                 hintShown = true

@@ -243,6 +243,33 @@ final class DesignSnapshotTests: XCTestCase {
         }
     }
 
+    /// 字幕の一覧の「字幕の抜けを探す」。押す前・見つかったとき・無かったとき・調べられない動画があるとき
+    @MainActor
+    func testMissedSpeech() throws {
+        let captions = [SubtitleCue(start: 0, end: 4, text: "今日は友達と出かけます"), SubtitleCue(start: 9, end: 12, text: "着きました")]
+        let found = MissedSpeechSearch(voices: [(start: 0, end: 7.4), (start: 9, end: 12), (start: 63.2, end: 66)])
+        let samples = [MissedSpeechSearch(), found, MissedSpeechSearch(voices: [(start: 0, end: 4)], unread: 2)]
+        for (name, size) in [("8-missed.png", DynamicTypeSize.large), ("8-missed-large.png", .accessibility2)] {
+            try render(name: name) {
+                AnyView(NavigationStack {
+                    Form {
+                        ForEach(samples.indices, id: \.self) { i in
+                            Section {
+                                MissedSpeechRows(search: samples[i], captions: captions, isDisabled: false,
+                                                 start: {}, listen: { _ in }, write: { _ in })
+                            }
+                        }
+                    }
+                    .scrollContentBackground(.hidden)
+                    .vmScreenBackground()
+                    .tint(VM.Palette.accent)
+                }
+                .environment(\.dynamicTypeSize, size)
+                .preferredColorScheme(.dark))
+            }
+        }
+    }
+
     /// おまかせ編集の「流行りの作り方」。選ぶ前・選んだあと・文字を大きくしたとき・カード全部
     @MainActor
     func testTrendStyles() throws {

@@ -235,6 +235,8 @@ struct SubtitleEditorView: View {
     @AppStorage("captionEditor.lastCaptionLanguage") private var lastCaptionLanguage: String = ""
 
     @State private var editingCueID: UUID?
+    /// 「字幕の抜けを探す」の進み具合と結果
+    @State private var missedSpeech = MissedSpeechSearch()
     /// 一覧の「分ける」で分けるキャプション(CaptionSplitSheet)
     @State private var splitRequest: CaptionSplitRequest?
     /// この画面の「元に戻す」用。この画面でキャプションを変える操作(文の直し・翻訳・作り直し・読み込み・一括ずらし・
@@ -620,7 +622,23 @@ struct SubtitleEditorView: View {
         .onDisappear {
             cancelTranscription()
             cancelAITranslation()
+            missedSpeech.cancel()
         }
+    }
+
+    /// 話し声が入っているのに字幕が無い所(作った字幕の抜け)。聞いて、書き足せるようにする
+    private var missedSpeechRows: some View {
+        MissedSpeechRows(search: missedSpeech, captions: project.subtitles, isDisabled: isTranscribing || isTranslating,
+                         start: { missedSpeech.start(project.snapshot()) },
+                         listen: { spot in
+                             player.seek(to: max(0, spot.start - 0.3))
+                             player.play()
+                         },
+                         write: { spot in
+                             recordCueUndo()
+                             let cue = project.addSubtitle(at: spot.start, duration: min(spot.end - spot.start, 6), text: "")
+                             editingCueID = cue.id
+                         })
     }
 
     /// 本体(式が長すぎて型チェックが終わらないので body から分ける)
@@ -2152,11 +2170,18 @@ struct SubtitleEditorView: View {
     /// 一覧の上に出す操作列。押したツールの設定が、この行のすぐ下に開く
     private var captionToolSection: some View {
         Section {
-            HStack(spacing: 8) {
-                toolChip(.autoCaption, title: String(localized: "自動字幕"), systemImage: "waveform")
-                toolChip(.translate, title: String(localized: "翻訳"), systemImage: "globe")
-                toolChip(.file, title: String(localized: "ファイル"), systemImage: "doc.text")
-                Spacer(minLength: 0)
+            // 幅の狭い画面(iPhone Duo など)では絵の下に名前を置き、それでも入らなければ縦に並べる
+            // (前は「自動…」「ファ…」と切れていた)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) {
+                    toolChips(stacked: false)
+                    Spacer(minLength: 0)
+                }
+                HStack(spacing: 8) {
+                    toolChips(stacked: true)
+                    Spacer(minLength: 0)
+                }
+                VStack(alignment: .leading, spacing: 8) { toolChips(stacked: false) }
             }
             .padding(.vertical, 2)
             .id(SubtitleEditorView.toolRowID)
@@ -2164,7 +2189,15 @@ struct SubtitleEditorView: View {
         .vmSubtitleRows()
     }
 
-    private func toolChip(_ tool: CaptionTool, title: String, systemImage: String) -> some View {
+    @ViewBuilder
+    private func toolChips(stacked: Bool) -> some View {
+        toolChip(.autoCaption, title: String(localized: "自動字幕"), systemImage: "waveform", stacked: stacked)
+        toolChip(.translate, title: String(localized: "翻訳"), systemImage: "globe", stacked: stacked)
+        toolChip(.file, title: String(localized: "ファイル"), systemImage: "doc.text", stacked: stacked)
+    }
+
+    private func toolChip(_ tool: CaptionTool, title: String, systemImage: String, stacked: Bool) -> some View {
+        let row = stacked ? AnyLayout(VStackLayout(spacing: 3)) : AnyLayout(HStackLayout(spacing: 5))
         let isSelected = expandedTool == tool
         let isBusy = (tool == .translate && isTranslating) || (tool == .autoCaption && isTranscribing)
         return Button {
@@ -2172,7 +2205,7 @@ struct SubtitleEditorView: View {
                 expandedTool = isSelected ? nil : tool
             }
         } label: {
-            HStack(spacing: 5) {
+            row {
                 if isBusy {
                     ProgressView()
                         .controlSize(.mini)
@@ -2218,6 +2251,8 @@ struct SubtitleEditorView: View {
                 .disabled(isTranscribing)
                 .vmSubtitleRows()
             }
+
+            if !project.subtitles.isEmpty { missedSpeechRows }
 
             if !project.subtitles.isEmpty {
                 VM2WordingButton(cues: project.subtitles) { before, after in
@@ -3253,7 +3288,8 @@ enum CaptionScope: Hashable {
 }
 
 // 操作画面だけを装飾し、動画の字幕やデザイン見本には適用しない。
-private extension View {
+extension View {
+    /// 字幕の画面の行(MissedSpeechRows でも使う)
     func vmSubtitleRows() -> some View {
         listRowBackground(VM.Palette.surface)
             .listRowSeparatorTint(VM.Palette.hairline)

@@ -1825,13 +1825,20 @@ enum CompositionBuilder {
         } else {
             DuckingVoicePrep.prepareInBackground(snapshot)
         }
+        return heardRanges(snapshot, layout: layout) { HighlightAnalyzer.voiceRuns(for: $0.id) }
+    }
+
+    /// クリップごとの区間(元素材の秒。声の区間など)を、出来上がりの動画の秒にする。音の出ないクリップの分は入れない
+    static func heardRanges(_ snapshot: ProjectSnapshot, layout: [ClipPlacement],
+                            runs: (Clip) -> [ClosedRange<Double>]) -> [(start: Double, end: Double)] {
+        guard snapshot.audio.originalVolume > 0.01 else { return [] }
         var result: [(start: Double, end: Double)] = []
         for (index, clip) in snapshot.clips.enumerated() where index < layout.count {
             guard !clip.isMuted, clip.hasAudio, !clip.isStill, clip.audio.volume > 0.01, clip.trimmedDuration > 0,
                   clipAudioAudible(clip) else { continue }
             let placement = layout[index]
             let reversed = clip.isReversed && clip.reversedURL != nil
-            for run in HighlightAnalyzer.voiceRuns(for: clip.id) {
+            for run in runs(clip) {
                 let lo = max(run.lowerBound, clip.startTime)
                 let hi = min(run.upperBound, clip.endTime)
                 guard hi > lo else { continue }

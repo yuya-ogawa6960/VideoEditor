@@ -527,7 +527,9 @@ struct TranscriptFlowLayout: Layout {
         var y: CGFloat = 0
         var rowHeight: CGFloat = 0
         for subview in subviews {
-            let size = subview.sizeThatFits(.unspecified)
+            var size = subview.sizeThatFits(.unspecified)
+            // 1 つだけで幅を超えるもの(文字を大きくしているときの長い札)は、幅の中で折り返す(前は右へはみ出していた)
+            if size.width > maxWidth { size = subview.sizeThatFits(ProposedViewSize(width: maxWidth, height: nil)) }
             if x > 0, x + size.width > maxWidth {
                 x = 0
                 y += rowHeight + spacingY

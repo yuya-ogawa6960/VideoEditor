@@ -500,13 +500,15 @@ enum SubtitleRenderer {
             let tokenizer = NLTokenizer(unit: .word)
             tokenizer.string = text
             tokenizer.setLanguage(.japanese)
+            var previous = ""
             tokenizer.enumerateTokens(in: text.startIndex..<text.endIndex) { range, _ in
                 let lo = text.distance(from: text.startIndex, to: range.lowerBound)
                 let hi = text.distance(from: text.startIndex, to: range.upperBound)
                 let word = String(text[range])
-                if lo > 0, SubtitleSegmenter.japaneseAttached.contains(word), !Self.isBreakMark(chars[lo - 1]) {
+                if lo > 0, !Self.isBreakMark(chars[lo - 1]), SubtitleSegmenter.attaches(word, to: previous) {
                     attached.insert(lo)
                 }
+                previous = word
                 if Self.lineBreakParticles.contains(word) {
                     tier2.insert(hi)
                 }
@@ -622,15 +624,25 @@ enum SubtitleRenderer {
                 let fraction = w1 / max(1, w1 + w2)
                 return abs(fraction - 1 / CGFloat(k)) <= 0.15
             }
+            /// 少し片寄っていても、言葉の切れ目で分ける(「でき／た」にするよりよい)
+            func isNear(_ p: Int) -> Bool {
+                let w1 = width(a, p)
+                return abs(w1 / max(1, w1 + width(p, b)) - 1 / CGFloat(k)) <= 0.3
+            }
             func best(_ positions: [Int]) -> Int? {
                 positions.min { cost($0) < cost($1) }
             }
             var choice: Int? = nil
-            for tier in tiers {
+            // 4 番目(語尾や助詞の直前)は、言葉の切れ目で分けられないときだけ
+            for tier in tiers.prefix(3) {
                 if let p = best(tier.filter { valid($0) && fitsWidth($0) && inBand($0) }) {
                     choice = p
                     break
                 }
+            }
+            if choice == nil {
+                choice = best(tiers.prefix(3).flatMap { $0 }.filter { valid($0) && fitsWidth($0) && isNear($0) })
+                    ?? best(tiers.dropFirst(3).flatMap { $0 }.filter { valid($0) && fitsWidth($0) && inBand($0) })
             }
             if choice == nil {
                 let all = tiers.flatMap { $0 }
@@ -667,6 +679,11 @@ enum SubtitleRenderer {
             lo = p
         }
         return make(breaks)
+    }
+
+    /// maxLines 行に分けた行(検査用)
+    static func brokenLines(_ text: String, font: UIFont, maxWidth: CGFloat, maxLines: Int = 2) -> [String] {
+        breakText(text, font: font, maxWidth: maxWidth, maxLines: maxLines, allowedStarts: nil).lines
     }
 
     /// 各単語が text の何文字目から始まるか(見つからなければ直前の続き)

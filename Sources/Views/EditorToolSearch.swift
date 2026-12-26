@@ -84,7 +84,7 @@ enum EditorToolSearchIndex {
         String(localized: "置き換え"): [String(localized: "フッテージを置き換え"), String(localized: "差し替え"), "replace"],
         String(localized: "字幕"): [String(localized: "キャプション"), String(localized: "テロップ"), "subtitle", "caption"],
         String(localized: "自動字幕"): [String(localized: "キャプションを作成"), String(localized: "文字起こし"), String(localized: "字幕"), "Whisper", "AI"],
-        String(localized: "字幕一覧"): [String(localized: "キャプションを一覧で直す"), String(localized: "一覧で直す"), String(localized: "字幕を直す"), String(localized: "まとめて直す"), "caption list"],
+        String(localized: "字幕一覧"): [String(localized: "キャプションを一覧で直す"), String(localized: "一覧で直す"), String(localized: "字幕を直す"), String(localized: "まとめて直す"), String(localized: "字幕の抜けを探す"), "caption list"],
         String(localized: "文字起こし編集"): [String(localized: "文字起こしで編集"), String(localized: "文字で切る"), String(localized: "テキスト編集"), String(localized: "言い間違いを消す"), String(localized: "文字起こし"),
                                           String(localized: "文字ベース編集"), String(localized: "言いよどみ"), "Descript", "transcript", "text based editing"],
         String(localized: "字幕デザイン"): [String(localized: "キャプションのデザイン"), String(localized: "キャプションのスタイル"), String(localized: "字幕のスタイル"), String(localized: "字幕の見た目"), String(localized: "フォント"),

@@ -294,6 +294,8 @@ enum HighlightAnalyzer {
         var sound: [ClosedRange<Double>]
         /// 音のない所(0.1 秒以上。背景の雑音だけの所も入る)
         var quiet: [ClosedRange<Double>] = []
+        /// 音の分類で、はっきり話し声と分かった所(笑い声・歌は入れない)。分類できない端末では nil
+        var talking: [ClosedRange<Double>]? = nil
         var url: URL
         var lower: Double
         var upper: Double
@@ -321,6 +323,15 @@ enum HighlightAnalyzer {
         voiceLock.lock()
         defer { voiceLock.unlock() }
         return voiceCache[clipID]?.quiet ?? []
+    }
+
+    /// はっきり話し声と分かった所(元素材上の秒)。voiceRuns は、少しでも話し声の入った音をひと続きに残すので、
+    /// 話のあとの物音まで入る。こちらは話し声のあった 1 秒ごとの窓だけ(字幕の抜けを探すのに使う。MissedSpeech)。
+    /// まだ解析していない・音の分類が使えないときは nil
+    static func talkingRuns(for clipID: UUID) -> [ClosedRange<Double>]? {
+        voiceLock.lock()
+        defer { voiceLock.unlock() }
+        return voiceCache[clipID]?.talking
     }
 
     /// このクリップで人が話していると見てよいか(声と確かめられた区間が 1.5 秒以上あり、声らしい音の 15% 以上)。
@@ -463,9 +474,9 @@ enum HighlightAnalyzer {
 
     /// clip: 解析したときのクリップ(素材と startTime〜endTime を一緒に覚える)
     private static func storeVoiceRuns(_ runs: [ClosedRange<Double>], sound: [ClosedRange<Double>],
-                                       quiet: [ClosedRange<Double>], for clip: Clip) {
+                                       quiet: [ClosedRange<Double>], talking: [ClosedRange<Double>]?, for clip: Clip) {
         voiceLock.lock()
-        voiceCache[clip.id] = VoiceEntry(runs: runs, sound: sound, quiet: quiet, url: clip.url,
+        voiceCache[clip.id] = VoiceEntry(runs: runs, sound: sound, quiet: quiet, talking: talking, url: clip.url,
                                          lower: clip.startTime, upper: clip.endTime)
         voiceLock.unlock()
     }
@@ -701,7 +712,10 @@ enum HighlightAnalyzer {
                 quietStart = nil
             }
         }
-        storeVoiceRuns(runs, sound: sound, quiet: quietRuns, for: clip)
+        let talking = collector.classifier == nil
+            ? nil
+            : MissedSpeech.overlap(speechObserver.talkingRanges(offset: start), sound)
+        storeVoiceRuns(runs, sound: sound, quiet: quietRuns, talking: talking, for: clip)
 
         let windowsPerBin = windowsPerSecond / Double(binsPerSecond)
         let windowCount = min(rmsValues.count, zcrValues.count)
@@ -1514,8 +1528,18 @@ enum HighlightAnalyzer {
 final class SpeechClassObserver: NSObject, SNResultsObserving {
     private let lock = NSLock()
     private var ranges: [(start: Double, end: Double)] = []
+    /// はっきり話し声と分かった窓
+    private var talking: [(start: Double, end: Double)] = []
     /// この確からしさ以上なら話し声とみなす(BGM や雑音と重なった声も拾えるよう低め)
     private static let threshold = 0.25
+    /// この確からしさ以上なら、はっきり話し声とみる
+    private static let talkingThreshold = 0.5
+
+    /// 話し声そのもの(笑い声・叫び声・歌・ざわめきは入れない)
+    private static func isTalkingLabel(_ identifier: String) -> Bool {
+        let id = identifier.lowercased()
+        return id.contains("speech") || id.contains("conversation") || id.contains("narration") || id.contains("whisper")
+    }
 
     private static func isSpeechLabel(_ identifier: String) -> Bool {
         let id = identifier.lowercased()
@@ -1529,8 +1553,12 @@ final class SpeechClassObserver: NSObject, SNResultsObserving {
     func request(_ request: SNRequest, didProduce result: SNResult) {
         guard let result = result as? SNClassificationResult else { return }
         var best = 0.0
+        var spoken = 0.0
+        var sung = 0.0
         for c in result.classifications where Self.isSpeechLabel(c.identifier) {
             best = max(best, c.confidence)
+            if Self.isTalkingLabel(c.identifier) { spoken = max(spoken, c.confidence) }
+            if c.identifier.lowercased().contains("sing") { sung = max(sung, c.confidence) }
         }
         guard best >= Self.threshold else { return }
         let start = result.timeRange.start.seconds
@@ -1538,6 +1566,7 @@ final class SpeechClassObserver: NSObject, SNResultsObserving {
         guard start.isFinite, end.isFinite, end > start else { return }
         lock.lock()
         ranges.append((start, end))
+        if spoken >= Self.talkingThreshold, spoken > sung { talking.append((start, end)) }
         lock.unlock()
     }
 
@@ -1548,8 +1577,21 @@ final class SpeechClassObserver: NSObject, SNResultsObserving {
     /// 話し声の区間(offset を足した秒。重なる窓はつなぐ)
     func speechRanges(offset: Double) -> [ClosedRange<Double>] {
         lock.lock()
-        let sorted = ranges.sorted { $0.start < $1.start }
+        let found = ranges
         lock.unlock()
+        return Self.joined(found, offset: offset)
+    }
+
+    /// はっきり話し声と分かった区間(同じ形)
+    func talkingRanges(offset: Double) -> [ClosedRange<Double>] {
+        lock.lock()
+        let found = talking
+        lock.unlock()
+        return Self.joined(found, offset: offset)
+    }
+
+    private static func joined(_ found: [(start: Double, end: Double)], offset: Double) -> [ClosedRange<Double>] {
+        let sorted = found.sorted { $0.start < $1.start }
         var merged: [ClosedRange<Double>] = []
         for r in sorted {
             let a = r.start + offset

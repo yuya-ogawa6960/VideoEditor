@@ -1828,7 +1828,8 @@ struct ContentView: View {
                                     panelMax: panelMax,
                                     timelineMax: timelineMax)
                             } else {
-                                transportAndTimeline(maxTimelineHeight: timelineMax)
+                                transportAndTimeline(maxTimelineHeight: timelineMax,
+                                                     coveredWidth: sideToolbar ? sideWidth : 0)
                             }
                         }
 
@@ -1915,7 +1916,7 @@ struct ContentView: View {
 
     /// 再生ボタンの行とタイムライン(パネルを開いていないとき)
     @ViewBuilder
-    private func transportAndTimeline(maxTimelineHeight: CGFloat) -> some View {
+    private func transportAndTimeline(maxTimelineHeight: CGFloat, coveredWidth: CGFloat = 0) -> some View {
         EditorTransportRow(player: player,
                            canUndo: history.canUndo,
                            canRedo: history.canRedo,
@@ -1936,6 +1937,7 @@ struct ContentView: View {
                      onOpenLowerThird: { itemID in openLowerThird(itemID) },
                      maxHeight: maxTimelineHeight,
                      followsPanelSelection: activePanel != nil,
+                     coveredWidth: coveredWidth,
                      onNotice: { text, undo in showToast(text, undo: undo) })
             // クリップを動かしている間は高さを変えない(終わったら新しい高さへ)
             .frame(height: frozenTimelineHeight ?? TimelineView.preferredHeight(for: project, maxHeight: maxTimelineHeight))
