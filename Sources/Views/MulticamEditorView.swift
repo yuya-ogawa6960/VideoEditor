@@ -282,6 +282,7 @@ struct MulticamEditorView: View {
                             .foregroundStyle(.secondary)
                     }
                 }
+                .vmOnVideo()
                 .frame(width: 56, height: 56)
                 .clipShape(RoundedRectangle(cornerRadius: 6))
 
