@@ -1355,7 +1355,7 @@ struct EditorHSLPanel: View {
                             value: bandBinding.saturation,
                             range: -1...1,
                             display: FilterPickerView.signed(bandBinding.wrappedValue.saturation * 100))
-            EditorSliderRow(title: String(localized: "明るさ"),
+            EditorSliderRow(title: String(localized: "明るさ(色の調整)", defaultValue: "明るさ"),
                             value: bandBinding.luminance,
                             range: -1...1,
                             display: FilterPickerView.signed(bandBinding.wrappedValue.luminance * 100))

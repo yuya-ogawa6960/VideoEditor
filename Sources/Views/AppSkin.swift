@@ -625,6 +625,12 @@ extension View {
     /// 画面の上のバーの地(標準の見た目は画面の地と同じ色。ほかの見た目は塗らず、後ろの地を見せる)
     func vmBarBackground() -> some View { modifier(SkinBarModifier()) }
 
+    /// 上のバーに並ぶアイコンの色を、星のアイコンとそろえる(標準の見た目では iPhone の標準のまま)。
+    /// 決めずにおくと、ガラスの上のアイコンだけ iPhone が明るい別の色にすることがある
+    @ViewBuilder func vmBarIcon() -> some View {
+        if VM.skin == .standard { self } else { foregroundStyle(VM.Palette.accentInk) }
+    }
+
     /// 一覧の行の面の色。標準の見た目では iPhone の標準の色のまま
     func vmRowSurface(_ color: Color = VM.Palette.surface) -> some View {
         listRowBackground(VM.skin == .standard ? nil : color)

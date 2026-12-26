@@ -92,7 +92,10 @@ struct EditorColorScreenPanel: View {
                     }
                 }
                 .padding(.horizontal, 2)
+                // 選んだ色の輪は丸の外にはみ出すので、そのぶん枠を上下に広げる
+                .padding(.vertical, 3)
             }
+            .padding(.vertical, -3)
 
             // 長さ(狭い画面では横に流れる)
             ScrollView(.horizontal, showsIndicators: false) {

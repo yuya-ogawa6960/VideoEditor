@@ -479,6 +479,7 @@ struct ProjectLibraryView: View {
                         AppSettingsView()
                     } label: {
                         Label("設定", systemImage: "gearshape")
+                            .vmBarIcon()
                     }
                     .accessibilityLabel("設定")
                     Menu {
@@ -495,6 +496,7 @@ struct ProjectLibraryView: View {
                         .disabled(isPackageBusy)
                     } label: {
                         Label("その他", systemImage: "ellipsis.circle")
+                            .vmBarIcon()
                     }
                     .accessibilityLabel("その他")
                 }

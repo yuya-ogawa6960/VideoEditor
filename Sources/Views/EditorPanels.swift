@@ -1149,7 +1149,7 @@ struct EditorColorAdjustPanel: View {
                             value: $clip.filter.adjustments.exposure,
                             range: -2...2,
                             display: String(format: "%+.2f EV", clip.filter.adjustments.exposure))
-            EditorSliderRow(title: String(localized: "明るさ"),
+            EditorSliderRow(title: String(localized: "明るさ(色の調整)", defaultValue: "明るさ"),
                             value: $clip.filter.adjustments.brightness,
                             range: -0.5...0.5,
                             display: FilterPickerView.signed(clip.filter.adjustments.brightness * 200))
@@ -1165,7 +1165,7 @@ struct EditorColorAdjustPanel: View {
                             value: $clip.filter.adjustments.temperature,
                             range: -1...1,
                             display: FilterPickerView.signed(clip.filter.adjustments.temperature * 100))
-            EditorSliderRow(title: String(localized: "ハイライト"),
+            EditorSliderRow(title: String(localized: "ハイライト(色の調整)", defaultValue: "ハイライト"),
                             value: $clip.filter.adjustments.highlights,
                             range: -1...1,
                             display: FilterPickerView.signed(clip.filter.adjustments.highlights * 100))

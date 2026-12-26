@@ -23,11 +23,14 @@ struct VideoPatternHomeButton: View {
                     Text("いつもの型で作る")
                         .font(VM.Font.heading)
                         .foregroundStyle(VM.Palette.ink)
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
 
                     Text("前のプロジェクトの字幕・色・音楽の設定を使えます")
                         .font(.caption)
                         .foregroundStyle(VM.Palette.textSecondary)
                         .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
 
                 Spacer()

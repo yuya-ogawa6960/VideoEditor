@@ -81,7 +81,7 @@ struct FilterPickerView: View {
                 belowStrength
             }
 
-            sliderRow(title: String(localized: "明るさ"),
+            sliderRow(title: String(localized: "明るさ(色の調整)", defaultValue: "明るさ"),
                       value: $filter.adjustments.brightness,
                       range: -0.5...0.5,
                       display: Self.signed(filter.adjustments.brightness * 200),

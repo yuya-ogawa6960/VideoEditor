@@ -639,6 +639,8 @@ struct ExportView: View {
                     }
                 Text(preset.title)
                     .font(VM.Font.label(.subheadline))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
                     .foregroundStyle(selected ? VM.Palette.ink : Color.primary)
                 // 実際に書き出す解像度(プランの上限で下がっていることが分かるように)
                 Text(locked ? preset.resolution.displayName : preset.resolution.capped(at: cap).displayName)
@@ -647,6 +649,7 @@ struct ExportView: View {
             }
             // 絵と文字がカードのふちに当たらないように空ける
             .padding(.vertical, 10)
+            .padding(.horizontal, 6)
             .frame(maxWidth: .infinity, minHeight: 76)
             .background(selected ? BrandStyle.surfaceStrong : BrandStyle.surface,
                         in: RoundedRectangle(cornerRadius: corner))
