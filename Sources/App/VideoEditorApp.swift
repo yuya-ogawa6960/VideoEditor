@@ -13,6 +13,7 @@ struct VideoEditorApp: App {
         // 選んでいる「アプリの見た目」を画面の上の題名にも付ける(標準の見た目は iPhone の標準のまま)
         let skin = AppSkinStore.shared.skin
         if skin != .standard { SkinChrome.prepare(skin) }
+        SkinChrome.fitLongTitles()
         // マナーモードでも動画の音が鳴るように(.playback)
         AudioSessionSetup.ensurePlayback()
         // 使い方の統計(匿名。設定で止められる)

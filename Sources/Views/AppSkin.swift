@@ -671,6 +671,14 @@ enum SkinChrome {
         UINavigationBar.appearance().largeTitleTextAttributes = titleAttributes(skin, large: true)
     }
 
+    /// 画面の上の長い題名を「…」で切らずに、小さくして全部見せる(どの見た目でも。入りきる題名は今までと同じ)。
+    /// アプリの起動時に 1 回呼ぶ
+    static func fitLongTitles() {
+        let barLabels = UILabel.appearance(whenContainedInInstancesOf: [UINavigationBar.self])
+        barLabels.adjustsFontSizeToFitWidth = true
+        barLabels.minimumScaleFactor = 0.6
+    }
+
     /// 出ている画面も合わせる(最初の画面が出たときと、見た目を変えたとき)
     static func apply(_ skin: AppSkin) {
         prepare(skin)
@@ -714,6 +722,10 @@ enum SkinChrome {
         return view.subviews.flatMap { navigationBars(in: $0) }
     }
 
+    /// 大きな題名の大きさ。英語などは題名が長く、日本語と同じ大きさだと途中で切れるので小さめにする
+    private static let largeTitleSize: CGFloat =
+        (Bundle.main.preferredLocalizations.first ?? "ja").lowercased().hasPrefix("ja") ? 32 : 26
+
     /// 画面の上の題名。標準の見た目は iPhone の標準
     private static func titleAttributes(_ skin: AppSkin, large: Bool) -> [NSAttributedString.Key: Any]? {
         let font: UIFont
@@ -722,12 +734,12 @@ enum SkinChrome {
             return nil
         case .cool:
             // 少し斜めに倒した太い文字
-            let base = UIFont.systemFont(ofSize: large ? 32 : 17, weight: large ? .black : .heavy)
+            let base = UIFont.systemFont(ofSize: large ? largeTitleSize : 17, weight: large ? .black : .heavy)
             let slant = CGAffineTransform(a: 1, b: 0, c: large ? 0.16 : 0.1, d: 1, tx: 0, ty: 0)
             font = UIFont(descriptor: base.fontDescriptor.withMatrix(slant), size: base.pointSize)
         case .cute:
             let name = large ? SkinFonts.puffy : SkinFonts.round
-            guard let custom = UIFont(name: name, size: large ? 32 : 17) else { return nil }
+            guard let custom = UIFont(name: name, size: large ? largeTitleSize : 17) else { return nil }
             font = custom
         }
         let scaled = UIFontMetrics(forTextStyle: large ? .largeTitle : .headline)
