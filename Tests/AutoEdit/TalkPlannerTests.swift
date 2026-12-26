@@ -264,7 +264,8 @@ final class TalkPlannerTests: XCTestCase {
             XCTAssertLessThanOrEqual(now.total, budget * 1.03 + 0.05)
         }
         // 余りがあれば、落ち着く所(4 秒後)まで見せる
-        let wide = (0..<8).map { (Double($0) * 12 + 1, Double($0) * 12 + 5) }
+        var wide: [(Double, Double)] = []
+        for k in 0..<8 { wide.append((Double(k) * 12 + 1, Double(k) * 12 + 5)) }
         var roomy = withScenes(0, 96, wide)
         roomy.briefScenes = roomy.scenes
         roomy.scenes = wide.map { $0.1...($0.1 + 4) }
