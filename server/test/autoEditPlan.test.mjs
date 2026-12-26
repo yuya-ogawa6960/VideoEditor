@@ -417,3 +417,57 @@ test("会話の質問: 聞くことが無い・AI の答えが読めないとき
   assert.equal(bad.body.error.code, "bad_ai_response");
   assert.equal(points(env), 100);
 });
+
+const proposalRequest = {
+  ...ORDER, wantsProposal: true, askAssets: ["12345678-1234-1234-1234-123456789abc"],
+  shots: [{ ...SHOTS[0], speech: "海に来ました" }, ...SHOTS.slice(1)],
+};
+const proposalAnswer = {
+  proposal: { approach: "reaction", style: "vlog", scenes: [{ action: "keep", shots: ["s1"], quote: "海きれい" }] },
+  questions: [{ question: "どちらを残す？", choices: [
+    { label: "海に来ました", shots: ["s0"], effect: "keep" },
+    { label: "海きれい", shots: ["s1"], effect: "keep" },
+  ] }],
+};
+
+test("提案を同じ一回で生成。質問なしなら従来どおり無料", async () => {
+  for (const askAssets of [undefined, proposalRequest.askAssets]) {
+    const env = setup();
+    const calls = [];
+    mockOpenAI(calls, { ...proposalAnswer, questions: [] });
+    const r = await plan(env, { ...proposalRequest, askAssets }, TESTFLIGHT, "ask");
+    assert.equal(r.status, 200);
+    assert.equal(r.body.proposal.scenes[0].quote, "海きれい");
+    assert.equal(r.body.spent, 0);
+    assert.equal(points(env), 100);
+    assert.equal(calls.length, 1);
+  }
+});
+
+test("新旧の有料回答は同じ記録を再利用。表示切り替えで再課金しない", async () => {
+  for (const first of [true, false]) {
+    const env = setup();
+    const calls = [];
+    mockOpenAI(calls, proposalAnswer);
+    const ask = wantsProposal => plan(env, { ...proposalRequest, wantsProposal }, TESTFLIGHT, "ask");
+    const a = await ask(first);
+    assert.equal(a.body.spent, 20);
+    assert.equal("proposal" in a.body, first);
+    const b = await ask(!first);
+    assert.equal(b.body.spent, 0);
+    assert.equal("proposal" in b.body, false);
+    assert.equal((await ask(first)).body.spent, 0);
+    assert.equal(calls.length, 1);
+    assert.equal(points(env), 80);
+  }
+});
+
+test("提案あり・なしの同時リクエストでも 1 回分だけ消費", async () => {
+  const env = setup();
+  mockOpenAI([], proposalAnswer);
+  const both = await Promise.all([true, false].map(wantsProposal =>
+    plan(env, { ...proposalRequest, wantsProposal }, TESTFLIGHT, "ask")));
+  assert.equal(both[0].body.spent + both[1].body.spent, 20);
+  assert.equal("proposal" in both[1].body, false);
+  assert.equal(points(env), 80);
+});

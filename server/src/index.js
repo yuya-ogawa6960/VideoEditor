@@ -20,7 +20,7 @@
 
 import { verifyAppTransaction, isSandbox } from "./appTransaction.js";
 import { isBGMPath, serveBGM } from "./bgm.js";
-import { askMessages, sanitizeQuestions } from "./autoEditAsk.js";
+import { askMessages, finishAsk, askForClient } from "./autoEditAsk.js";
 import { PLAN_MAX_BODY_CHARS, parsePlanContent, parsePlanRequest, planMessages, sanitizePlan } from "./autoEditPlan.js";
 import { CUT_MAX_BODY_CHARS, CUT_MAX_CLIPS, CUT_MODEL, VIDEO_TOKEN_PATTERN, cutCostPoints, cutPayload, cutReservePoints, cutSpeechText, cutOrderText, parseCutOutput, parseCutRequest, sanitizeCut } from "./aiCut.js";
 import { ensureSubscriptionTables, expirePlanPoints, forgetSubscriptions, handleNotification, subscriptionState, syncSubscriptions } from "./subscriptions.js";
@@ -2807,7 +2807,7 @@ async function askReceipt(env, uid, key, plan = null) {
 async function autoEditAsk(request, user, env) {
   return await runPlanner(request, user, env, {
     cost: POINTS.autoEditAsk, reason: "autoedit:ask", messages: askMessages,
-    finish: (answer, ids) => (Array.isArray(answer.questions) ? { questions: sanitizeQuestions(answer, ids) } : null),
+    finish: finishAsk,
     isFree: (result) => result.questions.length === 0,
   });
 }
@@ -2825,6 +2825,7 @@ async function runPlanner(request, user, env, { cost, reason, messages, finish, 
   } catch (_) {}
   const parsed = parsePlanRequest(body);
   if (!parsed) return error(400, "形式が正しくありません", "bad_request");
+  if (reason === "autoedit:ask" && body.wantsProposal === true) parsed.wantsProposal = true;
   const rateKey = "planner:" + (await hmacHex("planner|" + user.id, env)).slice(0, 32);
   if (!(await countEventPost(env, rateKey, PLAN_PER_USER_PER_HOUR))) return tooManyEvents();
 
@@ -2846,7 +2847,7 @@ async function runPlanner(request, user, env, { cost, reason, messages, finish, 
       await expirePlanPoints(env,user.id);
       const old = await askReceipt(env,user.id,key);
       const points = await balance(env,user.id);
-      if (old) return json({...JSON.parse(old.answer),points,spent:0},200,{"x-vm-points":String(points)});
+      if (old) return json({...askForClient(JSON.parse(old.answer), parsed),points,spent:0},200,{"x-vm-points":String(points)});
       if (points < cost) return insufficient(cost,points);
   }
   const repeat = durable ? null : await chargedRepeat(request, user.id, raw, env);
@@ -2880,7 +2881,7 @@ async function runPlanner(request, user, env, { cost, reason, messages, finish, 
     content = JSON.parse(upstream.text).choices[0].message.content;
   } catch (_) {}
   const answer = parsePlanContent(content);
-  const plan = answer ? finish(answer, parsed.shots.map((s) => s.id)) : null;
+  const plan = answer ? finish(answer, parsed.shots.map((s) => s.id), parsed) : null;
   if (!plan) {
     await giveBack();
     return error(502, "AI の答えを読み取れませんでした。ポイントは戻しました。", "bad_ai_response");
@@ -2891,7 +2892,7 @@ async function runPlanner(request, user, env, { cost, reason, messages, finish, 
       const saved = await askReceipt(env,user.id,key,plan);
       const points = await balance(env,user.id);
       if (!saved) return insufficient(cost,points);
-      return json({...JSON.parse(saved.answer),points,spent:saved.spent},200,{"x-vm-points":String(points)});
+      return json({...askForClient(JSON.parse(saved.answer), parsed),points,spent:saved.spent},200,{"x-vm-points":String(points)});
   }
   if (free) await giveBack();
   const points = await balance(env, user.id);

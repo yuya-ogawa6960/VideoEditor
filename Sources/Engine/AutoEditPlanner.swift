@@ -211,7 +211,8 @@ enum AutoEditPlanner {
         path: String,
         order: String,
         shots: [Shot],
-        askAssets: [UUID]? = nil
+        askAssets: [UUID]? = nil,
+        wantsProposal: Bool = false
     ) async throws -> Data {
         guard CloudAIGateway.usesPoints, let base = AccountService.serverURL else { throw AutoEditPlannerError.unavailable }
         let text = order.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -243,6 +244,7 @@ enum AutoEditPlanner {
             }
 
             payload["askAssets"] = askAssets.map(\.uuidString)
+            if wantsProposal { payload["wantsProposal"] = true }
         }
         if let language = Locale.preferredLanguages.first { payload["language"] = language }
         guard let body = try? JSONSerialization.data(withJSONObject: payload) else {

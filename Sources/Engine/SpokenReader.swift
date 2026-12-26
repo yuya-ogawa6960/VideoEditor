@@ -1,4 +1,5 @@
 import Foundation
+import NaturalLanguage
 import Speech
 
 // =====================================================================
@@ -403,5 +404,156 @@ final class SpokenReader {
 
     private func note(_ new: Trouble) {
         if trouble == nil { trouble = new }
+    }
+}
+
+// MARK: - 字幕なしのときに、利用者の操作で「残す候補」を探す
+
+extension SpokenReader {
+    /// 場面の配列の添字 → 認識できた言葉。表示専用。字幕・場面・オーダーには書き込まない。
+    @MainActor
+    static func proposalExcerpts(clips: [Clip], scenes: [AutoEditScene], request: String) async throws -> [Int: String] {
+        try Task.checkCancellation()
+        let indices = Set(scenes.compactMap { scene -> Int? in
+            let i = scene.clipIndex
+            guard clips.indices.contains(i), clips[i].id == scene.clipID,
+                  clips[i].hasAudio, !clips[i].isMuted, clips[i].audio.volume > 0.01, !clips[i].isStill, !clips[i].isReversed,
+                  scene.start < scene.end, scene.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            else { return nil }
+            return i
+        })
+        guard !indices.isEmpty else { return [:] }
+        let reader = SpokenReader(originals: clips, captions: [], options: .init())
+        guard indices.contains(where: { reader.spokenLanguage(of: clips[$0]) != nil }),
+              try await reader.askPermission() else { return [:] }
+        try Task.checkCancellation()
+        reader.stage = .allowed
+
+        // 既存の Apple の記録を優先。新規に読むときも、提案のためのモデル導入は始めない。
+        var unread: [Clip] = []
+        for index in indices.sorted() {
+            try Task.checkCancellation()
+            let clip = clips[index]
+            guard reader.reading(for: clip) == nil, let language = reader.spokenLanguage(of: clip) else { continue }
+            #if compiler(>=6.2)
+            if #available(iOS 26.0, *) {
+                if reader.ready[language] == nil {
+                    // 読み取りに使う属性も含めて確認。インストール待ちには進まない。
+                    let answer = Box<Bool>()
+                    let probe = Task { @MainActor in
+                        let transcriber = SpeechTranscriber(locale: language.locale, transcriptionOptions: [],
+                            reportingOptions: [], attributeOptions: [.audioTimeRange, .transcriptionConfidence])
+                        if case .installed = await AssetInventory.status(forModules: [transcriber]) {
+                            answer.value = true
+                        } else {
+                            answer.value = false
+                        }
+                    }
+                    defer { probe.cancel() }
+                    _ = try await reader.wait(upTo: 5, until: { answer.value != nil })
+                    reader.ready[language] = answer.value == true
+                }
+                guard reader.ready[language] == true else { continue }
+            }
+            #endif
+            unread.append(clip)
+        }
+        try Task.checkCancellation()
+        if !unread.isEmpty { try await reader.read(unread, progress: { _ in }) }
+
+        // キャッシュ照合は場面ごとでなくクリップ単位。重い抽出には時刻と単語だけを渡す。
+        var wordsByClip: [Int: [TimedToken]] = [:]
+        for index in indices {
+            try Task.checkCancellation()
+            let clip = clips[index]
+            if let found = reader.reading(for: clip) ?? reader.partialReading(for: clip) {
+                wordsByClip[index] = found.words
+            }
+        }
+        var ranges: [ProposalRange] = []
+        for (i, scene) in scenes.enumerated() where wordsByClip[scene.clipIndex] != nil {
+            let clip = clips[scene.clipIndex]
+            guard clip.id == scene.clipID, scene.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { continue }
+            let start = max(scene.start, clip.startTime)
+            let end = min(scene.end, clip.endTime)
+            if end > start { ranges.append((i, scene.clipIndex, start, end)) }
+        }
+        guard !ranges.isEmpty else { return [:] }
+        let job = Task.detached(priority: .userInitiated) { [wordsByClip, ranges, count = scenes.count] in
+            try Self.rankExcerpts(wordsByClip, ranges: ranges, count: count, request: request)
+        }
+        let result = try await withTaskCancellationHandler(operation: { try await job.value }, onCancel: { job.cancel() })
+        try Task.checkCancellation()
+        return result
+    }
+
+    private typealias ProposalRange = (index: Int, clip: Int, start: Double, end: Double)
+
+    nonisolated private static func rankExcerpts(_ wordsByClip: [Int: [TimedToken]], ranges: [ProposalRange],
+                                                 count: Int, request: String) throws -> [Int: String] {
+        try Task.checkCancellation()
+        // 依頼の中の具体的な言葉を優先。見つからなければ、実際の発話を候補として見せるだけ。
+        let tokenizer = NLTokenizer(unit: .word)
+        let order = String(request.prefix(500))
+        tokenizer.string = order
+        let ignored: Set<String> = ["やつ", "ところ", "場面", "動画", "編集", "お願い", "して", "です",
+                                    "ください", "残し", "the", "this", "that", "video", "please", "edit", "keep"]
+        let terms = Set(tokenizer.tokens(for: order.startIndex..<order.endIndex).map {
+            SpokenTidy.normalized(String(order[$0]))
+        }.filter { $0.count >= 2 && !ignored.contains($0) })
+
+        var candidates: [(index: Int, quote: String, key: String, hits: Int)] = []
+        for (i, clip, start, end) in ranges {
+            try Task.checkCancellation()
+            guard let found = wordsByClip[clip] else { continue }
+            // 境目を跨った単語や長い間をつないで別の発言にしない。
+            let words = found.filter { $0.start >= start && $0.end <= end && $0.end > $0.start }
+                .sorted { $0.start < $1.start }
+            var quote = ""
+            var previous = start
+            func record() {
+                let key = SpokenTidy.normalized(quote)
+                guard key.count >= 2, !["えー", "えっと", "あのー", "うーん", "um", "uh"].contains(key) else { return }
+                let hits = terms.filter { key.contains($0) }.count
+                candidates.append((i, quote, key, hits))
+            }
+            for word in words {
+                let text = word.text.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !text.isEmpty else { continue }
+                let joined = SpokenTidy.joined([quote, text])
+                if word.start - previous > 0.8 || joined.count > 50 {
+                    record()
+                    quote = String(text.prefix(50))
+                } else {
+                    quote = joined
+                }
+                previous = word.end
+            }
+            record()
+        }
+
+        // 一致するものを優先し、全体を五つに分けて各区間からまず一つずつ。重複は一度だけ。
+        let ranked = candidates.sorted {
+            if $0.hits != $1.hits { return $0.hits > $1.hits }
+            let left = min(24, $0.key.count), right = min(24, $1.key.count)
+            return left != right ? left > right : $0.index < $1.index
+        }
+        var selected: [Int: String] = [:]
+        var keys = Set<String>()
+        var sections = Set<Int>()
+        for matching in [true, false] {
+            for spread in [true, false] {
+                for item in ranked where (item.hits > 0) == matching {
+                    let section = item.index * 5 / count
+                    guard selected[item.index] == nil, !keys.contains(item.key),
+                          !spread || !sections.contains(section) else { continue }
+                    selected[item.index] = item.quote
+                    keys.insert(item.key)
+                    sections.insert(section)
+                    if selected.count == 5 { return selected }
+                }
+            }
+        }
+        return selected
     }
 }
