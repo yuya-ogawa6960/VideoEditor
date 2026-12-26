@@ -194,14 +194,23 @@ final class ListeningPlanTests: XCTestCase {
         }
     }
 
-    /// 6 文の会話。said は本当に話した時刻、heard は、間が前後の言葉に含まれて届いた時刻、ends は文の終わりの言葉の番号
-    private func madeUpTalk(_ dice: inout Dice, marks: Bool) -> (said: [TimedToken], heard: [TimedToken], ends: [Int]) {
+    private struct Talk {
+        /// 本当に話した言葉
+        var said: [TimedToken] = []
+        /// 文の終わりの言葉の番号
+        var ends: [Int] = []
+        /// 音声認識から届いた言葉(間が前後の言葉に含まれる。いくつかの言葉がひとかたまりのこともある)と、その中身(said の番号)
+        var heard: [TimedToken] = []
+        var groups: [ClosedRange<Int>] = []
+    }
+
+    /// 6 文の会話。marks: 句点を付けるか。joins: 言葉をひとかたまりにまとめる割合
+    private func madeUpTalk(_ dice: inout Dice, marks: Bool, joins: Double) -> Talk {
         let heads = ["それで", "今日", "あと", "でも", "まず", "明日"]
         let middles = ["今日", "は", "海", "に", "とても", "暑い", "友達", "と", "カフェ", "行って", "食べた", "ケーキ", "が", "美味しい"]
         let tails = ["です", "ます", "ました", "よね", "だよ"]
         func pick(_ words: [String], _ value: Double) -> String { words[min(words.count - 1, Int(value * Double(words.count)))] }
-        var said: [TimedToken] = []
-        var ends: [Int] = []
+        var talk = Talk()
         var time = 0.3
         for _ in 0..<6 {
             let count = 3 + Int(dice.roll() * 3.99)
@@ -209,69 +218,114 @@ final class ListeningPlanTests: XCTestCase {
                 let value = dice.roll()
                 let text = i == 0 ? pick(heads, value) : i == count - 1 ? pick(tails, value) + (marks ? "。" : "") : pick(middles, value)
                 let length = max(0.1, ListeningPlan.spokenSeconds(text) * (0.8 + dice.roll() * 0.4))
-                said.append(token(text, time, time + length))
+                let index = talk.said.count
+                talk.said.append(token(text, time, time + length))
+                if i > 0, joins > 0, dice.roll() < joins, let last = talk.groups.last {
+                    talk.groups[talk.groups.count - 1] = last.lowerBound...index
+                } else {
+                    talk.groups.append(index...index)
+                }
                 time += length + 0.02
             }
-            ends.append(said.count - 1)
+            talk.ends.append(talk.said.count - 1)
             time += 0.6 + dice.roll() * 2
         }
-        var heard = said
-        for i in said.indices.dropLast() where said[i + 1].start - said[i].end > 0.4 {
+        talk.heard = talk.groups.map { group in
+            token(talk.said[group].map(\.text).joined(), talk.said[group.lowerBound].start, talk.said[group.upperBound].end)
+        }
+        for i in talk.heard.indices.dropLast() {
+            let from = talk.said[talk.groups[i].upperBound].end
+            let to = talk.said[talk.groups[i + 1].lowerBound].start
+            guard to - from > 0.4 else { continue }
             let kind = dice.roll()
             if kind < 0.45 {
-                heard[i].end = said[i + 1].start
+                talk.heard[i].end = to
             } else if kind < 0.7 {
-                heard[i + 1].start = said[i].end
+                talk.heard[i + 1].start = from
             } else if kind < 0.8 {
-                let middle = said[i].end + (said[i + 1].start - said[i].end) * dice.roll()
-                heard[i].end = middle
-                heard[i + 1].start = middle
+                let middle = from + (to - from) * dice.roll()
+                talk.heard[i].end = middle
+                talk.heard[i + 1].start = middle
             }
         }
-        return (said, heard, ends)
+        return talk
     }
 
-    /// 間を詰めた動画・見せ場を先に出した動画・1 か所だけ残した動画で、話した言葉がそのまま字幕に残るか
-    func testNoWordIsLostOrComesBackInMadeUpTalks() {
-        for marks in [true, false] {
-            var dice = Dice(seed: 11)
-            var wrong = 0
-            var total = 0
-            var example = ""
-            for _ in 0..<250 {
-                let talk = madeUpTalk(&dice, marks: marks)
-                let starts = [0] + talk.ends.dropLast().map { $0 + 1 }
-                func sentence(_ k: Int, pad: Double) -> (start: Double, end: Double) {
-                    let before = k > 0 ? talk.said[talk.ends[k - 1]].end + 0.02 : 0
-                    let after = k + 1 < starts.count ? talk.said[starts[k + 1]].start - 0.02 : .infinity
-                    return (start: max(before, talk.said[starts[k]].start - pad), end: min(after, talk.said[talk.ends[k]].end + pad))
-                }
-                let body = starts.indices.map { sentence($0, pad: 0.12) }
-                let k = min(4, Int(dice.roll() * 5))
-                let hook = sentence(k, pad: 0.15)
-                let lone = sentence(k, pad: [0.12, 0.3, 0.5][min(2, Int(dice.roll() * 3))])
-                // 1 か所だけ残した動画では、前後 1.5 秒までしか聞いていない
-                let near = zip(talk.said, talk.heard).filter { $0.0.start >= lone.start - 1.5 && $0.0.end <= lone.end + 1.5 }.map { _, heard in
-                    token(heard.text, max(heard.start, lone.start - 1.5), min(heard.end, lone.end + 1.5))
-                }
-                let whole = (start: 0.0, end: 60.0)
-                let builds: [(pieces: [(start: Double, end: Double)], heard: [TimedToken])] = [
-                    (body, talk.heard), ([hook] + body, talk.heard), ([hook, whole], talk.heard), ([lone], near),
-                ]
-                for (pieces, heard) in builds {
-                    for (piece, words) in zip(pieces, ListeningPlan.divided(heard, among: pieces)) {
-                        let expected = talk.said.filter { ($0.start + $0.end) / 2 >= piece.start && ($0.start + $0.end) / 2 < piece.end }.map(\.text)
-                        total += 1
-                        if words.map(\.text) != expected {
-                            wrong += 1
-                            example = "\(expected) → \(words.map(\.text))"
-                        }
+    /// 間を詰めた動画・見せ場を先に出した動画・1 か所だけ残した動画で、話した言葉がそのまま字幕に残らない切れ端の割合
+    private func wrongShare(marks: Bool, joins: Double) -> (share: Double, example: String) {
+        var dice = Dice(seed: 11)
+        var wrong = 0
+        var total = 0
+        var example = ""
+        for _ in 0..<250 {
+            let talk = madeUpTalk(&dice, marks: marks, joins: joins)
+            let starts = [0] + talk.ends.dropLast().map { $0 + 1 }
+            func sentence(_ k: Int, pad: Double) -> (start: Double, end: Double) {
+                let before = k > 0 ? talk.said[talk.ends[k - 1]].end + 0.02 : 0
+                let after = k + 1 < starts.count ? talk.said[starts[k + 1]].start - 0.02 : .infinity
+                return (start: max(before, talk.said[starts[k]].start - pad), end: min(after, talk.said[talk.ends[k]].end + pad))
+            }
+            let body = starts.indices.map { sentence($0, pad: 0.12) }
+            let k = min(4, Int(dice.roll() * 5))
+            let hook = sentence(k, pad: 0.15)
+            let lone = sentence(k, pad: [0.12, 0.3, 0.5][min(2, Int(dice.roll() * 3))])
+            // 1 か所だけ残した動画では、前後 1.5 秒までしか聞いていない
+            let near = zip(talk.groups, talk.heard)
+                .filter { talk.said[$0.0.lowerBound].start >= lone.start - 1.5 && talk.said[$0.0.upperBound].end <= lone.end + 1.5 }
+                .map { token($0.1.text, max($0.1.start, lone.start - 1.5), min($0.1.end, lone.end + 1.5)) }
+            let whole = (start: 0.0, end: 60.0)
+            let builds: [(pieces: [(start: Double, end: Double)], heard: [TimedToken])] = [
+                (body, talk.heard), ([hook] + body, talk.heard), ([hook, whole], talk.heard), ([lone], near),
+            ]
+            for (pieces, heard) in builds {
+                for (piece, words) in zip(pieces, ListeningPlan.divided(heard, among: pieces)) {
+                    let expected = talk.said.filter { ($0.start + $0.end) / 2 >= piece.start && ($0.start + $0.end) / 2 < piece.end }
+                        .map(\.text).joined()
+                    let shown = words.map(\.text).joined()
+                    total += 1
+                    if shown != expected {
+                        wrong += 1
+                        example = "\(expected) → \(shown)"
                     }
                 }
             }
-            XCTAssertGreaterThan(total, 3_000)
-            XCTAssertLessThanOrEqual(wrong, total / 200, "\(marks ? "印あり" : "印なし"): \(wrong) / \(total) 例: \(example)")
         }
+        XCTAssertGreaterThan(total, 3_000)
+        return (Double(wrong) / Double(max(1, total)), example)
+    }
+
+    func testNoWordIsLostOrComesBackInMadeUpTalks() {
+        for marks in [true, false] {
+            let result = wrongShare(marks: marks, joins: 0)
+            XCTAssertLessThanOrEqual(result.share, 0.005, "\(marks ? "印あり" : "印なし") 例: \(result.example)")
+        }
+    }
+
+    /// いくつかの言葉がひとかたまりで届いても、間を詰めた動画から抜けない
+    func testPhrasesAreNotLostInMadeUpTalks() {
+        for marks in [true, false] {
+            let result = wrongShare(marks: marks, joins: 0.6)
+            XCTAssertLessThanOrEqual(result.share, 0.03, "\(marks ? "印あり" : "印なし") 例: \(result.example)")
+        }
+    }
+
+    /// 間まで伸びたひとかたまりの文は、話している所が残っている切れ端に、まるごと入る
+    func testAPhraseStretchedOverAPauseStaysWhole() {
+        func texts(_ heard: [TimedToken], _ pieces: [(start: Double, end: Double)]) -> [String] {
+            ListeningPlan.divided(heard, among: pieces).map { $0.map(\.text).joined() }
+        }
+        let sentence = "それで今日は海に行きます。"
+        // 話したのは 4〜6 秒。後ろの間まで伸びている
+        XCTAssertEqual(texts([token(sentence, 4, 8)], [(start: 3.9, end: 6.3), (start: 7.9, end: 10)]), [sentence, ""])
+        // 話したのは 5.9〜8 秒。前の間まで伸びている
+        let before = token("楽しかったです。", 1, 4)
+        XCTAssertEqual(texts([before, token("それで今日は海に行く", 4, 8)], [(start: 0.9, end: 2.3), (start: 5.7, end: 8.1)]),
+                       ["楽しかったです。", "それで今日は海に行く"])
+        // 前後の間の両方まで伸びている
+        XCTAssertEqual(texts([before, token(sentence, 4, 9)], [(start: 0.9, end: 2.3), (start: 5.4, end: 7.8), (start: 8.9, end: 12)]),
+                       ["楽しかったです。", sentence, ""])
+        // 切った文は、間まで伸びていても戻ってこない
+        XCTAssertEqual(texts([before, token("それで今日は海に行く", 4, 8)], [(start: 0.9, end: 2.3), (start: 8.1, end: 12)]), ["楽しかったです。", ""])
     }
 
     /// 文がひとかたまりで届いて縁にかかるときは、単語の切れ目で分ける
