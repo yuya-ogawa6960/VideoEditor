@@ -29,7 +29,8 @@ final class AICutTests: XCTestCase {
         XCTAssertEqual(applied.hints.shots.count, 3, "番号の無いクリップは捨てる")
         XCTAssertTrue(applied.hints.exclusiveShots)
         XCTAssertEqual(applied.seconds, 11.5, accuracy: 0.6)
-        XCTAssertTrue(AICutEditor.summary(plan).contains("起: はじまり"))
+        // 「起」は、英語などでは訳した名前で出る
+        XCTAssertTrue(AICutEditor.summary(plan).contains("\(AICutEditor.partName("intro")): はじまり"))
         XCTAssertTrue(AICutEditor.summary(plan).contains("120"), "使ったポイント数が出る")
 
         // 組み立て: 選んだ 3 つだけを、その順(clip 0 → 2 → 1)で使う。ほかの見どころで埋めない
