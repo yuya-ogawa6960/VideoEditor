@@ -23,24 +23,29 @@ struct CaptionSoundRow: View {
             Text("出るときの音")
                 .font(.caption)
                 .foregroundStyle(.secondary)
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: VM.Space.s) {
-                    EditorChip(title: String(localized: "なし"), isSelected: sound == nil) {
-                        preview.stop()
-                        sound = nil
-                    }
-                    ForEach(CaptionSound.Kind.allCases) { kind in
-                        EditorChip(title: kind.displayName, isSelected: sound?.kind == kind) {
-                            sound = CaptionSound(kind: kind, volume: sound?.volume ?? CaptionSound.defaultVolume)
-                            listen()
+            ScrollViewReader { proxy in
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: VM.Space.s) {
+                        EditorChip(title: String(localized: "なし"), isSelected: sound == nil) {
+                            preview.stop()
+                            sound = nil
+                        }
+                        ForEach(CaptionSound.Kind.allCases) { kind in
+                            EditorChip(title: kind.displayName, isSelected: sound?.kind == kind) {
+                                sound = CaptionSound(kind: kind, volume: sound?.volume ?? CaptionSound.defaultVolume)
+                                listen()
+                            }
+                            .id(kind)
                         }
                     }
+                    .padding(.horizontal, 2)
+                    // チップの押せる範囲(上下に 7pt 広い)が、横スクロールの枠で切れないように
+                    .padding(.vertical, 7)
                 }
-                .padding(.horizontal, 2)
-                // チップの押せる範囲(上下に 7pt 広い)が、横スクロールの枠で切れないように
-                .padding(.vertical, 7)
+                .padding(.vertical, -3)
+                // 選んである音が右の外に隠れていると、何も選んでいないように見える。開いたときに見える所まで動かす
+                .task { if let kind = sound?.kind { proxy.scrollTo(kind, anchor: .center) } }
             }
-            .padding(.vertical, -3)
 
             if sound?.kind == .letters {
                 Text(wordByWord

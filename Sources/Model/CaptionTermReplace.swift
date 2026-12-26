@@ -68,11 +68,9 @@ enum CaptionTermReplace {
         for i in cues.indices where cues[i].id != replacement.editedCueID && cues[i].text.contains(replacement.from) {
             let next = SafeCaptionRewrite.apply(cues[i].text, rules: [(replacement.from, replacement.to)])
             guard next.text != cues[i].text else { continue }
-            cues[i].text = next.text
-            // 単語ごとの時刻(カラオケ風)は文字が変わると合わなくなるので、文字数で付け直す
-            if !cues[i].words.isEmpty {
-                cues[i].words = SubtitleWordTiming.distribute(cue: cues[i])
-            }
+            // 単語ごとの時刻(カラオケ風)は、変わっていない言葉はそのまま、変わった言葉だけ付け直す
+            cues[i] = SubtitlePolisher.retexted(cues[i], newText: next.text,
+                                                language: SubtitleRenderer.containsJapanese(next.text) ? .japanese : .english)
             changed += 1
         }
         project.subtitles = cues

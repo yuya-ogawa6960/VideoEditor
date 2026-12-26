@@ -8,13 +8,14 @@ import NaturalLanguage
 // 出力: 文・文節単位で区切られた [SubtitleCue]
 //
 // 手順:
-//   0. フィラー(あのー / えーと / um / uh …)・吃音・直後の重複を除去(removeFillers)
+//   0. フィラー(あのー / えーと / um / uh …)・吃音・言い直しの重複を除去(removeFillers)
 //      日本語では単独の相づち(うん / ふーん / へえ …)とローマ字の相づち(hun? / hmm …)も除去し、
-//      分割後に相づち・句読点だけになった字幕は捨てる
+//      分割後に相づち・句読点だけになった字幕は捨てる。
+//      「あの店」の「あの」・問いかけへの返事・わざと 2 回言った言葉は残す(決まりは SpokenWordRules)
 //   1. トークンを連結して全文を作り、1文字ごとの時刻対応を保持
 //   2. NLTokenizer(.sentence) と 。！？!?. 改行(および長い無音)で「文」に分割
 //      → 文の途中では原則切らない
-//   3. 制限(日本語 26 文字 / 6.0 秒、英語 42 文字 / 6.0 秒)を超える文だけ、
+//   3. 制限(日本語 32 文字 / 6.0 秒、英語 42 文字 / 6.0 秒。characterLimit)を超える文だけ、
 //      読点 → 助詞・接続語の境界 → 単語境界 の優先順で、中央に近い位置で再帰的に分割
 //   4. 短すぎる文(< 1.0 秒 または < 4 文字)は前後と結合(制限内・間隔 < 0.8 秒のとき)
 //   5. 時刻: 最低 1.0 秒、読む速さ(日 8 文字/秒・英 17 文字/秒)を満たすよう
@@ -43,25 +44,14 @@ struct SubtitleSegmenter {
 
     // MARK: - フィラー辞書(ここを編集すれば挙動が変わる)
 
-    /// 日本語: 単独トークンなら常に削除
+    /// 日本語: 単独トークンなら常に削除。
+    /// ふつうの言葉にもなるもの(「あの人」「まあいい」「なんか食べる？」)は、前後を見て決める(SpokenWordRules.isHesitation)
     static let japaneseFillers: Set<String> = [
-        "あの", "あのー", "あのう", "あのぉ", "あのさ", "あのね",
+        "あのー", "あのう", "あのぉ",
         "えー", "えーー", "えーと", "えーっと", "えっと", "えと", "ええと", "ええっと", "えっとー",
         "うーん", "うーーん", "んー", "んーと", "んーっと",
-        "まあ", "まぁ", "まー",
-        "ええ", "あー", "あーー", "えっ", "ん",
+        "あー", "あーー",
     ]
-    /// japaneseFillers のうち普通の語にもなるもの(「あの人」「まあいい」「ええ、そうです」)。
-    /// 字幕からは今までどおり除くが、言いよどみカットの候補として時刻を残すのは、節の先頭で直後に間があるときだけ
-    private static let ambiguousJapaneseFillers: Set<String> = ["あの", "まあ", "まぁ", "まー", "ええ", "ん", "えっ", "あのさ", "あのね"]
-    /// 日本語: 文頭で単独のときだけ削除(相づち)
-    static let japaneseSentenceStartFillers: Set<String> = ["うん", "ううん"]
-    /// 日本語: 文頭かつ直後に間(> 0.3 秒 or 読点)があるときだけ削除
-    static let japaneseSentenceStartPauseFillers: Set<String> = ["はい"]
-    /// 日本語: 節の先頭で単独のときだけ削除
-    static let japaneseClauseStartFillers: Set<String> = ["なんか", "なんて言うか", "なんていうか"]
-    /// 日本語: 単独かつ直後に間(> 0.3 秒 or 読点)があるときだけ削除(「その、」)
-    static let japanesePauseFillers: Set<String> = ["その", "この", "まあその"]
     /// 日本語: 音を伸ばした言いよどみの元の形(「うーんとー」→ うんと、「あれーのー」→ あれの、「えーー」→ え)。
     /// stretchedFillerKey にして「ー」を除いた形がこれで、しかも「ー」で伸ばしているときだけ言いよどみとみなす
     static let japaneseStretchedFillerStems: Set<String> = [
@@ -163,6 +153,16 @@ struct SubtitleSegmenter {
         "て", "ば", "たら", "なら", "し", "ながら", "つつ", "ても", "でも",
         "のは", "には", "では", "とは", "って", "けども",
     ]
+    /// 日本語: 前の言葉に付く助詞・語尾。この言葉の直前では、できるだけ行も字幕も分けない(「でき／た」「カフェ／に」にしない)
+    static let japaneseAttached: Set<String> = [
+        "は", "が", "を", "に", "へ", "の", "と", "も", "や", "で", "から", "まで", "より", "だけ", "しか", "ほど", "くらい", "ぐらい", "など",
+        "とか", "って", "という", "には", "では", "とは", "にも", "とも", "のは", "のに", "ので", "けど", "けれど", "けども", "ながら", "つつ",
+        "て", "た", "だ", "ば", "たら", "だら", "たり", "だり", "なら", "ても", "ちゃ", "ちゃっ", "ちゃう", "てる", "でる", "とく", "とい", "てい",
+        "ます", "まし", "ませ", "ましょ", "ました", "ません", "ましょう", "です", "でし", "でした", "でしょ", "でしょう", "だっ", "だった", "だろ", "だろう",
+        "ない", "なかっ", "なかった", "なく", "なけれ", "なきゃ", "たい", "たく", "たかっ", "たかった", "ん", "ず", "ぬ", "う", "よう",
+        "れ", "れる", "られ", "られる", "せ", "せる", "させ", "させる", "し", "い", "よ", "ね", "な", "か", "さ", "わ", "ぞ", "ぜ", "っけ", "っぽい",
+        "さん", "くん", "ちゃん", "さま", "様", "君", "たち", "達", "らしい", "みたい",
+    ]
     /// 英語: この語の直前は分割候補(優先度 2)
     static let englishBreakWords: Set<String> = [
         "and", "but", "because", "so", "or", "which", "that", "when", "while",
@@ -186,22 +186,30 @@ struct SubtitleSegmenter {
     var mergeGap: Double = 0.8
     /// これ以上の無音は文の切れ目とみなす(秒)
     var longPause: Double = 1.5
+    /// 文の途中の無音で分かれた断片を、同じ文としてつなぐ最大の間(秒。AI 仕上げの continuedJoinMaxGap と同じ)。
+    /// これより長い間をまたいでつなぐと、後ろの言葉が、話すよりずっと前から出てしまう
+    var sameSentenceGap: Double = 2.0
     /// 終了時刻の延長をこれ以上は行わない(秒)
     var maxExtension: Double = 3.0
     /// 最後の字幕の終了時刻の上限(クリップ終端など)。nil なら制限なし
     var hardEnd: Double? = nil
 
+    /// 1 字幕に入れる文字数の上限。AI 仕上げ(SubtitlePolisher)の指示と、分かれた文をつなぐ所でも同じ数を使う
+    static func characterLimit(_ language: TranscriptionLanguage) -> Int {
+        switch language {
+        // 訳しやすいよう 1 字幕 1 文にしたいので、2 行ぶん(16 × 2)まで入れる
+        case .japanese: return 32
+        case .english: return 42
+        }
+    }
+
     init(language: TranscriptionLanguage, removeFillers: Bool = true) {
         self.language = language
         self.removeFillers = removeFillers
+        maxCharacters = Self.characterLimit(language)
         switch language {
-        case .japanese:
-            // 訳しやすいよう 1 字幕 1 文にしたいので、2 行ぶん(16 × 2)まで入れる
-            maxCharacters = 32
-            charactersPerSecond = 8
-        case .english:
-            maxCharacters = 42
-            charactersPerSecond = 17
+        case .japanese: charactersPerSecond = 8
+        case .english: charactersPerSecond = 17
         }
     }
 
@@ -244,10 +252,11 @@ struct SubtitleSegmenter {
             guard let r = trimmed(range, layout) else { continue }
             let text = Self.cleanCueText(layout.text(of: r))
             guard !text.isEmpty else { continue }
-            // 句読点・記号だけ、または相づちだけの字幕は出さない
+            // 句読点・記号だけ、または相づちだけの字幕は出さない(問いかけへの返事と、「へえ！」のような驚きの声は出す)
             if Self.isPunctuationOnly(text) { continue }
-            if removeFillers, Self.isBackchannelOnlyText(text, language: language) { continue }
             let start = layout.starts[r.lowerBound]
+            if removeFillers, Self.isBackchannelOnlyText(text, language: language),
+               !Self.isWorthShowing(text, after: cues.last, start: start, language: language) { continue }
             let end = max(start, layout.ends[r.upperBound - 1])
             var cue = SubtitleCue(start: start, end: end, text: text)
             cue.words = words(in: r, layout: layout)
@@ -260,6 +269,24 @@ struct SubtitleSegmenter {
             cues[i].cutTimed = CutCaption.measured(cues[i].words)
         }
         return cues
+    }
+
+    /// 相づちの言葉だけの字幕でも、出したほうがよいか(問いかけへの返事・驚きの声)。
+    /// 音を伸ばした言いよどみ(「うーん」「えー」)は、返事ではない
+    private static func isWorthShowing(_ text: String, after previous: SubtitleCue?, start: Double,
+                                       language: TranscriptionLanguage) -> Bool {
+        guard language == .japanese else { return false }
+        let key = backchannelKey(text)
+        guard !key.unicodeScalars.contains(where: { isASCIIAlphanumeric($0) }) else { return false }
+        if endsWithExclamation(text) { return true }
+        guard let previous, start - previous.end <= SpokenWordRules.answerWindow else { return false }
+        return SpokenWordRules.asks(previous.text) && startsWithAnswer(text)
+    }
+
+    /// 返事の言葉で始まるか(「うん。」「ううん、違う」)
+    private static func startsWithAnswer(_ text: String) -> Bool {
+        let head = text.split(whereSeparator: { "、。，．,.！？!? 　".contains($0) }).first.map(String.init) ?? ""
+        return SpokenWordRules.isAnswer(backchannelKey(head))
     }
 
     /// 字幕から取り除いた言いよどみの時刻を、それ以降で終わる最初の字幕に持たせる(言いよどみカットの候補。FillerDetector.spans)
@@ -350,6 +377,12 @@ struct SubtitleSegmenter {
         // トークン内の吃音("わ、わたし" → "わたし")
         var tokens: [TimedToken] = []
         for raw in normalize(input) {
+            // 読点・句点だけのトークン(「あの」+「、」)は、前後の間を見る前に、直前の言葉に付けておく
+            if !tokens.isEmpty, raw.text.unicodeScalars.allSatisfy({ sentenceEnders.contains($0) || clauseEnders.contains($0) }) {
+                tokens[tokens.count - 1].text += raw.text
+                tokens[tokens.count - 1].end = max(tokens[tokens.count - 1].end, raw.end)
+                continue
+            }
             var token = raw
             token.text = collapseInnerStutter(token.text, language: language)
             if !token.text.isEmpty { tokens.append(token) }
@@ -386,11 +419,18 @@ struct SubtitleSegmenter {
             let sentenceStart = prev == nil || endsWithSentencePunctuation(prevText) || gapBefore > 0.6
             let clauseStart = sentenceStart || endsWithClausePunctuation(prevText) || gapBefore > 0.3
             let pauseAfter = hasPauseAfter(tokens, i)
+            let exclaims = endsWithExclamation(token.text)
+            // 問いかけへの返事(「ここ入る？」「ううん」)
+            let isAnswer = language == .japanese && prev != nil && gapBefore <= SpokenWordRules.answerWindow
+                && SpokenWordRules.isAnswer(backchannelKey(token.text))
+                && SpokenWordRules.asks(kept.suffix(4).map(\.text).joined())
 
             var drop = false
             var consumed = 1
             /// 字幕には残さないが、言いよどみカットの候補として時刻を残すもの
             var keepsTiming = false
+            /// 話し始めの「はい、」「うん、」
+            var opensTalk = false
 
             switch language {
             case .japanese:
@@ -402,18 +442,30 @@ struct SubtitleSegmenter {
                     keepsTiming = true
                 } else if splitCount < 0 {
                     // つなぐと別の語になるか ！？ で終わるので、先頭だけを捨てない(文頭・節頭・相づちの判定にも進ませない)
-                } else if splitCount == 0, japaneseFillers.contains(core), !endsWithExclamation(token.text) {
+                } else if isAnswer {
+                    // 返事は残す
+                } else if splitCount == 0, japaneseFillers.contains(core), !exclaims {
                     drop = true
                     // 「えーと」「えっと」「うーん」なども、字幕からは除くが時刻は残す(言いよどみカットの候補。FillerDetector がもう一度ふるう)
-                    keepsTiming = !ambiguousJapaneseFillers.contains(core) || (clauseStart && pauseAfter)
-                } else if japaneseSentenceStartFillers.contains(core), sentenceStart {
+                    keepsTiming = true
+                } else if core == "えっ", !exclaims, let next, isRestOfHesitation(next, after: token, in: tokens, at: i + 1) {
+                    // 「えっ」+「と」に割れて届いた「えっと」
                     drop = true
-                } else if japaneseSentenceStartPauseFillers.contains(core), sentenceStart, pauseAfter {
-                    drop = true
-                } else if japaneseClauseStartFillers.contains(core), clauseStart {
-                    drop = true
-                } else if japanesePauseFillers.contains(core), pauseAfter {
-                    drop = true
+                    consumed = 2
+                    keepsTiming = true
+                } else if SpokenWordRules.ambiguous.contains(core) {
+                    if !exclaims {
+                        drop = SpokenWordRules.isHesitation(core, SpokenWordRules.Place(
+                            clauseStart: clauseStart, pauseAfter: pauseAfter,
+                            markAfter: endsWithClausePunctuation(token.text) || endsWithSentencePunctuation(token.text),
+                            next: followingText(tokens, i), fillerFollows: fillerFollows(tokens, i)))
+                        // ふつうの言葉にもなるので、言いよどみカットの候補にするのは、節の先頭で直後に間があるときだけ
+                        keepsTiming = clauseStart && pauseAfter
+                    }
+                } else if core == "ううん", !exclaims {
+                    // 打ち消しの返事。考えている声(うーん)を「ううん」と書くこともあるので、そうわかるときと、単独のときだけ外す
+                    drop = fillerFollows(tokens, i) || SpokenWordRules.isWondering(next: followingText(tokens, i))
+                        || (sentenceStart && standsAlone(tokens, i))
                 } else if core.allSatisfy({ "ー〜～".contains($0) }) {
                     // 伸ばす音だけ(「ー、」)。言いよどみの続きか、節の先頭に残ったものだけ捨てる
                     // (単語の途中で区切られた長音「コンピュータ」+「ー」は前につなぐ)
@@ -433,9 +485,12 @@ struct SubtitleSegmenter {
                     keepsTiming = true
                 } else {
                     let key = backchannelKey(token.text)
-                    if clauseStart, pauseAfter, isComposed(of: japaneseBackchannelKeys, key) {
-                        // 単独の相づち(「うん、」「ふーん。」「はいはい」)
-                        drop = true
+                    if clauseStart, pauseAfter, !exclaims, isComposed(of: japaneseBackchannelKeys, key) {
+                        // 単独の相づち(「うん、」「ふーん。」「はいはい」)。「へえ！」のような驚きの声と、
+                        // 間をおいて話し始めるときの「はい、どうもこんにちは」「うん、おいしい」は残す
+                        opensTalk = (prev == nil || (gapBefore > 0.6 && endsLikeSentence(kept)))
+                            && !standsAlone(tokens, i) && !fillerFollows(tokens, i)
+                        drop = !opensTalk
                     } else if japaneseLatinInterjectionKeys.contains(key),
                               !isLatinContentToken(prev?.text),
                               !isLatinContentToken(next?.text) {
@@ -480,10 +535,11 @@ struct SubtitleSegmenter {
                 continue
             }
 
-            // 直前と同一語の繰り返し("the the" / "はい はい")→ 後ろを残す
+            // 言い直しで同じ言葉が続いたもの("the the" / "これ、これは")→ 後ろを残す。「待って！待って！」は両方残す
             if let prev, !kept.isEmpty {
                 let prevCore = coreText(prev.text, language: language)
-                if !prevCore.isEmpty, prevCore == core, gapBefore < 0.5, !isNumeric(core) {
+                if !prevCore.isEmpty, prevCore == core, gapBefore < 0.5, !isNumeric(core),
+                   SpokenWordRules.isRepeatedByMistake(previous: prev.text, word: core, gap: gapBefore, isJapanese: language == .japanese) {
                     var replacement = token
                     if let f = prev.text.first, f.isUppercase, let g = token.text.first, g.isLowercase {
                         replacement.text = capitalizedFirst(token.text)
@@ -492,20 +548,81 @@ struct SubtitleSegmenter {
                     i += 1
                     continue
                 }
-                // 吃音の接頭("わ、" + "わたし" / "I-" + "I'm")→ 前を捨てる
-                if prevCore.count <= 2, core.count > prevCore.count, !isNumeric(prevCore),
-                   core.lowercased().hasPrefix(prevCore.lowercased()),
-                   gapBefore < 0.5, isStutterMarker(prev.text, gapAfter: gapBefore, language: language) {
+                // 吃音の接頭("わ、" + "わたし" / "I-" + "I'm")→ 前を捨てる。「ここに」+「にんじん」の「に」は残す
+                if !prevCore.isEmpty, prevCore.count <= 2, core.count > prevCore.count, !isNumeric(prevCore),
+                   core.lowercased().hasPrefix(prevCore.lowercased()), gapBefore < 0.5,
+                   SpokenWordRules.isFalseStart(previous: prev.text, previousCore: prevCore, next: core, gap: gapBefore,
+                                                previousStartsClause: startsClause(kept, kept.count - 1),
+                                                isJapanese: language == .japanese) {
                     kept[kept.count - 1] = token
                     i += 1
                     continue
                 }
             }
 
-            kept.append(token)
+            var spoken = token
+            if isAnswer || opensTalk, i + 1 < tokens.count,
+               !endsWithClausePunctuation(token.text), !endsWithSentencePunctuation(token.text) {
+                // 続けて話した言葉とくっつかないように、印を付ける(「うんじゃあ行こう」→「うん。じゃあ行こう」)
+                spoken.text += isAnswer && tokens[i + 1].start - token.end >= 0.3 ? "。" : "、"
+            }
+            kept.append(spoken)
             i += 1
         }
         return kept
+    }
+
+    /// ここまでの言葉が、文として終わっているか(句点か「です」「ます」など)
+    private static func endsLikeSentence(_ kept: [TimedToken]) -> Bool {
+        guard let last = kept.last else { return true }
+        if endsWithSentencePunctuation(last.text) { return true }
+        let tail = kept.suffix(4).map(\.text).joined()
+        return japaneseStrongEndings.contains { ending in
+            tail.hasSuffix(ending) || japaneseEndingParticles.contains { tail.hasSuffix(ending + $0) }
+        }
+    }
+
+    /// kept[index] が節の先頭にあったか(前が読点・句点か、0.3 秒より長い間)
+    private static func startsClause(_ kept: [TimedToken], _ index: Int) -> Bool {
+        guard index > 0, index < kept.count else { return true }
+        let before = kept[index - 1]
+        return endsWithClausePunctuation(before.text) || endsWithSentencePunctuation(before.text)
+            || kept[index].start - before.end > 0.3
+    }
+
+    /// tokens[index] に続く言葉を、間(0.6 秒)か文の終わりまで 10 文字ほどつないだもの。
+    /// 認識の種類によって「ちょっと」が「ちょ」「っと」に割れて届くので、1 つの単語ではなく、つないだ形で比べる
+    private static func followingText(_ tokens: [TimedToken], _ index: Int) -> String {
+        var text = ""
+        var k = index + 1
+        while k < tokens.count, text.count < 10, tokens[k].start - tokens[k - 1].end <= 0.6 {
+            text += coreText(tokens[k].text, language: .japanese)
+            if endsWithSentencePunctuation(tokens[k].text) { break }
+            k += 1
+        }
+        return text
+    }
+
+    /// 続く言葉(0.6 秒以内)が、はっきりした言いよどみ(「えーと」「あのー」)か
+    private static func fillerFollows(_ tokens: [TimedToken], _ index: Int) -> Bool {
+        guard index + 1 < tokens.count, tokens[index + 1].start - tokens[index].end <= 0.6 else { return false }
+        let next = tokens[index + 1].text
+        guard !endsWithExclamation(next) else { return false }
+        return japaneseFillers.contains(coreText(next, language: .japanese)) || (!containsKatakana(next) && isStretchedFillerKey(stretchedFillerKey(next)))
+    }
+
+    /// tokens[index] の後に、続けて話した言葉が無いか(文の終わりの印か、0.6 秒より長い間か、最後)
+    private static func standsAlone(_ tokens: [TimedToken], _ index: Int) -> Bool {
+        guard index + 1 < tokens.count else { return true }
+        return endsWithSentencePunctuation(tokens[index].text) || tokens[index + 1].start - tokens[index].end > 0.6
+    }
+
+    /// 「えっ」の後の「と」が、「えっと」の終わりか(「えっ、と思った」「えっと言った」は違う)
+    private static func isRestOfHesitation(_ next: TimedToken, after token: TimedToken, in tokens: [TimedToken], at index: Int) -> Bool {
+        guard coreText(next.text, language: .japanese) == "と", next.start - token.end <= 0.3,
+              !endsWithClausePunctuation(token.text), !endsWithSentencePunctuation(token.text) else { return false }
+        let rest = followingText(tokens, index)
+        return !["思", "おも", "言", "いう", "いっ", "いわ", "驚", "びっくり", "なっ", "なる", "声"].contains { rest.hasPrefix($0) }
     }
 
     /// tokens[index] の直後に間(> 0.3 秒 or 読点・句点)があるか
@@ -609,20 +726,11 @@ struct SubtitleSegmenter {
             let tail = String(text[text.index(after: index)...]).trimmingCharacters(in: .whitespaces)
             guard !head.isEmpty, head.count <= 2, !tail.isEmpty, !isNumeric(head),
                   tail.count >= head.count,
-                  tail.lowercased().hasPrefix(head.lowercased()) else { continue }
+                  tail.lowercased().hasPrefix(head.lowercased()),
+                  SpokenWordRules.isInnerFalseStart(head: head, tail: tail, isJapanese: language == .japanese) else { continue }
             return tail
         }
         return text
-    }
-
-    private static func isStutterMarker(_ previousText: String, gapAfter: Double, language: TranscriptionLanguage) -> Bool {
-        guard let last = previousText.last else { return false }
-        switch language {
-        case .japanese:
-            return last == "、" || last == "っ" || last == "ー" || gapAfter < 0.2
-        case .english:
-            return last == "-" || last == ","
-        }
     }
 
     /// 前後の句読点・記号・空白を除いた本体(英語は小文字化)
@@ -1121,11 +1229,12 @@ struct SubtitleSegmenter {
         return nil
     }
 
-    /// [優先度1: 読点・ダッシュ, 優先度2: 助詞/接続語, 優先度3: 単語境界]
+    /// [優先度1: 読点・ダッシュ, 優先度2: 助詞/接続語, 優先度3: 単語境界, 優先度4: 語尾や助詞の直前(ほかに無いときだけ)]
     private func breakCandidates(in r: Range<Int>, layout: Layout) -> [[Int]] {
         var tier1: [Int] = []
         var tier2: [Int] = []
         var tier3: [Int] = []
+        var tier4: [Int] = []
 
         // 優先度1: 読点・セミコロン・ダッシュの直後
         for i in r {
@@ -1148,23 +1257,31 @@ struct SubtitleSegmenter {
         tokenizer.string = text
         tokenizer.setLanguage(nlLanguage)
         let base = r.lowerBound
+        var found: [(lo: Int, hi: Int, word: String)] = []
         tokenizer.enumerateTokens(in: text.startIndex..<text.endIndex) { wordRange, _ in
-            let lo = base + view.distance(from: view.startIndex, to: wordRange.lowerBound)
-            let hi = base + view.distance(from: view.startIndex, to: wordRange.upperBound)
-            let word = String(text[wordRange])
-            if isJapanese {
-                if Self.japaneseBreakParticles.contains(word) {
-                    tier2.append(hi)
-                } else if let last = word.unicodeScalars.last, last == "て" || last == "で" {
-                    tier2.append(hi)
-                }
-                tier3.append(hi)
-            } else {
-                if Self.englishBreakWords.contains(word.lowercased()) {
-                    tier2.append(lo)
-                }
-            }
+            found.append((lo: base + view.distance(from: view.startIndex, to: wordRange.lowerBound),
+                          hi: base + view.distance(from: view.startIndex, to: wordRange.upperBound),
+                          word: String(text[wordRange])))
             return true
+        }
+        for (k, item) in found.enumerated() {
+            guard isJapanese else {
+                if Self.englishBreakWords.contains(item.word.lowercased()) { tier2.append(item.lo) }
+                continue
+            }
+            // 「あの」「この」のすぐ後ろでは分けない(「あの」/「店は…」)
+            if ["あの", "この", "その", "どの"].contains(item.word) { continue }
+            // 続きが語尾や助詞なら、言葉の途中(「でき」/「た」、「に」/「は」)
+            if k + 1 < found.count, found[k + 1].lo == item.hi, Self.japaneseAttached.contains(found[k + 1].word) {
+                tier4.append(item.hi)
+                continue
+            }
+            if Self.japaneseBreakParticles.contains(item.word) {
+                tier2.append(item.hi)
+            } else if let last = item.word.unicodeScalars.last, last == "て" || last == "で" {
+                tier2.append(item.hi)
+            }
+            tier3.append(item.hi)
         }
 
         if !isJapanese {
@@ -1172,7 +1289,7 @@ struct SubtitleSegmenter {
                 tier3.append(i)
             }
         }
-        return [tier1, tier2, tier3]
+        return [tier1, tier2, tier3, tier4]
     }
 
     // MARK: - 短い断片の結合
@@ -1187,12 +1304,15 @@ struct SubtitleSegmenter {
                 if !isJapanese {
                     // 英語などは認識結果に句読点が付くので、これまでどおり短い断片だけつなぐ
                     shouldMerge = (isShort(last.range, layout) || isShort(current, layout)) && gap < mergeGap
+                } else if SpokenWordRules.asks(layout.text(of: last.range)), Self.startsWithAnswer(layout.text(of: current)) {
+                    // 問いかけと返事は、別の人のことが多いので分ける
+                    shouldMerge = false
                 } else if last.endsSentence {
                     // 訳しやすいよう 1 字幕 1 文。文と文は「はい」などのごく短いものだけつなぐ
                     shouldMerge = (isTiny(last.range, layout) || isTiny(current, layout)) && gap < mergeGap
                 } else {
                     // 言いよどみなどで文の途中で分かれた断片は、同じ文としてつなぐ
-                    shouldMerge = gap < longPause * 2
+                    shouldMerge = gap < sameSentenceGap
                 }
                 let combined = last.range.lowerBound..<current.upperBound
                 if shouldMerge, fitsLimits(combined, layout) {

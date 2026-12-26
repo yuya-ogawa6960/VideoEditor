@@ -278,7 +278,7 @@ final class SpokenReader {
     /// 使ってよい前の記録(先頭が、読んだものを残す名前)。iOS 25 までの字幕の読み取りは、間の前の言葉が抜けたり
     /// 時刻がずれたりすることがあるので、そうでないと確かめたものだけを使う
     private static var usableVariants: [String] {
-        if #available(iOS 26.0, *) { return ["series-device", "apple"] }
+        if #available(iOS 26.0, *) { return ["series-device", "apple"] + TranscriptionService.aroundVariants }
         return [TranscriptionService.sureVariant]
     }
 

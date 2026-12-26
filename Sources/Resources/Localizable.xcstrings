@@ -19388,7 +19388,7 @@
         }
       }
     },
-    "%lld 枚の字幕が長すぎます(目安: 1 行 26 文字・2 行まで)。読み切れないので、文を分けるか短くしましょう。": {
+    "%lld 枚の字幕が長すぎます(目安: 32 文字・2 行まで)。読み切れないので、文を分けるか短くしましょう。": {
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -19397,13 +19397,13 @@
               "one": {
                 "stringUnit": {
                   "state": "translated",
-                  "value": "%lld caption is too long (guide: 26 characters per line, 2 lines). Split or shorten it so it can be read."
+                  "value": "%lld caption is too long (guide: up to 42 characters, 2 lines). Split or shorten it so it can be read."
                 }
               },
               "other": {
                 "stringUnit": {
                   "state": "translated",
-                  "value": "%lld captions are too long (guide: 26 characters per line, 2 lines). Split or shorten them so they can be read."
+                  "value": "%lld captions are too long (guide: up to 42 characters, 2 lines). Split or shorten them so they can be read."
                 }
               }
             }
@@ -19415,13 +19415,13 @@
               "one": {
                 "stringUnit": {
                   "state": "translated",
-                  "value": "%lld subtítulo es demasiado largo (guía: 26 caracteres por línea, 2 líneas). Divídelo o acórtalo para que se pueda leer."
+                  "value": "%lld subtítulo es demasiado largo (guía: hasta 42 caracteres, 2 líneas). Divídelo o acórtalo para que se pueda leer."
                 }
               },
               "other": {
                 "stringUnit": {
                   "state": "translated",
-                  "value": "%lld subtítulos son demasiado largos (guía: 26 caracteres por línea, 2 líneas). Divídelos o acórtalos para que se puedan leer."
+                  "value": "%lld subtítulos son demasiado largos (guía: hasta 42 caracteres, 2 líneas). Divídelos o acórtalos para que se puedan leer."
                 }
               }
             }
@@ -19433,13 +19433,13 @@
               "one": {
                 "stringUnit": {
                   "state": "translated",
-                  "value": "%lld legenda está longa demais (referência: 26 caracteres por linha, 2 linhas). Divida ou encurte para dar tempo de ler."
+                  "value": "%lld legenda está longa demais (referência: até 42 caracteres, 2 linhas). Divida ou encurte para dar tempo de ler."
                 }
               },
               "other": {
                 "stringUnit": {
                   "state": "translated",
-                  "value": "%lld legendas estão longas demais (referência: 26 caracteres por linha, 2 linhas). Divida ou encurte para dar tempo de ler."
+                  "value": "%lld legendas estão longas demais (referência: até 42 caracteres, 2 linhas). Divida ou encurte para dar tempo de ler."
                 }
               }
             }
@@ -66342,19 +66342,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "switch"
+            "value": "Transitions"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "cambiar"
+            "value": "Transiciones"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "trocar"
+            "value": "Transições"
           }
         }
       }
@@ -144152,6 +144152,121 @@
           "stringUnit": {
             "state": "translated",
             "value": "A fala vira texto só no seu iPhone. Nenhum ponto é usado. Na primeira vez, os dados necessários são baixados."
+          }
+        }
+      }
+    },
+    "%@の音声認識のデータが、この端末にまだありません。「設定」→「一般」→「キーボード」で「音声入力」をオンにすると、使えるようになることがあります。「OpenAI Whisper」に替えても、音声を外に送らずに作れます。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Speech recognition data for %@ isn't on this device yet. Turning on Enable Dictation in Settings > General > Keyboard may make it available. You can also switch to OpenAI Whisper, which works without sending your audio anywhere."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Los datos de reconocimiento de voz para %@ aún no están en este dispositivo. Activar el dictado en Ajustes > General > Teclado puede hacer que estén disponibles. También puedes cambiar a OpenAI Whisper, que funciona sin enviar tu audio a ningún sitio."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Os dados de reconhecimento de fala para %@ ainda não estão neste aparelho. Ativar o ditado em Ajustes > Geral > Teclado pode deixá-los disponíveis. Você também pode mudar para o OpenAI Whisper, que funciona sem enviar seu áudio para lugar nenhum."
+          }
+        }
+      }
+    },
+    "お店や人の名前": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shop and people names"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nombres de tiendas y personas"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nomes de lojas e pessoas"
+          }
+        }
+      }
+    },
+    "正しい書き方": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Correct spelling"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Forma correcta de escribirlo"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Grafia correta"
+          }
+        }
+      }
+    },
+    "言葉の置き換え": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Word replacements"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reemplazo de palabras"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Substituição de palavras"
+          }
+        }
+      }
+    },
+    "声が「あおぞらこーひー」のようにかなで聞き取られても、登録した書き方で字幕にします。AIの直しでも変えません。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Captions keep the spelling you add here. AI cleanup won't change it, and Japanese names heard only as kana are written the way you registered them."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Los subtítulos conservan la forma de escribir que añadas aquí. La corrección con IA no la cambia, y los nombres japoneses reconocidos solo en kana se escriben como los registraste."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "As legendas mantêm a grafia que você adicionar aqui. A correção com IA não a altera, e nomes japoneses reconhecidos só em kana são escritos como você registrou."
           }
         }
       }

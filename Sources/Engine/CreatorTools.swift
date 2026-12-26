@@ -73,7 +73,11 @@ enum FillerDetector {
                 }
             }
             if !cue.words.isEmpty {
-                for word in cue.words where isFiller(word.text) && word.end > word.start {
+                for (k, word) in cue.words.enumerated() where isFiller(word.text) && word.end > word.start {
+                    // 字幕に残っている「あの」は「あの店」の「あの」。直後に読点か間があるときだけ、言いよどみとみる
+                    if normalize(word.text) == "あの", !SubtitleSegmenter.endsWithClausePunctuation(word.text) {
+                        guard k + 1 < cue.words.count, cue.words[k + 1].start - word.end > 0.3 else { continue }
+                    }
                     result.append(Span(start: word.start, end: word.end, text: word.text))
                 }
                 continue

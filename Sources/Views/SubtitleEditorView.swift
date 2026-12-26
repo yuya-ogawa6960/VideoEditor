@@ -1337,6 +1337,13 @@ struct SubtitleEditorView: View {
                 Analytics.shared.track("transcribe_failed", ["engine": engine, "kind": "no_audio"])
                 showAlert(title: String(localized: "字幕を作れませんでした"),
                           message: TranscriptionError.noAudioClips.localizedDescription)
+            } catch TranscriptionError.onDeviceUnavailable(let name) {
+                // もう一度押しても直らないので、直し方と、方式を替える所への案内を出す
+                transcriptionTask = nil
+                Analytics.shared.track("transcribe_failed", ["engine": engine, "kind": "no_local_data"])
+                showAlert(title: String(localized: "字幕を作れませんでした"),
+                          message: TranscriptionError.onDeviceUnavailable(name).localizedDescription,
+                          action: .aiSettings)
             } catch {
                 let cancelled = Task.isCancelled
                 transcriptionTask = nil

@@ -203,6 +203,8 @@ final class DesignSnapshotTests: XCTestCase {
         func panel(_ name: String, title: String, height: CGFloat, size: DynamicTypeSize = .large, _ content: @escaping () -> AnyView) throws {
             try render(name: name, wait: 1.5, size: CGSize(width: 393, height: height)) {
                 AnyView(EditorPanelContainer(title: title, height: height, onCancel: {}, onClose: {}, content: content)
+                    // 端末の切り欠きのぶんまで狭く描かない(アプリの中では、編集画面が場所を決める)
+                    .ignoresSafeArea()
                     .tint(VM.Palette.accent)
                     .environment(\.dynamicTypeSize, size)
                     .preferredColorScheme(.dark))
@@ -222,6 +224,22 @@ final class DesignSnapshotTests: XCTestCase {
         }
         try panel("8-sounds.png", title: String(localized: "効果音"), height: 620) {
             AnyView(EditorSoundEffectsPanel(project: project, player: player, history: EditorHistory()))
+        }
+    }
+
+    /// 設定の「用語の登録」(お店や人の名前と、言葉の置き換え)。名前はどれも作り話
+    @MainActor
+    func testCaptionTerms() throws {
+        let saved = CaptionTermDictionary.load()
+        defer { CaptionTermDictionary.save(saved) }
+        CaptionTermDictionary.save([CaptionTerm(from: "", to: "青空珈琲"), CaptionTerm(from: "", to: "ミナモ"),
+                                    CaptionTerm(from: "ソラの葉", to: "空ノ葉"), CaptionTerm(from: "えっとね", to: "")])
+        for (name, size) in [("8-terms.png", DynamicTypeSize.large), ("8-terms-large.png", .accessibility2)] {
+            try render(name: name) {
+                AnyView(NavigationStack { CaptionTermListView() }
+                    .environment(\.dynamicTypeSize, size)
+                    .preferredColorScheme(.dark))
+            }
         }
     }
 

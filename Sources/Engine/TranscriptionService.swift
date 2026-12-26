@@ -107,6 +107,8 @@ enum CaptionLanguage: String, CaseIterable, Identifiable {
 enum TranscriptionError: LocalizedError {
     case notAuthorized
     case recognizerUnavailable(String)
+    /// iOS の音声認識を、端末の中だけで使うためのデータが無い(iOS 25 まで)
+    case onDeviceUnavailable(String)
     case alreadyRunning
     case noAudioClips
     case audioExportFailed(String)
@@ -120,6 +122,8 @@ enum TranscriptionError: LocalizedError {
             return String(localized: "音声認識の権限がありません。設定アプリでこのアプリの「音声認識」を許可してください。")
         case .recognizerUnavailable(let language):
             return String(localized: "\(language)の音声認識器が利用できません。ネットワーク接続や端末の言語設定を確認してください。")
+        case .onDeviceUnavailable(let language):
+            return String(localized: "\(language)の音声認識のデータが、この端末にまだありません。「設定」→「一般」→「キーボード」で「音声入力」をオンにすると、使えるようになることがあります。「OpenAI Whisper」に替えても、音声を外に送らずに作れます。")
         case .alreadyRunning:
             return String(localized: "文字起こしはすでに実行中です。")
         case .noAudioClips:
@@ -779,8 +783,6 @@ final class TranscriptionService {
         guard !jobs.isEmpty else { throw TranscriptionError.noAudioClips }
         // クリップごとの言語(選んでいなければ全体の選び方)
         func caption(of job: ClipJob) -> CaptionLanguage { seriesLocal ? CaptionLanguage(language) : (job.clip.captionLanguage ?? defaultCaption) }
-        let totalUnits = max(1, jobs.reduce(0) { $0 + $1.chunks.count })
-        var doneUnits = 0
 
         let tempDir = FileManager.default.temporaryDirectory
             .appendingPathComponent("Transcription-\(UUID().uuidString)", isDirectory: true)
@@ -800,17 +802,19 @@ final class TranscriptionService {
             TranscriptCache.key(engine: TranscriptionEngine.apple.rawValue, variant: Self.sureVariant,
                                 language: caption(of: job).spoken, clip: job.clip)
         }
+        let names = Array(CaptionTermDictionary.names(in: activeTerms).prefix(100))
         func cacheKey(_ job: ClipJob, engine: TranscriptionEngine) -> String {
             let variant: String
             switch engine {
             case .apple:
-                // iOS 25 までの読み方は、間の前の言葉も残すように変えた(1.12.139)。前に作った、言葉の抜けた結果を使い回さない
+                // 前後の音も一緒に聞くように変えた(1.12.140)。切れ端だけを聞いた、前の結果を使い回さない
                 if #available(iOS 26.0, *) {
-                    variant = seriesLocal ? "series-device" : "apple"
+                    variant = seriesLocal ? Self.aroundVariants[0] : Self.aroundVariants[1]
                 } else {
-                    variant = seriesLocal ? "series-device-joined" : "apple-joined"
+                    // iOS 25 までの読み方は、登録した名前を先に渡すので、名前が変われば聞き直す
+                    variant = "joined-around" + names.map { "+" + $0 }.joined()
                 }
-            case .whisper: variant = settings.whisperModel
+            case .whisper: variant = settings.whisperModel + "+around"
             case .cloud: variant = settings.cloudQuality.rawValue
             }
             return TranscriptCache.key(engine: engine.rawValue, variant: variant,
@@ -854,7 +858,6 @@ final class TranscriptionService {
                 try checkCancelled()
                 await updateUI(progress: 0, status: String(localized: "Apple 音声認識で字幕を作っています…"))
             } else {
-                whisperRun = WhisperRunState(clipSeconds: jobs.map { $0.clip.trimmedDuration })
                 await updateUI(progress: 0, status: TranscriptionService.whisperStatusPrefix + "…")
             }
         }
@@ -862,6 +865,28 @@ final class TranscriptionService {
         let cachedTokens: [[TimedToken]?] = jobs.map { TranscriptCache.shared.tokens(for: cacheKey($0, engine: engine)) }
         let pendingIndices = jobs.indices.filter { cachedTokens[$0] == nil }
         let usesWhisper = engine == .whisper && !pendingIndices.isEmpty
+        // 同じ素材の近い切れ端は、まとめて 1 回で、前後の音も一緒に聞く(ListeningPlan)。
+        // クラウドは聞かせた長さでポイントが決まるので、切れ端だけを送る
+        let listened = engine == .cloud ? [] : pendingIndices
+        let groups = await Self.listeningGroups(jobs, indices: listened) { caption(of: $0).spoken }
+        /// 進み具合の単位の数(まとめて聞く切れ端は、最初に聞く 1 つに全部を付ける)
+        func units(_ index: Int) -> Int {
+            guard let group = groups[index] else { return jobs[index].chunks.count }
+            return group.members.first == index ? Self.chunks(from: group.start, to: group.end).count : 0
+        }
+        let totalUnits = max(1, jobs.indices.reduce(0) { $0 + units($1) })
+        var doneUnits = 0
+        /// Whisper の進み具合は、聞く範囲ごとの長さで数える
+        let listenOrder = jobs.indices.filter { index in
+            guard let group = groups[index] else { return true }
+            return group.members.first == index
+        }
+        let listenSeconds = listenOrder.map { index in
+            groups[index].map { $0.end - $0.start } ?? jobs[index].clip.trimmedDuration
+        }
+        if usesWhisper { whisperRun = WhisperRunState(clipSeconds: listenSeconds) }
+        /// 前の切れ端と一緒に聞いた結果(ジョブの番号ごと)
+        var heard: [Int: (tokens: [TimedToken], isSure: Bool, isWhole: Bool)] = [:]
         // 使い終わってもすぐには解放しない(すぐ作り直すときに読み込み直さないよう、しばらく置いてから解放する)
         if usesWhisper { WhisperTranscriber.shared.beginUse() }
         defer {
@@ -959,50 +984,74 @@ final class TranscriptionService {
             if let cached = cachedTokens[jobIndex] {
                 sourceTokens = cached
                 // Whisper の進み具合(音声の長さの比)も、このクリップぶん進める
-                whisperRun?.finishClip(clipIndex: jobIndex)
+                if let order = listenOrder.firstIndex(of: jobIndex) { whisperRun?.finishClip(clipIndex: order) }
             } else {
-                switch engine {
-                case .apple:
-                    #if compiler(>=6.2)
-                    if #available(iOS 26.0, *) {
-                        sourceTokens = try await recognizeClipWithAnalyzer(job: job, language: jobLanguage, tempDir: tempDir,
-                                                                           doneUnits: doneUnits, totalUnits: totalUnits)
-                    }
-                    #endif
-
-                    if sourceTokens == nil {
-                        let recognizer: SFSpeechRecognizer
-                        if let existing = legacyRecognizers[jobLanguage] {
-                            recognizer = existing
-                        } else {
-                            guard let created = SFSpeechRecognizer(locale: jobLanguage.locale), created.isAvailable else {
-                                throw TranscriptionError.recognizerUnavailable(jobLanguage.displayName)
-                            }
-                            legacyRecognizers[jobLanguage] = created
-                            recognizer = created
+                // 近い切れ端とまとめて聞くときは、その範囲全部を 1 つのクリップとして聞く
+                let wide = groups[jobIndex].map { Self.listeningJob(job, $0) } ?? job
+                if let read = heard[jobIndex] {
+                    sourceTokens = read.tokens
+                    joinsEveryPhrase = read.isSure
+                    isWholeRead = read.isWhole
+                } else {
+                    switch engine {
+                    case .apple:
+                        #if compiler(>=6.2)
+                        if #available(iOS 26.0, *) {
+                            sourceTokens = try await recognizeClipWithAnalyzer(job: wide, language: jobLanguage, tempDir: tempDir,
+                                                                               doneUnits: doneUnits, totalUnits: totalUnits)
                         }
-                        let read = try await recognizeClipWithSFSpeech(job: job, recognizer: recognizer, tempDir: tempDir,
-                                                                       doneUnits: doneUnits, totalUnits: totalUnits)
-                        sourceTokens = read.tokens
-                        joinsEveryPhrase = read.isSure
-                        isWholeRead = read.isWhole
+                        #endif
+
+                        if sourceTokens == nil {
+                            let recognizer: SFSpeechRecognizer
+                            if let existing = legacyRecognizers[jobLanguage] {
+                                recognizer = existing
+                            } else {
+                                guard let created = SFSpeechRecognizer(locale: jobLanguage.locale), created.isAvailable else {
+                                    throw TranscriptionError.recognizerUnavailable(jobLanguage.displayName)
+                                }
+                                // 音声は端末の外に出さない(「クラウドAI」を選んだとき以外は送らない、という約束のとおり)。
+                                // 1.12.139 までは、端末の中で読めないと、Apple のサーバーに送って読んでいた
+                                guard created.supportsOnDeviceRecognition else {
+                                    throw TranscriptionError.onDeviceUnavailable(jobLanguage.displayName)
+                                }
+                                legacyRecognizers[jobLanguage] = created
+                                recognizer = created
+                            }
+                            let read = try await recognizeClipWithSFSpeech(job: wide, recognizer: recognizer, tempDir: tempDir,
+                                                                           doneUnits: doneUnits, totalUnits: totalUnits,
+                                                                           overlap: ListeningPlan.overlap, names: names)
+                            sourceTokens = read.tokens
+                            joinsEveryPhrase = read.isSure
+                            isWholeRead = read.isWhole
+                        }
+                    case .whisper:
+                        // Whisper は継続処理中でもバックグラウンドでは推論しない(フォアグラウンドに戻るまで待つ)
+                        let run = whisperRun ?? WhisperRunState(clipSeconds: listenSeconds)
+                        whisperRun = run
+                        let order = listenOrder.firstIndex(of: jobIndex) ?? 0
+                        sourceTokens = try await recognizeClipWithWhisper(job: wide, clipIndex: order, language: jobLanguage,
+                                                                          run: run, pauseReporter: whisperReporter)
+                        run.finishClip(clipIndex: order)
+                    case .cloud:
+                        if let sent = cloudTokens?[jobIndex] {
+                            sourceTokens = sent
+                        } else {
+                            sourceTokens = try await recognizeClipWithCloud(job: job, language: jobLanguage, apiKey: settings.cloudCredential,
+                                                                            quality: settings.cloudQuality,
+                                                                            clipIndex: jobIndex, clipCount: jobs.count,
+                                                                            doneUnits: doneUnits, totalUnits: totalUnits,
+                                                                            pauseReporter: pauseReporter)
+                        }
                     }
-                case .whisper:
-                    // Whisper は継続処理中でもバックグラウンドでは推論しない(フォアグラウンドに戻るまで待つ)
-                    let run = whisperRun ?? WhisperRunState(clipSeconds: jobs.map { $0.clip.trimmedDuration })
-                    whisperRun = run
-                    sourceTokens = try await recognizeClipWithWhisper(job: job, clipIndex: jobIndex, language: jobLanguage,
-                                                                      run: run, pauseReporter: whisperReporter)
-                    run.finishClip(clipIndex: jobIndex)
-                case .cloud:
-                    if let sent = cloudTokens?[jobIndex] {
-                        sourceTokens = sent
-                    } else {
-                        sourceTokens = try await recognizeClipWithCloud(job: job, language: jobLanguage, apiKey: settings.cloudCredential,
-                                                                        quality: settings.cloudQuality,
-                                                                        clipIndex: jobIndex, clipCount: jobs.count,
-                                                                        doneUnits: doneUnits, totalUnits: totalUnits,
-                                                                        pauseReporter: pauseReporter)
+                    // 広く聞いた言葉を、それぞれの切れ端に残した所の言葉に分ける
+                    if let group = groups[jobIndex], let tokens = sourceTokens {
+                        for member in group.members {
+                            let clip = jobs[member].clip
+                            heard[member] = (tokens: ListeningPlan.words(tokens, from: clip.startTime, to: clip.endTime),
+                                             isSure: joinsEveryPhrase, isWhole: isWholeRead)
+                        }
+                        sourceTokens = heard[jobIndex]?.tokens
                     }
                 }
                 // クラウドで途中までしか文字起こしできなかったクリップ(ポイント不足)は残さない(作り直したときに残りも送るように)
@@ -1028,7 +1077,7 @@ final class TranscriptionService {
                     }
                 }
             }
-            doneUnits += job.chunks.count
+            doneUnits += units(jobIndex)
             try checkCancelled()
 
             // 元素材時刻 → 出力タイムライン時刻 に変換してから文単位に区切る。
@@ -1097,6 +1146,7 @@ final class TranscriptionService {
         try checkCancelled()
         await updateUI(progress: 1, status: String(localized: "AIで字幕を仕上げ中(\(SubtitlePolisher.displayName(of: polishEngine)))…"), finishing: true)
         let outcome = await SubtitlePolisher.polishReportingFailure(fixed, language: language, settings: settings,
+                                                                    terms: CaptionTermDictionary.names(in: activeTerms),
                                                                     pauseReporter: pauseReporter)
         try checkCancelled()
         // 仕上げが最後までできなかった(ポイント不足・通信エラーなど)ときは、理由を残す。字幕は仕上げ前のまま出すので、
@@ -1344,6 +1394,51 @@ final class TranscriptionService {
         }
     }
 
+    /// 古い読み方(SFSpeechRecognizer)で 1 回に読む長さに分ける(0.3 秒に満たない残りは読まない)
+    private static func chunks(from start: Double, to end: Double) -> [SourceRange] {
+        var result: [SourceRange] = []
+        var s = start
+        while s < end - 0.05 {
+            let e = min(s + chunkLength, end)
+            if e - s >= 0.3 {
+                result.append(SourceRange(start: s, end: e))
+            }
+            s = e
+        }
+        return result
+    }
+
+    /// 近い切れ端をまとめて、一度に聞く範囲を決める(ジョブの番号 → その範囲。範囲の members もジョブの番号で、小さい順)
+    private static func listeningGroups(_ jobs: [ClipJob], indices: [Int],
+                                        language: (ClipJob) -> TranscriptionLanguage) async -> [Int: ListeningPlan.Group] {
+        var lengths: [URL: Double] = [:]
+        var pieces: [ListeningPlan.Piece] = []
+        for index in indices {
+            let clip = jobs[index].clip
+            if lengths[clip.url] == nil {
+                let seconds = (try? await AVURLAsset(url: clip.url).load(.duration))?.seconds ?? .infinity
+                lengths[clip.url] = seconds.isFinite && seconds > 0 ? seconds : .infinity
+            }
+            pieces.append(ListeningPlan.Piece(source: clip.url.path + "|" + language(jobs[index]).rawValue,
+                                              start: clip.startTime, end: clip.endTime, sourceLength: lengths[clip.url]))
+        }
+        var result: [Int: ListeningPlan.Group] = [:]
+        for group in ListeningPlan.groups(pieces) {
+            var own = group
+            own.members = group.members.map { indices[$0] }.sorted()
+            for member in own.members { result[member] = own }
+        }
+        return result
+    }
+
+    /// まとめて聞く範囲を 1 つのクリップにしたもの(聞き取りにだけ使う)
+    private static func listeningJob(_ job: ClipJob, _ group: ListeningPlan.Group) -> ClipJob {
+        var clip = job.clip
+        clip.startTime = group.start
+        clip.endTime = group.end
+        return ClipJob(clip: clip, clipTimelineStart: job.clipTimelineStart, chunks: chunks(from: group.start, to: group.end))
+    }
+
     private static func appendCaptionJobs(
         clip: Clip, timelineStart: Double,
         coverage: inout CaptionSourceCoverage,
@@ -1370,15 +1465,7 @@ final class TranscriptionService {
             part.startTime = range.lowerBound
             part.endTime = range.upperBound
 
-            var chunks: [SourceRange] = []
-            var s = part.startTime
-            while s < part.endTime - 0.05 {
-                let e = min(s + chunkLength, part.endTime)
-                if e - s >= 0.3 {
-                    chunks.append(SourceRange(start: s, end: e))
-                }
-                s = e
-            }
+            let chunks = Self.chunks(from: part.startTime, to: part.endTime)
             guard !chunks.isEmpty else { continue }
             jobs.append(ClipJob(clip: part,
                     clipTimelineStart: start,
@@ -1795,11 +1882,13 @@ final class TranscriptionService {
     /// 時刻が信用できずにつなげないときは、最後の結果の言葉を使う。
     /// isSure: 時刻をずらしたり、最後の結果で代わりにしたりせずに、全部をそのままつなげたか
     /// (おまかせ編集は、true のときの言葉だけを使う。まちがった所で声を切らないため)。
-    /// isWhole: 途中で止まらずに、最後まで読んだか(字幕は、false の読み取りも使うが覚えない)
+    /// isWhole: 途中で止まらずに、最後まで読んだか(字幕は、false の読み取りも使うが覚えない)。
+    /// overlap: チャンクの境目で言葉が切れないように、前後に重ねて読む長さ(秒)。names: 出てきそうな名前(利用者が登録したもの)
     private func recognizeClipWithSFSpeech(job: ClipJob, recognizer: SFSpeechRecognizer, tempDir: URL,
-                                           doneUnits: Int, totalUnits: Int) async throws
+                                           doneUnits: Int, totalUnits: Int, overlap: Double = 0,
+                                           names: [String] = []) async throws
         -> (tokens: [TimedToken], isSure: Bool, isWhole: Bool) {
-        var tokens: [TimedToken] = []
+        var parts: [(core: ClosedRange<Double>, words: [TimedToken])] = []
         var isSure = true
         var isWhole = true
         for (index, chunk) in job.chunks.enumerated() {
@@ -1809,41 +1898,49 @@ final class TranscriptionService {
                            status: String(localized: "文字起こし中 \(unit + 1)/\(totalUnits)"))
 
             let fileURL = tempDir.appendingPathComponent("chunk-\(job.clip.id.uuidString)-\(index).m4a")
-            try await exportAudio(from: job.clip.url, start: chunk.start, end: chunk.end, to: fileURL)
+            let from = max(min(chunk.start, job.clip.startTime), chunk.start - overlap)
+            let to = min(max(chunk.end, job.clip.endTime), chunk.end + overlap)
+            try await exportAudio(from: job.clip.url, start: from, end: to, to: fileURL)
             try checkCancelled()
 
-            let read = try await recognize(fileURL: fileURL, recognizer: recognizer)
+            let read = try await recognize(fileURL: fileURL, recognizer: recognizer, names: names)
             var words = read.words
             if !read.isSure { isSure = false }
             if !read.isWhole { isWhole = false }
             try? FileManager.default.removeItem(at: fileURL)
             try checkCancelled()
 
-            words = Self.fixMissingTimestamps(words, chunkDuration: chunk.length)
+            words = Self.fixMissingTimestamps(words, chunkDuration: to - from)
+            var tokens: [TimedToken] = []
             for word in words {
                 let text = word.text.trimmingCharacters(in: .whitespacesAndNewlines)
                 guard !text.isEmpty else { continue }
-                tokens.append(TimedToken(text: text, start: chunk.start + word.start, end: chunk.start + word.end,
+                tokens.append(TimedToken(text: text, start: from + word.start, end: from + word.end,
                                          confidence: word.confidence))
             }
+            parts.append((core: chunk.start...max(chunk.start, chunk.end), words: tokens))
 
             await updateUI(progress: Double(unit + 1) / Double(totalUnits), status: nil)
         }
-        return (tokens, isSure, isWhole)
+        return (overlap > 0 ? ListeningPlan.joined(parts) : parts.flatMap { $0.words }, isSure, isWhole)
     }
 
     /// 言葉の抜けが無いと確かめた読み取りの記録の名前(iOS 25 まで。TranscriptCache の variant)
     static let sureVariant = "joined-sure"
+    /// iOS 26 からの読み方で、前後の音も一緒に聞いた読み取りの記録の名前(おまかせ編集・字幕の画面)
+    static let aroundVariants = ["series-around", "apple-around"]
 
-    private func recognize(fileURL: URL, recognizer: SFSpeechRecognizer) async throws
+    /// 端末の中だけで読む(端末の中で読めないときは、送らずにエラーにする)
+    private func recognize(fileURL: URL, recognizer: SFSpeechRecognizer, names: [String]) async throws
         -> (words: [TranscriptionWord], isSure: Bool, isWhole: Bool) {
         let request = SFSpeechURLRecognitionRequest(url: fileURL)
         let gathered = RecognizedPhrases()
         request.shouldReportPartialResults = true
-        if seriesLocal && !recognizer.supportsOnDeviceRecognition {
+        guard recognizer.supportsOnDeviceRecognition else {
             throw TranscriptionError.recognizerUnavailable(recognizer.locale.identifier)
         }
-        request.requiresOnDeviceRecognition = seriesLocal || recognizer.supportsOnDeviceRecognition
+        request.requiresOnDeviceRecognition = true
+        request.contextualStrings = names
         request.addsPunctuation = true
         request.taskHint = .dictation
 

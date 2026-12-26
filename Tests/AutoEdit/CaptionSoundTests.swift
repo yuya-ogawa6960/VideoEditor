@@ -118,7 +118,8 @@ final class CaptionSoundTests: XCTestCase {
         }
         let letters = try XCTUnwrap(CaptionSound.Kind.letters.url)
         let seconds = try await AVURLAsset(url: letters).load(.duration).seconds
-        XCTAssertGreaterThan(seconds, Double(CaptionSound.letterSoundCount) * CaptionSound.letterStep - 0.05)
+        // 最後(40 回目)の泡は 3.9 秒から。m4a にすると、音の消えたあとの終わりが 0.05 秒ほど短くなる
+        XCTAssertGreaterThan(seconds, Double(CaptionSound.letterSoundCount - 1) * CaptionSound.letterStep + 0.03)
         XCTAssertEqual(SFXCatalog.all.filter { $0.category == .bubble }.count, 16)
     }
 

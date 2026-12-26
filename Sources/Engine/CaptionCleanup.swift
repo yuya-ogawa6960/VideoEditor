@@ -173,12 +173,36 @@ enum CaptionCleanup {
     ]
     private static let annotationClosers: Set<Character> = [")", "）", "]", "］", "】", "〕"]
 
+    /// 音や様子の注釈に使う言葉(中身にこれがあれば注釈)
+    private static let noteWords: [String] = [
+        "音楽", "bgm", "効果音", "拍手", "歓声", "笑い声", "ノイズ", "雑音", "チャイム", "サイレン", "ブザー", "口笛",
+        "いびき", "ため息", "くしゃみ", "咳払い", "小声", "不明", "字幕", "テロップ", "聞き取れ", "聴き取れ",
+        "music", "applause", "laugh", "chuckl", "cheer", "sigh", "cough", "sneez", "gasp", "whistl", "silence", "noise",
+        "sound", "beep", "inaudible", "unintelligible", "crying", "clapping", "speaking", "foreign",
+    ]
+    /// 音や様子の注釈の終わり方(「一口の音」「子どもの声」「笑」「中国語」)
+    private static let noteEndings: [String] = ["音", "声", "笑", "笑い", "泣", "泣き", "息", "咳", "無音", "沈黙", "語"]
+    /// 話した人の名札
+    private static let speakerLabels: Set<String> = [
+        "一同", "全員", "男性", "女性", "スタッフ", "司会", "ナレーション", "ナレーター", "店員", "子供", "子ども", "客", "観客",
+        "会場", "男の子", "女の子", "man", "woman", "both", "all", "narrator",
+    ]
+
+    /// 括弧の中身が、音や様子の注釈か、話した人の名札か。話した言葉の補足(「駅前店」)は当てはまらない
+    static func isSoundNote(_ content: String) -> Bool {
+        let text = content.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return text.isEmpty || speakerLabels.contains(text) || noteEndings.contains { text.hasSuffix($0) }
+            || noteWords.contains { text.contains($0) }
+    }
+
     /// Whisper が書き出す音の注釈「(音楽)」「(笑)」「(拍手)」「(一同)」「[音楽]」と「♪」を取り除く(時刻順のトークンを渡す)。
     /// 日本語では開き括弧が単語 1 つとして出てくることがあり、括弧の中身が離れた単語に分かれていても(「(」「音」…「楽)」)、
     /// 続くトークンの文字をつなげて閉じ括弧まで消す。
+    /// 文の途中の、注釈の言葉でない括弧(「あの店（駅前店）は」)は、話した言葉なので残す(1.12.139 までは、どの括弧の中身も消していた)。
+    /// 文の始まりの括弧は、これまでどおり注釈とみなす(Whisper は、知らない音にもいろいろな注釈を付けるため)。
     /// 中身が annotationMaxLength 文字を超えても閉じないときは注釈とみなさず、開き括弧だけを消す。
-    /// 開き括弧の無い閉じ括弧(前のピースで開いていたもの)は、そのトークンの頭から閉じ括弧までを消す。
-    /// 文字が消えて空になったトークンは捨てる(もともと句読点だけのトークンはそのまま残す)
+    /// 開き括弧の無い閉じ括弧(前のピースで開いていたもの)は、前が短いか注釈の言葉なら、そのトークンの頭から閉じ括弧までを消し、
+    /// 長ければ括弧だけを消す。文字が消えて空になったトークンは捨てる(もともと句読点だけのトークンはそのまま残す)
     static func removeSoundAnnotations(_ tokens: [TimedToken]) -> [TimedToken] {
         guard tokens.contains(where: { token in
             token.text.contains { annotationBrackets[$0] != nil || annotationClosers.contains($0) || $0 == "♪" }
@@ -192,6 +216,13 @@ enum CaptionCleanup {
             }
         }
         var remove = [Bool](repeating: false, count: chars.count)
+        /// この括弧が文の始まりにあるか(いちばん前・文の終わりの印のあと・0.6 秒より長い間のあと)
+        func opensSentence(_ index: Int) -> Bool {
+            var k = index - 1
+            while k >= 0, remove[k] || chars[k].isWhitespace { k -= 1 }
+            guard k >= 0 else { return true }
+            return "。．.！？!?…".contains(chars[k]) || tokens[owner[index]].start - tokens[owner[k]].end > 0.6
+        }
         var i = 0
         while i < chars.count {
             let c = chars[i]
@@ -213,7 +244,9 @@ enum CaptionCleanup {
                     j += 1
                 }
                 if let found {
-                    for k in i...found { remove[k] = true }
+                    if isSoundNote(String(chars[(i + 1)..<found])) || opensSentence(i) {
+                        for k in i...found { remove[k] = true }
+                    }
                     i = found + 1
                 } else {
                     remove[i] = true
@@ -222,11 +255,12 @@ enum CaptionCleanup {
                 continue
             }
             if annotationClosers.contains(c) {
-                // 開き括弧の無い閉じ括弧: そのトークンの頭から消す(「楽)」「一同)」)
-                var k = i
-                while k >= 0, owner[k] == owner[i] {
-                    remove[k] = true
-                    k -= 1
+                // 開き括弧の無い閉じ括弧: 前が短いか注釈の言葉なら、そのトークンの頭から消す(「楽)」「一同)」)
+                var head = i
+                while head > 0, owner[head - 1] == owner[i], !remove[head - 1] { head -= 1 }
+                remove[i] = true
+                if i - head <= 4 || isSoundNote(String(chars[head..<i])) {
+                    for k in head..<i { remove[k] = true }
                 }
             }
             i += 1

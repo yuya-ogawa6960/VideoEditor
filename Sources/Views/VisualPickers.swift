@@ -44,8 +44,9 @@ struct EditorVisualTile<Preview: View>: View {
                 Text(title)
                     .font(.system(size: 11, weight: isSelected ? .bold : .regular))
                     .foregroundStyle(isSelected ? Color.white : Color.white.opacity(0.7))
-                    .lineLimit(2)
-                    .minimumScaleFactor(0.8)
+                    // 「タイプライター」の「ー」だけが 2 行目に落ちないように
+                    .lineLimit(title.last == "ー" && title.count <= 8 ? 1 : 2)
+                    .minimumScaleFactor(0.7)
                     .multilineTextAlignment(.center)
                     .frame(width: 62, height: 28, alignment: .top)
             }
@@ -435,6 +436,10 @@ struct CaptionTemplatePreview: View {
     let template: CaptionTemplate
     var highlight: Color = .yellow
     private let words = [String(localized: "今日は"), String(localized: "いい"), String(localized: "天気")]
+    /// 日本語は「いい天気」と続けて書く。英語などは長くて 1 行に入らないので、1 語ずつ改行する(前は「niceweat／her」になっていた)
+    private var joinsWords: Bool { SubtitleRenderer.containsJapanese(words[1]) }
+    /// 見本の文(全部の言葉)
+    private var fullText: String { words[0] + "\n" + words[1] + (joinsWords ? "" : "\n") + words[2] }
 
     var body: some View {
         LoopingProgress(period: 2.2) { p in
@@ -455,15 +460,18 @@ struct CaptionTemplatePreview: View {
         min(words.count - 1, Int(p * Double(words.count)))
     }
 
-    /// 縦の画面に合わせて 2 行に並べる(1 行目に 1 語、2 行目に 2 語)
+    /// 縦の画面に合わせて 2 行に並べる(1 行目に 1 語、2 行目に 2 語。英語などは 1 語ずつ 3 行)
     private func twoLines<Word: View>(spacing: CGFloat = 1, @ViewBuilder _ word: (Int) -> Word) -> some View {
-        VStack(spacing: 1) {
+        let second = joinsWords ? AnyLayout(HStackLayout(spacing: spacing)) : AnyLayout(VStackLayout(spacing: 1))
+        return VStack(spacing: 1) {
             word(0)
-            HStack(spacing: spacing) {
+            second {
                 word(1)
                 word(2)
             }
         }
+        .lineLimit(1)
+        .minimumScaleFactor(0.6)
     }
 
     @ViewBuilder
@@ -471,14 +479,17 @@ struct CaptionTemplatePreview: View {
         let size: CGFloat = 9
         switch template {
         case .plain:
-            Text(words[0] + "\n" + words[1] + words[2])
+            Text(fullText)
                 .font(.system(size: size, weight: .semibold))
                 .foregroundStyle(.white)
                 .shadow(color: .black, radius: 1)
         case .glow:
             // 丸くて太い文字 + 色つきの縁 + 同じ色の光。出た瞬間に少しふくらむ
             Text(words[1] + "\n" + words[2])
-                .font(.custom(PuffyCaption.fontName, size: 14))
+                // 見本の枠は決まった大きさなので、端末の文字の大きさに合わせて大きくしない(「…」だけになる)
+                .font(.custom(PuffyCaption.fontName, fixedSize: 14))
+                .lineLimit(2)
+                .minimumScaleFactor(0.5)
                 .foregroundStyle(.white)
                 .shadow(color: highlight, radius: 0, x: 1.2, y: 0)
                 .shadow(color: highlight, radius: 0, x: -1.2, y: 0)
@@ -506,6 +517,8 @@ struct CaptionTemplatePreview: View {
         case .outlineBig:
             Text(words[1] + "\n" + words[2])
                 .font(.system(size: 13, weight: .black))
+                .lineLimit(2)
+                .minimumScaleFactor(0.5)
                 .foregroundStyle(.white)
                 .shadow(color: .black, radius: 0, x: 1, y: 1)
                 .shadow(color: .black, radius: 0, x: -1, y: -1)
@@ -523,7 +536,7 @@ struct CaptionTemplatePreview: View {
             }
             .shadow(color: .black.opacity(0.6), radius: 1)
         case .typewriter:
-            let full = words[0] + "\n" + words[1] + words[2]
+            let full = fullText
             Text(String(full.prefix(max(1, Int((Double(full.count) * p).rounded(.up))))))
                 .font(.system(size: size, weight: .semibold, design: .monospaced))
                 .foregroundStyle(.white)
@@ -595,7 +608,7 @@ struct CaptionLookPreview: View {
             .font(.system(size: size, weight: .semibold))
             .foregroundStyle(color)
             .lineLimit(1)
-            .minimumScaleFactor(0.4)
+            .minimumScaleFactor(0.3)
             .padding(.horizontal, background ? 3 : 0)
             .background(background ? Color.black.opacity(0.6) : Color.clear, in: RoundedRectangle(cornerRadius: 2))
             .shadow(color: background ? .clear : .black.opacity(0.8), radius: 1)
@@ -679,7 +692,7 @@ struct AutoEditStylePreview: View {
                     LinearGradient(colors: [Color(red: 0.98, green: 0.74, blue: 0.45), Color(red: 0.85, green: 0.45, blue: 0.35)],
                                    startPoint: .topLeading, endPoint: .bottomTrailing)
                     Text("Day 1")
-                        .font(.custom("Pacifico-Regular", size: 12))
+                        .font(.custom("Pacifico-Regular", fixedSize: 12))
                         .foregroundStyle(.white)
                         .shadow(radius: 1)
                 case .short:

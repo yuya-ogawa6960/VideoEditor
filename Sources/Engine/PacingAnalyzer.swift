@@ -894,11 +894,12 @@ enum PacingAnalyzer {
                 let lines = cue.text.split(separator: "\n", omittingEmptySubsequences: true)
                 let longest = lines.map { $0.count }.max() ?? cue.text.count
                 let japanese = cue.text.unicodeScalars.contains { (0x3040...0x30FF).contains($0.value) || (0x4E00...0x9FFF).contains($0.value) }
-                return lines.count > 2 || longest > (japanese ? 26 : 42)
+                // アプリが自動で作る字幕の上限と同じ(前は 26 文字で、アプリが作った字幕まで「長すぎます」と出ていた)
+                return lines.count > 2 || longest > SubtitleSegmenter.characterLimit(japanese ? .japanese : .english)
             }
             if let first = longCues.min(by: { $0.start < $1.start }) {
                 checks.append(EditingCheck(level: .loose, title: String(localized: "字幕の長さ"),
-                                           detail: String(localized: "\(longCues.count) 枚の字幕が長すぎます(目安: 1 行 26 文字・2 行まで)。読み切れないので、文を分けるか短くしましょう。"),
+                                           detail: String(localized: "\(longCues.count) 枚の字幕が長すぎます(目安: 32 文字・2 行まで)。読み切れないので、文を分けるか短くしましょう。"),
                                            fix: .seek(first.start), fixTitle: String(localized: "最初の 1 つを見る")))
             } else if subtitleCues(snapshot).count >= 5 {
                 checks.append(EditingCheck(level: .good, title: String(localized: "字幕の長さ"),

@@ -444,6 +444,8 @@ struct EditorPanelContainer<Content: View>: View {
                 Text(title)
                     .font(.subheadline.weight(.semibold))
                     .lineLimit(1)
+                    // 文字を大きくしていても「字幕デザ…」と切れないように
+                    .minimumScaleFactor(0.6)
                     .truncationMode(.tail)
                     .padding(.leading, onCancel == nil ? 10 : 0)
                 Spacer(minLength: 4)
@@ -1441,6 +1443,8 @@ extension EditorProject {
 /// プレビューで字幕をドラッグしたときと同じ値を書く(左右はドラッグで動かす)
 struct CaptionShiftSlider: View {
     @Binding var style: SubtitleStyle
+    /// スライダーの色(置いた画面の、ほかのスライダーとそろえる)
+    var tint: Color = VM.Palette.accent
 
     private var upBinding: Binding<Double> {
         Binding(get: { -style.offsetY },
@@ -1469,6 +1473,7 @@ struct CaptionShiftSlider: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 Slider(value: upBinding, in: -0.5...0.5)
+                    .tint(tint)
                 Image(systemName: "arrow.up")
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -1712,7 +1717,7 @@ struct EditorSubtitleStylePanel: View {
             row(String(localized: "位置")) {
                 VStack(alignment: .leading, spacing: 6) {
                     CaptionPositionPicker(selection: positionBinding)
-                    CaptionShiftSlider(style: design)
+                    CaptionShiftSlider(style: design, tint: .white)
                 }
             }
 

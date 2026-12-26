@@ -217,7 +217,7 @@ struct TrendStylePreview: View {
                 scene("leaf.fill", [Color(red: 0.77, green: 0.85, blue: 0.70), Color(red: 0.57, green: 0.70, blue: 0.52)])
             }
             Text("朝のコーヒー")
-                .font(.custom("ZenMaruGothic-Bold", size: 11))
+                .font(.custom("ZenMaruGothic-Bold", fixedSize: 11))
                 .foregroundStyle(.white)
                 .shadow(color: .black.opacity(0.7), radius: 1.5)
         }
@@ -342,7 +342,7 @@ struct TrendStylePreview: View {
             }
             Text(text).foregroundStyle(fill)
         }
-        .font(.custom(font, size: size))
+        .font(.custom(font, fixedSize: size))
         .lineLimit(1)
         .minimumScaleFactor(0.6)
         .padding(.horizontal, 6)

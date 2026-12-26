@@ -471,10 +471,10 @@ enum SubtitleRenderer {
         var fits: Bool
     }
 
-    /// 改行候補(位置 p = p 文字目の直前で改行)。優先度順に [、。の後, 助詞の後, 単語境界]
-    private static func lineBreakCandidates(_ chars: [Character], text: String, japanese: Bool) -> [[Int]] {
+    /// 改行候補(位置 p = p 文字目の直前で改行)。優先度順に [、。の後, 助詞の後, 単語境界, 語尾や助詞の直前(ほかに無いときだけ)]
+    static func lineBreakCandidates(_ chars: [Character], text: String, japanese: Bool) -> [[Int]] {
         let n = chars.count
-        guard n >= 2 else { return [[], [], []] }
+        guard n >= 2 else { return [[], [], [], []] }
         var tier1 = Set<Int>()
         var tier2 = Set<Int>()
         var tier3 = Set<Int>()
@@ -494,6 +494,8 @@ enum SubtitleRenderer {
             }
         }
 
+        // 語尾や助詞の直前(「でき／た」「カフェ／に」)。言葉の途中に見えるので、ほかに分ける所が無いときだけ
+        var attached = Set<Int>()
         if japanese {
             let tokenizer = NLTokenizer(unit: .word)
             tokenizer.string = text
@@ -501,19 +503,30 @@ enum SubtitleRenderer {
             tokenizer.enumerateTokens(in: text.startIndex..<text.endIndex) { range, _ in
                 let lo = text.distance(from: text.startIndex, to: range.lowerBound)
                 let hi = text.distance(from: text.startIndex, to: range.upperBound)
-                if Self.lineBreakParticles.contains(String(text[range])) {
+                let word = String(text[range])
+                if lo > 0, SubtitleSegmenter.japaneseAttached.contains(word), !Self.isBreakMark(chars[lo - 1]) {
+                    attached.insert(lo)
+                }
+                if Self.lineBreakParticles.contains(word) {
                     tier2.insert(hi)
                 }
                 tier3.insert(lo)
                 tier3.insert(hi)
                 return true
             }
+            tier2.subtract(attached)
+            tier3.subtract(attached)
         }
 
         func ordered(_ set: Set<Int>) -> [Int] {
             set.filter { $0 > 0 && $0 < n }.sorted()
         }
-        return [ordered(tier1), ordered(tier2), ordered(tier3)]
+        return [ordered(tier1), ordered(tier2), ordered(tier3), ordered(attached)]
+    }
+
+    /// 空白や句読点(この後ろの助詞は、前の言葉に付いていない)
+    private static func isBreakMark(_ c: Character) -> Bool {
+        c.isWhitespace || "、。，．,.！？!?…「」『』（）()".contains(c)
     }
 
     /// p で改行してよいか(禁則: 行頭・行末の文字)

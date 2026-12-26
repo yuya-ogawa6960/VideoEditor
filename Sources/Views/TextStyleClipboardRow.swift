@@ -168,7 +168,7 @@ private struct SavedTextStylePreview: View {
 
     private func previewFont(_ style: TextStyle, size: CGFloat) -> Font {
         if let name = style.fontName {
-            return .custom(name, size: size)
+            return .custom(name, fixedSize: size)
         }
         return .system(size: size, weight: style.bold ? .heavy : .regular)
     }

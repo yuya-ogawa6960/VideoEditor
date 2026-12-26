@@ -33,6 +33,11 @@ enum CaptionTermScope: Hashable {
         else { terms.append(CaptionTerm(from: name, to: value)) }
         save(terms)
     }
+
+    /// 名前の正しい書き方だけを登録する
+    func add(name: String) {
+        save(CaptionTermDictionary.adding(name: name, to: load()))
+    }
 }
 
 struct CaptionScopes {
@@ -53,8 +58,11 @@ struct CaptionScopes {
 
     static func merge(_ groups: [[CaptionTerm]]) -> [CaptionTerm] {
         var seen = Set<String>()
+        var names = Set<String>()
         return groups.flatMap { $0 }.filter {
-            !$0.from.isEmpty && $0.from != $0.to && seen.insert($0.from).inserted
+            // 置き換える前が無いものは、名前の正しい書き方
+            if $0.from.isEmpty { return !$0.to.isEmpty && names.insert($0.to).inserted }
+            return $0.from != $0.to && seen.insert($0.from).inserted
         }
     }
 }

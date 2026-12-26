@@ -297,6 +297,22 @@ struct CaptionCleanupTests {
         // 閉じないまま長く続くものは注釈ではない(開き括弧だけ消す)
         expectEqual(texts(CaptionCleanup.removeSoundAnnotations(tokens(["(", "これは", "とても", "長い", "文章なので", "注釈ではない"]))),
                     ["これは", "とても", "長い", "文章なので", "注釈ではない"], "閉じない括弧は開き括弧だけ消す")
+        // 文の途中の、注釈の言葉でない括弧は、話した言葉なので残す
+        expectEqual(texts(CaptionCleanup.removeSoundAnnotations(tokens(["あの店（駅前店）は", "休みです"]))),
+                    ["あの店（駅前店）は", "休みです"], "話した言葉の括弧は残す")
+        expectEqual(texts(CaptionCleanup.removeSoundAnnotations(tokens(["会場は", "(", "二階", ")", "です"]))),
+                    ["会場は", "(", "二階", ")", "です"], "分かれて届いた括弧も残す")
+        // 文の途中でも、音や様子・話した人の名札は消す
+        expectEqual(texts(CaptionCleanup.removeSoundAnnotations(tokens(["それでね(笑い声)", "今日は(スタッフ)", "(ドアの音)", "おわり"]))),
+                    ["それでね", "今日は", "おわり"], "文の途中の注釈を消す")
+        expectEqual(texts(CaptionCleanup.removeSoundAnnotations(tokens(["Okay [laughter]", "(speaking in foreign language)", "let's go"]))),
+                    ["Okay", "let's go"], "英語の注釈を消す")
+        // 文の始まりの括弧は、知らない音の注釈のことが多いので消す
+        expectEqual(texts(CaptionCleanup.removeSoundAnnotations(tokens(["そうです。", "(どんどん)", "はい"]))),
+                    ["そうです。", "はい"], "文の始まりの括弧は消す")
+        // 閉じ括弧だけが残っていて、前が長いときは、括弧だけを消す
+        expectEqual(texts(CaptionCleanup.removeSoundAnnotations(tokens(["駅前のお店は)", "休みです"]))),
+                    ["駅前のお店は", "休みです"], "長い言葉は、閉じ括弧だけを消す")
         // ♪ は消して、歌詞は残す
         expectEqual(texts(CaptionCleanup.removeSoundAnnotations(tokens(["♪", "ラララ", "♪"]))),
                     ["ラララ"], "♪ を消す")

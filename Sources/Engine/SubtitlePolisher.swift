@@ -7,8 +7,8 @@ import FoundationModels
 // =====================================================================
 // 字幕の AI 仕上げ(LLM による校正)
 //
-// 音声認識 → SubtitleSegmenter の後に呼ぶ。句読点の補正・残ったフィラーの除去・
-// 誤認識の修正を行い、長すぎる字幕は文の切れ目で 2 つに分ける(時刻は文字数比で配分)。
+// 音声認識 → SubtitleSegmenter の後に呼ぶ。句読点の補正・残ったフィラーの除去・誤認識の修正を行う。
+// AI は音を聞いていないので、返事はそのまま使わず、話した内容が変わっていないものだけを使う(SubtitlePolishApply.swift)。
 //
 // エンジン:
 //   (a) 端末内: FoundationModels(iOS 26+、Apple Intelligence が有効な端末)
@@ -252,8 +252,9 @@ enum SubtitlePolisher {
     /// polish と同じ。加えて、失敗(ポイント不足・ログインの期限切れ・通信エラーなど)のために直せなかった字幕があるときは、
     /// その理由を failure で返す(全部直せた・AI を使わない設定・キャンセルのときは nil)。
     /// 文字起こしのあとの仕上げは失敗しても字幕はそのまま出すので、呼び出し側がこの理由を画面に出す(前は黙って仕上げ前の字幕になっていた)
+    /// - terms: 利用者が登録した言葉(店や人の名前の正しい書き方)。AI に変えさせない
     static func polishReportingFailure(_ cues: [SubtitleCue], language: TranscriptionLanguage, settings: AppSettings,
-                                       pauseReporter: BackgroundPauseReporter? = nil) async
+                                       terms: [String] = [], pauseReporter: BackgroundPauseReporter? = nil) async
         -> (cues: [SubtitleCue], failure: SubtitlePolisherError?) {
         // 前の実行の失敗を、早く返るときも残さない(画面が古い理由を見せないように)
         setLastError(nil)
@@ -262,12 +263,13 @@ enum SubtitlePolisher {
         guard engine != .none else { return (cues: cues, failure: nil) }
 
         let instructions = polishInstructions(language: language)
-        let header = polishPromptHeader(language: language)
         let apiKey = settings.cloudCredential
         let texts: [String] = cues.map { $0.text }
         let network = CloudRequestState(pauseReporter: pauseReporter)
 
         let replies = await runBatches(count: cues.count, engine: engine, readsContinuation: true) { indices in
+            let names = terms.filter { term in indices.contains { texts[$0].contains(term) } }
+            let header = SubtitlePolisher.polishPromptHeader(language: language, names: Array(names.prefix(20)))
             let prompt = SubtitlePolisher.itemsPrompt(header: header, items: indices.map { ($0, texts[$0]) })
             return await SubtitlePolisher.generate(engine: engine, instructions: instructions, prompt: prompt,
                                                    apiKey: apiKey, network: network)
@@ -282,7 +284,7 @@ enum SubtitlePolisher {
             ? (lastError ?? .failed(String(localized: "\(left) 件は直す前のままです")))
             : nil
         if replies.isEmpty { return (cues: cues, failure: failure) }
-        return (cues: apply(replies, to: cues, language: language), failure: failure)
+        return (cues: apply(replies, to: cues, language: language, terms: terms), failure: failure)
     }
 
     /// 字幕を翻訳して translatedText に入れる(本文・時刻・単語は変えない)。
@@ -380,43 +382,54 @@ enum SubtitlePolisher {
 
     // MARK: - プロンプト
 
-    private static func polishInstructions(language: TranscriptionLanguage) -> String {
+    /// 校正の指示。AI は音を聞けないので「はっきりした間違いだけを直し、話した言葉はそのまま残す」を軸にする。
+    /// 指示を守らない返事もあるので、数や打ち消しが変わった直しは、使う前にもう一度ふるう(CaptionFixGuard)
+    static func polishInstructions(language: TranscriptionLanguage) -> String {
         switch language {
         case .japanese:
             return """
-            あなたは動画字幕の校正者です。音声認識で作られた日本語の字幕を、意味を変えずに読みやすく整えます。
-            ルール:
-            - 音声認識の聞き間違いは、文脈から元の言葉に直す。音が抜けた言葉・似た音に化けた言葉を見落とさない。例:「こばは」→「こんばんは」、「ちゃと」→「ちゃんと」、「ありがとございます」→「ありがとうございます」、「おねがしします」→「お願いします」。あいさつやよく使う言葉は、意味の通らない形になっていたら必ず直す。固有名詞・数字は確信があるときだけ直す
-            - 句読点(、。)を自然に補う。「あのー」「えーと」などのフィラーや言い直しは削る
-            - 相づち・感動詞(「うん」「うんうん」「ふーん」「へえ」「ほう」「ああ」「はい」だけの返事など)は削る
-            - ローマ字で書かれた相づち・感動詞(hun, hmm, hm, mm, uh, um, ah, oh, eh, huh, un, nn など)は誤認識なので削る
-            - 内容は絶対に追加しない。要約・意訳・敬語への言い換えもしない。話し言葉の語尾はそのまま残す
-            - 字幕の数と番号は入力と同じにする(複数の字幕を 1 つにまとめない)
-            - 話す間があいて、1 つの文が複数の字幕に分かれていることがある。字幕が文の途中で終わり、次の番号の字幕に同じ文が続くときは、その字幕に "c":true を付け、終わりに「。」を付けない(次の字幕の言葉は入れない)。文がそこで終わる字幕と、最後の番号の字幕には付けない
-            - 1 つの字幕は日本語で約 26 文字以内にする。長すぎるときだけ、文節の切れ目(読点・助詞の後など、単語の途中ではない位置)に改行(\\n)を 1 つ入れて 2 つに分ける
-            - フィラーや相づちだけで意味の無い字幕は空文字列 "" にする
+            あなたは動画字幕の校正者です。音声認識で作られた日本語の字幕の、はっきりした間違いだけを直します。音は聞けないので、話した人の言葉をそのまま残すことを、いちばん大事にします。
+            直すところ:
+            - 意味の通らない形になった言葉を、文脈から元の言葉に直す。音が抜けた言葉・似た音に化けた言葉を見落とさない。例:「こばは」→「こんばんは」、「ちゃと」→「ちゃんと」、「ありがとございます」→「ありがとうございます」、「おねがしします」→「お願いします」。あいさつやよく使う言葉は必ず直す
+            - 句読点(、。)を自然に補う。「あのー」「えーと」などの言いよどみと、ローマ字の声(hmm, uh, um, ah, un, nn など)は削る
+            変えないところ:
+            - 数・金額・時刻・日付・単位。「ない」「ません」「行かん」「行かへん」などの打ち消し。「？」「！」
+            - 「うん」「ううん」「はい」「いや」などの返事、方言、くだけた語尾、わざとの繰り返し(「待って！待って！」)、「明日、いや明後日」のような訂正
+            - 名前かもしれない見慣れない言葉。固有名詞は確信があるときだけ直す
+            - 言葉を足さない。要約・言い換え・敬語への直しもしない。迷ったら、元の文をそのまま返す
+            返し方:
+            - 字幕の数と番号は入力と同じにする。字幕をまとめない・分けない・改行しない・空にしない。隣の字幕の言葉を入れない
+            - 話す間があいて、1 つの文が複数の字幕に分かれていることがある。字幕が文の途中で終わり、次の番号の字幕に同じ文が続くときは、その字幕に "c":true を付け、終わりに「。」を付けない。文がそこで終わる字幕と、最後の番号の字幕には付けない
             - 出力は JSON オブジェクトのみ。形式: {"items":[{"i":番号,"t":"字幕"}, {"i":番号,"t":"字幕","c":true}, ...]}
             """
         case .english:
             return """
-            You are a subtitle editor. Clean up English subtitles produced by speech recognition without changing their meaning.
-            Rules:
-            - Fix speech-recognition mistakes from context: words with dropped or swapped sounds (for example "thank yo" -> "thank you", "probly" -> "probably"). Always fix greetings and common words that came out as non-words. Change names and numbers only when you are sure.
-            - Add natural punctuation and capitalization. Remove fillers (um, uh, you know) and false starts.
-            - Do not add, summarize, or paraphrase content. Keep the speaker's wording.
-            - Keep the same number of subtitles and the same numbering (never merge subtitles).
-            - A pause can split one sentence across subtitles. If a subtitle stops in the middle of a sentence and the next numbered subtitle continues the same sentence, add "c":true to it and do not end it with a period (never copy words from the next subtitle). Do not add it to a subtitle that ends a sentence, or to the last subtitle.
-            - Only if a subtitle is too long, insert exactly one line break (\\n) at a sentence boundary to split it in two.
-            - If a subtitle is only filler with no meaning, return an empty string "".
+            You are a subtitle editor. Fix only the clear mistakes in English subtitles produced by speech recognition. You cannot hear the audio, so keeping the speaker's own words matters most.
+            Fix:
+            - Words that came out as non-words or make no sense, using the context: dropped or swapped sounds (for example "thank yo" -> "thank you", "probly" -> "probably"). Always fix greetings and common words.
+            - Add natural punctuation and capitalization. Remove hesitation sounds (um, uh, er).
+            Never change:
+            - Numbers, prices, times, dates and units. Negatives (not, don't, never, no). Question marks and exclamation marks.
+            - Short answers (yes, no, yeah), casual wording, dialect, repeated words ("wait, wait!"), and corrections ("tomorrow, no, the day after").
+            - Unfamiliar words that may be names. Change a name only when you are sure.
+            - Do not add, summarize or paraphrase. If in doubt, return the line unchanged.
+            Format:
+            - Keep the same number of subtitles and the same numbering. Never merge or split subtitles, add line breaks, return an empty string, or copy words from a neighboring subtitle.
+            - A pause can split one sentence across subtitles. If a subtitle stops in the middle of a sentence and the next numbered subtitle continues the same sentence, add "c":true to it and do not end it with a period. Do not add it to a subtitle that ends a sentence, or to the last subtitle.
             - Output JSON only, in the form: {"items":[{"i":number,"t":"subtitle"}, {"i":number,"t":"subtitle","c":true}, ...]}
             """
         }
     }
 
-    private static func polishPromptHeader(language: TranscriptionLanguage) -> String {
+    /// names: 利用者が登録した言葉のうち、送る字幕の中にあるもの(もともと文に入っているものだけなので、新しく送る情報は増えない)
+    static func polishPromptHeader(language: TranscriptionLanguage, names: [String] = []) -> String {
         switch language {
-        case .japanese: return "次の字幕を校正してください。番号: 本文 の形式です。"
-        case .english: return "Clean up the following subtitles. Each line is number: text."
+        case .japanese:
+            return "次の字幕を校正してください。番号: 本文 の形式です。"
+                + (names.isEmpty ? "" : "\n正しい名前なので変えない言葉: " + names.joined(separator: "、"))
+        case .english:
+            return "Correct the following subtitles. Each line is number: text."
+                + (names.isEmpty ? "" : "\nThese names are spelled correctly, keep them: " + names.joined(separator: ", "))
         }
     }
 
@@ -732,427 +745,5 @@ enum SubtitlePolisher {
             let givenBack = (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "x-vm-refunded") == "1"
             return Reply(text: content, mayAskAgain: viaServer ? givenBack : extractJSON(content) == nil)
         }
-    }
-
-    // MARK: - 応答の解析
-
-    /// {"items":[{"i":0,"t":"..."}]} / [{"i":..}] / {"0":"..."} のいずれも受け付ける
-    /// 応答テキストの終わりに付ける印(文が次の字幕に続く。apply が読んで外す)。字幕の文には出てこない制御文字
-    static let continuationMarker = "\u{1F}c"
-
-    /// readsContinuation のときは、"c":true の付いた項目のテキストの終わりに continuationMarker を付ける。
-    /// 長すぎて途中で切れた返事からは、終わりまで書けている項目だけを読む
-    static func parseItems(_ raw: String, readsContinuation: Bool = false) -> [Int: String]? {
-        guard let object = extractJSON(raw) else {
-            return texts(of: completeObjects(in: raw), readsContinuation: readsContinuation)
-        }
-        var array: [Any]? = object as? [Any]
-        if array == nil, let dict = object as? [String: Any] {
-            for key in ["items", "cues", "results", "subtitles", "data", "output"] {
-                if let candidate = dict[key] as? [Any] {
-                    array = candidate
-                    break
-                }
-            }
-            if array == nil {
-                let anyArray = dict.values.first(where: { $0 is [Any] })
-                array = anyArray as? [Any]
-            }
-            if array == nil {
-                var map: [Int: String] = [:]
-                for (key, value) in dict {
-                    if let index = Int(key.trimmingCharacters(in: .whitespaces)), let text = value as? String {
-                        map[index] = text
-                    }
-                }
-                return map.isEmpty ? nil : map
-            }
-        }
-        guard let items = array else { return nil }
-        return texts(of: items, readsContinuation: readsContinuation)
-    }
-
-    /// 途中で切れた JSON の中から、閉じている { … }(中に { を含まないもの)を順に取り出す
-    static func completeObjects(in raw: String) -> [Any] {
-        let scalars = raw.unicodeScalars
-        var objects: [Any] = []
-        var start: String.UnicodeScalarView.Index? = nil
-        var inString = false
-        var escaped = false
-        var index = scalars.startIndex
-        while index < scalars.endIndex {
-            let scalar = scalars[index]
-            let next = scalars.index(after: index)
-            if inString {
-                if escaped {
-                    escaped = false
-                } else if scalar == "\\" {
-                    escaped = true
-                } else if scalar == "\"" {
-                    inString = false
-                }
-            } else if scalar == "\"" {
-                inString = true
-            } else if scalar == "{" {
-                start = index
-            } else if scalar == "}", let from = start {
-                let slice = String(String.UnicodeScalarView(scalars[from..<next]))
-                if let data = slice.data(using: .utf8), let object = try? JSONSerialization.jsonObject(with: data) {
-                    objects.append(object)
-                }
-                start = nil
-            }
-            index = next
-        }
-        return objects
-    }
-
-    /// 返事の項目(番号と文)→ 番号ごとの文(1 件も無ければ nil)
-    private static func texts(of items: [Any], readsContinuation: Bool) -> [Int: String]? {
-        var result: [Int: String] = [:]
-        for case let item as [String: Any] in items {
-            let index = intValue(item["i"]) ?? intValue(item["index"]) ?? intValue(item["id"]) ?? intValue(item["n"])
-            let text = (item["t"] as? String) ?? (item["text"] as? String) ?? (item["subtitle"] as? String)
-                ?? (item["translation"] as? String)
-            guard let index, let text else { continue }
-            let continues = readsContinuation && ((item["c"] as? Bool) == true || (item["c"] as? String)?.lowercased() == "true")
-            result[index] = continues ? text + continuationMarker : text
-        }
-        return result.isEmpty ? nil : result
-    }
-
-    private static func intValue(_ value: Any?) -> Int? {
-        if let i = value as? Int { return i }
-        if let n = value as? NSNumber { return n.intValue }
-        if let s = value as? String, let i = Int(s.trimmingCharacters(in: .whitespaces)) { return i }
-        return nil
-    }
-
-    /// 応答テキストから JSON(オブジェクトか配列)を取り出す。コードフェンスや前後の説明文があっても可。
-    /// ScriptWriter など他の AI 機能からも使う
-    static func extractJSON(_ raw: String) -> Any? {
-        var text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        if text.hasPrefix("```") {
-            if let firstNewline = text.firstIndex(of: "\n") {
-                text = String(text[text.index(after: firstNewline)...])
-            }
-            if let fence = text.range(of: "```", options: .backwards) {
-                text = String(text[..<fence.lowerBound])
-            }
-            text = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        }
-        if let data = text.data(using: .utf8),
-           let object = try? JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed]) {
-            return object
-        }
-        let openers: [Character] = ["{", "["]
-        guard let startIndex = text.firstIndex(where: { openers.contains($0) }) else { return nil }
-        let closer: Character = (text[startIndex] == "{") ? "}" : "]"
-        guard let endIndex = text.lastIndex(of: closer), endIndex > startIndex else { return nil }
-        let slice = String(text[startIndex...endIndex])
-        guard let data = slice.data(using: .utf8) else { return nil }
-        return try? JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed])
-    }
-
-    // MARK: - 適用
-
-    private static func apply(_ replies: [Int: String], to cues: [SubtitleCue], language: TranscriptionLanguage) -> [SubtitleCue] {
-        var result: [SubtitleCue] = []
-        result.reserveCapacity(cues.count)
-        // AI が「文が次の字幕に続く」と答えた字幕の id(直しを使った字幕だけ。分けたときは最後の 1 件)
-        var continuing: Set<UUID> = []
-        for (index, cue) in cues.enumerated() {
-            guard var reply = replies[index] else {
-                result.append(cue)
-                continue
-            }
-            let continues = reply.hasSuffix(continuationMarker)
-            if continues { reply.removeLast(continuationMarker.count) }
-            let original = cue.text.trimmingCharacters(in: .whitespacesAndNewlines)
-            let stripped = stripLeadingIndex(reply.replacingOccurrences(of: "\r", with: ""), index: index)
-            let pieces = stripped.components(separatedBy: "\n")
-                .map { SubtitleSegmenter.cleanCueText($0) }
-                .filter { !$0.isEmpty }
-
-            if pieces.isEmpty {
-                // 空 → フィラーだけの短い字幕なら削除、長いものは念のため元のまま
-                if original.count <= 8 { continue }
-                result.append(cue)
-                continue
-            }
-
-            let joined = pieces.joined(separator: language == .japanese ? "" : " ")
-            // 前後の字幕の本文(AI が字幕をまとめて番号がずれると、隣の字幕の文がこの字幕に入ってくる)
-            let previous = index > 0 ? cues[index - 1].text : ""
-            let next = index + 1 < cues.count ? cues[index + 1].text : ""
-            guard isPlausible(original: original, candidate: joined, previous: previous, next: next) else {
-                result.append(cue)
-                continue
-            }
-
-            if pieces.count == 1 || cue.duration < 1.6 {
-                result.append(retexted(cue, newText: pieces.count == 1 ? pieces[0] : joined, language: language))
-            } else {
-                result.append(contentsOf: split(cue, into: Array(pieces.prefix(3)), language: language))
-            }
-            if continues, let last = result.last { continuing.insert(last.id) }
-        }
-        // AI が「次に続く」と答えなくても、助詞で終わる字幕は文の途中と見なす(AI は「東京は。」と句点を付けるだけで、
-        // 続くとは答えないことがあった。1.12.113)
-        if language == .japanese {
-            for cue in result where endsMidSentence(cue.text) {
-                continuing.insert(cue.id)
-            }
-        }
-        return joinContinued(result, continuing: continuing, language: language)
-    }
-
-    /// 文がここで終わらない助詞(この字で終わる字幕は、次の字幕に文が続く)
-    private static let midSentenceParticles: Set<Character> = ["は", "が", "を", "に", "へ", "も", "や", "と"]
-    /// 助詞の字で終わるが、文の終わりにもなる言い方(あいさつ・言いさし)。ここで終わる字幕はそのままにする
-    private static let sentenceFinalEndings: [String] = [
-        "こんにちは", "こんばんは", "では", "または",
-        "かも", "とも", "のに", "ように", "ために", "くせに", "わりに", "ことに",
-        "ですが", "ますが", "だが", "たが", "んだが", "けれども", "けども",
-        "だと", "かと", "すると", "なんと", "ちゃんと", "きっと", "もっと", "ずっと", "やっと", "ちょっと", "ほっと",
-        "とは", "には", "かは",
-    ]
-
-    /// 日本語の字幕が文の途中で終わっているか(終わりの句読点を除いて、助詞で終わる)。
-    /// 「の」は「〜なの。」「行くの?」のように文の終わりにもなるので、前がひらがなでないとき(「iPhoneの」「私の」)だけ。
-    /// ? ! で終わる字幕は、そこで文が終わっている
-    static func endsMidSentence(_ text: String) -> Bool {
-        var body = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        if let last = body.last, "？?！!…".contains(last) { return false }
-        while let last = body.last, "。.．、,，".contains(last) || last.isWhitespace {
-            body.removeLast()
-        }
-        guard body.count >= 2, let last = body.last else { return false }
-        if sentenceFinalEndings.contains(where: { body.hasSuffix($0) }) { return false }
-        if midSentenceParticles.contains(last) { return true }
-        if last == "の" {
-            let before = body[body.index(before: body.index(before: body.endIndex))]
-            let isHiragana = before.unicodeScalars.allSatisfy { (0x3040...0x309F).contains($0.value) }
-            return !isHiragana
-        }
-        return false
-    }
-
-    // MARK: - 文の途中で分かれた字幕
-
-    /// つなぐのは、間がこれ以下のときだけ(秒)。これより長い間をまたぐと、字幕が話すよりずっと前から出てしまう
-    static let continuedJoinMaxGap: Double = 2.0
-    /// つないだ字幕の長さの上限(秒。SubtitleSegmenter の 1 件の上限と同じ)
-    static let continuedJoinMaxDuration: Double = 6.0
-
-    /// つないだ字幕の文字数の上限(SubtitleSegmenter の 1 件の上限と同じ)
-    static func continuedJoinMaxLength(_ language: TranscriptionLanguage) -> Int {
-        language == .japanese ? 26 : 42
-    }
-
-    /// 話す間があいて 1 つの文が複数の字幕に分かれたもの(continuing = AI が「次に続く」と答えた字幕)を整える。
-    /// 間が短く、つないでも 1 件の上限に収まるなら次の字幕とつなぐ。そうでなければ字幕は分けたまま、終わりの句点だけ外す
-    /// (「東京は。」「お昼から。」「雨です。」のように、文の途中に「。」が付いていた)。
-    /// つなぐかどうかの判断だけを AI に任せ、文と時刻はここで作る(AI に字幕をまとめさせると番号がずれるため)
-    static func joinContinued(_ cues: [SubtitleCue], continuing: Set<UUID>, language: TranscriptionLanguage) -> [SubtitleCue] {
-        guard !continuing.isEmpty else { return cues }
-        var result: [SubtitleCue] = []
-        result.reserveCapacity(cues.count)
-        // result の最後の字幕が「次に続く」か
-        var lastContinues = false
-        for cue in cues {
-            if lastContinues, let previous = result.last {
-                let head = droppingSentencePeriod(previous.text)
-                let separator = language == .japanese ? "" : " "
-                let joinedText = head + separator + cue.text
-                let gap = cue.start - previous.end
-                if gap <= continuedJoinMaxGap, cue.start >= previous.start,
-                   max(previous.end, cue.end) - previous.start <= continuedJoinMaxDuration,
-                   joinedText.count <= continuedJoinMaxLength(language) {
-                    result[result.count - 1] = joined(previous, cue, text: joinedText, language: language)
-                    lastContinues = continuing.contains(cue.id)
-                    continue
-                }
-                result[result.count - 1] = retexted(previous, newText: head, language: language)
-            }
-            result.append(cue)
-            lastContinues = continuing.contains(cue.id)
-        }
-        // 最後の字幕が「次に続く」のまま(次が無い)なら、句点はそのまま
-        return result
-    }
-
-    /// 終わりの句点(。と .)を外す。? ! … は意味があるので残す
-    static func droppingSentencePeriod(_ text: String) -> String {
-        var trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        while let last = trimmed.last, last == "。" || last == "." || last == "．" || last == "、" {
-            trimmed.removeLast()
-        }
-        return trimmed.isEmpty ? text : trimmed
-    }
-
-    /// 2 つの字幕を 1 件にする(id と始まりは前の字幕、終わりは後ろの字幕)
-    private static func joined(_ a: SubtitleCue, _ b: SubtitleCue, text: String, language: TranscriptionLanguage) -> SubtitleCue {
-        var merged = a
-        merged.end = max(a.end, b.end)
-        merged.text = text
-        let words = a.words + b.words
-        merged.words = words.isEmpty ? [] : rescaleWords(words, newText: text, start: merged.start, end: merged.end, language: language)
-        merged.doubtfulWords = a.doubtfulWords + b.doubtfulWords
-        merged.issueDismissed = a.issueDismissed && b.issueDismissed
-        let fillers = (a.removedFillers?.words ?? []) + (b.removedFillers?.words ?? [])
-        merged.removedFillers = fillers.isEmpty ? nil
-            : RemovedSubtitleFillers(words: fillers, cueStart: merged.start, cueEnd: merged.end)
-        return merged
-    }
-
-    /// 「12: 本文」のように番号が混入していたら外す
-    private static func stripLeadingIndex(_ text: String, index: Int) -> String {
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        for prefix in ["\(index): ", "\(index):", "\(index). ", "\(index)） ", "\(index)) "] {
-            if trimmed.hasPrefix(prefix) {
-                return String(trimmed.dropFirst(prefix.count)).trimmingCharacters(in: .whitespaces)
-            }
-        }
-        return trimmed
-    }
-
-    /// AI の直した文を、この字幕に使ってよいか。
-    /// AI(特に端末内の小さいモデル)が字幕をまとめて番号を振り直すと、後ろの字幕の文が 1 つずつ前の字幕に入り、
-    /// 字幕が声よりどんどん先に出るようになる(1.12.46 まで)。次のどれかなら使わず、元の文(時刻どおり)のままにする:
-    /// - 元の文より大きく長い(内容の追加や、隣の字幕を取り込んだ)/ 大きく短い
-    /// - 元の文と似ていない(文字の 2 つ組の重なりで比べる)
-    /// - 元の文より、前後の字幕の文のほうに似ている(番号がずれている)
-    /// - 元の文に無かった前後の字幕の文が、まるごと入っている(「お昼から」が「お昼から。雨です。」になり、
-    ///   次の字幕「雨です。」と同じ言葉が 2 回出ていた。短い字幕では長さと似ている度合いの確認を通ってしまう。1.12.112 まで)
-    static func isPlausible(original: String, candidate: String, previous: String = "", next: String = "") -> Bool {
-        let a = normalizedForComparison(original).count
-        let b = normalizedForComparison(candidate).count
-        guard b > 0, candidate.count <= 240 else { return false }
-        // 校正は句読点を足し、フィラーを削るだけなので、元より大きく長くはならない
-        if b > max(Int((Double(a) * 1.5).rounded(.up)) + 2, a + 4) { return false }
-        if a >= 6, Double(b) < Double(a) * 0.35 { return false }
-        let own = similarity(original, candidate)
-        if a >= 4, own < 0.35 { return false }
-        for neighbor in [previous, next] where normalizedForComparison(neighbor).count >= 2 {
-            if similarity(neighbor, candidate) > own + 0.05 { return false }
-        }
-        if absorbsNeighbor(original: original, candidate: candidate, previous: previous, next: next) { return false }
-        return true
-    }
-
-    /// 直した文が、隣の字幕の文をまるごと取り込んでいるか(元の文には無かったもの)。
-    /// 次の字幕の文は終わりに、前の字幕の文は頭に付く。2 文字以下の隣の文は、たまたま含まれることがあるので見ない
-    static func absorbsNeighbor(original: String, candidate: String, previous: String, next: String) -> Bool {
-        let own = String(normalizedForComparison(original))
-        let fixed = String(normalizedForComparison(candidate))
-        let after = String(normalizedForComparison(next))
-        if after.count >= 3, fixed.count > after.count, fixed.hasSuffix(after), !own.contains(after) { return true }
-        let before = String(normalizedForComparison(previous))
-        if before.count >= 3, fixed.count > before.count, fixed.hasPrefix(before), !own.contains(before) { return true }
-        return false
-    }
-
-    /// 比べるための形(小文字にして、空白・句読点・記号を除く)
-    private static func normalizedForComparison(_ text: String) -> [Character] {
-        Array(text.lowercased().filter { !$0.isWhitespace && !$0.isPunctuation && !$0.isSymbol })
-    }
-
-    /// 2 つの文の似ている度合い(0...1)。文字の 2 つ組(バイグラム)の Dice 係数。1 文字しかないときは文字の重なり
-    static func similarity(_ lhs: String, _ rhs: String) -> Double {
-        let x = normalizedForComparison(lhs)
-        let y = normalizedForComparison(rhs)
-        guard !x.isEmpty, !y.isEmpty else { return 0 }
-        if x.count < 2 || y.count < 2 {
-            let common = Set(x).intersection(Set(y)).count
-            return Double(common) / Double(max(Set(x).count, Set(y).count))
-        }
-        func bigrams(_ chars: [Character]) -> [String: Int] {
-            var counts: [String: Int] = [:]
-            for i in 0..<(chars.count - 1) {
-                counts[String(chars[i]) + String(chars[i + 1]), default: 0] += 1
-            }
-            return counts
-        }
-        let bx = bigrams(x)
-        let by = bigrams(y)
-        var common = 0
-        for (gram, count) in bx {
-            common += min(count, by[gram] ?? 0)
-        }
-        return 2 * Double(common) / Double((x.count - 1) + (y.count - 1))
-    }
-
-    private static func retexted(_ cue: SubtitleCue, newText: String, language: TranscriptionLanguage) -> SubtitleCue {
-        guard cue.text != newText else { return cue }
-        var updated = cue
-        updated.words = rescaleWords(cue.words, newText: newText, start: cue.start, end: cue.end, language: language)
-        updated.text = newText
-        return updated
-    }
-
-    /// 1 つの cue を pieces に分割(時刻は文字数比、単語は区間ごとに再配分)
-    private static func split(_ cue: SubtitleCue, into pieces: [String], language: TranscriptionLanguage) -> [SubtitleCue] {
-        let weights = pieces.map { Double(max(1, $0.count)) }
-        let total = max(1, weights.reduce(0, +))
-        let span = max(0, cue.end - cue.start)
-        var cursor = cue.start
-        var result: [SubtitleCue] = []
-        for (i, piece) in pieces.enumerated() {
-            let pieceEnd = (i == pieces.count - 1) ? cue.end : min(cue.end, cursor + span * weights[i] / total)
-            var newCue = SubtitleCue(id: i == 0 ? cue.id : UUID(), start: cursor, end: pieceEnd, text: piece)
-            newCue.copyAppearance(from: cue)
-            if !cue.words.isEmpty {
-                let inRange = cue.words.filter { word in
-                    let mid = (word.start + word.end) / 2
-                    return mid >= cursor && mid < pieceEnd + 0.000_001
-                }
-                if inRange.isEmpty {
-                    newCue.words = TranscriptionTokenUtilities.distributeEvenly(
-                        text: piece, start: cursor, end: pieceEnd, language: language.languageCode)
-                        .map { SubtitleWord(text: $0.text, start: $0.start, end: $0.end) }
-                } else {
-                    newCue.words = rescaleWords(inRange, newText: piece, start: cursor, end: pieceEnd, language: language)
-                }
-            }
-            // 取り除いた言いよどみ(言いよどみカットの候補)は、それ以降で終わる最初の字幕に持たせる(SubtitleSegmenter と同じ)
-            if let removed = cue.removedFillers {
-                let isLast = i == pieces.count - 1
-                let fillers = removed.words.filter { word in
-                    (isLast || word.end <= pieceEnd) && (i == 0 || word.end > cursor)
-                }
-                if !fillers.isEmpty {
-                    newCue.removedFillers = RemovedSubtitleFillers(words: fillers, cueStart: cursor, cueEnd: pieceEnd)
-                }
-            }
-            result.append(newCue)
-            cursor = pieceEnd
-        }
-        return result
-    }
-
-    /// 本文が変わった cue の単語タイミングを新しい本文に合わせる。
-    /// 単語数が同じならテキストだけ差し替え、違えば元の単語列の時間範囲に文字数比で配分する
-    static func rescaleWords(_ words: [SubtitleWord], newText: String, start: Double, end: Double,
-                             language: TranscriptionLanguage) -> [SubtitleWord] {
-        guard !words.isEmpty else { return [] }
-        let pieces = TranscriptionTokenUtilities.wordPieces(newText, language: language.languageCode)
-        guard !pieces.isEmpty else { return [] }
-        if pieces.count == words.count {
-            var result: [SubtitleWord] = []
-            for (word, piece) in zip(words, pieces) {
-                result.append(SubtitleWord(text: piece, start: word.start, end: word.end))
-            }
-            return result
-        }
-        var rangeStart = max(start, words[0].start)
-        var rangeEnd = min(end, words[words.count - 1].end)
-        if rangeEnd <= rangeStart + 0.05 {
-            rangeStart = start
-            rangeEnd = max(end, start + 0.2)
-        }
-        return TranscriptionTokenUtilities.distributeEvenly(text: newText, start: rangeStart, end: rangeEnd,
-                                                            language: language.languageCode)
-            .map { SubtitleWord(text: $0.text, start: $0.start, end: $0.end) }
     }
 }
