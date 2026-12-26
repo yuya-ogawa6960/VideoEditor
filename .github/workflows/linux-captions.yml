@@ -1,0 +1,17 @@
+name: Linux captions (temporary)
+on:
+  push:
+    branches: [ "exp/linux-captions" ]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    container: swift:6.0-noble
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash cleanup/Tests/CaptionCleanup/run.sh
+      - run: swift build --build-tests 2>&1 | tail -n 80
+      - run: swift test --skip-build --parallel 2>&1 | tail -n 200
+        shell: bash
