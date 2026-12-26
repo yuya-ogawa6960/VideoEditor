@@ -1046,10 +1046,11 @@ final class TranscriptionService {
                     }
                     // 広く聞いた言葉を、それぞれの切れ端に残した所の言葉に分ける
                     if let group = groups[jobIndex], let tokens = sourceTokens {
-                        for member in group.members {
-                            let clip = jobs[member].clip
-                            heard[member] = (tokens: ListeningPlan.words(tokens, from: clip.startTime, to: clip.endTime),
-                                             isSure: joinsEveryPhrase, isWhole: isWholeRead)
+                        let parts = ListeningPlan.divided(tokens, among: group.members.map {
+                            (start: jobs[$0].clip.startTime, end: jobs[$0].clip.endTime)
+                        })
+                        for (member, words) in zip(group.members, parts) {
+                            heard[member] = (tokens: words, isSure: joinsEveryPhrase, isWhole: isWholeRead)
                         }
                         sourceTokens = heard[jobIndex]?.tokens
                     }
@@ -1087,6 +1088,7 @@ final class TranscriptionService {
                 CaptionCleanup.removeDuplicateTokens(Self.mapToTimeline(sourceTokens ?? [], job: job)))
             var segmenter = SubtitleSegmenter(language: jobLanguage, removeFillers: removeFillers)
             segmenter.hardEnd = job.clipTimelineEnd
+            segmenter.earlier = cuesByCaption[jobCaption]?.last.map { (text: $0.text, end: $0.end) }
             let segmented = CaptionIssueCheck.attachDoubtfulWords(segmenter.segment(timelineTokens), tokens: timelineTokens)
             cuesByCaption[jobCaption, default: []].append(contentsOf: segmented)
 
@@ -1527,11 +1529,7 @@ final class TranscriptionService {
         }
         var jobs: [ClipJob] = []
         for item in snapshot.narration {
-            // 吹き替えの音声はファイル名の終わりに「_vmdub」が付く(DubbingRenderer.isDubbing と同じ判定。あちらは MainActor なので呼ばない)
-            let isDubbing = item.url.deletingPathExtension().lastPathComponent.hasSuffix("_vmdub")
-            // 追加した曲(2 曲目以降の BGM)は話し声ではないので、文字起こししない(歌詞やでたらめな字幕ができ、ポイントも使っていた)
-            guard item.soundRecipeID == nil, !SoundEffectLibrary.isGenerated(item.url),
-                  !isDubbing, !item.isMusic, item.duration >= 0.3 else { continue }
+            guard isSpoken(item) else { continue }
             let middle = (item.start + item.end) / 2
             if coverage.skipsNarration(url: item.url, middle: middle) { continue }
             var ranges: [(start: Double, end: Double)] = []
@@ -1559,8 +1557,17 @@ final class TranscriptionService {
         return jobs
     }
 
+    /// ナレーションの段の音声が、話し声か(効果音・吹き替え・追加した曲は除く)
+    static func isSpoken(_ item: NarrationClip) -> Bool {
+        // 吹き替えの音声はファイル名の終わりに「_vmdub」が付く(DubbingRenderer.isDubbing と同じ判定。あちらは MainActor なので呼ばない)
+        let isDubbing = item.url.deletingPathExtension().lastPathComponent.hasSuffix("_vmdub")
+        // 追加した曲(2 曲目以降の BGM)は話し声ではないので、文字起こししない(歌詞やでたらめな字幕ができ、ポイントも使っていた)
+        return item.soundRecipeID == nil && !SoundEffectLibrary.isGenerated(item.url)
+            && !isDubbing && !item.isMusic && item.duration >= 0.3
+    }
+
     /// ナレーションの段の音声を、文字起こしのジョブ用のクリップ(速度 1 倍・音声だけ)にする。id は音声の部品と同じ
-    private static func narrationSourceClip(_ item: NarrationClip, sourceStart: Double, sourceEnd: Double) -> Clip {
+    static func narrationSourceClip(_ item: NarrationClip, sourceStart: Double, sourceEnd: Double) -> Clip {
         var clip = Clip(id: item.id, url: item.url, duration: max(sourceEnd, item.sourceEnd),
                         naturalSize: .zero, preferredTransform: .identity, hasAudio: true,
                         thumbnail: nil, name: item.name)

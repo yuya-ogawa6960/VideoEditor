@@ -1,3 +1,4 @@
+import AVFoundation
 import SwiftUI
 
 // =====================================================================
@@ -6,15 +7,54 @@ import SwiftUI
 // =====================================================================
 
 extension MissedSpeech {
-    /// 話し声の入っている所(出来上がりの動画の秒)と、音を調べられなかった動画の数。
+    /// メインの動画のほかの、話し声が入っていることのある音 1 つ
+    /// (録音したナレーション・読み上げ・動画から切り離した音声・音の出る重ねた動画)
+    struct Extra {
+        /// 音を調べるためのクリップ(id は部品と同じ。時刻は元素材の秒)
+        var clip: Clip
+        /// 出来上がりの動画での始まり(秒)
+        var start: Double
+        var speed: Double = 1
+
+        /// 元素材の区間を、出来上がりの動画の秒にする(使っていない所なら nil)
+        func span(_ run: ClosedRange<Double>) -> Span? {
+            let from = max(run.lowerBound, clip.startTime)
+            let to = min(run.upperBound, clip.endTime)
+            guard to > from else { return nil }
+            return (start: start + (from - clip.startTime) / speed, end: start + (to - clip.startTime) / speed)
+        }
+    }
+
+    static func extras(in snapshot: ProjectSnapshot) -> [Extra] {
+        var result: [Extra] = []
+        for item in snapshot.narration where TranscriptionService.isSpoken(item) && item.effectiveVolume > 0.01 {
+            result.append(Extra(clip: TranscriptionService.narrationSourceClip(item, sourceStart: item.sourceStart, sourceEnd: item.sourceEnd),
+                                start: item.start))
+        }
+        for item in snapshot.overlays where !item.isImage && item.volume > 0.01 && item.duration >= 0.3 {
+            let speed = max(item.speed, 0.01)
+            let start = max(0, item.sourceStart)
+            let end = start + item.duration * speed
+            var clip = Clip(id: item.id, url: item.url, duration: max(end, item.sourceDuration), naturalSize: .zero,
+                            preferredTransform: .identity, hasAudio: true, thumbnail: nil, name: item.name)
+            clip.startTime = start
+            clip.endTime = item.sourceDuration > start ? min(end, item.sourceDuration) : end
+            result.append(Extra(clip: clip, start: item.start, speed: speed))
+        }
+        return result
+    }
+
+    /// 話し声の入っている所(出来上がりの動画の秒)と、音を調べられなかった動画・音声の数。
     /// 先に HighlightAnalyzer.ensureVoiceRuns を済ませておく
-    static func voices(in snapshot: ProjectSnapshot) -> (spans: [Span], unread: Int) {
-        let spans = CompositionBuilder.heardRanges(snapshot, layout: CompositionBuilder.timelineLayout(for: snapshot)) {
+    static func voices(in snapshot: ProjectSnapshot, extras: [Extra]) -> (spans: [Span], unread: Int) {
+        var spans = CompositionBuilder.heardRanges(snapshot, layout: CompositionBuilder.timelineLayout(for: snapshot)) {
             HighlightAnalyzer.talkingRuns(for: $0.id) ?? []
         }
-        let unread = snapshot.clips.filter {
-            $0.trimmedDuration > shortest && HighlightAnalyzer.isHeard($0, in: snapshot) && HighlightAnalyzer.talkingRuns(for: $0.id) == nil
-        }.count
+        for extra in extras {
+            spans += (HighlightAnalyzer.talkingRuns(for: extra.clip.id) ?? []).compactMap { extra.span($0) }
+        }
+        let heard = snapshot.clips.filter { HighlightAnalyzer.isHeard($0, in: snapshot) } + extras.map(\.clip)
+        let unread = heard.filter { $0.trimmedDuration > shortest && HighlightAnalyzer.talkingRuns(for: $0.id) == nil }.count
         return (spans: spans, unread: unread)
     }
 }
@@ -30,7 +70,7 @@ final class MissedSpeechSearch {
     private(set) var phase = Phase.idle
     /// 話し声の入っている所(出来上がりの動画の秒)
     private(set) var voices: [MissedSpeech.Span] = []
-    /// 音を調べられなかった動画の数
+    /// 音を調べられなかった動画・音声の数
     private(set) var unread = 0
     @ObservationIgnored private var task: Task<Void, Never>?
 
@@ -47,8 +87,16 @@ final class MissedSpeechSearch {
         task?.cancel()
         phase = .searching
         task = Task { [weak self] in
+            var extras: [MissedSpeech.Extra] = []
             do {
-                try await HighlightAnalyzer.ensureVoiceRuns(snapshot: snapshot, progress: nil)
+                for extra in MissedSpeech.extras(in: snapshot) {
+                    // 音の入っていない重ねた動画は、調べない(読めないファイルは、調べられなかった数に入れる)
+                    let tracks = try? await AVURLAsset(url: extra.clip.url).loadTracks(withMediaType: .audio)
+                    if tracks?.isEmpty != true { extras.append(extra) }
+                }
+                var all = snapshot
+                all.clips += extras.map(\.clip)
+                try await HighlightAnalyzer.ensureVoiceRuns(snapshot: all, progress: nil)
                 try Task.checkCancellation()
             } catch {
                 // 中止と調べ直しのときは、そちらが表示を決めている
@@ -56,7 +104,7 @@ final class MissedSpeechSearch {
                 return
             }
             guard let self else { return }
-            let found = MissedSpeech.voices(in: snapshot)
+            let found = MissedSpeech.voices(in: snapshot, extras: extras)
             self.voices = found.spans
             self.unread = found.unread
             self.phase = .done
@@ -116,7 +164,7 @@ private struct MissedSpeechResults: View {
     var body: some View {
         VStack(alignment: .leading, spacing: VM.Space.xs) {
             if spots.isEmpty {
-                Label("話し声のある所には、どこも字幕があります。", systemImage: "checkmark.circle.fill")
+                Label("字幕の抜けは見つかりませんでした。", systemImage: unread == 0 ? "checkmark.circle.fill" : "magnifyingglass")
                     .font(VM.Font.body)
                     .foregroundStyle(VM.Palette.textPrimary)
             } else {
@@ -128,7 +176,7 @@ private struct MissedSpeechResults: View {
                     .foregroundStyle(VM.Palette.textSecondary)
             }
             if unread > 0 {
-                Text("音を調べられなかった動画: \(unread)")
+                Text("音を調べられなかった動画・音声: \(unread)")
                     .font(VM.Font.caption)
                     .foregroundStyle(VM.Palette.warning)
             }
@@ -158,7 +206,7 @@ private struct MissedSpeechRow: View {
     private var time: String { "\(subtitleTimeString(spot.start)) – \(subtitleTimeString(spot.end))" }
 
     var body: some View {
-        // 文字を大きくしているときは、1 行に入らなければ 2 段に分ける
+        // 1 行に入らなければ(狭い画面・大きい文字)、2 段に分ける
         ViewThatFits(in: .horizontal) {
             HStack(spacing: VM.Space.s) {
                 listenButton
@@ -170,6 +218,8 @@ private struct MissedSpeechRow: View {
                 writeButton
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
     }
 
     private var listenButton: some View {
@@ -181,6 +231,7 @@ private struct MissedSpeechRow: View {
                     .font(VM.Font.time)
                     .foregroundStyle(VM.Palette.textPrimary)
                     .lineLimit(1)
+                    .fixedSize()
             }
             .frame(minHeight: 44)
             .contentShape(Rectangle())
@@ -192,11 +243,16 @@ private struct MissedSpeechRow: View {
 
     private var writeButton: some View {
         Button(action: write) {
-            Label("字幕を書く", systemImage: "square.and.pencil")
-                .font(VM.Font.body)
-                .lineLimit(1)
-                .frame(minHeight: 44)
-                .contentShape(Rectangle())
+            // 一覧の中の Label は、幅を小さく見積もって文字が切れるので使わない
+            HStack(spacing: VM.Space.s) {
+                Image(systemName: "square.and.pencil")
+                Text("字幕を書く")
+                    .lineLimit(1)
+                    .fixedSize()
+            }
+            .font(VM.Font.body)
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.borderless)
         .disabled(isDisabled)

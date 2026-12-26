@@ -36,6 +36,8 @@ enum CaptionCleanup {
     /// 続く同じ文をひとつにするのは、空白・句読点を除いてこの文字数以上の文だけ
     /// (「すごい！」「すごい！」「やばい！」「やばい！」のような短い本当の繰り返しは残す)
     static let duplicateMinimumLength = 4
+    /// 「おいしい！」「おいしい！」のように続けて上げた声とみなす、いちばん長い文字数(空白・句読点を除く)
+    static let shoutMaximumLength = 7
     /// これより短い定型文は誤認識として捨てる(秒)
     static let hallucinationMaxDuration: Double = 0.5
     /// 締めの定型文(「ご視聴ありがとうございました」など)は、字幕の最後からこの秒数より前にあれば長くても捨てる
@@ -99,7 +101,8 @@ enum CaptionCleanup {
         result.reserveCapacity(cues.count)
         var removed = 0
         for cue in sortedByStart(cues) {
-            if let last = result.last, isSameText(last.text, cue.text), cue.start - last.end <= duplicateGap {
+            if let last = result.last, isSameText(last.text, cue.text), cue.start - last.end <= duplicateGap,
+               !isSaidTwice(last, cue) {
                 var merged = last
                 merged.end = max(last.end, cue.end)
                 for word in cue.doubtfulWords where !merged.doubtfulWords.contains(word) {
@@ -120,6 +123,16 @@ enum CaptionCleanup {
             }
         }
         return (result, removed)
+    }
+
+    /// 「おいしい！」「おいしい！」のように、短い声を続けて 2 回上げたか(どちらも「！」「？」で終わり、時間が重ならない)。
+    /// 音声認識が同じ文を 2 度書き出したものは、もっと長い文か、時間が重なっている
+    private static func isSaidTwice(_ first: SubtitleCue, _ second: SubtitleCue) -> Bool {
+        func isShout(_ cue: SubtitleCue) -> Bool {
+            guard let mark = cue.text.trimmingCharacters(in: .whitespacesAndNewlines).last, "！!？?".contains(mark) else { return false }
+            return normalizedText(cue.text).count <= shoutMaximumLength && cue.end - cue.start >= minimumDuration
+        }
+        return isShout(first) && isShout(second) && second.start >= first.end - 0.02
     }
 
     /// 時刻順に並べ、重なりを解消する。前の字幕の終わりを次の始まりの minimumGap 秒前まで縮め、

@@ -164,27 +164,42 @@ struct EditProposalCard: View {
     }
 
     private func length(_ seconds: Double) -> some View {
-        let applied = !settings.automaticLength && settings.targetDuration == seconds
-        return VStack(alignment: .leading, spacing: VM.Space.xs) {
-            HStack(spacing: VM.Space.m) {
-                Text("長さの目安は \(AutoEditOrder.durationText(seconds))")
-                    .font(VM.Font.body)
-                    .foregroundStyle(VM.Palette.textPrimary)
-                    .fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 0)
-                if applied {
-                    Image(systemName: "checkmark.circle.fill")
-                        .foregroundStyle(VM.Palette.accent)
-                        .accessibilityLabel(Text("選択中"))
-                } else {
-                    Button("この長さにする") { onLength(seconds) }
-                        .font(VM.Font.caption.weight(.semibold))
-                        .buttonStyle(.bordered)
+        VStack(alignment: .leading, spacing: VM.Space.xs) {
+            // 1 行に入らなければ、ボタンを下に置く(前はボタンの文字が 3 行に折れていた)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: VM.Space.m) {
+                    lengthText(seconds)
+                    Spacer(minLength: 0)
+                    lengthButton(seconds)
+                }
+                VStack(alignment: .leading, spacing: VM.Space.s) {
+                    lengthText(seconds)
+                    lengthButton(seconds)
                 }
             }
             if settings.automaticLength {
                 caption(String(localized: "選ばなければ、AI が中身を見て決めます。"))
             }
+        }
+    }
+
+    private func lengthText(_ seconds: Double) -> some View {
+        Text("長さの目安は \(AutoEditOrder.durationText(seconds))")
+            .font(VM.Font.body)
+            .foregroundStyle(VM.Palette.textPrimary)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    @ViewBuilder
+    private func lengthButton(_ seconds: Double) -> some View {
+        if !settings.automaticLength && settings.targetDuration == seconds {
+            Image(systemName: "checkmark.circle.fill")
+                .foregroundStyle(VM.Palette.accent)
+                .accessibilityLabel(Text("選択中"))
+        } else {
+            Button("この長さにする") { onLength(seconds) }
+                .font(VM.Font.caption.weight(.semibold))
+                .buttonStyle(.bordered)
         }
     }
 

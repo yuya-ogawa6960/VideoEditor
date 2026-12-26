@@ -161,6 +161,8 @@ struct AutoEditSheetView: View {
 
     @State private var methodGeneration = UUID()
     @State private var detailsBefore: AutoEditSettings?
+    /// 「こだわり設定」で変えた所(変える前と後。古い順)。最初の画面に戻って作り方を選び直しても、そのまま使う
+    @State private var manualChanges: [(previous: AutoEditSettings, current: AutoEditSettings)] = []
     @State private var approvedCutMaximum = 0
     @State private var selectedAnswerKeeps: [AutoEditShotHint] = []
     @State private var choosingAnswerScenes = false
@@ -374,9 +376,12 @@ struct AutoEditSheetView: View {
             }
             .onChange(of: orderText) { _, _ in saveDraft() }
             .onChange(of: trend) { _, _ in
+                // おまかせの長さは作り方で変わる(選ぶのをやめたら、ふだんの目安に戻す)
+                if !talk.isStarted, settings.automaticLength { settings.targetDuration = automaticTarget }
                 // 直しのときに入る値(前に作ったときの選び方)は、書きかけとして残さない
                 if !talk.isFollowUp { saveDraft() }
             }
+            .task(id: trend.style == nil) { await loadFirstVideos() }
         }
         .preferredColorScheme(.dark)
         .onAppear {
@@ -421,7 +426,6 @@ struct AutoEditSheetView: View {
                 return
             }
 
-            let ids = Set(project.clips.map(\.id))
             if keeps.isEmpty {
                 keeps = AutoEditDraft.keeps.filter { keep in
                     project.clips.contains {
@@ -429,10 +433,7 @@ struct AutoEditSheetView: View {
                     }
                 }
             }
-            if orderText.isEmpty, trend == TrendPick(), !AutoEditDraft.clipIDs.isDisjoint(with: ids) {
-                orderText = AutoEditDraft.order
-                trend = AutoEditDraft.trend
-            }
+            loadDraft()
             if settings.automaticLength { settings.targetDuration = automaticTarget }
             // タイトルが空ならスタイルの既定のタイトル(「ある日の記録」など)を使う。
             // クリップ名は写真アプリの元のファイル名(IMG_1234 など)なので、初期値には入れない
@@ -459,7 +460,17 @@ struct AutoEditSheetView: View {
         }
     }
 
+    /// この作品の書きかけ(オーダーと作り方)を戻す
+    private func loadDraft() {
+        guard orderText.isEmpty, trend == TrendPick(),
+              !AutoEditDraft.clipIDs.isDisjoint(with: project.clips.map(\.id)) else { return }
+        orderText = AutoEditDraft.order
+        trend = AutoEditDraft.trend
+    }
+
     private func saveDraft() {
+        // 何も書いていないときに、ほかの作品の書きかけを消さない
+        if orderText.isEmpty, trend == TrendPick(), AutoEditDraft.clipIDs.isDisjoint(with: project.clips.map(\.id)) { return }
         AutoEditDraft.order = orderText
         AutoEditDraft.trend = trend
         AutoEditDraft.clipIDs = Set(project.clips.map(\.id))
@@ -777,8 +788,9 @@ struct AutoEditSheetView: View {
     /// 最初の画面の「流行りの作り方」
     private func trendPicker(_ snapshot: ProjectSnapshot) -> TrendStylePicker? {
         guard talk.phase == .request, onlyClipID == nil, activeVideoPattern == nil else { return nil }
-        return TrendStylePicker(pick: $trend, captionWork: .init(snapshot),
-                                restarts: trend.style != nil && trendOriginal != nil)
+        // 字幕の切り替えは、作る元の作品(前に作ったときは、切る前の動画)に字幕があるかで決まる
+        let first = trend.style == nil ? nil : trendOriginal
+        return TrendStylePicker(pick: $trend, captionWork: .init(first ?? snapshot), restarts: first != nil)
     }
 
     /// かんたん自動で作るときに、反映できないことがあれば伝える
@@ -929,6 +941,10 @@ struct AutoEditSheetView: View {
             let music = EditMusic.hasMusic(snapshot) ? String(localized: "今の曲を使う")
                 : settings.wantsMusic == false ? String(localized: "BGM なし") : String(localized: "自動選曲")
             rows.append(AutoEditTalkRow(title: String(localized: "音楽"), value: music))
+        }
+        // 「BGM なし」でも鳴る音なので、作る前に見えるようにする
+        if snapshot.audio.bed != nil || (style.bed != nil && !talk.isFollowUp) {
+            rows.append(AutoEditTalkRow(title: String(localized: "泡の音"), value: String(localized: "小さくずっと流す")))
         }
         return rows
     }
@@ -1767,42 +1783,16 @@ struct AutoEditSheetView: View {
     ) {
         guard previous != current else { return }
 
+        manualChanges.append((previous: previous, current: current))
+
         for index in checkpoints.indices {
-            var item = checkpoints[index]
-
-            func copy<T: Equatable>(
-                _ path: WritableKeyPath<AutoEditSettings, T>
-            ) {
-                if previous[keyPath: path] != current[keyPath: path] {
-                    item.settings[keyPath: path] = current[keyPath: path]
-                }
-            }
-
-            copy(\.style)
-            copy(\.styleIsExplicit)
-            copy(\.useBGMBeats)
-            copy(\.addTitleCard)
-            copy(\.titleText)
-            copy(\.addTransitions)
-            copy(\.applyLook)
-            copy(\.preferFaces)
-            copy(\.preferSpeech)
-            copy(\.cutNonSpeech)
-            copy(\.cutRetakes)
-            copy(\.cutLookups)
-            copy(\.pace)
-            copy(\.wantsMusic)
-            copy(\.storyOrder)
+            checkpoints[index].settings = checkpoints[index].settings.takingChanges(from: previous, to: current)
 
             if previous.targetDuration != current.targetDuration
                 || previous.automaticLength != current.automaticLength {
-                item.settings.targetDuration = current.targetDuration
-                item.settings.automaticLength = current.automaticLength
-                item.lengthIsExplicit = !current.automaticLength
-                item.lengthPickedByHand = !current.automaticLength
+                checkpoints[index].lengthIsExplicit = !current.automaticLength
+                checkpoints[index].lengthPickedByHand = !current.automaticLength
             }
-
-            checkpoints[index] = item
         }
 
         highlights = nil
@@ -1872,17 +1862,37 @@ struct AutoEditSheetView: View {
         highlights = nil
     }
 
-    /// 前のおまかせ編集の作品で作り方を選んだとき、作り直せる元の作品。
+    /// おまかせ編集をかけた作品で作り方を選んだとき、作り直す元の作品(どの回もかける前のもの)。
     /// あとから足したクリップがあるとき・元の動画が見つからないときは nil(いまの作品から作る)
     private var trendOriginal: ProjectSnapshot? {
-        guard let report = project.autoEditReport, let recipe = report.recipe, let original = report.original.first,
+        guard let report = project.autoEditReport, let original = report.firstOriginal,
               TrendFinisher.canRestart(from: original, present: project.clips),
               !original.clips.contains(where: { ProjectStore.isMissingMedia($0) }) else { return nil }
-        return TrendFinisher.restart(from: original, present: project.snapshot(), pickedSong: recipe.pickedSong)
+        return TrendFinisher.restart(from: original, present: project.snapshot(), added: report.additions)
+    }
+
+    /// いまの作品から作るときの元: 前の回に足したもの(文字・色・泡の音など)を外したもの。外すものが無ければ nil
+    private var presentWithoutAdditions: ProjectSnapshot? {
+        guard let report = project.autoEditReport, let added = report.additions else { return nil }
+        let present = project.snapshot()
+        // 新しい文字を出さないなら、自分で直した文字は残す
+        let edited = trend.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? VM4Baseline.changes(present).text : []
+        let plain = TrendFinisher.removing(added, from: present, before: report.original.first?.clips ?? [], keeping: edited)
+        return plain == present ? nil : plain
+    }
+
+    /// 切った場面だけで使う写真ライブラリの動画は、作品を開いたときには読み込んでいない。
+    /// 作り方を選んだら読み込んで、切る前の動画から作り直せるようにする
+    private func loadFirstVideos() async {
+        guard trend.style != nil, !talk.isStarted, let report = project.autoEditReport, let first = report.firstOriginal else { return }
+        let missing = AutoEditReport.videosToLoad(in: first)
+        guard !missing.isEmpty, let fresh = await report.loadingVideos(missing),
+              let current = project.autoEditReport, let merged = current.replacingLoadedOriginal(from: fresh) else { return }
+        project.autoEditReport = merged
     }
 
     private func enterTrendBase() {
-        guard let base = trendOriginal else { return }
+        guard let base = trendOriginal ?? presentWithoutAdditions else { return }
         keeps = VM3Keep.rebase(keeps, from: project.snapshot(), to: base)
         trendBase = base
     }
@@ -1915,7 +1925,7 @@ struct AutoEditSheetView: View {
         if let style = activeTrend {
             enterTrendBase()
             // 先に作り方の設定を入れて、書いてくれた文(このあとの interpret)で上書きする
-            settings = style.applying(to: settings)
+            settings = style.applying(to: settings, keeping: manualChanges)
             if settings.automaticLength { settings.targetDuration = automaticTarget }
         }
         var next = AutoEditTalk(request: wish)
@@ -2278,7 +2288,10 @@ struct AutoEditSheetView: View {
         restoreCheckpoint(0)
         protectedBase = nil
         redoBase = nil
+        manualChanges = []
         trend = TrendPick()
+        orderText = ""
+        loadDraft()
         keeps = []
         if project.audio.bgmURL == nil { settings.useBGMBeats = false }
         setLength(automaticTarget, automatic: true)
@@ -2298,8 +2311,13 @@ struct AutoEditSheetView: View {
         checkpoints = []
         addCheckpoint()
         settings = recipe.settings
+        manualChanges = []
         trend = recipe.trendPick
         trendBase = nil
+        // もう一度仕上げるので、作り始めの作品に前の回の文字や色が入っていれば外しておく(文字が 2 つ出ないように)
+        if trend.style != nil {
+            base = TrendFinisher.removing(report.additions, from: base, before: report.original.count > 1 ? report.original.last?.clips ?? [] : [])
+        }
         keeps = AutoEditScenes.merged(recipe.keeps + (recipe.restoredKeeps ?? []))
         cutEngine = report.usedAI ? "astra" : "standard"
         // 案件の約束と曲は、いまのものを使う(変えた曲・外した曲を元に戻さない)
@@ -2570,10 +2588,12 @@ struct AutoEditSheetView: View {
             history.record(project)
             // 記録は、いまの作品から新しく作る(前の記録に足すと、そのあとに付けたモザイクや直した字幕が戻らない)
             var edit = AutoEditReport(original: project.snapshot())
+            edit.inheritFirst(from: project.autoEditReport)
             if project.autoEditReport != nil {
                 edit.notes = [String(localized: "カットした場面の一覧は、このクリップの編集のものに変わりました。前の一覧は「元に戻す」で戻ります")]
             }
             let seconds = project.removeOutputRanges(removed)
+            edit.additions = AutoEditReport.Additions.merged(nil, project.autoEditReport?.additions, in: project.snapshot())
             edit.fillReasons(current: project.clips)
             project.autoEditReport = edit
             meter.completed = true
@@ -2977,8 +2997,14 @@ struct AutoEditSheetView: View {
                 completedSnapshot.subtitles = captions.cues
                 captionTrouble = captions.trouble
             }
-            completedSnapshot = TrendFinisher.finish(completedSnapshot, pick: pick, colors: colorsClips,
-                                                     pickedMusic: pickedSong != nil, addsBed: !submittedTalk.isFollowUp)
+            let finished = TrendFinisher.finish(completedSnapshot, pick: pick, colors: colorsClips,
+                                                pickedMusic: pickedSong != nil, addsBed: !submittedTalk.isFollowUp)
+            completedSnapshot = finished.snapshot
+            var added = finished.added ?? AutoEditReport.Additions()
+            added.song = pickedSong
+            if pick.style == nil {
+                completedSnapshot = TrendFinisher.keepingOpening(beforeBuilding.autoEditReport?.additions, of: original, in: completedSnapshot)
+            }
             let completedDuration = CompositionBuilder.totalDuration(
                 for: completedSnapshot
             )
@@ -3058,7 +3084,9 @@ struct AutoEditSheetView: View {
                                       ))
                                   edit.recipe?.retakeSpeaker = speaker
                                   if usesTrend { edit.recipe?.trendPick = trend }
-                                  edit.recipe?.pickedSong = pickedSong ?? beforeBuilding.autoEditReport?.recipe?.pickedSong
+                                  edit.additions = AutoEditReport.Additions.merged(added, beforeBuilding.autoEditReport?.additions,
+                                                                                   in: completedSnapshot)
+                                  edit.inheritFirst(from: beforeBuilding.autoEditReport)
                                   edit.doubts = doubts.isEmpty ? nil : doubts
                                   edit.fillReasons(current: completedSnapshot.clips)
                                   VideoPatternRules.stamp(&edit, pattern: appliedPattern,

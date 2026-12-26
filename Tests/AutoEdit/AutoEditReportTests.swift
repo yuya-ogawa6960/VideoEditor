@@ -194,6 +194,62 @@ final class AutoEditReportTests: XCTestCase {
         XCTAssertEqual(project.autoEditReport, second)
     }
 
+    /// 直しやクリップ 1 つの編集を重ねても、切る前の動画から作り直せる
+    func testTheVeryFirstWorkIsCarriedOver() throws {
+        let whole = clip("a", seconds: 60)
+        let recipe = AutoEditReport.Recipe(settings: AutoEditSettings(), order: "", keeps: [])
+        let first = AutoEditReport(original: snapshot([whole]), recipe: recipe)
+        XCTAssertEqual(first.firstOriginal?.clips, [whole])
+
+        var piece = whole.duplicated()
+        piece.startTime = 10
+        piece.endTime = 30
+        // できあがりから続けて作った 2 回目
+        var second = AutoEditReport(original: snapshot([piece]), recipe: recipe)
+        second.inheritFirst(from: first)
+        XCTAssertEqual(second.original.map(\.clips), [[piece], [whole]])
+        XCTAssertEqual(second.firstOriginal?.clips, [whole])
+        // そのあとの、クリップ 1 つの編集
+        var smaller = piece
+        smaller.endTime = 20
+        var third = AutoEditReport(original: snapshot([smaller]))
+        third.inheritFirst(from: second)
+        XCTAssertEqual(third.firstOriginal?.clips, [whole])
+        XCTAssertEqual(third.original.count, 2, "回を重ねても増えない")
+
+        // 切る前の動画から作り直した回は、それがそのまま最初の作品
+        var restarted = AutoEditReport(original: snapshot([whole]), recipe: recipe)
+        restarted.inheritFirst(from: third)
+        XCTAssertEqual(restarted.original.count, 1)
+        // あとから動画を足したら、その回を始めたときの作品が最初
+        var extended = AutoEditReport(original: snapshot([piece, clip("added", seconds: 5)]), recipe: recipe)
+        extended.inheritFirst(from: second)
+        XCTAssertEqual(extended.original.count, 1)
+        // クリップ 1 つの編集しかしていない作品には、「切る前」は無い(自分で作ったものを捨てない)
+        let single = AutoEditReport(original: snapshot([whole]))
+        XCTAssertNil(single.firstOriginal)
+        var after = AutoEditReport(original: snapshot([piece]))
+        after.inheritFirst(from: single)
+        XCTAssertEqual(after.original.count, 1)
+    }
+
+    func testReloadingVideosAlsoRefreshesTheVeryFirstWork() throws {
+        let whole = clip("a", seconds: 60)
+        var piece = whole.duplicated()
+        piece.endTime = 20
+        let recipe = AutoEditReport.Recipe(settings: AutoEditSettings(), order: "", keeps: [])
+        var report = AutoEditReport(original: snapshot([piece]), recipe: recipe)
+        report.inheritFirst(from: AutoEditReport(original: snapshot([whole]), recipe: recipe))
+        var loaded = report
+        loaded.original[0].clips[0].name = "読めた"
+        loaded.original[1].clips[0].name = "読めた"
+        let merged = try XCTUnwrap(report.replacingLoadedOriginal(from: loaded))
+        XCTAssertEqual(merged.original.map { $0.clips[0].name }, ["読めた", "読めた"])
+        // 最初の作品がそろって読めなかったら、持っているものを使い続ける
+        loaded.original.removeLast()
+        XCTAssertEqual(try XCTUnwrap(report.replacingLoadedOriginal(from: loaded)).original.map { $0.clips[0].name }, ["読めた", "a"])
+    }
+
     func testReloadKeepsNewlyRestoredScene() throws {
         let source = clip("reload", seconds: 20)
         let original = snapshot([source])
@@ -825,6 +881,31 @@ final class AutoEditReportTests: XCTestCase {
         project.restore(opened)
         let time = try XCTUnwrap(project.restoreCutScene(cuts[0].scene, from: report))
         XCTAssertTrue(isCovered(project, from: time, to: time + min(10, cuts[0].scene.duration)))
+    }
+
+    func testAdditionsAndTheVeryFirstWorkSurviveSaveAndReopen() throws {
+        let url = MediaStore.mediaDirectory.appendingPathComponent("first-work-\(UUID().uuidString).mov")
+        try FileManager.default.createDirectory(at: MediaStore.mediaDirectory, withIntermediateDirectories: true)
+        try Data("x".utf8).write(to: url)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let whole = Clip(url: url, duration: 30, naturalSize: CGSize(width: 1080, height: 1920), preferredTransform: .identity,
+                         hasAudio: true, thumbnail: nil, name: "a")
+        var piece = whole.duplicated()
+        piece.endTime = 12
+        let recipe = AutoEditReport.Recipe(settings: AutoEditSettings(), order: "", keeps: [])
+        var report = AutoEditReport(original: snapshot([piece]), recipe: recipe)
+        report.inheritFirst(from: AutoEditReport(original: snapshot([whole]), recipe: recipe))
+        report.additions = .init(song: "picked.m4a", style: "poko", opening: UUID(), bed: true)
+        var saved = snapshot([piece])
+        saved.autoEditReport = report
+        let id = UUID()
+        XCTAssertTrue(ProjectStore.saveNow(saved, projectID: id))
+        guard case .loaded(let opened, _) = ProjectStore.open(projectID: id) else { return XCTFail("開けない") }
+        let read = try XCTUnwrap(opened.autoEditReport)
+        XCTAssertEqual(read.additions, report.additions)
+        XCTAssertEqual(read.original.count, 2)
+        XCTAssertEqual(try XCTUnwrap(read.firstOriginal?.clips.first).endTime, 30, accuracy: 0.001)
+        XCTAssertEqual(try XCTUnwrap(read.original.first?.clips.first).endTime, 12, accuracy: 0.001)
     }
 
     func testFreeReportConfirmsActualLength() {

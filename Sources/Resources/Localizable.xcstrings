@@ -30905,19 +30905,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "auto"
+            "value": "Auto"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "automático"
+            "value": "Automático"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "automático"
+            "value": "Automático"
           }
         }
       }
@@ -144317,29 +144317,6 @@
         }
       }
     },
-    "話し声のある所には、どこも字幕があります。": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Every part with speech has a caption."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Todas las partes con voz tienen subtítulo."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Todas as partes com fala têm legenda."
-          }
-        }
-      }
-    },
     "話し声があるのに、字幕が無い所: %lld": {
       "extractionState": "manual",
       "localizations": {
@@ -144386,29 +144363,6 @@
         }
       }
     },
-    "音を調べられなかった動画: %lld": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Videos whose sound couldn't be checked: %lld"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Videos cuyo sonido no se pudo revisar: %lld"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Vídeos cujo som não pôde ser verificado: %lld"
-          }
-        }
-      }
-    },
     "書き足すと、続きが出ます。": {
       "extractionState": "manual",
       "localizations": {
@@ -144451,6 +144405,75 @@
           "stringUnit": {
             "state": "translated",
             "value": "Escrever legenda"
+          }
+        }
+      }
+    },
+    "字幕の抜けは見つかりませんでした。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No missing captions found."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se encontraron subtítulos que falten."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nenhuma legenda faltando foi encontrada."
+          }
+        }
+      }
+    },
+    "音を調べられなかった動画・音声: %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Videos and sounds that couldn't be checked: %lld"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Videos y sonidos que no se pudieron revisar: %lld"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vídeos e sons que não puderam ser verificados: %lld"
+          }
+        }
+      }
+    },
+    "小さくずっと流す": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Plays softly the whole time"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Suena suave todo el tiempo"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Toca baixinho o tempo todo"
           }
         }
       }

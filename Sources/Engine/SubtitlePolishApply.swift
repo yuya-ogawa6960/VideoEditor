@@ -153,9 +153,11 @@ extension SubtitlePolisher {
                 result.append(cue)
                 continue
             }
-            let continues = reply.hasSuffix(continuationMarker)
+            var continues = reply.hasSuffix(continuationMarker)
             if continues { reply.removeLast(continuationMarker.count) }
             let original = cue.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            // 「？」「！」で終わる字幕は、そこで文が終わっている(「ここ入る？」「うん」を「ここ入るうん」とつながない)
+            if !CaptionFixGuard.trailingMarks(original).isEmpty { continues = false }
             let stripped = stripLeadingIndex(reply.replacingOccurrences(of: "\r", with: ""), index: index, original: original)
             var pieces = stripped.components(separatedBy: "\n")
                 .map { SubtitleSegmenter.cleanCueText($0) }
@@ -328,8 +330,8 @@ extension SubtitlePolisher {
         let own = normalizedForComparison(original)
         let fixed = normalizedForComparison(candidate)
         guard !fixed.isEmpty, candidate.count <= 240 else { return false }
-        // 記号のほかは同じ文
-        if own == fixed { return true }
+        // 記号のほかは同じ文。記号が数の一部のときは、値が変わっていないかを見る(「3.5キロ」→「35キロ」)
+        if own == fixed { return CaptionFixGuard.keepsNumbers(original: original, candidate: candidate) }
         guard CaptionFixGuard.keepsMeaning(original: original, candidate: candidate, terms: terms) else { return false }
         // 短い文は似ている度合いでは見分けられない(「うん」→「はい」)
         if own.count < 4, !CaptionFixGuard.isSameShortText(own, fixed, sameReading: {

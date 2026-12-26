@@ -332,9 +332,11 @@ final class DesignSnapshotTests: XCTestCase {
                                                          letterboxBar: 0, placement: nil) {
                 image = caption.composited(over: image)
             }
-            if let opening = style.openingText("いちごのパフェを食べに", total: 20),
-               let layer = TextRenderer.layer(for: opening, time: 1.6, canvasSize: canvas, documentary: DocumentaryStyle()) {
-                image = layer.composited(over: image)
+            if var opening = style.openingText("いちごのパフェを食べに", total: 20) {
+                opening.text = TextRenderer.brokenBetweenWords(opening, canvasSize: canvas)
+                if let layer = TextRenderer.layer(for: opening, time: 1.6, canvasSize: canvas, documentary: DocumentaryStyle()) {
+                    image = layer.composited(over: image)
+                }
             }
             guard let cg = context.createCGImage(image, from: whole) else { return XCTFail("描けなかった") }
             frames.append((style.name, UIImage(cgImage: cg)))

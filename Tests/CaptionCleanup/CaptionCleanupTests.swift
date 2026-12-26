@@ -145,6 +145,14 @@ struct CaptionCleanupTests {
         expectEqual(removed, 0, "4 文字未満の文はひとつにしない")
         expectEqual(result.map { $0.text }, ["すごい！", "すごい！", "やばい！", "やばい！"], "短い繰り返しは残る")
 
+        // 4 文字以上でも、「！」「？」で終わる短い声を続けて上げたものは残す
+        let shouts = [cue(50.0, 50.8, "おいしい！"), cue(50.8, 51.6, "おいしい！"), cue(52.0, 52.6, "ほんとに？"), cue(52.7, 53.3, "ほんとに？")]
+        expectEqual(CaptionCleanup.mergeDuplicates(shouts).removed, 0, "続けて上げた声は残る")
+        // 時間が重なっている・印が無い・長い文は、同じ音を 2 度書き出したものとしてひとつにする
+        expectEqual(CaptionCleanup.mergeDuplicates([cue(50.0, 50.8, "おいしい！"), cue(50.4, 51.2, "おいしい！")]).removed, 1, "重なっている声")
+        expectEqual(CaptionCleanup.mergeDuplicates([cue(50.0, 50.8, "おいしい"), cue(50.8, 51.6, "おいしい！")]).removed, 1, "片方だけの印")
+        expectEqual(CaptionCleanup.mergeDuplicates([cue(50.0, 52.0, "今日は本当に楽しかった！"), cue(52.0, 54.0, "今日は本当に楽しかった！")]).removed, 1, "長い文")
+
         let (cleaned, report) = CaptionCleanup.clean(input)
         expectEqual(cleaned.count, 4, "clean() でも残る")
         expectEqual(report, CaptionCleanup.Report(), "取り除いた数は 0")

@@ -430,18 +430,7 @@ struct AutoEditReportView: View {
 
     /// カットした場面だけで使う写真ライブラリの動画は、作品を開くときには読み込まない(開くのが遅くなるため)。ここで読み込む
     private var cutVideosToLoad: [String: Double] {
-        guard let before = report?.original.first else { return [:] }
-        var expected: [String: Double] = [:]
-        for clip in before.clips {
-            if let name = ProjectStore.unavailablePhotoReference(for: clip.url) { expected[name] = clip.duration }
-            for angle in clip.multicam.angles {
-                if let name = ProjectStore.unavailablePhotoReference(for: angle.url) { expected[name] = angle.duration }
-            }
-        }
-        for overlay in before.overlays where !overlay.isImage {
-            if let name = ProjectStore.unavailablePhotoReference(for: overlay.url) { expected[name] = overlay.sourceDuration }
-        }
-        return expected
+        report?.original.first.map(AutoEditReport.videosToLoad) ?? [:]
     }
 
     private func loadCutVideos() async {
@@ -449,10 +438,7 @@ struct AutoEditReportView: View {
         defer { if !Task.isCancelled { finishedLoading = true } }
         guard let report, !expected.isEmpty else { return }
         finishedLoading = false
-        _ = await PhotoMediaResolver.prepareDetailed(references: Array(expected.keys), expectedDurations: expected)
-        guard !Task.isCancelled,
-        let fresh = await ProjectStore.reloaded(report),
-        !Task.isCancelled,
+        guard let fresh = await report.loadingVideos(expected),
         let current = project.autoEditReport,
         current.id == report.id,
         let merged = current.replacingLoadedOriginal(from: fresh) else {

@@ -658,6 +658,29 @@ enum TextRenderer {
         return size
     }
 
+    /// 1 行に収まらない文字を、言葉の切れ目で改行したもの。折り返しは幅だけで決まり、言葉の途中で分かれるので、
+    /// アプリが入れる文字にはあらかじめ改行を入れておく(収まる・自分で改行してある・縦書きや曲げた文字は、そのまま)
+    static func brokenBetweenWords(_ clip: TextClip, canvasSize: CGSize) -> String {
+        guard !clip.isMosaic, !clip.isSticker, !clip.style.vertical, clip.style.curveRadius <= 0.001,
+              !clip.text.contains(where: \.isNewline), canvasSize.width >= 2, canvasSize.height >= 2 else { return clip.text }
+        let spec = makeSpec(text: clip.text, style: clip.style, canvasSize: canvasSize, widthRatio: clip.widthRatio, isSticker: false)
+        let prepared = prepare(spec)
+        func width(_ text: String) -> CGFloat {
+            (text as NSString).size(withAttributes: [.font: prepared.font, .kern: NSNumber(value: Double(prepared.kern))]).width
+        }
+        // プレビューと書き出しで大きさが少し違っても、折り返しが増えないように余裕を持たせる
+        let room = spec.maxWidth * 0.98
+        let whole = width(clip.text)
+        guard whole > room else { return clip.text }
+        // 字間の分だけ、字の幅だけで測るときの幅を狭くする
+        let tight = room * (whole - prepared.kern * CGFloat(clip.text.count)) / whole
+        for lines in 2...3 {
+            let parts = SubtitleRenderer.brokenLines(clip.text, font: prepared.font, maxWidth: tight, maxLines: lines)
+            if parts.count > 1, parts.allSatisfy({ width($0) <= room }) { return parts.joined(separator: "\n") }
+        }
+        return clip.text
+    }
+
     /// 画面に出る文字(【】の印を除く)
     static func visibleText(of clip: TextClip) -> String {
         guard clip.style.accentColorHex != nil, !clip.isSticker else { return clip.text }

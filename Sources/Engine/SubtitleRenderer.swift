@@ -681,7 +681,7 @@ enum SubtitleRenderer {
         return make(breaks)
     }
 
-    /// maxLines 行に分けた行(検査用)
+    /// 言葉の切れ目で maxLines 行に分けた行。maxLines が 3 で収まらないときは、もっと多くの行になる
     static func brokenLines(_ text: String, font: UIFont, maxWidth: CGFloat, maxLines: Int = 2) -> [String] {
         breakText(text, font: font, maxWidth: maxWidth, maxLines: maxLines, allowedStarts: nil).lines
     }

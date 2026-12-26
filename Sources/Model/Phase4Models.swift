@@ -213,6 +213,36 @@ struct AutoEditSettings: Equatable, Codable {
         // 素材より長い目安は出さない
         return min((wanted / 5).rounded() * 5, max(footage, 5))
     }
+
+    /// 人が変えた項目(previous と current で違うもの)だけを入れた設定
+    func takingChanges(from previous: AutoEditSettings, to current: AutoEditSettings) -> AutoEditSettings {
+        var result = self
+
+        func take<T: Equatable>(_ path: WritableKeyPath<AutoEditSettings, T>) {
+            if previous[keyPath: path] != current[keyPath: path] { result[keyPath: path] = current[keyPath: path] }
+        }
+
+        take(\.style)
+        take(\.styleIsExplicit)
+        take(\.useBGMBeats)
+        take(\.addTitleCard)
+        take(\.titleText)
+        take(\.addTransitions)
+        take(\.applyLook)
+        take(\.preferFaces)
+        take(\.preferSpeech)
+        take(\.cutNonSpeech)
+        take(\.cutRetakes)
+        take(\.cutLookups)
+        take(\.pace)
+        take(\.wantsMusic)
+        take(\.storyOrder)
+        if previous.targetDuration != current.targetDuration || previous.automaticLength != current.automaticLength {
+            result.targetDuration = current.targetDuration
+            result.automaticLength = current.automaticLength
+        }
+        return result
+    }
 }
 
 /// おまかせ編集のテンポ

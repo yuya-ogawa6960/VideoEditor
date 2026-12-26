@@ -24,15 +24,26 @@ struct TrendStylePicker: View {
                     .foregroundStyle(VM.Palette.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(alignment: .top, spacing: VM.Space.m) {
-                    AutoEditAutoStyleCard(isSelected: pick.style == nil) { choose(nil) }
-                    ForEach(TrendStyle.allCases) { style in
-                        TrendStyleCard(style: style, isSelected: pick.style == style) { choose(style) }
+            ScrollViewReader { proxy in
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(alignment: .top, spacing: VM.Space.m) {
+                        AutoEditAutoStyleCard(isSelected: pick.style == nil) { choose(nil) }
+                        ForEach(TrendStyle.allCases) { style in
+                            TrendStyleCard(style: style, isSelected: pick.style == style) { choose(style) }
+                                .id(style)
+                        }
                     }
+                    .padding(.vertical, 6)
+                    .padding(.horizontal, 2)
                 }
-                .padding(.vertical, 6)
-                .padding(.horizontal, 2)
+                // 前に選んだカードが右に隠れていると、何を選んだのか分からない
+                .onAppear {
+                    if let style = pick.style { proxy.scrollTo(style, anchor: .center) }
+                }
+                .onChange(of: pick.style) { _, style in
+                    guard let style else { return }
+                    withAnimation { proxy.scrollTo(style, anchor: .center) }
+                }
             }
             if let style = pick.style {
                 TrendStyleOptions(style: style, pick: $pick, captionWork: captionWork, restarts: restarts)

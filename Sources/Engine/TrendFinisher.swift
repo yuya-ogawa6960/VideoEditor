@@ -10,11 +10,18 @@ import Foundation
 
 enum TrendFinisher {
 
+    struct Finished {
+        var snapshot: ProjectSnapshot
+        /// 足したもの(作り方を選んでいなければ nil)
+        var added: AutoEditReport.Additions? = nil
+    }
+
     /// colors: 色を変えてよいか(「スタイルに合った色味」を切っていたら false)。pickedMusic: いま、曲をアプリが選んで付けたか。
     /// addsBed: 泡の音を足すか(できあがったあとの直しでは、いまの作品のままにする)
-    static func finish(_ input: ProjectSnapshot, pick: TrendPick, colors: Bool, pickedMusic: Bool, addsBed: Bool = true) -> ProjectSnapshot {
-        guard let style = pick.style else { return input }
+    static func finish(_ input: ProjectSnapshot, pick: TrendPick, colors: Bool, pickedMusic: Bool, addsBed: Bool = true) -> Finished {
+        guard let style = pick.style else { return Finished(snapshot: input) }
         var result = input
+        var added = AutoEditReport.Additions(style: style.rawValue)
         if pick.captions, !result.subtitles.isEmpty {
             result.subtitleStyle = style.captionStyle(from: result.subtitleStyle)
             result.canvas.burnInSubtitles = true
@@ -25,15 +32,77 @@ enum TrendFinisher {
             }
         }
         if pickedMusic, result.audio.bgmURL != nil { result.audio.bgmVolume = style.musicVolume }
-        if addsBed, let bed = style.bed { result.audio.bed = bed }
-        if let opening = style.openingText(pick.title, total: CompositionBuilder.totalDuration(for: result)) {
+        // もう泡の音を流していれば(自分で決めた音量かもしれないので)、そのまま使う
+        if addsBed, result.audio.bed == nil, let bed = style.bed {
+            result.audio.bed = bed
+            added.bed = true
+        }
+        if var opening = style.openingText(pick.title, total: CompositionBuilder.totalDuration(for: result)) {
+            opening.text = TextRenderer.brokenBetweenWords(opening, canvasSize: CompositionBuilder.renderSize(for: result, purpose: .preview))
             result.textClips.append(opening)
             result.textClips.sort { $0.start < $1.start }
+            added.opening = opening.id
         }
+        return Finished(snapshot: result, added: added)
+    }
+
+    /// いまの作品から続けて作ったとき(作り方を選んでいない・手直しを守る直し)も、前の回に出した「最初の文字」は最初に出す。
+    /// (始まりの場面が切られると消え、場面が動くと途中に出ていた)。自分で直した・動かした文字は、組み立てにまかせる
+    static func keepingOpening(_ added: AutoEditReport.Additions?, of old: ProjectSnapshot, in input: ProjectSnapshot) -> ProjectSnapshot {
+        guard let id = added?.opening, let opening = old.textClips.first(where: { $0.id == id }),
+              abs(opening.start - TrendStyle.openingStart) < 0.05, !VM4Baseline.changes(old).text.contains(id) else { return input }
+        var result = input
+        result.textClips.removeAll { $0.id == id }
+        let room = CompositionBuilder.totalDuration(for: input) - opening.start
+        guard room > 0.6 else { return result }
+        var item = opening
+        item.duration = min(opening.duration, room)
+        result.textClips.append(item)
+        result.textClips.sort { $0.start < $1.start }
         return result
     }
 
     // MARK: - 前に作った作品から、別の作り方で作り直す
+
+    /// いま付いている曲が、アプリが選んだもの 1 曲だけか
+    private static func hasOnlyPickedSong(_ snapshot: ProjectSnapshot, _ added: AutoEditReport.Additions?) -> Bool {
+        guard let song = snapshot.audio.bgmURL?.lastPathComponent, song == added?.song else { return false }
+        return !snapshot.narration.contains { $0.isMusic }
+    }
+
+    /// 前の回に足したもの(最初の文字・選んだ曲・泡の音・色・曲の下で小さくした音)だけを外す。手で付けたものは残す。
+    /// before: 前の回を始めたときのクリップ(小さくした音を、元の大きさに戻すため)。keeping: 残す文字(自分で直したもの)
+    static func removing(_ added: AutoEditReport.Additions?, from input: ProjectSnapshot, before: [Clip] = [],
+                         keeping: Set<UUID> = []) -> ProjectSnapshot {
+        guard let added else { return input }
+        var result = input
+        if let opening = added.opening, !keeping.contains(opening) { result.textClips.removeAll { $0.id == opening } }
+        if hasOnlyPickedSong(input, added) {
+            result.audio.bgmURL = nil
+            result.audio.bgmName = nil
+            result.audio.bgmSourceStart = 0
+            result.audio.bgmVolume = AudioSettings().bgmVolume
+            result.markers.removeAll { $0.fromBGM }
+        }
+        if added.bed == true { result.audio.bed = nil }
+        guard let style = TrendStyle(stored: added.style) else { return result }
+        let origins = ClipOrigin.assign(result.clips, to: before)
+        for i in result.clips.indices {
+            if result.clips[i].filter.adjustments == style.color {
+                var plain = result.clips[i].filter
+                plain.adjustments = ColorAdjustments()
+                // ほかの加工(フィルター・LUT など)を自分で足してあれば、色も自分で決めたものとして残す
+                if plain.isIdentity { result.clips[i].filter = plain }
+            }
+            if let origin = origins[i], before.indices.contains(origin) {
+                let volume = before[origin].audio.volume
+                if volume != result.clips[i].audio.volume, abs(volume * style.ambientLevel - result.clips[i].audio.volume) < 0.002 {
+                    result.clips[i].audio.volume = volume
+                }
+            }
+        }
+        return result
+    }
 
     /// いまのクリップが全部、前に作る前の作品の素材から来ているか(あとから足した素材があれば、元の作品には戻さない)
     static func canRestart(from original: ProjectSnapshot, present: [Clip]) -> Bool {
@@ -41,16 +110,13 @@ enum TrendFinisher {
         return !original.clips.isEmpty && present.allSatisfy { known.contains(ClipOrigin.key($0)) }
     }
 
-    /// 作り直す元の作品。画面の形・案件の約束と、自分で選んだ曲はいまのものを使う。
-    /// アプリが選んだ曲(pickedSong)は外して、新しい作り方に合わせて選び直す
-    static func restart(from original: ProjectSnapshot, present: ProjectSnapshot, pickedSong: String?) -> ProjectSnapshot {
-        var base = original
-        let song = present.audio.bgmURL?.lastPathComponent
-        let isPicked = song != nil && song == pickedSong && !present.narration.contains { $0.isMusic }
-        if !isPicked {
-            base = EditMusic.copyTracks(from: present, into: base)
-            base.audio.bed = original.audio.bed
-        }
+    /// 作り直す元の作品。画面の形・案件の約束と、自分で選んだ曲・自分で足した泡の音はいまのものを使う。
+    /// 前の回に足したもの(added)は外して、曲も新しい作り方に合わせて選び直す
+    static func restart(from original: ProjectSnapshot, present: ProjectSnapshot, added: AutoEditReport.Additions?) -> ProjectSnapshot {
+        var base = removing(added, from: original)
+        let bed = added?.bed == true ? base.audio.bed : present.audio.bed
+        if !hasOnlyPickedSong(present, added) { base = EditMusic.copyTracks(from: present, into: base) }
+        base.audio.bed = bed
         base.canvas = present.canvas
         base.sponsorBrief = present.sponsorBrief
         base.autoEditReport = nil

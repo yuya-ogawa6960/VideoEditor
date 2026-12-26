@@ -75,9 +75,6 @@ struct AutoEditReport: Equatable {
         var trendTitle: String? = nil
         var trendCaptions: Bool? = nil
 
-        /// アプリが選んで付けた曲のファイル名。別の作り方で作り直すとき、自分で選んだ曲と区別する。
-        var pickedSong: String? = nil
-
         /// クリップの途中を外すと、うしろ側は新しいクリップになる。分ける前に自動で短くしてよかったものは、うしろ側も同じにする。
         /// before: 外す前にあったクリップの ID
         mutating func followSplits(in clips: [Clip], before: Set<UUID>) {
@@ -132,8 +129,38 @@ struct AutoEditReport: Equatable {
         }
     }
 
+    /// おまかせ編集がこの作品に足したもの。別の作り方で作り直すとき、手で付けたものと区別して、前の回の分だけを外す
+    struct Additions: Codable, Equatable {
+        /// アプリが選んで付けた曲のファイル名
+        var song: String? = nil
+        /// 仕上げた作り方(TrendStyle の名前。色と、曲の下で小さくした音は、この作り方の値と比べて見分ける)
+        var style: String? = nil
+        /// 最初に出した文字
+        var opening: UUID? = nil
+        /// 泡の音を足したか
+        var bed: Bool? = nil
+
+        /// この回に足したもの(now)と、前の回に足してまだ残っているもの(before)を合わせる。result: できあがり
+        static func merged(_ now: Additions?, _ before: Additions?, in result: ProjectSnapshot) -> Additions? {
+            var all = Additions()
+            // 作り方で仕上げた回は、前の回の色と文字を外してから作っている
+            if now?.style != nil {
+                all.style = now?.style
+                all.opening = now?.opening
+            } else {
+                all.style = before?.style
+                all.opening = before?.opening.flatMap { id in result.textClips.contains { $0.id == id } ? id : nil }
+            }
+            if result.audio.bed != nil { all.bed = now?.bed ?? before?.bed }
+            let song = result.audio.bgmURL?.lastPathComponent
+            if song != nil, song == now?.song || song == before?.song { all.song = song }
+            return all == Additions() ? nil : all
+        }
+    }
+
     var id = UUID()
-    /// 作る前の作品(1 つだけ。構造体の中に自分を含められないので配列で持つ)
+    /// 作る前の作品(構造体の中に自分を含められないので配列で持つ)。先頭が、この回を始めたときの作品。
+    /// 前の回のできあがりから続けて作ったときだけ、うしろに、いちばん最初の作品(どの回もかける前)が入る
     var original: [ProjectSnapshot]
     var reasons: [Reason] = []
     var requests: [Request] = []
@@ -145,6 +172,8 @@ struct AutoEditReport: Equatable {
     var recipe: Recipe? = nil
     /// 切るか迷って残した所(前の版で作った作品には無い)
     var doubts: [Doubt]? = nil
+    /// この作品に足してあるもの(前の回までの分も。前の版で作った作品には無い)
+    var additions: Additions? = nil
 
     /// 元の作品は大きいので比較しない。
     /// 作成後に変更する記録は、履歴と保存の変更判定に含める。
@@ -156,6 +185,18 @@ struct AutoEditReport: Equatable {
             && lhs.notes == rhs.notes
             && lhs.usedAI == rhs.usedAI
             && lhs.doubts == rhs.doubts
+            && lhs.additions == rhs.additions
+    }
+
+    /// おまかせ編集を 1 度もかけていないときの作品(クリップ 1 つの編集しかしていなければ nil)
+    var firstOriginal: ProjectSnapshot? { recipe != nil || original.count > 1 ? original.last : nil }
+
+    /// 前の回の記録から、いちばん最初の作品を引きつぐ(別の作り方で、切る前から作り直せるように)。
+    /// あとから足した動画があるときは、この回を始めたときの作品のほうを「最初」にする
+    mutating func inheritFirst(from previous: AutoEditReport?) {
+        guard let start = original.first, let first = previous?.firstOriginal, first.clips != start.clips,
+              TrendFinisher.canRestart(from: first, present: start.clips) else { return }
+        original = [start, first]
     }
 
     /// 読み込み中に「戻す」などで変更された記録を上書きせず、
@@ -171,8 +212,36 @@ struct AutoEditReport: Equatable {
             return nil
         }
         var result = self
-        result.original = [fresh]
+        result.original[0] = fresh
+        // いちばん最初の作品も、同じものが読めたときだけ入れ替える
+        if original.count > 1, loaded.original.count == original.count, let first = original.last, let read = loaded.original.last,
+           first.clips.map(\.id) == read.clips.map(\.id) {
+            result.original[original.count - 1] = read
+        }
         return result
+    }
+
+    /// 作品で使っている写真ライブラリの動画のうち、まだ読み込んでいないもの(名前 → 長さ)。
+    /// 切った場面だけで使う動画は、作品を開くときには読み込まない(開くのが遅くなるため)
+    static func videosToLoad(in snapshot: ProjectSnapshot) -> [String: Double] {
+        var expected: [String: Double] = [:]
+        for clip in snapshot.clips {
+            if let name = ProjectStore.unavailablePhotoReference(for: clip.url) { expected[name] = clip.duration }
+            for angle in clip.multicam.angles {
+                if let name = ProjectStore.unavailablePhotoReference(for: angle.url) { expected[name] = angle.duration }
+            }
+        }
+        for overlay in snapshot.overlays where !overlay.isImage {
+            if let name = ProjectStore.unavailablePhotoReference(for: overlay.url) { expected[name] = overlay.sourceDuration }
+        }
+        return expected
+    }
+
+    /// まだ読み込んでいない動画を読み込んだ記録。中止した・読めなかったときは nil
+    func loadingVideos(_ expected: [String: Double]) async -> AutoEditReport? {
+        _ = await PhotoMediaResolver.prepareDetailed(references: Array(expected.keys), expectedDurations: expected)
+        guard !Task.isCancelled, let fresh = await ProjectStore.reloaded(self), !Task.isCancelled else { return nil }
+        return fresh
     }
 
     mutating func rememberRestoredScene(_ scene: AutoEditScene) {

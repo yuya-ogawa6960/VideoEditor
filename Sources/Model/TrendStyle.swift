@@ -155,6 +155,14 @@ enum TrendStyle: String, CaseIterable, Identifiable {
         return result
     }
 
+    /// 「こだわり設定」で人が変えた所(changes。古い順)は、作り方の値で上書きしない。スタイルだけは、作り方で決まる
+    func applying(to settings: AutoEditSettings, keeping changes: [(previous: AutoEditSettings, current: AutoEditSettings)]) -> AutoEditSettings {
+        var result = changes.reduce(applying(to: settings)) { $0.takingChanges(from: $1.previous, to: $1.current) }
+        result.style = base
+        result.styleIsExplicit = true
+        return result
+    }
+
     /// 組み立ての方針に、この作り方の目安を足す
     func apply(to hints: inout AutoEditPlanHints, pace chosen: AutoEditPace) {
         hints.musicMood = musicMood.rawValue
@@ -277,11 +285,14 @@ enum TrendStyle: String, CaseIterable, Identifiable {
         return style
     }
 
+    /// 「最初に出す文字」が出る時刻(秒)
+    static let openingStart = 0.15
+
     /// 最初に出す文字。書いていなければ何も出さない(文を勝手に作らない)
     func openingText(_ raw: String, total: Double) -> TextClip? {
         let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, total.isFinite, total > 0.8 else { return nil }
-        var item = TextClip(text: text, start: 0.15)
+        var item = TextClip(text: text, start: Self.openingStart)
         item.duration = min(2.6, total - item.start)
         item.center = NormalizedPoint(x: 0.5, y: 0.3)
         item.widthRatio = 0.86

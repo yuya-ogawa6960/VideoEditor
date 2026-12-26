@@ -17,8 +17,20 @@ enum CaptionFixGuard {
     /// 話した内容(数・打ち消し・登録した言葉)が変わっていないか
     static func keepsMeaning(original: String, candidate: String, terms: [String] = []) -> Bool {
         keepsNumbers(original: original, candidate: candidate)
-            && negations(in: original) == negations(in: candidate)
+            && keepsDenials(original: original, candidate: candidate)
             && keepsTerms(terms, original: original, candidate: candidate)
+    }
+
+    /// 打ち消しが増えたり消えたりしていないか
+    static func keepsDenials(original: String, candidate: String) -> Bool {
+        var a = original.trimmingCharacters(in: .whitespacesAndNewlines)
+        var b = candidate.trimmingCharacters(in: .whitespacesAndNewlines)
+        // 両方が同じ返事で始まるなら、返事は外して比べる(「いやそれは…」→「いや、それは…」の「、」で、数え方が変わるため)
+        if let reply = ["ううん", "いいえ", "いや"].first(where: { a.hasPrefix($0) && b.hasPrefix($0) }) {
+            a.removeFirst(reply.count)
+            b.removeFirst(reply.count)
+        }
+        return negations(in: a) == negations(in: b)
     }
 
     /// 元の文にあった登録した言葉が、直した文にも全部あるか
@@ -62,7 +74,8 @@ enum CaptionFixGuard {
         var i = 0
         while i < c.count {
             if isArabic(c[i]) || kanjiDigits[c[i]] != nil || smallUnits[c[i]] != nil || bigUnits[c[i]] != nil {
-                let (value, next, hasArabic) = readNumber(c, from: i)
+                let (amount, next, hasArabic) = readNumber(c, from: i)
+                let value = sign(c, before: i) + amount + percent(c, at: next)
                 if hasArabic {
                     result.arabic.insert(value)
                 } else {
@@ -82,7 +95,8 @@ enum CaptionFixGuard {
                 while j < c.count, isLatin(c[j]) { j += 1 }
                 // 英語の数の言葉(three hundred)。続く数の言葉は 1 つの数として読む
                 if englishValues[String(c[i..<j])] != nil {
-                    let (value, next) = readEnglish(c, from: i)
+                    let (amount, next) = readEnglish(c, from: i)
+                    let value = sign(c, before: i) + amount + percent(c, at: next)
                     if value == "1" { result.loose.insert(value) } else { result.written.insert(value) }
                     i = max(next, j)
                 } else {
@@ -104,6 +118,23 @@ enum CaptionFixGuard {
     /// 漢数字 1 文字の後ろにこれが付いていれば、数とみる
     private static let counters: Set<Character> = Set(
         "円時分秒日月年週回人名個本枚杯匹台階番度倍歳才割点件軒店組冊着足皿品席位代通話つヶヵカケ箇丁号棟泊食膳切玉束袋箱缶瓶粒滴世%")
+
+    /// 数の前の「-」「マイナス」(「3-4人」「A-5」「twenty-five」のような、つなぎの「-」は数えない)
+    private static func sign(_ c: [Character], before index: Int) -> String {
+        for word in ["マイナス", "minus "] where index >= word.count && String(c[(index - word.count)..<index]) == word { return "-" }
+        guard index > 0, "-−–".contains(c[index - 1]) else { return "" }
+        return index >= 2 && (isArabic(c[index - 2]) || isLatin(c[index - 2])) ? "" : "-"
+    }
+
+    /// 数の後ろの「%」「パーセント」
+    private static func percent(_ c: [Character], at index: Int) -> String {
+        guard index < c.count else { return "" }
+        if c[index] == "%" { return "%" }
+        for word in ["パーセント", " percent"] where index + word.count <= c.count && String(c[index..<(index + word.count)]) == word {
+            return "%"
+        }
+        return ""
+    }
 
     private static func isArabic(_ c: Character) -> Bool { ("0"..."9").contains(c) }
     private static func isLatin(_ c: Character) -> Bool { ("a"..."z").contains(c) }
