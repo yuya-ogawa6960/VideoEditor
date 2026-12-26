@@ -29,13 +29,14 @@ fileprivate func subtitleHexString(from color: Color) -> String {
 /// 「デザイン」の見本タイル。1 枚で描き方(テンプレート)と色・大きさ・背景・フォントをまとめて決める。
 /// 位置と表示(原文 / 訳文)は触らない
 fileprivate enum CaptionLook: String, CaseIterable, Identifiable {
-    case bold, karaoke, pop, marker, typewriter, box, yellow, simple
+    case bold, puffy, karaoke, pop, marker, typewriter, box, yellow, simple
 
     var id: String { rawValue }
 
     var title: String {
         switch self {
         case .bold: return String(localized: "太縁")
+        case .puffy: return String(localized: "ぷっくり")
         case .karaoke: return String(localized: "カラオケ")
         case .pop: return String(localized: "ポップ")
         case .marker: return String(localized: "マーカー")
@@ -49,6 +50,7 @@ fileprivate enum CaptionLook: String, CaseIterable, Identifiable {
     var template: CaptionTemplate {
         switch self {
         case .bold: return .outlineBig
+        case .puffy: return .glow
         case .karaoke: return .karaoke
         case .pop: return .boxPop
         case .marker: return .pillHighlight
@@ -63,7 +65,7 @@ fileprivate enum CaptionLook: String, CaseIterable, Identifiable {
 
     var sizeRatio: CGFloat {
         switch self {
-        case .bold: return SubtitleStyle.starter.sizeRatio
+        case .bold, .puffy: return SubtitleStyle.starter.sizeRatio
         case .karaoke, .pop, .marker, .yellow: return 0.06
         case .typewriter: return 0.055
         case .box: return 0.05
@@ -73,12 +75,23 @@ fileprivate enum CaptionLook: String, CaseIterable, Identifiable {
 
     var hasBackground: Bool { self == .box }
 
-    /// シンプルだけ標準の細い書体。ほかは太字
+    /// シンプルだけ標準の細い書体、ぷっくりは丸い書体。ほかは太字
     var fontName: String? {
-        self == .simple ? nil : SubtitleStyle.starter.fontName
+        switch self {
+        case .simple: return nil
+        case .puffy: return PuffyCaption.fontName
+        default: return SubtitleStyle.starter.fontName
+        }
     }
 
     func apply(to style: inout SubtitleStyle) {
+        // ぷっくりの色は、強調色が最初の黄色のままのときだけ入れる。ほかの見本へ移ったら黄色に戻す
+        let firstTone = PuffyCaption.tones[0].hex
+        if self == .puffy {
+            style.highlightColorHex = PuffyCaption.toneHex(for: style)
+        } else if style.template == .glow, style.highlightColorHex.uppercased() == firstTone {
+            style.highlightColorHex = SubtitleStyle().highlightColorHex
+        }
         style.template = template
         style.color = color
         style.sizeRatio = sizeRatio
@@ -2019,7 +2032,10 @@ struct SubtitleEditorView: View {
                                background: look.hasBackground,
                                position: .bottom)
         } else {
-            CaptionTemplatePreview(template: look.template, highlight: highlightColorBinding.wrappedValue)
+            CaptionTemplatePreview(template: look.template,
+                                   highlight: look == .puffy
+                                       ? EditorColorHex.color(PuffyCaption.toneHex(for: project.subtitleStyle))
+                                       : highlightColorBinding.wrappedValue)
         }
     }
 
@@ -2037,17 +2053,9 @@ struct SubtitleEditorView: View {
         )
     }
 
-    /// 強調色を使う描き方か
-    private var usesHighlightColor: Bool {
-        switch project.subtitleStyle.template {
-        case .karaoke, .boxPop, .pillHighlight: return true
-        case .plain, .outlineBig, .typewriter: return false
-        }
-    }
-
     /// 単語ごとに描くテンプレートにしたとき、単語の時刻が無いキャプションへ文字数に応じた時刻を付ける
     private func fillMissingWordTimings(for template: CaptionTemplate) {
-        guard template != .plain, template != .outlineBig,
+        guard template.needsWordTimes,
               project.subtitles.contains(where: { $0.words.isEmpty }) else { return }
         project.subtitles = SubtitleWordTiming.fillingMissing(project.subtitles)
     }
@@ -2056,6 +2064,9 @@ struct SubtitleEditorView: View {
     private var designSection: some View {
         Section {
             lookTiles
+
+            CaptionSoundRow(sound: $project.subtitleStyle.sound,
+                            wordByWord: project.subtitleStyle.template.drawsWordByWord)
 
             DisclosureGroup(isExpanded: $showsStyle) {
                 VStack(alignment: .leading, spacing: 6) {
@@ -2091,7 +2102,9 @@ struct SubtitleEditorView: View {
 
                 Toggle("背景", isOn: $project.subtitleStyle.hasBackground)
 
-                if usesHighlightColor {
+                if project.subtitleStyle.template == .glow {
+                    PuffyToneRow(colorHex: $project.subtitleStyle.highlightColorHex)
+                } else if project.subtitleStyle.template.usesHighlightColor {
                     ColorPicker(String(localized: "強調色"), selection: highlightColorBinding, supportsOpacity: false)
                 }
 

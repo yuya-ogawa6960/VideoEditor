@@ -15,3 +15,8 @@ Keifont (http://font.sumomo.ne.jp/font_1.html), Apache License 2.0 (see LICENSE-
 [M+ OUTLINE FONTS] Copyright(c) 2014 M+ FONTS PROJECT (see LICENSE-MPLUS.txt)
 [Genshin] Copyright(c) 2014 Jikasei Font Kobo by MM.
 [KANAMOJI] Copyright(c) 2014 Do-Font
+
+VM Punimaru (ぷにまるポップ), SIL Open Font License 1.1 (see OFL.txt):
+Copyright 2026 The Video Mania Project (kana, letters, digits and symbols, drawn from scratch)
+Kanji and some other glyphs are modified from Dela Gothic One,
+Copyright 2020 The Dela Gothic Project Authors (https://github.com/syakuzen/DelaGothic)

@@ -219,3 +219,27 @@ Freesound (https://freesound.org) で「Creative Commons 0」と表示されて�
 | door_slam | バタン!(ホラー) | [#571797](https://freesound.org/people/NachtmahrTV/sounds/571797/) door slamming hard / NachtmahrTV |
 | footsteps_near | 近づく足音 | [#521590](https://freesound.org/people/Fission9/sounds/521590/) hiking boot footsteps on stone / Fission9 |
 | coin | コイン | [#402067](https://freesound.org/people/LilMati/sounds/402067/) retro coin 01 / LilMati |
+
+## 自作(計算で作った音)
+
+分類「泡」の 16 種。`tools/sfx/make_bubbles.py` が、音の高さと大きさの変化を計算して作る。
+録音した音・ほかの人の音は使っていないので、表示も許可もいらない。
+
+| id | 名前 |
+|---|---|
+| bubble_puku | ぷくっ |
+| bubble_poko | ぽこっ |
+| bubble_petit | ぷちっ |
+| bubble_powan | ぽわん |
+| bubble_double | ぽこぽこっ |
+| bubble_triple | ぽこぽこぽこ |
+| bubble_letters | 文字に合わせてぽこぽこ |
+| bubble_pukupuku | ぷくぷく |
+| bubble_bukubuku | ぶくぶく |
+| bubble_rise | 泡がのぼる |
+| bubble_pachin | ぱちん |
+| bubble_soap | シャボン玉 |
+| bubble_soda | しゅわしゅわ |
+| bubble_kirakira | 泡のきらめき |
+| bubble_wipe | 泡で切り替え |
+| bubble_bed | 泡がずっと続く |

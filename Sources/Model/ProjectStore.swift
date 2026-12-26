@@ -1194,6 +1194,9 @@ struct StoredSubtitleStyle: Codable {
     /// ドラッグでずらした字幕全体の位置(後から追加したので省略可能。nil = ずらさない)
     var offsetX: Double?
     var offsetY: Double?
+    /// 字幕が出るときの音(後から追加したので省略可能。nil = なし)
+    var sound: String?
+    var soundVolume: Float?
 
     init(_ s: SubtitleStyle) {
         position = s.position.rawValue
@@ -1206,6 +1209,8 @@ struct StoredSubtitleStyle: Codable {
         fontName = s.fontName
         offsetX = s.hasOffset ? s.offsetX : nil
         offsetY = s.hasOffset ? s.offsetY : nil
+        sound = s.sound?.kind.rawValue
+        soundVolume = s.sound?.volume
     }
 
     var value: SubtitleStyle {
@@ -1221,6 +1226,7 @@ struct StoredSubtitleStyle: Codable {
         s.fontName = fontName
         s.offsetX = (offsetX ?? 0).isFinite ? min(max(offsetX ?? 0, -1), 1) : 0
         s.offsetY = (offsetY ?? 0).isFinite ? min(max(offsetY ?? 0, -1), 1) : 0
+        s.sound = CaptionSound(storedKind: sound, volume: soundVolume)
         return s
     }
 }
@@ -1449,6 +1455,9 @@ struct StoredTextClip: Codable {
     var vectorSticker: String?
     /// 端に固定している位置(後から追加したので省略可能)
     var edgeAnchor: String?
+    /// 出るときの音(後から追加したので省略可能。nil = なし)
+    var sound: String?
+    var soundVolume: Float?
 
     init(_ t: TextClip) {
         id = t.id
@@ -1471,6 +1480,8 @@ struct StoredTextClip: Codable {
         mosaic = t.mosaic.map { StoredMosaic($0) }
         vectorSticker = t.vectorSticker?.rawValue
         edgeAnchor = t.edgeAnchor?.rawValue
+        sound = t.sound?.kind.rawValue
+        soundVolume = t.sound?.volume
     }
 
     var value: TextClip {
@@ -1494,6 +1505,7 @@ struct StoredTextClip: Codable {
         t.vectorSticker = vectorSticker.flatMap { VectorStickerKind(rawValue: $0) }
         if t.vectorSticker != nil { t.isSticker = true }
         t.edgeAnchor = edgeAnchor.flatMap { TextEdgeAnchor(rawValue: $0) }
+        t.sound = CaptionSound(storedKind: sound, volume: soundVolume)
         return t
     }
 }

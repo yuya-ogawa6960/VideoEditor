@@ -1,14 +1,14 @@
 import Foundation
 
 // =====================================================================
-// 同梱の効果音の一覧(Stable Audio 2.5 で作った音。ファイルは Resources/SFX/se_<id>.m4a)。
+// 同梱の効果音の一覧(出どころは tools/sfx/LICENSES.md。ファイルは Resources/SFX/se_<id>.m4a)。
 // tools/sfx/make_catalog.py が tools/sfx/sfx_list.tsv から作る。手で直さない(一覧を直して作り直す)。
 // id はファイル名と保存データに使うので変えない
 // =====================================================================
 
 /// 効果音パネルの分類(タブ)
 enum SFXCategory: String, CaseIterable, Identifiable {
-    case transition, telop, variety, crowd, sparkle, impact, daily, food, town, nature, animal, season, game, horror, sports, jingle
+    case transition, telop, bubble, variety, crowd, sparkle, impact, daily, food, town, nature, animal, season, game, horror, sports, jingle
 
     var id: String { rawValue }
 
@@ -16,6 +16,7 @@ enum SFXCategory: String, CaseIterable, Identifiable {
         switch self {
         case .transition: return String(localized: "切り替え")
         case .telop: return String(localized: "テロップ・UI")
+        case .bubble: return String(localized: "泡")
         case .variety: return String(localized: "バラエティ")
         case .crowd: return String(localized: "歓声・反応")
         case .sparkle: return String(localized: "キラキラ")
@@ -47,7 +48,7 @@ struct SFXItem: Identifiable, Hashable {
 }
 
 enum SFXCatalog {
-    /// 286 種類(パネルに出る順)
+    /// 302 種類(パネルに出る順)
     static let all: [SFXItem] = [
         SFXItem(id: "whoosh_fast", category: .transition, nameKey: "シュッ", isAmbience: false),
         SFXItem(id: "whoosh_soft", category: .transition, nameKey: "フワッ", isAmbience: false),
@@ -335,5 +336,21 @@ enum SFXCatalog {
         SFXItem(id: "metal_hit", category: .impact, nameKey: "カーン(金属)", isAmbience: false),
         SFXItem(id: "sword_draw", category: .impact, nameKey: "シャキーン", isAmbience: false),
         SFXItem(id: "sax_sting", category: .jingle, nameKey: "サックス一発", isAmbience: false),
+        SFXItem(id: "bubble_puku", category: .bubble, nameKey: "ぷくっ", isAmbience: false),
+        SFXItem(id: "bubble_poko", category: .bubble, nameKey: "ぽこっ", isAmbience: false),
+        SFXItem(id: "bubble_petit", category: .bubble, nameKey: "ぷちっ", isAmbience: false),
+        SFXItem(id: "bubble_powan", category: .bubble, nameKey: "ぽわん", isAmbience: false),
+        SFXItem(id: "bubble_double", category: .bubble, nameKey: "ぽこぽこっ", isAmbience: false),
+        SFXItem(id: "bubble_triple", category: .bubble, nameKey: "ぽこぽこぽこ", isAmbience: false),
+        SFXItem(id: "bubble_letters", category: .bubble, nameKey: "文字に合わせてぽこぽこ", isAmbience: false),
+        SFXItem(id: "bubble_pukupuku", category: .bubble, nameKey: "ぷくぷく", isAmbience: false),
+        SFXItem(id: "bubble_bukubuku", category: .bubble, nameKey: "ぶくぶく", isAmbience: false),
+        SFXItem(id: "bubble_rise", category: .bubble, nameKey: "泡がのぼる", isAmbience: false),
+        SFXItem(id: "bubble_pachin", category: .bubble, nameKey: "ぱちん", isAmbience: false),
+        SFXItem(id: "bubble_soap", category: .bubble, nameKey: "シャボン玉", isAmbience: false),
+        SFXItem(id: "bubble_soda", category: .bubble, nameKey: "しゅわしゅわ", isAmbience: false),
+        SFXItem(id: "bubble_kirakira", category: .bubble, nameKey: "泡のきらめき", isAmbience: false),
+        SFXItem(id: "bubble_wipe", category: .bubble, nameKey: "泡で切り替え", isAmbience: false),
+        SFXItem(id: "bubble_bed", category: .bubble, nameKey: "泡がずっと続く", isAmbience: true),
     ]
 }

@@ -131,6 +131,20 @@ extension TextStyle {
             s.letterSpacing = 0.05
             s.shadow.enabled = false
             s.accentColorHex = "#FF8A00"
+        case .puffyPink, .puffyMint, .puffyPurple, .puffyWhiteEdge:
+            let tone: String
+            switch t {
+            case .puffyMint: tone = "#45CBA0"
+            case .puffyPurple: tone = "#A587F8"
+            default: tone = "#FF7DB8"
+            }
+            s.fontName = PuffyCaption.fontName
+            s.bold = false
+            s.sizeRatio = 0.1
+            s.colorHex = t == .puffyWhiteEdge ? "#FF9CCB" : "#FFFFFF"
+            s.strokeColorHex = t == .puffyWhiteEdge ? "#FFFFFF" : tone
+            s.strokeWidth = 0.14
+            s.shadow = TextShadow(enabled: true, colorHex: tone, opacity: 0.95, radius: 0.02, offsetX: 0, offsetY: 0)
         case .chapterLabel:
             s.sizeRatio = 0.034
             s.letterSpacing = 0.1
@@ -394,7 +408,10 @@ enum TextRenderer {
         let inDuration = min(max(clip.animInDuration, 0), duration / 2)
         let outDuration = min(max(clip.animOutDuration, 0), duration / 2)
         var phase: (type: TextAnimationType, u: Double)? = nil
-        if clip.animIn != .none, inDuration > 0.01, local < inDuration {
+        // 「1文字ずつぽこぽこ」は、音(CaptionSound)に合わせて文字を出す。同じ働きの入りの動きとは重ねない
+        let revealsLetters = clip.vectorSticker == nil && clip.sound?.kind == .letters
+        let replacesAnimIn = revealsLetters && (clip.animIn == .typewriter || clip.animIn == .wordByWord)
+        if clip.animIn != .none, !replacesAnimIn, inDuration > 0.01, local < inDuration {
             phase = (type: clip.animIn, u: local / inDuration)
         } else if clip.animOut != .none, outDuration > 0.01, duration - local < outDuration {
             phase = (type: clip.animOut, u: (duration - local) / outDuration)
@@ -434,6 +451,15 @@ enum TextRenderer {
                     visibleUnits = Int(ceil(u * Double(words.count)))
                     unitIsWord = true
                 }
+            }
+        }
+        if revealsLetters {
+            let body = visibleText(of: clip)
+            let total = CaptionSound.letterCount(body)
+            let now = CaptionSound.visibleLetters(count: total, elapsed: local, duration: duration)
+            if now.visible < total {
+                visibleUnits = CaptionSound.prefixLength(of: body, letters: now.visible)
+                unitIsWord = false
             }
         }
         // 動くステッカーは文字単位の表示(タイプライターなど)を使わない

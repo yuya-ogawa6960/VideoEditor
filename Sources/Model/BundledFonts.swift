@@ -28,6 +28,8 @@ enum BundledFonts {
 
     /// 日本語(かわいい・ポップ・手書き)
     static let japanese: [Entry] = [
+        // 自作。かな・英数字・記号は一から描き、漢字は OFL のデラゴシックを丸く作り直したもの(tools/font、FONTS.txt)
+        Entry(name: PuffyCaption.fontName, label: "ぷにまるポップ"),
         Entry(name: "Keifont", label: "けいふぉんと"),
         Entry(name: "HachiMaruPop-Regular", label: "はちまるポップ"),
         Entry(name: "YuseiMagic-Regular", label: "油性マジック"),

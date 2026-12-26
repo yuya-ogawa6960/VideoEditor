@@ -475,6 +475,17 @@ struct CaptionTemplatePreview: View {
                 .font(.system(size: size, weight: .semibold))
                 .foregroundStyle(.white)
                 .shadow(color: .black, radius: 1)
+        case .glow:
+            // 丸くて太い文字 + 色つきの縁 + 同じ色の光。出た瞬間に少しふくらむ
+            Text(words[1] + "\n" + words[2])
+                .font(.custom(PuffyCaption.fontName, size: 14))
+                .foregroundStyle(.white)
+                .shadow(color: highlight, radius: 0, x: 1.2, y: 0)
+                .shadow(color: highlight, radius: 0, x: -1.2, y: 0)
+                .shadow(color: highlight, radius: 0, x: 0, y: 1.2)
+                .shadow(color: highlight, radius: 0, x: 0, y: -1.2)
+                .shadow(color: highlight, radius: 3)
+                .scaleEffect(PuffyCaption.popScale(elapsed: p * 2.2))
         case .karaoke:
             twoLines { i in
                 Text(words[i])
@@ -524,6 +535,8 @@ struct CaptionTemplatePreview: View {
 struct CaptionTemplatePicker: View {
     @Binding var selection: CaptionTemplate
     var highlight: Color = .yellow
+    /// 「ぷっくり」の見本の縁と光の色(選んだときに入る色)
+    var glow: Color = EditorColorHex.color(PuffyCaption.tones[0].hex)
 
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
@@ -532,7 +545,7 @@ struct CaptionTemplatePicker: View {
                     EditorVisualTile(title: template.displayName, isSelected: selection == template) {
                         selection = template
                     } preview: {
-                        CaptionTemplatePreview(template: template, highlight: highlight)
+                        CaptionTemplatePreview(template: template, highlight: template == .glow ? glow : highlight)
                     }
                 }
             }

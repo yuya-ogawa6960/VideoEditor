@@ -406,12 +406,15 @@ enum TextTemplate: String, CaseIterable, Identifiable {
     case plain, headline, newsBar, caption, quote, handwritten, neon, minimalSerif, subtitleBox, bigImpact
     // 解説動画向け
     case keyword, frostedCard, closingBand, slideHeading
+    // ぷっくり(丸くて太い文字 + 色つきの縁 + 同じ色の光。字幕の「ぷっくり」と同じ見た目)
+    case puffyPink, puffyMint, puffyPurple, puffyWhiteEdge
     // 端のタイトル
     case chapterLabel, edgeMinimal, edgeBlackTag, edgeWhiteTag, edgeOrange, edgeMarker, edgeMincho, edgeMagazine
     case edgePop, edgeNeonPink, edgeRetro, edgeCinema, edgeGlass, edgeNewsBlue, edgePastel, edgeTech, edgeLuxury, edgeSport
     var id: String { rawValue }
     /// 端に置くためのデザイン
     var isEdgeTitle: Bool { self == .chapterLabel || rawValue.hasPrefix("edge") }
+    var isPuffy: Bool { rawValue.hasPrefix("puffy") }
     var displayName: String {
         switch self {
         case .plain: return String(localized: "シンプル")
@@ -428,6 +431,10 @@ enum TextTemplate: String, CaseIterable, Identifiable {
         case .frostedCard: return String(localized: "すりガラス")
         case .closingBand: return String(localized: "締めの帯")
         case .slideHeading: return String(localized: "スライド見出し")
+        case .puffyPink: return String(localized: "ぷっくりピンク")
+        case .puffyMint: return String(localized: "ぷっくりミント")
+        case .puffyPurple: return String(localized: "ぷっくり紫")
+        case .puffyWhiteEdge: return String(localized: "ぷっくり白ふち")
         case .chapterLabel: return String(localized: "章ラベル")
         case .edgeMinimal: return String(localized: "細字")
         case .edgeBlackTag: return String(localized: "黒タグ")
@@ -539,6 +546,8 @@ struct TextClip: Identifiable, Equatable {
     var vectorSticker: VectorStickerKind? = nil
     /// モザイク / ぼかし(nil 以外ならテキストは描かず、この範囲の映像にモザイクをかける。MosaicModels.swift)
     var mosaic: MosaicStyle? = nil
+    /// 出る瞬間の音(nil = なし。CaptionSound.swift)
+    var sound: CaptionSound? = nil
 
     var end: Double { start + duration }
     func contains(timelineTime t: Double) -> Bool { t >= start && t < end }
@@ -573,11 +582,12 @@ struct SubtitleWord: Equatable {
 }
 
 enum CaptionTemplate: String, CaseIterable, Identifiable {
-    case plain, karaoke, boxPop, outlineBig, pillHighlight, typewriter
+    case plain, glow, karaoke, boxPop, outlineBig, pillHighlight, typewriter
     var id: String { rawValue }
     var displayName: String {
         switch self {
         case .plain: return String(localized: "シンプル")
+        case .glow: return String(localized: "ぷっくり")
         case .karaoke: return String(localized: "カラオケ")
         case .boxPop: return String(localized: "ポップ")
         case .outlineBig: return String(localized: "太縁")

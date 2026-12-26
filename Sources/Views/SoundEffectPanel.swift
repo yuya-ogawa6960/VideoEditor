@@ -464,10 +464,11 @@ final class SoundEffectPreviewPlayer {
     }
 
     /// ファイルを鳴らす(鳴らせたら true)
-    func play(url: URL, id: String) -> Bool {
+    func play(url: URL, id: String, volume: Float = 1) -> Bool {
         stop()
         guard let p = try? AVAudioPlayer(contentsOf: url) else { return false }
         AudioSessionSetup.ensurePlayback()
+        p.volume = volume
         p.delegate = proxy
         p.prepareToPlay()
         guard p.play() else { return false }

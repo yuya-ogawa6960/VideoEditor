@@ -285,3 +285,19 @@ ending_hit	jingle	締めのジャン	2.0	stable	music	a 2-second final band hit,
 metal_hit	impact	カーン(金属)	3.0	free	sfx	Kenney Impact Sounds (impactMetal_heavy_000.ogg) CC0 1.0
 sword_draw	impact	シャキーン	3.0	free	sfx	Kenney RPG Audio (drawKnife2.ogg) CC0 1.0
 sax_sting	jingle	サックス一発	3.0	free	music	Kenney Music Jingles (jingles_SAX09.ogg) CC0 1.0
+bubble_puku	bubble	ぷくっ	0.1	self	sfx	計算で作った音(tools/sfx/make_bubbles.py)。録音した音は使っていない
+bubble_poko	bubble	ぽこっ	0.2	self	sfx	計算で作った音(tools/sfx/make_bubbles.py)。録音した音は使っていない
+bubble_petit	bubble	ぷちっ	0.1	self	sfx	計算で作った音(tools/sfx/make_bubbles.py)。録音した音は使っていない
+bubble_powan	bubble	ぽわん	0.4	self	sfx	計算で作った音(tools/sfx/make_bubbles.py)。録音した音は使っていない
+bubble_double	bubble	ぽこぽこっ	0.3	self	sfx	計算で作った音(tools/sfx/make_bubbles.py)。録音した音は使っていない
+bubble_triple	bubble	ぽこぽこぽこ	0.4	self	sfx	計算で作った音(tools/sfx/make_bubbles.py)。録音した音は使っていない
+bubble_letters	bubble	文字に合わせてぽこぽこ	4.0	self	sfx	計算で作った音(tools/sfx/make_bubbles.py)。録音した音は使っていない
+bubble_pukupuku	bubble	ぷくぷく	1.6	self	sfx	計算で作った音(tools/sfx/make_bubbles.py)。録音した音は使っていない
+bubble_bukubuku	bubble	ぶくぶく	2.1	self	sfx	計算で作った音(tools/sfx/make_bubbles.py)。録音した音は使っていない
+bubble_rise	bubble	泡がのぼる	1.5	self	sfx	計算で作った音(tools/sfx/make_bubbles.py)。録音した音は使っていない
+bubble_pachin	bubble	ぱちん	0.1	self	sfx	計算で作った音(tools/sfx/make_bubbles.py)。録音した音は使っていない
+bubble_soap	bubble	シャボン玉	1.5	self	sfx	計算で作った音(tools/sfx/make_bubbles.py)。録音した音は使っていない
+bubble_soda	bubble	しゅわしゅわ	2.6	self	sfx	計算で作った音(tools/sfx/make_bubbles.py)。録音した音は使っていない
+bubble_kirakira	bubble	泡のきらめき	1.4	self	sfx	計算で作った音(tools/sfx/make_bubbles.py)。録音した音は使っていない
+bubble_wipe	bubble	泡で切り替え	1.1	self	sfx	計算で作った音(tools/sfx/make_bubbles.py)。録音した音は使っていない
+bubble_bed	bubble	泡がずっと続く	23.9	self	amb	計算で作った音(tools/sfx/make_bubbles.py)。録音した音は使っていない

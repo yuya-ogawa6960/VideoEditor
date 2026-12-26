@@ -1504,12 +1504,17 @@ struct EditorSubtitleStylePanel: View {
         project.subtitles.filter { $0.individualStyle != nil }.count
     }
 
-    /// 強調色を使う描き方か(カラオケ・ボックス・ピルだけ。ほかでは変えても何も起きないので出さない)
-    private var usesHighlightColor: Bool {
-        switch design.wrappedValue.template {
-        case .karaoke, .boxPop, .pillHighlight: return true
-        case .plain, .outlineBig, .typewriter: return false
-        }
+    /// 「ぷっくり」を選ぶ前の文字と色(ほかのデザインへ移るときに戻す)
+    @State private var beforePuffy: PuffyCaption.Before? = nil
+
+    /// デザインを選ぶ(「ぷっくり」では丸い文字と色も一緒に入る)
+    private var templateBinding: Binding<CaptionTemplate> {
+        Binding(get: { design.wrappedValue.template },
+                set: { template in
+                    var style = design.wrappedValue
+                    style.choose(template, before: &beforePuffy)
+                    design.wrappedValue = style
+                })
     }
 
     /// 全体のデザインのパネルで、個別にデザインした字幕があるときの注意と「そろえる」ボタン
@@ -1647,9 +1652,12 @@ struct EditorSubtitleStylePanel: View {
             individualNotice
 
             row(String(localized: "テンプレート")) {
-                CaptionTemplatePicker(selection: design.template,
-                                      highlight: EditorColorHex.color(design.wrappedValue.highlightColorHex, fallback: .yellow))
+                CaptionTemplatePicker(selection: templateBinding,
+                                      highlight: EditorColorHex.color(design.wrappedValue.highlightColorHex, fallback: .yellow),
+                                      glow: EditorColorHex.color(PuffyCaption.toneHex(for: design.wrappedValue)))
             }
+
+            CaptionSoundRow(sound: design.sound, wordByWord: design.wrappedValue.template.drawsWordByWord)
 
             row(String(localized: "文字色")) {
                 HStack(spacing: 14) {
@@ -1684,7 +1692,10 @@ struct EditorSubtitleStylePanel: View {
                 .padding(.vertical, 4)
             }
 
-            if usesHighlightColor {
+            if design.wrappedValue.template == .glow {
+                PuffyToneRow(colorHex: design.highlightColorHex)
+            } else if design.wrappedValue.template.usesHighlightColor {
+                // 強調色を使う描き方だけ(ほかでは変えても何も起きないので出さない)
                 EditorColorRow(title: String(localized: "強調色"),
                     color: EditorColorHex.binding(design.highlightColorHex))
             }

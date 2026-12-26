@@ -195,6 +195,8 @@ extension EditorProject {
         tail.start = time
         tail.duration = original.duration - offset
         tail.animIn = .none
+        // 続きなので、出るときの音も鳴らさない
+        tail.sound = nil
         // キーフレームは切れ目の値を両側に残す(start からの相対秒。追尾のモザイクが切れ目で外れないように)
         if !original.keyframes.isEmpty {
             let fallback = KeyframeInterpolator.Value(center: original.center, scale: original.scale,

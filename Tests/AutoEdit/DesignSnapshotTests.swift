@@ -1,4 +1,5 @@
 import XCTest
+import CoreImage
 import SwiftUI
 import UIKit
 @testable import VideoEditor
@@ -112,6 +113,115 @@ final class DesignSnapshotTests: XCTestCase {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .vmScreenBackground()
             .preferredColorScheme(.dark))
+        }
+    }
+
+    /// 「ぷっくり」の字幕とテロップを、動画と同じ描き方で並べたもの(出た瞬間・1 文字ずつの途中・2 行・縦書き)
+    @MainActor
+    func testPuffyFrames() throws {
+        BundledFonts.registerAll()
+        let canvas = CGSize(width: 720, height: 1280)
+        guard let backs = SampleProject.prepareImages(in: MediaStore.mediaDirectory), backs.count >= 2 else {
+            throw XCTSkip("見本の写真を作れなかった")
+        }
+        let context = CIContext()
+        var look = SubtitleStyle()
+        var before: PuffyCaption.Before?
+        look.choose(.glow, before: &before)
+        var frames: [(name: String, image: UIImage)] = []
+
+        /// 写真の上に重ねて、文字のまわりだけを切り出す
+        func add(_ name: String, _ layer: CIImage?, height: CGFloat = 400) {
+            guard let layer, let photo = CIImage(contentsOf: backs[frames.count % backs.count]) else {
+                XCTFail("\(name) を描けなかった")
+                return
+            }
+            let fit = max(canvas.width / photo.extent.width, canvas.height / photo.extent.height)
+            let back = photo.transformed(by: CGAffineTransform(scaleX: fit, y: fit))
+            let whole = CGRect(origin: .zero, size: canvas)
+            let around = CGRect(x: 0, y: min(max(layer.extent.midY - height / 2, 0), canvas.height - height), width: canvas.width, height: height)
+            guard let cg = context.createCGImage(layer.composited(over: back.cropped(to: whole)), from: around) else { return }
+            frames.append((name, UIImage(cgImage: cg)))
+        }
+        func caption(_ text: String, _ time: Double, _ style: SubtitleStyle) -> CIImage? {
+            SubtitleRenderer.positioned(lines: [text], words: [], originalText: text, time: time, cueStart: 0, cueEnd: 4,
+                                        style: style, renderSize: canvas, letterboxBar: 0, placement: nil)
+        }
+        add("出そろった所", caption("というわけで", 1, look))
+        add("出た瞬間", caption("というわけで", 0, look))
+        add("0.05 秒後", caption("というわけで", 0.05, look))
+        var letters = look
+        letters.sound = CaptionSound(kind: .letters)
+        add("1 文字ずつの途中", caption("というわけで", 0.33, letters))
+        letters.highlightColorHex = PuffyCaption.tones[3].hex
+        add("2 行", caption("今日は友達と新しくできたカフェに行ってきました", 3, letters))
+        var purple = look
+        purple.highlightColorHex = PuffyCaption.tones[5].hex
+        purple.color = .yellow
+        add("黄色の文字", caption("鬱憤を晴らす旅行の計画", 1, purple))
+        for (template, text) in [(TextTemplate.puffyPink, "夏の思い出♡"), (.puffyMint, "朝ごはん"), (.puffyPurple, "推しの誕生日"), (.puffyWhiteEdge, "お花見日和")] {
+            var telop = TextClip(text: text, start: 0)
+            telop.template = template
+            telop.style = TextStyle.preset(template)
+            add(template.displayName, TextRenderer.layer(for: telop, time: 1, canvasSize: canvas, documentary: DocumentaryStyle()))
+        }
+        var tall = TextClip(text: "縦書きでも、ぷっくり。", start: 0)
+        tall.template = .puffyPink
+        tall.style = TextStyle.preset(.puffyPink)
+        tall.style.vertical = true
+        add("縦書き", TextRenderer.layer(for: tall, time: 1, canvasSize: canvas, documentary: DocumentaryStyle()), height: 1200)
+
+        try render(name: "8-puffy-frames.png", size: CGSize(width: 600, height: 1250)) {
+            AnyView(LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
+                ForEach(frames.indices, id: \.self) { index in
+                    VStack(spacing: 2) {
+                        Image(uiImage: frames[index].image).resizable().scaledToFit()
+                        Text(verbatim: frames[index].name).font(.system(size: 10)).foregroundStyle(.white)
+                    }
+                }
+            }
+            .padding(10)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            .background(Color.black))
+        }
+    }
+
+    /// 字幕デザイン・テロップ・効果音のパネル(「ぷっくり」と、出るときの音)
+    @MainActor
+    func testPuffyPanels() throws {
+        BundledFonts.registerAll()
+        let (project, player) = try loadedSample()
+        var before: PuffyCaption.Before?
+        project.subtitleStyle.choose(.glow, before: &before)
+        project.subtitleStyle.sound = CaptionSound(kind: .letters)
+        var telop = TextClip(text: String(localized: "ぷっくり"), start: 0.5)
+        telop.template = .puffyPink
+        telop.style = TextStyle.preset(.puffyPink)
+        telop.animIn = .pop
+        telop.sound = CaptionSound(kind: .puku)
+
+        func panel(_ name: String, title: String, height: CGFloat, size: DynamicTypeSize = .large, _ content: @escaping () -> AnyView) throws {
+            try render(name: name, wait: 1.5, size: CGSize(width: 393, height: height)) {
+                AnyView(EditorPanelContainer(title: title, height: height, onCancel: {}, onClose: {}, content: content)
+                    .tint(VM.Palette.accent)
+                    .environment(\.dynamicTypeSize, size)
+                    .preferredColorScheme(.dark))
+            }
+        }
+        try panel("8-caption-panel.png", title: String(localized: "字幕デザイン"), height: 820) {
+            AnyView(EditorSubtitleStylePanel(project: project))
+        }
+        try panel("8-caption-panel-large.png", title: String(localized: "字幕デザイン"), height: 1100, size: .accessibility2) {
+            AnyView(EditorSubtitleStylePanel(project: project))
+        }
+        try panel("8-telop-motion.png", title: String(localized: "アニメーション"), height: 560) {
+            AnyView(TelopPanelSample(text: telop) { EditorTextAnimationPanel(text: $0) })
+        }
+        try panel("8-telop-design.png", title: String(localized: "テキスト"), height: 700) {
+            AnyView(TelopPanelSample(text: telop) { EditorTextStylePanel(text: $0) })
+        }
+        try panel("8-sounds.png", title: String(localized: "効果音"), height: 620) {
+            AnyView(EditorSoundEffectsPanel(project: project, player: player, history: EditorHistory()))
         }
     }
 
@@ -230,4 +340,17 @@ private struct ProposalSample: View {
         .vmScreenBackground()
         .tint(VM.Palette.accent)
     }
+}
+
+/// テロップのパネルを、書き替えられる見本のテロップで開いたもの
+private struct TelopPanelSample<Panel: View>: View {
+    @State var text: TextClip
+    @ViewBuilder let panel: (Binding<TextClip>) -> Panel
+
+    init(text: TextClip, @ViewBuilder panel: @escaping (Binding<TextClip>) -> Panel) {
+        _text = State(initialValue: text)
+        self.panel = panel
+    }
+
+    var body: some View { panel($text) }
 }

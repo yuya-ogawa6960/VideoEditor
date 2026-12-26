@@ -107,6 +107,7 @@ enum TextDesignTrial {
         result.animInDuration = opening.animInDuration
         result.animOut = opening.animOut
         result.animOutDuration = opening.animOutDuration
+        result.sound = opening.sound
         if current.keyframes.isEmpty {
             result.edgeAnchor = opening.edgeAnchor
             result.center = opening.center

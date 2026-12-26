@@ -4,7 +4,8 @@
 import csv, json, sys
 
 CATEGORIES = [
-    ("transition", "切り替え"), ("telop", "テロップ・UI"), ("variety", "バラエティ"), ("crowd", "歓声・反応"),
+    ("transition", "切り替え"), ("telop", "テロップ・UI"), ("bubble", "泡"), ("variety", "バラエティ"),
+    ("crowd", "歓声・反応"),
     ("sparkle", "キラキラ"), ("impact", "衝撃・アクション"), ("daily", "日常"), ("food", "料理・食事"),
     ("town", "乗り物・街"), ("nature", "自然・天気"), ("animal", "動物"), ("season", "季節・和"),
     ("game", "ゲーム"), ("horror", "ホラー・ミステリー"), ("sports", "スポーツ・イベント"), ("jingle", "ジングル"),
@@ -29,7 +30,7 @@ def main():
     out.append("import Foundation")
     out.append("")
     out.append("// =====================================================================")
-    out.append("// 同梱の効果音の一覧(Stable Audio 2.5 で作った音。ファイルは Resources/SFX/se_<id>.m4a)。")
+    out.append("// 同梱の効果音の一覧(出どころは tools/sfx/LICENSES.md。ファイルは Resources/SFX/se_<id>.m4a)。")
     out.append("// tools/sfx/make_catalog.py が tools/sfx/sfx_list.tsv から作る。手で直さない(一覧を直して作り直す)。")
     out.append("// id はファイル名と保存データに使うので変えない")
     out.append("// =====================================================================")

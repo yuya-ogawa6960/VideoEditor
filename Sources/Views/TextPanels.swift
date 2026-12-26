@@ -1098,14 +1098,20 @@ struct EditorTextAnimationPanel: View {
                 .disabled(isNone)
                 .opacity(isNone ? 0.4 : 1)
 
+            if side == .enter {
+                CaptionSoundRow(sound: $text.sound)
+            }
+
+            let isPlain = text.animIn == .none && text.animOut == .none && text.sound == nil
             HStack {
                 Spacer()
                 EditorChip(title: String(localized: "リセット"), isSelected: false) {
                     text.animIn = .none
                     text.animOut = .none
+                    text.sound = nil
                 }
-                .disabled(text.animIn == .none && text.animOut == .none)
-                .opacity(text.animIn == .none && text.animOut == .none ? 0.4 : 1)
+                .disabled(isPlain)
+                .opacity(isPlain ? 0.4 : 1)
             }
         }
         .padding(.top, 6)
@@ -2742,7 +2748,8 @@ struct TextTemplatePreview: View {
 
     /// ショートでよく使うものを前に
     static let order: [TextTemplate] = [
-        .bigImpact, .headline, .keyword, .caption, .frostedCard, .closingBand, .slideHeading,
+        .bigImpact, .headline, .puffyPink, .puffyMint, .puffyPurple, .puffyWhiteEdge,
+        .keyword, .caption, .frostedCard, .closingBand, .slideHeading,
         .neon, .handwritten, .plain, .subtitleBox, .newsBar, .quote, .minimalSerif
     ]
 
@@ -2754,6 +2761,7 @@ struct TextTemplatePreview: View {
         let fill = EditorColorHex.color(style.colorHex)
         let stroke = style.strokeColorHex.map { EditorColorHex.color($0, fallback: .black) }
         let fontSize: CGFloat = template == .bigImpact ? 20 : (style.sizeRatio >= 0.07 ? 17 : 14)
+        let glow: Color? = template == .neon ? fill : (template.isPuffy ? EditorColorHex.color(style.shadow.colorHex) : nil)
         ZStack {
             if template == .slideHeading {
                 // 暗い文字色のデザインなので、方眼紙に近い色の上で見せる
@@ -2769,8 +2777,8 @@ struct TextTemplatePreview: View {
                 .shadow(color: stroke ?? .clear, radius: 0, x: -1, y: -1)
                 .shadow(color: stroke ?? .clear, radius: 0, x: 1, y: -1)
                 .shadow(color: stroke ?? .clear, radius: 0, x: -1, y: 1)
-                .shadow(color: template == .neon ? fill : (style.shadow.enabled && stroke == nil && style.backgroundColorHex == nil ? .black.opacity(0.6) : .clear),
-                        radius: template == .neon ? 4 : 1)
+                .shadow(color: glow ?? (style.shadow.enabled && stroke == nil && style.backgroundColorHex == nil ? .black.opacity(0.6) : .clear),
+                        radius: glow == nil ? 1 : 4)
                 .padding(.horizontal, style.backgroundColorHex == nil ? 0 : 6)
                 .padding(.vertical, style.backgroundColorHex == nil ? 0 : 2)
                 .background {

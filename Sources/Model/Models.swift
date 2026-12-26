@@ -576,6 +576,8 @@ struct SubtitleStyle: Equatable {
     /// プレビューで字幕をドラッグすると入る。字幕ごとの置き場所(SubtitleCue.placement)がある字幕には効かない
     var offsetX: Double = 0
     var offsetY: Double = 0
+    /// 字幕が出る瞬間の音(nil = なし。CaptionSound.swift)
+    var sound: CaptionSound? = nil
 
     /// 文字サイズ(sizeRatio)の範囲。字幕デザインのスライダーとプレビューのピンチ・つまみで同じ範囲を使う
     static let sizeRange: ClosedRange<CGFloat> = 0.02...0.12
@@ -669,9 +671,7 @@ struct SubtitleCue: Identifiable, Equatable {
             local.displayMode = global.displayMode
         }
         individualStyle = local
-        if words.isEmpty,
-        local.template != .plain,
-        local.template != .outlineBig {
+        if words.isEmpty, local.template.needsWordTimes {
             words = SubtitleWordTiming.distribute(cue: self)
         }
     }

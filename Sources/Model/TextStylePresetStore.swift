@@ -4,7 +4,7 @@ import Observation
 // =====================================================================
 // テキストの「スタイル」のコピー・貼り付けと、名前を付けて保存したスタイル(マイスタイル)。
 // スタイル = 文字の内容・位置・時間・トラッキングを除いた見た目
-// (フォント・太字・文字サイズ・色・縁取り・影・背景・字間・行ぞろえ・デザイン・アニメーション)。
+// (フォント・太字・文字サイズ・色・縁取り・影・背景・字間・行ぞろえ・デザイン・アニメーション・出るときの音)。
 // コピーした内容はアプリを閉じるまで。保存したスタイルは Application Support/text_styles.json に残す。
 // 保存形式は ProjectStore.swift の StoredTextStyle を使う。呼び出しはメインスレッドから。書き込みは裏で行う。
 // 字幕(キャプション)は CaptionTemplate を使う別物なので対象外。
@@ -18,6 +18,7 @@ struct TextLook: Equatable {
     var animInDuration: Double
     var animOut: TextAnimationType
     var animOutDuration: Double
+    var sound: CaptionSound?
 
     init(from clip: TextClip) {
         var copied = clip.style
@@ -33,16 +34,18 @@ struct TextLook: Equatable {
         animInDuration = clip.animInDuration
         animOut = clip.animOut
         animOutDuration = clip.animOutDuration
+        sound = clip.sound
     }
 
     init(style: TextStyle, template: TextTemplate, animIn: TextAnimationType, animInDuration: Double,
-         animOut: TextAnimationType, animOutDuration: Double) {
+         animOut: TextAnimationType, animOutDuration: Double, sound: CaptionSound? = nil) {
         self.style = style
         self.template = template
         self.animIn = animIn
         self.animInDuration = animInDuration
         self.animOut = animOut
         self.animOutDuration = animOutDuration
+        self.sound = sound
     }
 
     /// 文字・位置・時間・キーフレームはそのままに、見た目だけを写す
@@ -59,6 +62,7 @@ struct TextLook: Equatable {
         clip.animInDuration = animInDuration
         clip.animOut = animOut
         clip.animOutDuration = animOutDuration
+        clip.sound = sound
     }
 }
 
@@ -80,6 +84,9 @@ struct StoredSavedTextStyle: Codable {
     var animOut: String
     var animOutDuration: Double
     var createdAt: Date
+    /// 出るときの音(後から追加したので省略可能)
+    var sound: String?
+    var soundVolume: Float?
 
     init(_ s: SavedTextStyle) {
         id = s.id
@@ -91,6 +98,8 @@ struct StoredSavedTextStyle: Codable {
         animOut = s.look.animOut.rawValue
         animOutDuration = s.look.animOutDuration
         createdAt = s.createdAt
+        sound = s.look.sound?.kind.rawValue
+        soundVolume = s.look.sound?.volume
     }
 
     var value: SavedTextStyle {
@@ -99,7 +108,8 @@ struct StoredSavedTextStyle: Codable {
                             animIn: TextAnimationType(rawValue: animIn) ?? .none,
                             animInDuration: animInDuration,
                             animOut: TextAnimationType(rawValue: animOut) ?? .none,
-                            animOutDuration: animOutDuration)
+                            animOutDuration: animOutDuration,
+                            sound: CaptionSound(storedKind: sound, volume: soundVolume))
         return SavedTextStyle(id: id, name: name, look: look, createdAt: createdAt)
     }
 }

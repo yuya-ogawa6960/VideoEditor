@@ -8,11 +8,14 @@ import NaturalLanguage
 //
 // テンプレート(SubtitleStyle.template):
 //   plain         従来どおり(縁取り or 背景)
+//   glow          ぷっくり: 強調色の太い縁と、同じ色のやわらかい光。出た瞬間に少しふくらむ
 //   karaoke       現在時刻までの単語を highlightColor で
 //   boxPop        現在の単語を色付きの角丸ボックスで(登場時に少し大きく)
 //   outlineBig    太い縁取り・大きめ
 //   pillHighlight 現在の単語の後ろに丸い帯
 //   typewriter    文字が順に現れる(単語タイミングがあればそれに合わせ、無ければ cue の長さから)
+// 出るときの音が「1文字ずつぽこぽこ」(SubtitleStyle.revealsLetters)なら、単語ごとの描き方以外では、
+// 音と同じ間隔で 1 文字ずつ出す(CaptionSound.visibleLetters)。
 // 単語タイミング(cue.words)が無いときは、karaoke・boxPop・pillHighlight は文字数に比例した時刻を
 // その場で作って使う(SubtitleWordTiming.distribute。結果はキャッシュ)。
 // 「表示」が訳文で 1 行目が訳文のときも、訳文を言葉に分けて同じように時刻を作る(本文の単語の時刻は訳文に合わないため)。
@@ -36,6 +39,8 @@ enum SubtitleRenderer {
     private static let cache: NSCache<NSString, CIImage> = {
         let c = NSCache<NSString, CIImage>()
         c.countLimit = 160
+        // 1 文字ずつ出す字幕は 1 件で何十枚にもなるので、合計の大きさでも上限を付ける
+        c.totalCostLimit = 160 * 1024 * 1024
         return c
     }()
 
@@ -71,8 +76,21 @@ enum SubtitleRenderer {
             return cached
         }
         guard let rendered = render(lines: cleaned, state: state, style: style, renderSize: renderSize) else { return nil }
-        cache.setObject(rendered, forKey: key)
+        cache.setObject(rendered, forKey: key, cost: Int(rendered.extent.width * rendered.extent.height * 4))
         return rendered
+    }
+
+    /// ぷっくり: 出た瞬間に、まん中から「ぷくっ」とふくらませる(1 文字ずつ出すときは文字ごとにふくらむので、全体は動かさない)。
+    /// 置き場所を決めたあとにかける(先にかけると、映像の端に合わせるときに位置が動いて見える)
+    private static func popping(_ image: CIImage, style: SubtitleStyle, time: Double,
+                                cueStart: Double, cueEnd: Double) -> CIImage {
+        guard style.template == .glow, !style.revealsLetters, cueEnd > cueStart else { return image }
+        let scale = CGFloat(PuffyCaption.popScale(elapsed: time - cueStart))
+        guard scale != 1 else { return image }
+        let center = CGPoint(x: image.extent.midX, y: image.extent.midY)
+        return image.transformed(by: CGAffineTransform(translationX: center.x, y: center.y)
+            .scaledBy(x: scale, y: scale)
+            .translatedBy(x: -center.x, y: -center.y))
     }
 
     // MARK: - 置き場所(黒帯のずらし・字幕ごとの位置)
@@ -93,7 +111,8 @@ enum SubtitleRenderer {
         guard var result = image(lines: lines, words: words, originalText: originalText, time: time,
                                  cueStart: cueStart, cueEnd: cueEnd, style: style, renderSize: renderSize) else { return nil }
         if let placement {
-            return placed(result, at: placement, canvasSize: renderSize)
+            return popping(placed(result, at: placement, canvasSize: renderSize), style: style, time: time,
+                           cueStart: cueStart, cueEnd: cueEnd)
         }
         if letterboxBar > 0 {
             switch style.position {
@@ -108,7 +127,7 @@ enum SubtitleRenderer {
         if style.hasOffset {
             result = shifted(result, dx: style.offsetX, dy: style.offsetY, canvasSize: renderSize)
         }
-        return result
+        return popping(result, style: style, time: time, cueStart: cueStart, cueEnd: cueEnd)
     }
 
     /// 字幕の絵を映像の幅・高さの割合 (dx, dy) だけずらす(右・下が正)。かたまりが映像からはみ出さないよう内側に収める
@@ -159,6 +178,13 @@ enum SubtitleRenderer {
         var mode: WordMode = .none
         /// タイプライターで 1 行目に表示する文字数(nil = 全部)
         var visibleCharacters: Int? = nil
+        /// 1 文字ずつぽこぽこ: 見えている文字の最後の何文字が、いま出たばかりか
+        var freshCharacters: Int = 0
+        /// 出たばかりの文字のふくらみ具合(freshScales の何番目か)
+        var freshStage: Int = 0
+
+        /// 出たばかりの文字の大きさ(次の文字が出るまでの 0.1 秒を 3 つに分ける)
+        static let freshScales: [CGFloat] = [0.72, 1.14, 0.97]
 
         var key: String {
             var s = ""
@@ -169,6 +195,7 @@ enum SubtitleRenderer {
             case .pill(let c): s = "p\(c)"
             }
             if let v = visibleCharacters { s += "|t\(v)" }
+            if freshCharacters > 0 { s += "|f\(freshCharacters).\(freshStage)" }
             if !words.isEmpty { s += "|w\(words.count)\(hasSpaces)" }
             return s
         }
@@ -183,9 +210,22 @@ enum SubtitleRenderer {
                                      style: SubtitleStyle) -> DisplayState {
         var state = DisplayState()
         let template = style.template
-        guard template != .plain, template != .outlineBig else { return state }
-
         let first = lines[0]
+        if style.revealsLetters, cueEnd > cueStart {
+            // 1 文字ずつぽこぽこ: 音と同じ間隔で文字を出す(空白は文字に数えない)
+            let now = CaptionSound.visibleLetters(count: CaptionSound.letterCount(first),
+                                                  elapsed: time - cueStart, duration: cueEnd - cueStart)
+            let shown = CaptionSound.prefixLength(of: first, letters: now.visible)
+            if now.fresh > 0 {
+                state.freshCharacters = shown - CaptionSound.prefixLength(of: first, letters: now.visible - now.fresh)
+                state.freshStage = min(DisplayState.freshScales.count - 1,
+                                       Int(now.age / CaptionSound.letterStep * Double(DisplayState.freshScales.count) + 0.0001))
+            }
+            state.visibleCharacters = now.fresh == 0 && shown >= first.count ? nil : shown
+            return state
+        }
+        guard template.needsWordTimes else { return state }
+
         // lines と同じ整形(改行の除去・末尾の「。」の省略)をしてから比べる
         let original = strippingFinalPeriod(flattened(originalText))
         // 1 行目が本文ではない(「表示」が訳文で訳がある。吹き替えで訳文に切り替えたときも)
@@ -227,7 +267,7 @@ enum SubtitleRenderer {
         let wordsMatchFirstLine = !usableWords.isEmpty
 
         switch template {
-        case .plain, .outlineBig:
+        case .plain, .glow, .outlineBig:
             return state
 
         case .typewriter:
@@ -706,7 +746,37 @@ enum SubtitleRenderer {
         let text: String
         /// タイプライターで表示する文字数(nil = 全部)
         let visible: Int?
+        /// そのうち、もう出そろった文字の数(残りの visible までが、いま出たばかりの文字)
+        let settled: Int?
         let width: CGFloat
+    }
+
+    /// 1 行の中の、まとめて描く部分(出そろった文字と、いま出たばかりの文字)
+    private struct LinePiece {
+        let text: String
+        /// 行の左端からの位置
+        let dx: CGFloat
+        let width: CGFloat
+        let scale: CGFloat
+    }
+
+    private static func pieces(of line: TextLine, attributes: [NSAttributedString.Key: Any], freshScale: CGFloat) -> [LinePiece] {
+        guard let visible = line.visible else {
+            return line.text.isEmpty ? [] : [LinePiece(text: line.text, dx: 0, width: line.width, scale: 1)]
+        }
+        let shown = String(line.text.prefix(visible))
+        guard !shown.isEmpty else { return [] }
+        let settled = min(shown.count, line.settled ?? shown.count)
+        guard settled < shown.count else { return [LinePiece(text: shown, dx: 0, width: line.width, scale: 1)] }
+        let fresh = String(shown.dropFirst(settled))
+        let width = (fresh as NSString).size(withAttributes: attributes).width
+        let end = (shown as NSString).size(withAttributes: attributes).width
+        var result: [LinePiece] = []
+        if settled > 0 {
+            result.append(LinePiece(text: String(shown.prefix(settled)), dx: 0, width: end - width, scale: 1))
+        }
+        result.append(LinePiece(text: fresh, dx: max(0, end - width), width: width, scale: freshScale))
+        return result
     }
 
     private static func render(lines: [String], state: DisplayState, style: SubtitleStyle, renderSize: CGSize) -> CIImage? {
@@ -717,7 +787,8 @@ enum SubtitleRenderer {
         // 画面の短い辺を基準にする(横長の 4K で字幕が大きくなりすぎないように)
         let baseSide: CGFloat = min(canvasW, canvasH)
         var baseFontSize = max(8, (ratio * baseSide).rounded())
-        if template == .outlineBig { baseFontSize = (baseFontSize * 1.25).rounded() }
+        let isBold = template == .outlineBig || template == .glow
+        if isBold { baseFontSize = (baseFontSize * 1.25).rounded() }
 
         if let visible = state.visibleCharacters, visible <= 0 { return nil }
 
@@ -742,10 +813,10 @@ enum SubtitleRenderer {
         let outlineColor: UIColor = isDarkText ? .white : .black
         let highlight = UIColor(hex: style.highlightColorHex) ?? UIColor(red: 1, green: 0.84, blue: 0.29, alpha: 1)
 
-        // 縁取りの太さ(背景ありなら無し。outlineBig は常に太く)
+        // 縁取りの太さ(背景ありなら無し。outlineBig と glow は常に太く)
         // 縁取りは髪の毛ほどの細さにして、代わりに柔らかい影で読みやすくする
         var outlineWidth: CGFloat = style.hasBackground ? 0 : max(1, (fontSize * 0.03).rounded())
-        if template == .outlineBig { outlineWidth = max(3, (fontSize * 0.14).rounded()) }
+        if isBold { outlineWidth = max(3, (fontSize * 0.14).rounded()) }
 
         // --- 計測: 単語ブロック(1 行目の字幕。行の割り当ては改行結果と同じ = 文字位置で判定)
         var wordBlock: (boxes: [WordBox], size: CGSize) = ([], .zero)
@@ -768,12 +839,14 @@ enum SubtitleRenderer {
             if useWords && blockIndex == 0 { continue }
             for (lineIndex, text) in block.lines.enumerated() {
                 var visible: Int? = nil
+                var settled: Int? = nil
                 if blockIndex == 0, let total = state.visibleCharacters {
                     let start = lineIndex < block.starts.count ? block.starts[lineIndex] : 0
                     visible = min(text.count, max(0, total - start))
+                    settled = min(text.count, max(0, total - state.freshCharacters - start))
                 }
                 let width = ceil((text as NSString).size(withAttributes: restAttributes).width)
-                textLines.append(TextLine(text: text, visible: visible, width: width))
+                textLines.append(TextLine(text: text, visible: visible, settled: settled, width: width))
             }
         }
         let restLineHeight = ceil(restFont.lineHeight)
@@ -790,7 +863,9 @@ enum SubtitleRenderer {
         // 箱・帯が単語からはみ出す分
         let boxPadX = (fontSize * 0.22).rounded()
         let boxPadY = (fontSize * 0.12).rounded()
-        let extra: CGFloat = useWords ? max(outlineWidth, boxPadX + 2, boxPadY + 2) : outlineWidth
+        // ぷっくりは、光がかたまりの端で切れないように少し広く取る
+        let glowRoom: CGFloat = template == .glow ? (fontSize * 0.12).rounded() : 0
+        let extra: CGFloat = useWords ? max(outlineWidth, boxPadX + 2, boxPadY + 2) : outlineWidth + glowRoom
 
         let imageWidth = ceil(textWidth + paddingX * 2 + extra * 2)
         let imageHeight = ceil(textHeight + paddingY * 2 + extra * 2)
@@ -807,7 +882,7 @@ enum SubtitleRenderer {
             // 縁取りの角を丸くする(既定のとがった角だと、文字の端で縁がギザギザに飛び出して見える)
             cg.setLineJoin(.round)
             cg.setLineCap(.round)
-            if !style.hasBackground && template != .outlineBig {
+            if !style.hasBackground && !isBold {
                 let shadowColor: UIColor = isDarkText ? UIColor.white.withAlphaComponent(0.6) : UIColor.black.withAlphaComponent(0.75)
                 let shadowOffset = CGSize(width: 0, height: fontSize * 0.04)
                 let shadowBlur: CGFloat = fontSize * 0.18
@@ -890,25 +965,45 @@ enum SubtitleRenderer {
 
             // --- 通常描画の行(1 行ずつ中央揃え。タイプライターは完成形の位置に左から表示)
             if !textLines.isEmpty {
-                let strokeAttrs = outlineAttributes(font: restFont, color: outlineColor,
+                let strokeAttrs = outlineAttributes(font: restFont, color: template == .glow ? highlight : outlineColor,
                                                     outlineWidth: outlineWidth, paragraph: nil)
-                var y = textRect.minY + wordBlock.size.height + gap
-                for line in textLines {
-                    let x = textRect.minX + ((textWidth - line.width) / 2).rounded()
-                    let shown: String
-                    if let visible = line.visible {
-                        shown = String(line.text.prefix(visible))
-                    } else {
-                        shown = line.text
-                    }
-                    if !shown.isEmpty {
-                        let origin = CGPoint(x: x, y: y.rounded())
-                        if outlineWidth > 0 {
-                            NSAttributedString(string: shown, attributes: strokeAttrs).draw(at: origin)
+                let freshScale = DisplayState.freshScales[min(state.freshStage, DisplayState.freshScales.count - 1)]
+                func drawLines(edge: Bool, fill: Bool) {
+                    var y = textRect.minY + wordBlock.size.height + gap
+                    for line in textLines {
+                        let x = textRect.minX + ((textWidth - line.width) / 2).rounded()
+                        for piece in pieces(of: line, attributes: restAttributes, freshScale: freshScale) {
+                            let origin = CGPoint(x: x + piece.dx, y: y.rounded())
+                            if piece.scale != 1 {
+                                // 出たばかりの文字は、その文字のまん中から大きさを変える
+                                let center = CGPoint(x: origin.x + piece.width / 2, y: origin.y + restLineHeight / 2)
+                                cg.saveGState()
+                                cg.translateBy(x: center.x, y: center.y)
+                                cg.scaleBy(x: piece.scale, y: piece.scale)
+                                cg.translateBy(x: -center.x, y: -center.y)
+                            }
+                            if edge, outlineWidth > 0 {
+                                NSAttributedString(string: piece.text, attributes: strokeAttrs).draw(at: origin)
+                            }
+                            if fill {
+                                NSAttributedString(string: piece.text, attributes: restAttributes).draw(at: origin)
+                            }
+                            if piece.scale != 1 { cg.restoreGState() }
                         }
-                        NSAttributedString(string: shown, attributes: restAttributes).draw(at: origin)
+                        y += restLineHeight + lineSpacing
                     }
-                    y += restLineHeight + lineSpacing
+                }
+                if template == .glow {
+                    // ぷっくり: 縁と光を全部の行に描いてから、文字を重ねる(下の行の光が、上の行の文字にかからないように)
+                    let rounds: [(blur: CGFloat, alpha: CGFloat)] = [(fontSize * 0.34, 0.85), (fontSize * 0.16, 0.9)]
+                    for (blur, alpha) in rounds {
+                        cg.setShadow(offset: .zero, blur: blur, color: highlight.withAlphaComponent(alpha).cgColor)
+                        drawLines(edge: true, fill: false)
+                    }
+                    cg.setShadow(offset: .zero, blur: 0, color: nil)
+                    drawLines(edge: false, fill: true)
+                } else {
+                    drawLines(edge: true, fill: true)
                 }
             }
         }

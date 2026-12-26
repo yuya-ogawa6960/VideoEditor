@@ -878,6 +878,20 @@ enum CompositionBuilder {
                                                     lanes: &narrationLanes,
                                                     unreadable: &unreadable)
 
+        // --- 字幕・テロップが出るときの音(CaptionSound)。声ではないので BGM は下げない。
+        // 段は別に取り、自分で置いた効果音・ナレーションが入る数を減らさない。重なりすぎて入らない分は黙って省く
+        var appearLanes: [AudioLane] = []
+        var appearUnreadable: [UnreadableMedia] = []
+        _ = await insertNarration(CaptionSound.clips(subtitles: snapshot.subtitles, style: snapshot.subtitleStyle,
+                                                     texts: snapshot.textClips, total: totalSeconds),
+                                  fxPlan,
+                                  into: composition,
+                                  totalSeconds: totalSeconds,
+                                  purpose: purpose,
+                                  lanes: &appearLanes,
+                                  unreadable: &appearUnreadable)
+        unreadable.append(contentsOf: appearUnreadable.filter { !$0.isOverLimit })
+
         // --- ドキュメンタリー風の仕上げ(全命令で共通のプレーンデータ)
         let documentaryInfo = DocumentaryRenderInfo(
             style: snapshot.documentary,
@@ -947,7 +961,7 @@ enum CompositionBuilder {
                 audioParameters.append(lane.makeParameters())
             }
         }
-        for lane in overlayLanes + narrationLanes {
+        for lane in overlayLanes + narrationLanes + appearLanes {
             if lane.isEmpty {
                 composition.removeTrack(lane.track)
             } else {

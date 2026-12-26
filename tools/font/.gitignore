@@ -1,0 +1,4 @@
+*.pkl
+*.hit
+*.ttf
+__pycache__/
