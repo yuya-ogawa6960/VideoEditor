@@ -262,6 +262,8 @@ extension DesignSnapshotTests {
             AnyView(GooglePhotosImportView(onPicked: { _ in })),
             AnyView(PacePreview(snapshot: project.snapshot(), only: nil, apply: { _ in })),
             AnyView(JobDeliverySheet(id: meta.id, source: project.snapshot(), url: URL(fileURLWithPath: "/tmp/sample.mp4"))),
+            // iPhone Duo では、右に時計などの列がある
+            AnyView(NavigationStack { VideoPatternListView() }.padding(.trailing, 84)),
         ])
         // 選ぶ所。大きな文字の設定では縦に並ぶ
         try gallery("27-look-picker.png", columns: 3, cell: cell, [
@@ -290,6 +292,42 @@ extension DesignSnapshotTests {
                 HStack(spacing: 14) { TimelineMultiSelectBadge(isOn: true); TimelineMultiSelectBadge(isOn: false); TimelineTimeBubble(time: 3.4) }
             }),
             AnyView(AudioToolProgressOverlay(progress: AudioToolProgress(title: "無音を検出中", done: 2, total: 8), onCancel: {})),
+        ])
+    }
+
+    /// 「用意された曲」の行(使用中・追加済み・使う・ダウンロード)を、ふつうの幅と iPhone Duo の幅で
+    @MainActor
+    func testMusicRows() throws {
+        let store = BGMTrackStore.shared
+        func reload() {
+            let done = expectation(description: "曲の一覧")
+            Task {
+                await store.loadCatalog()
+                done.fulfill()
+            }
+            wait(for: [done], timeout: 60)
+        }
+        reload()
+        let saved = Array(store.tracks.prefix(3))
+        guard saved.count == 3 else { throw XCTSkip("曲の一覧を読めなかった") }
+        // 初めの 3 曲は、ダウンロードしてあることにする
+        let files = saved.map { store.localURL($0) }.filter { !FileManager.default.fileExists(atPath: $0.path) }
+        defer {
+            files.forEach { try? FileManager.default.removeItem(at: $0) }
+            reload()
+        }
+        for file in files { try Data([0]).write(to: file) }
+        reload()
+        let project = EditorProject()
+        project.audio.bgmName = saved[0].name
+        var added = NarrationClip(url: store.localURL(saved[1]), name: saved[1].name, start: 0, duration: 3)
+        added.isMusic = true
+        project.narration = [added]
+        let player = BGMPreviewPlayer()
+        try gallery("30-music-rows.png", columns: 2, cell: CGSize(width: 393, height: 560), [
+            AnyView(VMList { BGMLibrarySection(project: project, player: player) }),
+            // iPhone Duo では、右に時計などの列がある
+            AnyView(VMList { BGMLibrarySection(project: project, player: player) }.padding(.trailing, 84)),
         ])
     }
 

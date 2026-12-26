@@ -379,12 +379,17 @@ struct VideoPatternListView: View {
                 }
             } else if store.items.isEmpty {
                 Section {
-                    ContentUnavailableView(
-                        "まだいつもの型がありません",
-                        systemImage: "square.stack.3d.up",
-                        description: Text("仕上げたプロジェクトから、いつもの型を保存できます。")
-                    )
-                    .minimumScaleFactor(0.7)
+                    ContentUnavailableView {
+                        Label {
+                            // 幅の狭い画面や長い訳でも「…」で切らず、2 行にして全部見せる
+                            Text("まだいつもの型がありません")
+                                .fixedSize(horizontal: false, vertical: true)
+                        } icon: {
+                            Image(systemName: "square.stack.3d.up")
+                        }
+                    } description: {
+                        Text("仕上げたプロジェクトから、いつもの型を保存できます。")
+                    }
                 }
             } else {
                 Section {

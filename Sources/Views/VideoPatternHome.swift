@@ -203,12 +203,17 @@ struct VideoPatternProjectPicker: View {
         NavigationStack {
             VMList {
                 if projects.isEmpty {
-                    ContentUnavailableView(
-                        "選べるプロジェクトがありません",
-                        systemImage: "film",
-                        description: Text("動画を入れたプロジェクトを保存すると、ここに表示されます。")
-                    )
-                    .minimumScaleFactor(0.7)
+                    ContentUnavailableView {
+                        Label {
+                            // 幅の狭い画面や長い訳でも「…」で切らず、2 行にして全部見せる
+                            Text("選べるプロジェクトがありません")
+                                .fixedSize(horizontal: false, vertical: true)
+                        } icon: {
+                            Image(systemName: "film")
+                        }
+                    } description: {
+                        Text("動画を入れたプロジェクトを保存すると、ここに表示されます。")
+                    }
                 } else {
                     Section {
                         ForEach(projects) { meta in

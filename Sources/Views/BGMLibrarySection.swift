@@ -208,8 +208,7 @@ struct BGMLibrarySection: View {
                     .foregroundStyle(.secondary)
             }
             // 右のボタンの名前が途中で切れないよう、ボタンを先に置く(曲名の側にもこの幅は残す)
-            .frame(minWidth: 96, alignment: .leading)
-            Spacer(minLength: 0)
+            .frame(minWidth: 96, maxWidth: .infinity, alignment: .leading)
             trailing(track)
                 .layoutPriority(1)
         }
@@ -250,26 +249,22 @@ struct BGMLibrarySection: View {
             }
         } else if store.downloaded.contains(track.id) {
             if project.audio.bgmName == track.name {
-                Label("使用中", systemImage: "checkmark")
-                    .font(VM.Font.label(.subheadline))
+                named("使用中", symbol: "checkmark")
                     .foregroundStyle(VM.Palette.accentInk)
+            } else if project.narration.contains(where: { $0.isMusic && $0.name == track.name }) {
+                // 1 行に入らない幅では、ボタンの下に置く
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 12) {
+                        addedNote
+                        useButton(track)
+                    }
+                    VStack(alignment: .trailing, spacing: 4) {
+                        useButton(track)
+                        addedNote
+                    }
+                }
             } else {
-                if project.narration.contains(where: { $0.isMusic && $0.name == track.name }) {
-                    Text("追加済み")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                Button {
-                    use(track)
-                } label: {
-                    Text("使う")
-                        .font(VM.Font.label(.subheadline))
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 6)
-                        .background(VM.Palette.accentDeep, in: VM.pill)
-                        .foregroundStyle(.white)
-                }
-                .buttonStyle(.borderless)
+                useButton(track)
             }
         } else {
             Button {
@@ -277,19 +272,48 @@ struct BGMLibrarySection: View {
             } label: {
                 // 幅の狭い画面では絵だけにする
                 ViewThatFits(in: .horizontal) {
-                    Label("ダウンロード", systemImage: "arrow.down.circle")
-                    Label("ダウンロード", systemImage: "arrow.down.circle")
-                        .labelStyle(.iconOnly)
+                    named("ダウンロード", symbol: "arrow.down.circle")
+                    Image(systemName: "arrow.down.circle")
+                        .font(VM.Font.label(.subheadline))
                 }
-                    .font(VM.Font.label(.subheadline))
-                    .lineLimit(1)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 6)
-                    .overlay(VM.pill.stroke(VM.Palette.accentInk, lineWidth: 1.5))
-                    .foregroundStyle(VM.Palette.accentInk)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
+                .overlay(VM.pill.stroke(VM.Palette.accentInk, lineWidth: 1.5))
+                .foregroundStyle(VM.Palette.accentInk)
             }
             .buttonStyle(.borderless)
+            .accessibilityLabel(Text("ダウンロード"))
         }
+    }
+
+    private var addedNote: some View {
+        Text("追加済み")
+            .font(.caption)
+            .foregroundStyle(.secondary)
+    }
+
+    private func useButton(_ track: BGMTrack) -> some View {
+        Button {
+            use(track)
+        } label: {
+            Text("使う")
+                .font(VM.Font.label(.subheadline))
+                .padding(.horizontal, 14)
+                .padding(.vertical, 6)
+                .background(VM.Palette.accentDeep, in: VM.pill)
+                .foregroundStyle(.white)
+        }
+        .buttonStyle(.borderless)
+    }
+
+    /// 絵と名前。一覧の中の Label は、幅を小さく見積もって名前が途中で切れるので使わない
+    private func named(_ title: LocalizedStringKey, symbol: String) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: symbol)
+            Text(title)
+        }
+        .font(VM.Font.label(.subheadline))
+        .lineLimit(1)
     }
 
     // MARK: ダウンロード・使う
