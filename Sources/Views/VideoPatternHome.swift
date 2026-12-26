@@ -366,10 +366,13 @@ struct VideoPatternStartBar: View {
 
             Spacer(minLength: 0)
 
-            Button("この型で作る") {
+            Button {
                 onStart()
+            } label: {
+                // 丸い文字は少し幅が広く、同じ大きさだと 2 行に割れるので、ひと回り小さくする
+                Text("この型で作る")
+                    .font(VM.skin == .cute ? VM.Font.label(.subheadline) : VM.Font.heading)
             }
-                .font(VM.Font.label(.subheadline))
                 .buttonStyle(VMPrimaryButtonStyle())
                 .disabled(!enabled)
 
