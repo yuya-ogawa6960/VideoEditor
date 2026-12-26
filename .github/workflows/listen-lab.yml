@@ -1,0 +1,60 @@
+# 一時的な実験(ブランチ exp/listen-lab だけ)。作り話の音声で、細かく切って聞かせたときと、まとめて聞かせたときを比べる
+name: Listening lab (temporary)
+on:
+  push:
+    branches: [ "exp/listen-lab" ]
+permissions:
+  contents: read
+concurrency:
+  group: listen-lab
+  cancel-in-progress: true
+jobs:
+  lab:
+    runs-on: xcode-27
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+      - name: Machine
+        run: |
+          sw_vers
+          NEWEST=$(ls -d /Applications/Xcode_*.app 2>/dev/null | grep -v -i beta | sort -V | tail -n 1)
+          if [ -n "$NEWEST" ]; then sudo xcode-select -s "$NEWEST/Contents/Developer"; fi
+          xcodebuild -version
+          say -v '?' | grep -i ja_JP || echo "no Japanese voice"
+      - name: Speech interface
+        run: |
+          mkdir -p out
+          SDK=$(xcrun --sdk macosx --show-sdk-path)
+          F=$(find "$SDK/System/Library/Frameworks/Speech.framework" -name "*.swiftinterface" | grep arm64e | head -1)
+          [ -z "$F" ] && F=$(find "$SDK/System/Library/Frameworks/Speech.framework" -name "*.swiftinterface" | head -1)
+          echo "$F"; cp "$F" out/Speech.swiftinterface
+          grep -n "contextualStrings\|ContextualStringsTag\|setContext\|class DictationTranscriber\|alternativeTranscriptions\|var alternatives\|supportedLocales" out/Speech.swiftinterface | head -40
+      - name: Make the talk
+        run: |
+          mkdir -p talk
+          i=0
+          while IFS= read -r line; do
+            [ -z "$line" ] && continue
+            n=$(printf "%03d" $i)
+            voice=Kyoko
+            say -v "$voice" -r 200 -o "talk/$n.aiff" "$line"
+            i=$((i+1))
+          done < lab/phrases.txt
+          ls talk | wc -l; ls -la talk | head -5
+      - name: Build
+        run: |
+          swiftc -O -swift-version 5 -parse-as-library -o lab_bin lab/lab.swift 2>&1 | tail -40
+          swiftc -O -swift-version 5 -parse-as-library -o names_bin lab/names.swift 2>&1 | tail -60 || true
+      - name: Run
+        run: |
+          ./lab_bin talk lab/phrases.txt out 2>&1 | tee out/lab.txt
+      - name: Names
+        if: always()
+        run: |
+          [ -x names_bin ] && ./names_bin talk lab/phrases.txt out 2>&1 | tee out/names.txt || echo "names not built"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: listen-lab
+          path: out
+          retention-days: 3
