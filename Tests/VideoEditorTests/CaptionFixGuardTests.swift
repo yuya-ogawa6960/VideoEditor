@@ -31,6 +31,25 @@ final class CaptionFixGuardTests: XCTestCase {
         refuses("it takes 15 minutes", "it takes 50 minutes")
     }
 
+    /// 記号だけの違いでも、数の値が変わる直しは使わない
+    func testMarksThatArePartOfANumberMustStay() {
+        refuses("今日は-5度です", "今日は5度です")
+        refuses("気温はマイナス三度", "気温は三度")
+        refuses("50%引きです", "50引きです")
+        refuses("30パーセント引き", "30円引き")
+        refuses("it is minus five today", "it is five today")
+        refuses("we got fifty percent off", "we got fifty dollars off")
+        keeps("気温はマイナス三度", "気温は-3度。")
+        keeps("30パーセント引き", "30%引き。")
+        keeps("五パーセントくらい", "5%くらい。")
+        keeps("we got fifty percent off", "We got 50% off.")
+        // つなぎの「-」は、数の符号ではない
+        keeps("3-4人で行く", "3〜4人で行く")
+        keeps("twenty-five people", "25 people")
+        XCTAssertEqual(CaptionFixGuard.numbers(in: "A-5と3-4").arabic, ["5", "3", "4"])
+        XCTAssertEqual(CaptionFixGuard.numbers(in: "-5度で50%").arabic, ["-5", "50%"])
+    }
+
     func testTheSameNumberWrittenAnotherWay() {
         keeps("千八百円でした", "1800円でした。")
         keeps("1,800円でした", "1800円でした。")
@@ -95,6 +114,10 @@ final class CaptionFixGuardTests: XCTestCase {
         keeps("お話しします", "お話しします。")
         keeps("皆さんと時間を過ごす", "皆さんと、時間を過ごす。")
         keeps("お母さんとごはん", "お母さんとごはん。")
+        // 返事のあとに「、」を足しただけ
+        keeps("いやそれは違うよ", "いや、それは違うよ。")
+        keeps("いいえまだです", "いいえ、まだです。")
+        refuses("いやそれは行かないよ", "いや、それは行くよ")
         keeps("I do not know", "I don't know.")
         keeps("i can not see", "I can't see.")
     }

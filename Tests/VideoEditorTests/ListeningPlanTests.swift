@@ -56,7 +56,7 @@ final class ListeningPlanTests: XCTestCase {
     // MARK: 言葉を分ける
 
     func testOnlyTheWordsThatAreStillInTheVideo() {
-        let heard = [token("昨日", 8.6, 9.2), token("今日", 9.8, 10.4), token("は", 10.4, 10.5), token("雨", 12.7, 13.4), token("です", 13.5, 13.9)]
+        let heard = [token("昨日", 8.6, 9.2), token("今日", 9.8, 10.4), token("は", 10.4, 10.5), token("雨", 12.8, 13.3), token("です", 13.4, 13.8)]
         let kept = ListeningPlan.words(heard, from: 10, to: 13)
         XCTAssertEqual(kept.map(\.text), ["今日", "は"])
         XCTAssertEqual(kept[0].start, 10)
@@ -72,11 +72,60 @@ final class ListeningPlanTests: XCTestCase {
         XCTAssertEqual((first + second).map(\.text), heard.map(\.text))
     }
 
-    func testALongRunOnTheEdgeIsDividedByLetter() {
-        let heard = [token("あいうえおかきくけこ", 10, 15)]
-        XCTAssertEqual(ListeningPlan.words(heard, from: 10, to: 12.5).map(\.text), ["あいうえお"])
-        XCTAssertEqual(ListeningPlan.words(heard, from: 12.5, to: 20).map(\.text), ["かきくけこ"])
+    /// 言葉の時刻が前後の間まで伸びていても、間を詰めた動画の字幕から消えない
+    func testAWordStretchedOverATrimmedPauseStays() {
+        // 「です」は 4.7〜5 秒で話したのに、次の言葉の頭まで伸びて届いた。間は 5.15〜5.85 秒を外してある
+        let pieces = [(start: 0.0, end: 5.15), (start: 5.85, end: 9.0)]
+        func texts(_ heard: [TimedToken]) -> [[String]] { ListeningPlan.divided(heard, among: pieces).map { $0.map(\.text) } }
+        XCTAssertEqual(texts([token("雨", 4.2, 4.7), token("です", 4.7, 5.95), token("明日", 5.95, 6.5)]), [["雨", "です"], ["明日"]])
+        XCTAssertEqual(ListeningPlan.divided([token("です", 4.7, 5.95)], among: pieces)[0].first?.end, 5.15)
+        // 途中の文字で切れて「あり」にならない
+        XCTAssertEqual(texts([token("ありがとう", 4.5, 5.95)]), [["ありがとう"], []])
+        // 頭が前の間まで伸びて届いた言葉は、後ろの切れ端
+        XCTAssertEqual(texts([token("です。", 4.6, 5), token("それで", 5, 6.35), token("ね", 6.35, 6.5)]), [["です。"], ["それで", "ね"]])
+        // 「〜です。」の印があれば、後ろの方が長く重なっていても、間の前
+        XCTAssertEqual(texts([token("雨", 4.2, 4.7), token("です。", 4.7, 7), token("明日", 7, 7.5)]), [["雨", "です。"], ["明日"]])
+    }
+
+    /// 切った言葉が、縁まで伸びて戻ってこない
+    func testTrimmedWordsDoNotComeBack() {
+        // 3〜5.8 秒の言い直しの前を切ってある。「に」は 6.2 秒まで伸びて届いた
+        let heard = [token("今日", 3, 3.5), token("は", 3.5, 3.7), token("海", 3.7, 4), token("に", 4, 6.2), token("今日", 6.2, 6.7), token("は", 6.7, 6.9)]
+        let kept = ListeningPlan.divided(heard, among: [(start: 0, end: 2.9), (start: 5.8, end: 9)])
+        XCTAssertEqual(kept.map { $0.map(\.text) }, [[], ["今日", "は"]])
+        // 間に挟まった「あのー」は、縁に少しかかっていても戻さない
+        let filler = ListeningPlan.divided([token("雨", 4.2, 4.95), token("あのー", 4.95, 6)], among: [(start: 0, end: 5.1), (start: 5.9, end: 9)])
+        XCTAssertEqual(filler.map { $0.map(\.text) }, [["雨"], []])
+    }
+
+    func testAPieceUsedTwiceGetsTheWordTwice() {
+        let heard = [token("雨", 4.2, 4.7), token("です", 4.7, 5.95)]
+        let kept = ListeningPlan.divided(heard, among: [(start: 4, end: 5.15), (start: 0, end: 5.15), (start: 5.85, end: 9)])
+        XCTAssertEqual(kept.map { $0.map(\.text) }, [["雨", "です"], ["雨", "です"], []])
+    }
+
+    /// 文がひとかたまりで届いて縁にかかるときは、単語の切れ目で分ける
+    func testAPhraseOnTheEdgeIsDividedBetweenWords() {
+        let text = "今日は友達とカフェに行きます"
+        let heard = [token(text, 10, 13)]
+        let parts = ListeningPlan.divided(heard, among: [(start: 9, end: 11.6), (start: 11.6, end: 20)])
+        let first = parts[0].map(\.text).joined()
+        let second = parts[1].map(\.text).joined()
+        XCTAssertEqual(first + second, text)
+        XCTAssertFalse(first.isEmpty)
+        XCTAssertTrue(second.contains("カフェ") || first.contains("カフェ"), "\(first)|\(second)")
+        XCTAssertFalse(second.hasPrefix("に") || second.hasPrefix("ます") || second.hasPrefix("は"), "\(first)|\(second)")
+        XCTAssertEqual(parts[0].last?.end ?? 0, parts[1].first?.start ?? 1, accuracy: 0.6)
+        // 動画に残した所にまるごと入るときは、そのまま
         XCTAssertEqual(ListeningPlan.words(heard, from: 9, to: 20), heard)
+    }
+
+    func testHowLongAWordTakes() {
+        XCTAssertEqual(ListeningPlan.spokenSeconds("です。"), 0.26, accuracy: 0.001)
+        XCTAssertEqual(ListeningPlan.spokenSeconds("海へ"), 0.38, accuracy: 0.001)
+        XCTAssertFalse(ListeningPlan.isStretched(token("ありがとう", 1, 1.8)))
+        XCTAssertTrue(ListeningPlan.isStretched(token("ありがとう", 1, 2.6)))
+        XCTAssertFalse(ListeningPlan.isStretched(token("strawberry", 1, 1.9)))
     }
 
     // MARK: 50 秒ごとの境目
@@ -88,6 +137,14 @@ final class ListeningPlanTests: XCTestCase {
         let result = ListeningPlan.joined([(core: 0...50, words: first), (core: 50...100, words: second)])
         XCTAssertEqual(result.map(\.text), ["朝", "の", "珈琲", "が", "好き"])
         XCTAssertTrue(zip(result, result.dropFirst()).allSatisfy { $0.start <= $1.start })
+        // 2 回目の時刻が半分よりずれて届いても、同じ言葉は 1 つ
+        let shifted = [token("お店", 49.55, 49.95), token("は", 49.95, 50.1)]
+        let again = [token("お店", 49.82, 50.22), token("は", 50.22, 50.35), token("今日", 50.4, 50.9)]
+        XCTAssertEqual(ListeningPlan.joined([(core: 0...50, words: shifted), (core: 50...100, words: again)]).map(\.text), ["お店", "は", "今日"])
+        // 本当に続けて 2 回言った言葉は残す
+        let twice = [token("早く", 49.1, 49.5), token("早く", 49.55, 49.95)]
+        XCTAssertEqual(ListeningPlan.joined([(core: 0...50, words: twice), (core: 50...100, words: [token("早く", 49.56, 49.96), token("行こう", 50.1, 50.7)])]).map(\.text),
+                       ["早く", "早く", "行こう"])
         // 後ろの部分だけが聞き取れたとき
         let late = ListeningPlan.joined([(core: 0...50, words: Array(first.prefix(2))), (core: 50...100, words: second)])
         XCTAssertEqual(late.map(\.text), ["朝", "の", "珈琲", "が", "好き"])

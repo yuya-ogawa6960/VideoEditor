@@ -116,6 +116,24 @@ enum SpokenWordRules {
         return true
     }
 
+    /// 続く言葉と合わせて 1 つの言い方になることの多い返事(「そうです」「ええよ」「いやだ」)
+    private static let openAnswers: [String] = ["ええ", "いや", "いえ", "おう", "そう"]
+    /// openAnswers に続いて、1 つの言い方を作る言葉の頭
+    private static let openAnswerTails: [String] = [
+        "だ", "で", "じゃ", "なん", "なの", "いう", "いっ", "いわ", "言", "思", "おも", "か", "よ", "ね", "な", "さ", "し", "す", "や", "わ",
+        "ゆ", "い", "と", "っ", "ん",
+    ]
+
+    /// 返事や、話し始めの言葉(「うん」「はい」)の後ろに、続く言葉と分ける「、」を付けてよいか。
+    /// key: 返事の言葉(ひらがな)、next: 続く言葉(記号を除く)、gap: 間(秒)
+    static func takesMark(_ key: String, next: String, gap: Double) -> Bool {
+        // 「うんと」「はいって言った」
+        if ["と", "って", "とか", "です", "でした"].contains(next) { return false }
+        let end = key.trimmingCharacters(in: CharacterSet(charactersIn: "っー"))
+        guard !end.hasSuffix("いいえ"), openAnswers.contains(where: { end.hasSuffix($0) }) else { return true }
+        return gap >= 0.3 && !hasPrefix(next, openAnswerTails)
+    }
+
     /// 問いかけの後に、返事とみなす間(秒)
     static let answerWindow: Double = 5
 
@@ -147,8 +165,15 @@ enum SpokenWordRules {
         "この", "その", "あの", "これ", "それ", "あれ", "ここ", "そこ", "あそこ", "こう", "そういう", "こういう",
         "私", "わたし", "僕", "ぼく", "俺", "おれ", "今日", "明日", "昨日", "今", "いま", "なんか", "です", "ます",
     ]
+    /// 読点を付けて繰り返したら、言い直しになる英語(「I, I think」「the, the shop」)。
+    /// これ以外の「an old, old house」は、わざと繰り返している
+    private static let stumblesEnglish: Set<String> = [
+        "i", "i'm", "i'll", "i've", "i'd", "it's", "that's", "the", "a", "an", "we", "you", "he", "she", "it", "they", "my", "your", "his", "her", "our",
+        "their", "this", "that", "these", "those", "to", "of", "in", "on", "at", "for", "from", "with", "by", "and", "but", "or", "if", "when", "because",
+        "is", "are", "was", "were", "can", "could", "would", "will", "do", "did", "what", "how", "where", "who", "there's", "let's",
+    ]
     private static let repeatedEnglish: Set<String> = [
-        "very", "really", "so", "no", "yes", "yeah", "yep", "nope", "ok", "okay", "go", "bye", "wait", "stop", "please", "wow", "hey", "hi",
+        "had", "very", "really", "so", "no", "yes", "yeah", "yep", "nope", "ok", "okay", "go", "bye", "wait", "stop", "please", "wow", "hey", "hi",
         "hello", "never", "always", "again", "more", "much", "many", "far", "long", "right", "well", "there", "now", "good", "nice", "ha", "knock",
         "come", "run", "look", "blah", "yum", "choo", "night", "too",
     ]
@@ -161,8 +186,8 @@ enum SpokenWordRules {
         if let last, "。．.！!？?‼⁉…".contains(last) { return false }
         let hasMark = last.map { "、,，っッー-—–".contains($0) } ?? false
         guard isJapanese else {
-            if hasMark, last != "-" { return false }
-            return !repeatedEnglish.contains(word)
+            if repeatedEnglish.contains(word) { return false }
+            return !hasMark || last == "-" || stumblesEnglish.contains(word.replacingOccurrences(of: "’", with: "'"))
         }
         if word.count == 1 {
             // 「パパ」「たたく」が 1 文字ずつ届くことがある(間が無い)

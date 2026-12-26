@@ -64,6 +64,34 @@ final class CaptionSpokenWordsTests: XCTestCase {
         check("準備|できました|か|_0.8_|はい", ["準備できましたか", "はい"])
     }
 
+    /// 「そうです」「ええよ」のように、続く言葉と 1 つの言い方になる返事の中に「、」を入れない
+    func testAnswersThatRunOnAreNotDivided() {
+        check("これ|で|いい|ですか？|_0.6_|そう|です", ["これでいいですか？", "そうです"])
+        check("これ|で|いい|ですか？|_0.6_|そう|なん|です|よ", ["これでいいですか？", "そうなんですよ"])
+        check("これ|で|いい|ですか？|_0.6_|ええ|よ", ["これでいいですか？", "ええよ"])
+        check("ここ|入る？|_0.6_|いや|だ", ["ここ入る？", "いやだ"])
+        XCTAssertTrue(SpokenWordRules.takesMark("うん", next: "じゃあ", gap: 0))
+        XCTAssertTrue(SpokenWordRules.takesMark("いいえ", next: "違い", gap: 0))
+        XCTAssertTrue(SpokenWordRules.takesMark("いや", next: "今日", gap: 0.5))
+        XCTAssertFalse(SpokenWordRules.takesMark("いや", next: "今日", gap: 0.1))
+        XCTAssertFalse(SpokenWordRules.takesMark("そう", next: "思います", gap: 0.5))
+        XCTAssertFalse(SpokenWordRules.takesMark("はい", next: "って", gap: 0))
+    }
+
+    /// 問いかけと返事の間で動画を切っても、返事は残る(切れ端ごとに字幕を作るので、前の切れ端の終わりを渡している)
+    func testAnAnswerAfterACutStays() {
+        var second = SubtitleSegmenter(language: .japanese)
+        XCTAssertEqual(second.segment(tokens("ううん", from: 2)).map(\.text), [])
+        second.earlier = (text: "ここ入る？", end: 1.6)
+        XCTAssertEqual(second.segment(tokens("ううん", from: 2)).map(\.text), ["ううん"])
+        XCTAssertEqual(second.segment(tokens("うん|じゃあ|行こう", from: 2)).map(\.text).joined(), "うん、じゃあ行こう")
+        // 問いかけでない・ずっと前・時間が戻っているときは、これまでと同じ
+        for earlier in [(text: "着きました。", end: 1.6), (text: "ここ入る？", end: -9), (text: "ここ入る？", end: 30)] {
+            second.earlier = earlier
+            XCTAssertEqual(second.segment(tokens("うん", from: 2)).map(\.text), [], "\(earlier)")
+        }
+    }
+
     func testListeningNoisesAreStillRemoved() {
         check("今日|は|雨|です。|_0.9_|うん|_1.2_|明日|は|晴れます。", ["今日は雨です。", "明日は晴れます。"])
         check("今日|は|雨|です。|_0.9_|へえ|_1.2_|明日|は|晴れます。", ["今日は雨です。", "明日は晴れます。"])
@@ -87,6 +115,11 @@ final class CaptionSpokenWordsTests: XCTestCase {
         XCTAssertEqual(captions("わ、|わたし|は|元気|です").joined(), "わたしは元気です")
         XCTAssertEqual(captions("今日|_0.2_|今日|は|雨|です").joined(), "今日は雨です")
         XCTAssertEqual(captions("I|I|think|so", .english).joined(separator: " "), "I think so")
+        XCTAssertEqual(captions("I,|I|think|so", .english).joined(separator: " "), "I think so")
+        XCTAssertEqual(captions("we|went|to|the,|the|shop", .english).joined(separator: " "), "we went to the shop")
+        // わざと繰り返した言葉と、文法どおりの「had had」は残す
+        XCTAssertEqual(captions("an|old,|old|house", .english).joined(separator: " "), "an old, old house")
+        XCTAssertEqual(captions("she|had|had|lunch", .english).joined(separator: " "), "she had had lunch")
     }
 
     // MARK: 間と長さ
@@ -124,6 +157,9 @@ final class CaptionSpokenWordsTests: XCTestCase {
         // 読点の後ろは、助詞と同じ字でも分けてよい
         let other = "そうだね、でももう行こう"
         XCTAssertTrue(SubtitleRenderer.lineBreakCandidates(Array(other), text: other, japanese: true)[0].contains(5))
+        let shop = "私はこのお店が好き"
+        let places = SubtitleRenderer.lineBreakCandidates(Array(shop), text: shop, japanese: true)
+        XCTAssertFalse(Set(places.prefix(3).flatMap { $0 }).contains(4), "この／お店: \(places)")
     }
 
     /// 実際に 2 行に分けた結果

@@ -29,6 +29,21 @@ final class SubtitlePolishApplyTests: XCTestCase {
         XCTAssertEqual(fixed("I don't like it", "I like it.", language: .english), ["I don't like it"])
     }
 
+    /// 記号を外しただけの直しで、数の値が変わることがある
+    func testMarksInsideNumbersStay() {
+        XCTAssertEqual(fixed("3.5キロ歩いた", "35キロ歩いた。"), ["3.5キロ歩いた"])
+        XCTAssertEqual(fixed("12:30に集合", "1230に集合。"), ["12:30に集合"])
+        XCTAssertEqual(fixed("今日は-5度です", "今日は5度です。"), ["今日は-5度です"])
+        XCTAssertEqual(fixed("1,800円でした", "1800円でした。"), ["1800円でした。"])
+    }
+
+    /// 問いかけと返事を、1 つの文につながない
+    func testAQuestionIsNotJoinedToItsAnswer() {
+        let result = SubtitlePolisher.apply([0: "ここ入る" + SubtitlePolisher.continuationMarker, 1: "うん、入る。"],
+                                            to: [cue("ここ入る？", 0, 1), cue("うん入る", 1.2, 2.2)], language: .japanese)
+        XCTAssertEqual(result.map(\.text), ["ここ入る？", "うん、入る。"])
+    }
+
     func testAnEmptyReplyDoesNotRemoveACaption() {
         XCTAssertEqual(fixed("ううん", ""), ["ううん"])
         XCTAssertEqual(fixed("うん", " \n "), ["うん"])
