@@ -408,9 +408,11 @@ final class DesignSnapshotTests: XCTestCase {
     // MARK: 描いて書き出す
 
     /// ignoresSafeArea: 部品を並べた絵では、端末の右の列や下の余白のぶん中身がずれて左が切れるので true にする
+    /// scrolled: いちばん上から、この長さ(pt)だけ下へスクロールしてから描く
     @MainActor
     func render(name: String, wait: TimeInterval = 1.0, size: CGSize = DesignSnapshotTests.size, scale: CGFloat = 3,
-                ignoresSafeArea: Bool = false, look: AppSkin = DesignSnapshotTests.look, view make: () -> AnyView) throws {
+                ignoresSafeArea: Bool = false, scrolled: CGFloat = 0, look: AppSkin = DesignSnapshotTests.look,
+                view make: () -> AnyView) throws {
         guard let directory = outputDirectory else {
             throw XCTSkip("AUTO_EDIT_OUTPUT_DIR が無いので書き出さない")
         }
@@ -440,6 +442,11 @@ final class DesignSnapshotTests: XCTestCase {
             window.isHidden = true
             window.rootViewController = nil
         }
+        if scrolled > 0 {
+            let scroller = try XCTUnwrap(Self.firstScrollView(in: host.view), "スクロールする所が無い")
+            scroller.setContentOffset(CGPoint(x: 0, y: scrolled - scroller.adjustedContentInset.top), animated: false)
+            RunLoop.main.run(until: Date().addingTimeInterval(1))
+        }
 
         let format = UIGraphicsImageRendererFormat()
         format.scale = scale
@@ -456,6 +463,16 @@ final class DesignSnapshotTests: XCTestCase {
         let url = directory.appendingPathComponent(name)
         try data.write(to: url)
         print("DESIGN_SNAPSHOT=\(url.path)")
+    }
+
+    /// 縦に動く、いちばん外側の一覧
+    @MainActor
+    private static func firstScrollView(in view: UIView) -> UIScrollView? {
+        if let found = view as? UIScrollView, found.bounds.height > 300 { return found }
+        for child in view.subviews {
+            if let found = firstScrollView(in: child) { return found }
+        }
+        return nil
     }
 }
 

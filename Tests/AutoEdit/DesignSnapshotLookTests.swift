@@ -18,6 +18,10 @@ extension DesignSnapshotTests {
             try render(name: "look-\(look.rawValue)-1-home.png", wait: 1.5, look: look) {
                 AnyView(ProjectLibraryView(openedPackageURL: .constant(nil), onOpen: { _, _, _ in }).vmSkinRoot())
             }
+            // スクロールで小さくなった題名
+            try render(name: "look-\(look.rawValue)-5-scrolled.png", wait: 1.5, scrolled: 90, look: look) {
+                AnyView(ProjectLibraryView(openedPackageURL: .constant(nil), onOpen: { _, _, _ in }).vmSkinRoot())
+            }
             try render(name: "look-\(look.rawValue)-2-editor.png", wait: 2.5, look: look) {
                 AnyView(ContentView(projectID: meta.id, onClose: { _ in }).vmSkinRoot())
             }
