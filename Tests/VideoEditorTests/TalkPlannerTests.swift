@@ -246,6 +246,35 @@ final class TalkPlannerTests: XCTestCase {
         XCTAssertEqual(shorter.shownScenes, 1)
     }
 
+    /// 動きが落ち着く所まで見せると長い見せ場も、入りきらなければ短くして見せる(丸ごと消さない)
+    func test16b_longQuietMomentsAreShortenedNotDropped() throws {
+        var runs: [(Double, Double)] = []
+        for k in 0..<8 { runs.append((Double(k) * 8 + 1, Double(k) * 8 + 5)) }
+        let usual = withScenes(0, 64, runs)
+        var long = usual
+        // どの間も、動きが落ち着くのは 3 秒後(次の話の 1 秒前)
+        long.scenes = runs.map { $0.1...($0.1 + 3) }
+        var brief = long
+        brief.briefScenes = usual.scenes
+        for budget in [36.0, 40, 44, 50] {
+            let before = try XCTUnwrap(TalkPlanner.plan(tracks: [usual], budget: budget))
+            let now = try XCTUnwrap(TalkPlanner.plan(tracks: [brief], budget: budget))
+            assertClean(now, [brief])
+            XCTAssertEqual(now.shownScenes, before.shownScenes, "\(budget) 秒")
+            XCTAssertLessThanOrEqual(now.total, budget * 1.03 + 0.05)
+        }
+        // 余りがあれば、落ち着く所(4 秒後)まで見せる
+        let wide = (0..<8).map { (Double($0) * 12 + 1, Double($0) * 12 + 5) }
+        var roomy = withScenes(0, 96, wide)
+        roomy.briefScenes = roomy.scenes
+        roomy.scenes = wide.map { $0.1...($0.1 + 4) }
+        let shown = try XCTUnwrap(TalkPlanner.plan(tracks: [roomy], budget: 75))
+        assertClean(shown, [roomy])
+        roomy.briefScenes = []
+        XCTAssertEqual(shown.pieces, try XCTUnwrap(TalkPlanner.plan(tracks: [roomy], budget: 75)).pieces)
+        XCTAssertEqual(shown.shownScenes, 8)
+    }
+
     /// 同じ点数の見せ場は、頭から順ではなく全体から選ぶ。見どころにかかっている見せ場は先に選ぶ
     func test17_quietMomentsAreSpreadOverTheClip() throws {
         var runs: [(Double, Double)] = []

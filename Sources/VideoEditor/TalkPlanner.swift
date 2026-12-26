@@ -41,6 +41,9 @@ enum TalkPlanner {
         /// 話していない所の見せ場(食べる・手を動かすなど)。音の終わりから sceneReach 秒以内に始まり、
         /// 次の音までに終わる区間。直前の音を残すとき、続けて見せる
         var scenes: [ClosedRange<Double>] = []
+        /// scenes を短くしたもの(同じ並び)。動きが落ち着く所まで見せると長い見せ場は、まずこの長さで入れて、余りがあれば伸ばす。
+        /// 空なら短くしない
+        var briefScenes: [ClosedRange<Double>] = []
         /// 使わない音(言い直しの前の回・言いよどみ。SpokenTidy)
         var drops: [SpokenTidy.Drop] = []
     }
@@ -155,23 +158,30 @@ enum TalkPlanner {
 
         // 見せ場: 直前の音の終わりから、続けて見せる長さ(秒)。extra[素材][音の番号]
         var extra: [[Double]] = []
+        /// 見せ場を短くしたときの長さ(extra と同じ並び)
+        var brief: [[Double]] = []
         var sceneList: [(track: Int, run: Int, score: Double)] = []
         for (t, item) in prepared.enumerated() {
             var row = [Double](repeating: 0, count: item.runs.count)
-            for scene in tracks[t].scenes {
+            var short = row
+            let shorter = tracks[t].briefScenes
+            for (k, scene) in tracks[t].scenes.enumerated() {
                 let a = max(scene.lowerBound, item.lower)
                 let b = min(scene.upperBound, item.upper)
                 guard b - a >= 0.3 else { continue }
                 for i in item.runs.indices {
                     let next = i + 1 < item.runs.count ? item.runs[i + 1].lowerBound : item.upper + 1
                     guard item.runs[i].upperBound <= a + 0.05, b <= next + 0.05 else { continue }
-                    if a - item.runs[i].upperBound <= options.sceneReach {
-                        row[i] = max(row[i], min(b, next) - item.runs[i].upperBound)
+                    let value = min(b, next) - item.runs[i].upperBound
+                    if a - item.runs[i].upperBound <= options.sceneReach, value > row[i] {
+                        row[i] = value
+                        short[i] = k < shorter.count ? min(value, shorter[k].upperBound - item.runs[i].upperBound) : value
                     }
                     break
                 }
             }
             extra.append(row)
+            brief.append(short)
             for (i, value) in row.enumerated() where value > 0 {
                 let from = item.runs[i].upperBound
                 // 点数は 0.001 刻みにそろえる(見どころのかかっていない見せ場を、同じ点数として扱う)
@@ -186,16 +196,21 @@ enum TalkPlanner {
         let sceneOrder = sceneList.indices.sorted {
             sceneList[$0].score != sceneList[$1].score ? sceneList[$0].score > sceneList[$1].score : spread[$0] < spread[$1]
         }
-        /// 見せ場 k を、長さに収まるなら入れる(直前の音を残しているときだけ)
-        func show(_ k: Int, with flags: [[Bool]]) {
-            let scene = sceneList[k]
-            guard flags[scene.track][scene.run], tails[scene.track][scene.run] <= 0 else { return }
-            var trial = tails
-            trial[scene.track][scene.run] = extra[scene.track][scene.run]
-            if length(prepared, kept: flags, room: least, options: options, tails: trial) <= limit {
-                tails = trial
+        /// 見せ場を、点数の高い順に、長さに収まる分だけ lengths の長さで見せる(直前の音を残しているときだけ)
+        func show(_ lengths: [[Double]], with flags: [[Bool]]) {
+            for k in sceneOrder {
+                let scene = sceneList[k]
+                let value = lengths[scene.track][scene.run]
+                guard flags[scene.track][scene.run], value > tails[scene.track][scene.run] + 0.001 else { continue }
+                var trial = tails
+                trial[scene.track][scene.run] = value
+                if length(prepared, kept: flags, room: least, options: options, tails: trial) <= limit {
+                    tails = trial
+                }
             }
         }
+        // 先に短いほう(brief)を入るだけ入れてから、余った長さで、動きが落ち着く所(extra)まで伸ばす。
+        // はじめから長いまま入れると、入りきらない見せ場が丸ごと消える
         // 見せ場のために取っておく長さ(見せ場が無ければ 0)
         var wanted = 0.0
         for row in extra {
@@ -231,7 +246,8 @@ enum TalkPlanner {
         var room = least
         if length(prepared, kept: kept, room: least, options: options) <= limit - reserve {
             // 全部の音が入る: 見せ場を入るだけ入れ、頼まれた長さに収まる、いちばん大きい余白にする
-            for k in sceneOrder { show(k, with: kept) }
+            show(brief, with: kept)
+            show(extra, with: kept)
             room = fittingRoom(prepared, kept: kept, limit: budget, least: least, options: options, tails: tails) ?? least
         } else {
             // 入りきらない: 話のまとまりごとに、入るだけ入れる
@@ -308,11 +324,12 @@ enum TalkPlanner {
                 cap = limit - reserve
                 fill()
                 if sound(kept) < sound(plain) - 2 * reserve { kept = plain }
-                for k in sceneOrder { show(k, with: kept) }
+                show(brief, with: kept)
                 // 余った長さで、残りの話と見せ場を入れる
                 cap = limit
                 fill()
-                for k in sceneOrder { show(k, with: kept) }
+                show(brief, with: kept)
+                show(extra, with: kept)
             }
             if !kept.contains(where: { $0.contains(true) }), let top = ranked.first {
                 // 何も入らない(頼まれた長さが、いちばん短い話より短い): いちばん良いまとまりを、
