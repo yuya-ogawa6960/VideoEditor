@@ -124,6 +124,8 @@ struct AppSettingsView: View {
                         Text(choice.displayName).tag(choice.rawValue)
                     }
                 }
+                // 上の「アプリの見た目」を変えたとき、選んでいる値だけ前の色のまま残るので、作り直す
+                .id(VM.skin)
             } footer: {
                 Text("書き出してから選んだ日数がたった動画を、アプリを開いたときにこの iPhone の「ファイル」から消します。写真アプリに保存した動画は残ります。消した動画は元に戻せません。")
             }

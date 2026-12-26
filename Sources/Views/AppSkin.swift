@@ -64,6 +64,12 @@ enum AppSkin: String, CaseIterable, Identifiable, Sendable {
     /// iPhone の標準のボタン(.bordered など)の形
     var borderShape: ButtonBorderShape { self == .cool ? .roundedRectangle(radius: 5) : .automatic }
 
+    /// 色を、この見た目の画面の明るさで決めてしまう(あとから明るさが変わっても、そのまま)
+    func settled(_ color: Color) -> Color {
+        let traits = UITraitCollection(userInterfaceStyle: colorScheme == .light ? .light : .dark)
+        return Color(uiColor: UIColor(color).resolvedColor(with: traits))
+    }
+
     /// 画面の文字に使う、同梱のフォント(使う前に登録が要る)
     var fontFiles: [String] { self == .cute ? [SkinFonts.puffy, SkinFonts.round] : [] }
 }
@@ -588,6 +594,8 @@ private struct SkinHomeBarModifier: ViewModifier {
                     .toolbarColorScheme(.dark, for: .navigationBar)
             }
         }
+        // 設定で見た目を変えて戻ってきたとき
+        .onAppear { SkinChrome.settleTitles() }
     }
 }
 
@@ -615,9 +623,10 @@ extension View {
         if VM.skin == .standard { self } else { foregroundStyle(VM.Palette.accentInk) }
     }
 
-    /// 一覧の行の面の色。標準の見た目では iPhone の標準の色のまま
+    /// 一覧の行の面の色。標準の見た目では iPhone の標準の色のまま。
+    /// 開いたまま見た目を変えると、行の面だけ前の明るさの色で残るので、画面の明るさで変わらない色にして渡す
     func vmRowSurface(_ color: Color = VM.Palette.surface) -> some View {
-        listRowBackground(VM.skin == .standard ? nil : color)
+        listRowBackground(VM.skin == .standard ? nil : VM.skin.settled(color))
     }
 
     /// 映像の上や黒い画面の中身に付ける。明るい見た目でも、文字・アイコンが黒の上で読める色になる
@@ -690,11 +699,66 @@ enum SkinChrome {
         }
         AppSkinStore.shared.choose(skin)
         apply(skin)
+        hasChanged = true
+        settleTitles()
         UIView.animate(withDuration: 0.35, delay: 0.08, options: [.curveEaseOut, .allowUserInteraction]) {
             covers.forEach { $0.alpha = 0 }
         } completion: { _ in
             covers.forEach { $0.removeFromSuperview() }
         }
+    }
+
+    /// 起動してから見た目を変えたか(変えていなければ、題名は初めから正しい文字で出る)
+    private static var hasChanged = false
+
+    /// 標準の見た目のプロジェクト一覧は、上のバーを塗っている。塗りを外したあとも、塗っていたときの設定が残ると、
+    /// 題名が iPhone の標準の文字で出る。塗りが変わるのは画面が描き直されたあとなので、少し待ってから題名の文字を入れ直す。
+    /// 見た目を変えたときと、変えたあとに一覧へ戻ったときに呼ぶ
+    static func settleTitles() {
+        guard hasChanged else { return }
+        let skin = AppSkinStore.shared.skin
+        Task {
+            for wait in [0, 60, 500] {
+                try? await Task.sleep(for: .milliseconds(wait))
+                guard AppSkinStore.shared.skin == skin else { return }
+                for bar in windows.flatMap({ navigationBars(in: $0) }) { dress(bar, skin) }
+            }
+        }
+    }
+
+    /// 上のバーに残っている設定にも、題名の文字を入れる
+    private static func dress(_ bar: UINavigationBar, _ skin: AppSkin) {
+        let title = titleAttributes(skin, large: false) ?? [:]
+        let largeTitle = titleAttributes(skin, large: true) ?? [:]
+        func dressed(_ old: UINavigationBarAppearance?) -> UINavigationBarAppearance? {
+            guard let new = old?.copy() as? UINavigationBarAppearance else { return nil }
+            new.titleTextAttributes = title
+            new.largeTitleTextAttributes = largeTitle
+            return new
+        }
+        // 画面ごとの設定
+        for item in bar.items ?? [] {
+            item.standardAppearance = dressed(item.standardAppearance)
+            item.compactAppearance = dressed(item.compactAppearance)
+            item.scrollEdgeAppearance = dressed(item.scrollEdgeAppearance)
+            item.compactScrollEdgeAppearance = dressed(item.compactScrollEdgeAppearance)
+        }
+        // 画面ごとの設定が無いのに違う文字で出ているなら、バーそのものに残っている
+        guard bar.topItem?.standardAppearance == nil, showsOtherLetters(in: bar, than: skin),
+              let own = dressed(bar.standardAppearance) else { return }
+        bar.standardAppearance = own
+        bar.compactAppearance = dressed(bar.compactAppearance)
+        bar.scrollEdgeAppearance = dressed(bar.scrollEdgeAppearance)
+        bar.compactScrollEdgeAppearance = dressed(bar.compactScrollEdgeAppearance)
+    }
+
+    /// 題名が、この見た目とは違う文字で出ているか
+    private static func showsOtherLetters(in bar: UINavigationBar, than skin: AppSkin) -> Bool {
+        guard let title = bar.topItem?.title, !title.isEmpty else { return false }
+        let wanted = [false, true].map { large in
+            (titleAttributes(skin, large: large)?[.font] as? UIFont ?? .systemFont(ofSize: 17, weight: large ? .bold : .semibold)).fontName
+        }
+        return labels(in: bar).contains { $0.text == title && !wanted.contains($0.font.fontName) }
     }
 
     private static var windows: [UIWindow] {
@@ -704,6 +768,11 @@ enum SkinChrome {
     private static func navigationBars(in view: UIView) -> [UINavigationBar] {
         if let bar = view as? UINavigationBar { return [bar] }
         return view.subviews.flatMap { navigationBars(in: $0) }
+    }
+
+    private static func labels(in view: UIView) -> [UILabel] {
+        if let label = view as? UILabel { return [label] }
+        return view.subviews.flatMap { labels(in: $0) }
     }
 
     /// 大きな題名の大きさ。英語などは題名が長く、日本語と同じ大きさだと途中で切れるので小さめにする

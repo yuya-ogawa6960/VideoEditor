@@ -81,6 +81,8 @@ struct JobWordBanner: View {
                     Label("案件で使わない言葉が入っています", systemImage: "exclamationmark.triangle.fill")
                         .font(VM.Font.label(.subheadline))
                         .foregroundStyle(VM.skin == .standard ? Color.yellow : VM.Palette.warning)
+                        // 英語などの長い文は、切らずに折り返す
+                        .fixedSize(horizontal: false, vertical: true)
 
                     Spacer(minLength: 8)
 

@@ -136,6 +136,7 @@ struct RevisionSpotsBanner: View {
                         Label(playing == nil ? "続けて見る" : "止める",
                               systemImage: playing == nil ? "play.fill" : "pause.fill")
                             .font(VM.Font.label(.subheadline))
+                            .foregroundStyle(VM.Palette.onAccentLabel)
                             .frame(maxWidth: .infinity, minHeight: 36)
                     }
                         .buttonStyle(.borderedProminent)
