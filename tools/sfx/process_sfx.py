@@ -7,6 +7,9 @@ import csv, glob, json, os, re, sys, wave
 import numpy as np
 
 SR_OUT = 44100
+# 頭に入れる無音(秒)。to_m4a.ps1 が使う Windows の変換では、最初の約 12 ミリ秒の音が消える(9 ミリ秒までは完全に無音)。
+# そのぶんをあけておかないと、「ポン」「コトッ」のような短い音の、いちばん大きい出だしが欠ける
+LEAD = 0.0135
 
 
 def read_wav(path):
@@ -178,6 +181,7 @@ def trim(x, sr, style, seconds):
     limit_back = max(0, start - int(1.5 * sr))
     quiet = np.nonzero(env[limit_back:start] <= floor)[0]
     start = limit_back + quiet[-1] if len(quiet) else limit_back
+    begin = start
     start = max(0, start - int(0.005 * sr))
     # 終わり: 20ms 窓の大きさがピークから -55dB を下回った最後の所まで
     loud = np.nonzero(env > peak * 0.0018)[0]
@@ -196,6 +200,10 @@ def trim(x, sr, style, seconds):
     fade_in = min(fade_in, n // 4)
     if fade_in > 0:
         y[:, :fade_in] *= np.linspace(0, 1, fade_in)
+    if style != "amb":
+        short = int(LEAD * sr) - (begin - start)
+        if short > 0:
+            y = np.concatenate([np.zeros((y.shape[0], short)), y], axis=1)
     return y
 
 

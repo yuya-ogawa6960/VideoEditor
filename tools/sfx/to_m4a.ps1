@@ -1,6 +1,7 @@
 ﻿# WAV を AAC(.m4a)に変える。Windows に元からある変換機能(MediaTranscoder)を使う。
 # 使い方(-MTA が必要。ないと終わっても戻らない): powershell -MTA -ExecutionPolicy Bypass -File to_m4a.ps1 入力フォルダ 出力フォルダ [kbps]
-# 出力は 48kHz ステレオ。先頭の遅れ(エンコーダーの前置き)は入らない(Windows で戻して確認ずみ)
+# 出力は 48kHz ステレオ。先頭の遅れ(エンコーダーの前置き)は入らないが、その代わりに最初の約 12 ミリ秒の音が消える。
+# 頭に無音の無い WAV を渡さないこと(process_sfx.py は LEAD のぶんの無音を足す)
 param([string]$InDir, [string]$OutDir, [int]$Kbps = 128)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Runtime.WindowsRuntime

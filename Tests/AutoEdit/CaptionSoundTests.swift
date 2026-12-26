@@ -123,6 +123,25 @@ final class CaptionSoundTests: XCTestCase {
         XCTAssertEqual(SFXCatalog.all.filter { $0.category == .bubble }.count, 16)
     }
 
+    /// 泡の音は、iPhone で読んでも頭が欠けず、遅れもしない。
+    /// (音のファイルを作るときの変換は、最初の約 12 ミリ秒を消す。前は、短い音のいちばん大きい出だしが消えていた。process_sfx.py の LEAD)
+    func testBubbleSoundsKeepTheirBeginning() throws {
+        for item in SFXCatalog.all where item.category == .bubble && !item.isAmbience {
+            let url = try XCTUnwrap(SFXLibrary.url(forFileName: SFXLibrary.fileName(for: item.id)), item.id)
+            let file = try AVAudioFile(forReading: url)
+            let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: AVAudioFrameCount(file.length)))
+            try file.read(into: buffer)
+            let data = try XCTUnwrap(buffer.floatChannelData, item.id)
+            let samples = UnsafeBufferPointer(start: data[0], count: Int(buffer.frameLength))
+            let peak = samples.reduce(Float(0)) { max($0, abs($1)) }
+            XCTAssertGreaterThan(peak, 0.2, item.id)
+            let first = try XCTUnwrap(samples.firstIndex { abs($0) > peak * 0.02 }, item.id)
+            let milliseconds = Double(first) / file.processingFormat.sampleRate * 1000
+            XCTAssertGreaterThan(milliseconds, 11.5, "\(item.id): 音の出だしが、消える所にかかっている")
+            XCTAssertLessThan(milliseconds, 25, "\(item.id): 音が遅れて聞こえる")
+        }
+    }
+
     /// 書き出す動画に、字幕の数だけ音の部品が入る(音の付いていない作品では何も増えない)
     @MainActor
     func testSoundsAreMixedIntoTheFinishedVideo() async throws {
