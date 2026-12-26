@@ -1,6 +1,9 @@
 // =====================================================================
 // おまかせ編集の「AI カット(GPT-6.3 Astra)」(POST /v1/autoedit/cut)の、AI に渡す前と後の部分。
-// 見せ方は 2 つ(アプリで選ぶ):
+// 作り方は 2 つ:
+// - ふつう(plan "quick"): 数秒おきの小さな静止画と、話している言葉だけを、安いモデル(QUICK_MODEL)に渡す。
+//   値段は素材の長さだけで決まる(quickCutPoints)。アプリのボタンに出ている数のまま引く
+// - じっくり(plan なし。前の版のアプリもこちら): GPT-6.3 Astra。使った分だけ引く。見せ方は次の 2 つ
 // - 静止画: クリップごとの話している言葉(字幕から。元素材上の秒つき)と、1 秒おきほどの小さな静止画(JPEG。長い辺 320px)
 // - 動画: クリップごとに小さくした動画(POST /v1/autoedit/video で先に OpenAI に預けた file)を、
 //   Astra の video_read で見て・聞いてもらう(写真のクリップだけは静止画)。言葉も一緒に送る
@@ -16,6 +19,11 @@ export const CUT_MODEL = "gpt-6.3-astra";
  *  画像・音声(動画の読み取り)も同じ入力の値段) */
 export const CUT_INPUT_USD_PER_M = 8;
 export const CUT_OUTPUT_USD_PER_M = 40;
+/** ふつうの「AI で作る」のモデル。文と画像を受け取れて、Astra の 4 分の 1 の値段
+ *  (https://developers.openai.com/api/docs/models/gpt-6.2-sol 2026-12-27 確認。272k トークンまでの値段) */
+export const QUICK_MODEL = "gpt-6.2-sol";
+export const QUICK_INPUT_USD_PER_M = 2;
+export const QUICK_OUTPUT_USD_PER_M = 10;
 /** 本文(JSON の文字列)の上限。静止画 600 枚 × 40KB ほど */
 export const CUT_MAX_BODY_CHARS = 28 * 1024 * 1024;
 export const CUT_MAX_FRAMES = 600;
@@ -55,6 +63,8 @@ const MAX_REMOVED = 40;
 const MAX_PAUSES = 12;
 const MAX_PAUSE_SECONDS = 20;
 const MAX_REQUESTS = 10;
+/** 直しのときに一緒に送られる、今の動画の並びの数の上限 */
+const MAX_CURRENT = 400;
 
 function wordList(value) {
   return (Array.isArray(value) ? value : []).map((w) => oneLine(w, MAX_WORD_CHARS)).filter(Boolean).slice(0, MAX_WORDS);
@@ -80,13 +90,16 @@ function round1(n) {
  *           order(利用者の注文の文), must(言ってほしい言葉), avoid(避ける言葉),
  *           clips: [{ index, start, end, still, lines: [{ start, end, text }], keep: [[start, end]](必ず残す場面),
  *                     video(預け入れの印 or null) }],
- *           frames: [{ clip, t, image }] }(秒はどれも元素材上の秒)。
+ *           frames: [{ clip, t, image }],
+ *           quick(ふつうの作り方か), price(アプリのボタンに出ていたポイント or null), heard(言葉は機械が聞き取ったものか),
+ *           current: [{ clip, start, end }](直しのときの、今の動画の並び) }(秒はどれも元素材上の秒)。
  * 動画の印の署名は確かめない(src/index.js で利用者ごとに確かめる)
  */
 export function parseCutRequest(body) {
   if (!body || typeof body !== "object") return null;
   if (!Array.isArray(body.clips) || body.clips.length === 0 || body.clips.length > CUT_MAX_CLIPS) return null;
-  const mode = body.mode === "video" ? "video" : "stills";
+  const quick = body.plan === "quick";
+  const mode = !quick && body.mode === "video" ? "video" : "stills";
   const clips = [];
   let lineCount = 0;
   let speechChars = 0;
@@ -144,7 +157,18 @@ export function parseCutRequest(body) {
   if (seconds == null || seconds <= 0) seconds = 0;
   else seconds = Math.min(Math.max(seconds, 5), 3600);
   const language = oneLine(body.language, 20) || "ja";
+  const current = [];
+  for (const c of Array.isArray(body.current) ? body.current.slice(0, MAX_CURRENT) : []) {
+    if (!Array.isArray(c)) continue;
+    const [clip, start, end] = c.map(finite);
+    if (clip == null || !Number.isInteger(clip) || clip < 0 || clip >= clips.length || start == null || end == null) continue;
+    const from = round1(Math.max(clips[clip].start, start));
+    const to = round1(Math.min(clips[clip].end, end));
+    if (to > from) current.push({ clip, start: from, end: to });
+  }
+  const price = finite(body.price);
   return {
+    quick, price: price != null && price > 0 ? Math.floor(price) : null, heard: body.heard === true, current,
     mode, seconds, autoLength: body.length === "auto" && seconds === 0, language,
     order: oneLine(body.order, MAX_ORDER_CHARS), must: wordList(body.must), avoid: wordList(body.avoid),
     clips, frames,
@@ -166,6 +190,13 @@ export function cutVideoSeconds(parsed) {
   return parsed.clips.reduce((sum, c) => sum + (c.video ? c.end - c.start : 0), 0);
 }
 
+/** ふつうの作り方の値段(ポイント): 決まった分 + 素材 1 分ごと。写真のクリップは長さに数えない。
+ *  アプリの AICutEditor.price と同じ数え方(1 秒までの端数は切り捨てる) */
+export function quickCutPoints(parsed, base, perMinute) {
+  const seconds = parsed.clips.reduce((sum, c) => sum + (c.still ? 0 : c.end - c.start), 0);
+  return base + perMinute * Math.max(1, Math.ceil((seconds - 1) / 60));
+}
+
 /** 確保するポイント(多くてもこれだけ)。入力の見積もり + 答えの上限で計算する */
 export function cutReservePoints(parsed, pointsPerDollar) {
   const keeps = parsed.clips.reduce((sum, c) => sum + c.keep.length, 0);
@@ -177,7 +208,7 @@ export function cutReservePoints(parsed, pointsPerDollar) {
 }
 
 /** 実際に使ったトークン(Responses API の usage)からポイントを出す。読めなければ null */
-export function cutCostPoints(usage, pointsPerDollar) {
+export function cutCostPoints(usage, pointsPerDollar, quick = false) {
   if (!usage || typeof usage !== "object") return null;
   const input = finite(usage.input_tokens);
   const output = finite(usage.output_tokens);
@@ -185,8 +216,10 @@ export function cutCostPoints(usage, pointsPerDollar) {
   const cached = Math.max(0, Math.min(input, finite(usage.input_tokens_details && usage.input_tokens_details.cached_tokens) || 0));
   // 長い入力(272k 超)は全体が倍の値段
   const longContext = input > 272000;
-  const inRate = longContext ? CUT_INPUT_USD_PER_M * 2 : CUT_INPUT_USD_PER_M;
-  const outRate = longContext ? 60 : CUT_OUTPUT_USD_PER_M;
+  const inBase = quick ? QUICK_INPUT_USD_PER_M : CUT_INPUT_USD_PER_M;
+  const outBase = quick ? QUICK_OUTPUT_USD_PER_M : CUT_OUTPUT_USD_PER_M;
+  const inRate = longContext ? inBase * 2 : inBase;
+  const outRate = longContext ? outBase * 1.5 : outBase;
   const usd = ((input - cached) * inRate + cached * inRate * 0.05 + output * outRate) / 1e6;
   return usdToPoints(usd, pointsPerDollar);
 }
@@ -225,6 +258,7 @@ Your job is the cut edit a skilled human editor would do: keep what the story ne
 - "removed": the main parts you cut and why, so the user can check and bring one back. Merge neighbours, skip gaps under 1 second,
   at most 25 entries, the most important first. Say concretely what is there and why it went (for example: "second explanation of the price, same as 0:40"), under 40 characters.
 - "requests": split the user's request into its separate wishes (at most 8) and say for each one honestly whether this cut fulfils it.
+  "request" is the wish in the user's own words, as short as possible (under 15 characters). "note" is one plain fact (under 30 characters) or empty.
   You only choose and order ranges. Music, captions, colours, effects, zooms and titles are outside your control: mark those as "not_mine". Empty when there is no request.
 - Write reasons, notes and part titles in the user's language.`;
 
@@ -239,6 +273,12 @@ export function cutPayload(parsed, fileIDs = {}) {
   if (parsed.order) wishes.push(`User's request: ${JSON.stringify(parsed.order)}`);
   if (parsed.must.length) wishes.push(`These words must be spoken or stay in the finished video (keep at least one complete line for each): ${JSON.stringify(parsed.must)}`);
   if (parsed.avoid.length) wishes.push(`Avoid keeping lines that contain these words: ${JSON.stringify(parsed.avoid)}`);
+  if (parsed.current.length) {
+    // 直し: 言われたこと以外は変えない
+    wishes.push(`The user already has this cut, in playing order (clip: start–end): ${parsed.current.map((c) => `${c.clip}: ${c.start}–${c.end}`).join(", ")}
+The newest wish in the request asks for a change to THIS cut. Change only what it asks for and keep every other range and the order as they are. Answer with the whole new cut in "keep".`);
+  }
+  if (parsed.heard) wishes.push("The spoken lines were recognised by a machine: small mistakes are normal, so judge them by their meaning.");
   content.push({ type: "input_text", text: [target, ...wishes, `User language: ${parsed.language}`, "Clips:"].join("\n") });
   const keepLine = (clip, base) => clip.keep.length
     ? "\n  MUST KEEP: " + clip.keep.map(([a, b]) => `${round1(a - base)}–${round1(b - base)}`).join(", ") : "";
@@ -266,11 +306,12 @@ export function cutPayload(parsed, fileIDs = {}) {
     content.push({ type: "input_text", text: "Still frames (clip, time in seconds):" });
     for (const f of parsed.frames) {
       content.push({ type: "input_text", text: `clip ${f.clip} t=${f.t}` });
-      content.push({ type: "input_image", image_url: "data:image/jpeg;base64," + f.image, detail: "auto" });
+      // 送る静止画は長い辺 320px なので、ふつうの作り方では細かく見る指定をしない(値段が決まっているため)
+      content.push({ type: "input_image", image_url: "data:image/jpeg;base64," + f.image, detail: parsed.quick ? "low" : "auto" });
     }
   }
   const payload = {
-    model: CUT_MODEL,
+    model: parsed.quick ? QUICK_MODEL : CUT_MODEL,
     reasoning: { effort: "low" },
     max_output_tokens: CUT_MAX_OUTPUT_TOKENS,
     store: false,

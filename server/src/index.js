@@ -22,7 +22,7 @@ import { verifyAppTransaction, isSandbox } from "./appTransaction.js";
 import { isBGMPath, serveBGM } from "./bgm.js";
 import { askMessages, finishAsk, askForClient } from "./autoEditAsk.js";
 import { PLAN_MAX_BODY_CHARS, parsePlanContent, parsePlanRequest, planMessages, sanitizePlan } from "./autoEditPlan.js";
-import { CUT_MAX_BODY_CHARS, CUT_MAX_CLIPS, CUT_MODEL, VIDEO_TOKEN_PATTERN, cutCostPoints, cutPayload, cutReservePoints, cutSpeechText, cutOrderText, parseCutOutput, parseCutRequest, sanitizeCut } from "./aiCut.js";
+import { CUT_MAX_BODY_CHARS, CUT_MAX_CLIPS, CUT_MODEL, QUICK_MODEL, VIDEO_TOKEN_PATTERN, cutCostPoints, cutPayload, cutReservePoints, cutSpeechText, cutOrderText, parseCutOutput, parseCutRequest, quickCutPoints, sanitizeCut } from "./aiCut.js";
 import { ensureSubscriptionTables, expirePlanPoints, forgetSubscriptions, handleNotification, subscriptionState, syncSubscriptions } from "./subscriptions.js";
 
 const POINTS = {
@@ -42,6 +42,11 @@ const POINTS = {
   // 1pt の売り上げはいちばん安い Pro(1,490 円で 5,000pt。Apple の手数料 15% を引いて 0.253 円)で見る。
   // 1 ドル 155 円 → 155 ÷ (0.3 × 0.253) ≒ 2,040pt
   aiCutPerDollar: 2040,
+  // おまかせ編集の「AI で作る」(ふつう。GPT-6.2 Sol)は、素材の長さだけで決まる値段にする
+  // (オーナー 2026-12-27「ちょっと高すぎるかも？」。使った分だけの Astra は 5 分の動画で約 1,000pt だった)。
+  // 5 分の動画で 130pt。AI の費用は 5 分で 0.06 ドルほどの見込み(原価 30% で 120pt ほど)
+  aiCutBase: 30,
+  aiCutPerMinute: 20,
 };
 // 無料プランでも 1 回 POINTS.featureTrial で使える有料の機能(アプリの PlanFeature の raw value。端末で動くので AI の費用はかからない)
 const FEATURE_TRIALS = new Set(["ai.fillerCut", "ai.editCheck", "ai.endScreen", "motion.bgRemoval", "color.aiQuality"]);
@@ -1069,11 +1074,11 @@ const PAGE_STYLE = `<meta name="viewport" content="width=device-width, initial-s
 
 const PRIVACY_HTML = `<!doctype html><html lang="ja"><head><meta charset="utf-8"><title>Video Mania プライバシーポリシー</title>${PAGE_STYLE}</head><body>
 <h1>Video Mania プライバシーポリシー</h1>
-<p>最終更新日: 2026年11月30日</p>
+<p>最終更新日: 2026年12月27日</p>
 <h2>1. 動画・写真</h2>
-<p>編集する動画・写真・プロジェクトは、お使いの iPhone の中だけで処理・保存されます。開発者のサーバーに送られることはありません。</p>
+<p>編集する動画・写真・プロジェクトは、お使いの iPhone の中で処理・保存されます。外に送られるのは、次の「クラウド AI」を選んだときだけです。</p>
 <h2>2. クラウド AI を使う場合</h2>
-<p>「クラウド AI」を選んだときだけ、次の内容が外部の AI に送られます。文字起こしのための音声は、米国の OpenAI, L.L.C. または Cloudflare, Inc.(Workers AI)に送られます。字幕の整え・翻訳・台本作成・編集チェックのための文章は OpenAI に送られます。読み上げのための文章は OpenAI に送られ、声を Google の AI で作るときは Google LLC にも送られます(どの声を選んでも、不適切な内容と読み方の確認のため、文章は OpenAI に送られます)。ポイントを使う場合は開発者のサーバーを経由しますが、開発者のサーバーには内容を保存しません。OpenAI は、送られた内容を不正利用の確認のため最大 30 日保管することがありますが、AI の学習には使いません。Cloudflare は、音声を処理が終わったあとは保持せず、AI の学習にも使いません。自分の OpenAI キーを使う場合は、OpenAI にだけ送られます。端末内 AI(Apple 音声認識・Apple Intelligence・Whisper)を選んだ場合は送信されません。</p>
+<p>「クラウド AI」を選んだときだけ、次の内容が外部の AI に送られます。文字起こしのための音声は、米国の OpenAI, L.L.C. または Cloudflare, Inc.(Workers AI)に送られます。字幕の整え・翻訳・台本作成・編集チェックのための文章は OpenAI に送られます。おまかせ編集で「AIで作る」を選ぶと、動画から抜き出した小さな写真、話した言葉の文字、書いた希望が OpenAI に送られます。「くわしい設定」で動画を送る作り方を選んだときだけ、小さくした動画(音を含む)が OpenAI に送られ、処理が終わるとすぐに削除されます(通信が切れたときなども 1 時間以内に消えます)。読み上げのための文章は OpenAI に送られ、声を Google の AI で作るときは Google LLC にも送られます(どの声を選んでも、不適切な内容と読み方の確認のため、文章は OpenAI に送られます)。ポイントを使う場合は開発者のサーバーを経由しますが、開発者のサーバーには内容を保存しません。OpenAI は、送られた内容を不正利用の確認のため最大 30 日保管することがありますが、AI の学習には使いません。Cloudflare は、音声を処理が終わったあとは保持せず、AI の学習にも使いません。自分の OpenAI キーを使う場合は、OpenAI にだけ送られます。端末内 AI(Apple 音声認識・Apple Intelligence・Whisper)を選んだ場合は送信されません。</p>
 <h2>3. アカウントとポイント</h2>
 <p>Apple でサインインすると、Apple が発行する利用者ごとの識別子と、ポイントの残高・増減の記録を開発者のサーバー(Cloudflare)に保存します。氏名やメールアドレスは受け取りません。削除は、プロジェクト一覧の左上の星 → アカウントとポイント → アカウントを削除 から、いつでもできます(ポイントと記録はその場で消えます)。ただし、はじめてのボーナスを二度付けないために、Apple の識別子から作った元に戻せない値(ハッシュ)と、削除した日の毎日ボーナス・広告の回数だけは残します。有料プランはアカウントを削除しても解約されません(解約は iPhone の 設定 → Apple アカウント → サブスクリプション から)。</p>
 <p>有料プランを購入してサインインしている場合は、毎月のポイントを付けるために、Apple が発行する購入の番号・商品・期限を開発者のサーバーに保存します。支払いの情報(カード番号など)は Apple が扱い、開発者は受け取りません。</p>
@@ -1093,7 +1098,7 @@ const PRIVACY_HTML = `<!doctype html><html lang="ja"><head><meta charset="utf-8"
 <p><a href="/support#contact">問い合わせフォーム</a>からご連絡ください。データの削除依頼も同じフォームで受け付けます。</p>
 <hr>
 <h1>Privacy Policy (English)</h1>
-<p>Your videos, photos and projects are processed and stored only on your iPhone. When you choose Cloud AI, audio (for transcription) is sent to OpenAI in the United States or to Cloudflare (Workers AI), and text (for caption cleanup, translation, scripts, edit checks and speech) is sent to OpenAI. Text for speech is also sent to Google when the voice is made by Google's AI; whichever voice you choose, the text is still sent to OpenAI to check for inappropriate content and readings. With points, requests pass through our server, which does not store them. OpenAI may keep what is sent for up to 30 days to check for abuse, and does not use it to train its models. Cloudflare does not keep the audio once it has been processed and does not use it to train AI models. If you use your own OpenAI key, your audio and text are sent only to OpenAI. If you sign in with Apple, we store an Apple-issued user identifier and your points history on our server (Cloudflare); we never receive your name or email. You can delete your account in the app at any time: tap the star at the top left of the project list &rarr; Account &amp; Points &rarr; Delete account (your points and records are removed immediately). So that the sign-up bonus is given only once, we keep a one-way hash made from your Apple identifier and the daily bonus and ad counts for the day you deleted it. Deleting your account does not cancel a paid plan; cancel it in Settings &rarr; Apple Account &rarr; Subscriptions. If you buy a paid plan while signed in, we also store the Apple-issued purchase number, product and expiry date on our server so we can add your monthly points; payment details such as card numbers are handled by Apple and we never receive them. The app shows Google AdMob ads, which may use your advertising identifier (if you allow tracking) and approximate location. When you watch an ad to earn points, we give Google a random ID that is not directly linked to your account so the reward can be confirmed. Anonymous usage statistics (which features are used and where people get stuck, such as cancels and undos), app performance and crash information from Apple's MetricKit, a short record of crashes and freezes (which part of the app it happened in and a short reason), and any optional feedback you give after an export are sent to our server to improve the app and deleted after 90 days. They come with your device model, OS version, language and app version and a random per-install ID that is not linked to your account. You can turn this off in Settings &rarr; Privacy &amp; Ads &rarr; Send usage statistics (anonymous). To request deletion, send the Device ID shown on that screen through the <a href="/support#contact">contact form</a> (without it we cannot tell which records are yours). Except as described in this policy or as required by law, we do not share personal data with third parties. To measure Instagram and other ad campaigns, we use the Meta SDK to send Meta a notice that the app was installed (once, the first time you open it), the fact that the app was opened, the length of your previous session and the time between sessions, and a first purchase (amount and currency). Along with these, the SDK sends a random ID it creates for your device and device information (model, OS version, language, time zone, carrier, screen size and similar); this may happen even if you do not allow tracking. If you allow tracking, your advertising identifier is also sent. Meta may use this information to measure and deliver ads. Your videos and text are not sent. For details, see <a href="https://www.facebook.com/privacy/policy/">Meta's Privacy Policy</a>.</p>
+<p>Your videos, photos and projects are processed and stored on your iPhone. They leave it only when you choose Cloud AI. In that case, audio (for transcription) is sent to OpenAI in the United States or to Cloudflare (Workers AI), and text (for caption cleanup, translation, scripts, edit checks and speech) is sent to OpenAI. When you choose “Make with AI” in Auto Edit, small still pictures taken from your videos, the spoken words as text and your written request are sent to OpenAI. A reduced copy of the video with its sound is sent only if you pick the whole-video option in the detailed settings; it is deleted as soon as processing ends (within one hour even if the connection drops). Text for speech is also sent to Google when the voice is made by Google's AI; whichever voice you choose, the text is still sent to OpenAI to check for inappropriate content and readings. With points, requests pass through our server, which does not store them. OpenAI may keep what is sent for up to 30 days to check for abuse, and does not use it to train its models. Cloudflare does not keep the audio once it has been processed and does not use it to train AI models. If you use your own OpenAI key, your audio and text are sent only to OpenAI. If you sign in with Apple, we store an Apple-issued user identifier and your points history on our server (Cloudflare); we never receive your name or email. You can delete your account in the app at any time: tap the star at the top left of the project list &rarr; Account &amp; Points &rarr; Delete account (your points and records are removed immediately). So that the sign-up bonus is given only once, we keep a one-way hash made from your Apple identifier and the daily bonus and ad counts for the day you deleted it. Deleting your account does not cancel a paid plan; cancel it in Settings &rarr; Apple Account &rarr; Subscriptions. If you buy a paid plan while signed in, we also store the Apple-issued purchase number, product and expiry date on our server so we can add your monthly points; payment details such as card numbers are handled by Apple and we never receive them. The app shows Google AdMob ads, which may use your advertising identifier (if you allow tracking) and approximate location. When you watch an ad to earn points, we give Google a random ID that is not directly linked to your account so the reward can be confirmed. Anonymous usage statistics (which features are used and where people get stuck, such as cancels and undos), app performance and crash information from Apple's MetricKit, a short record of crashes and freezes (which part of the app it happened in and a short reason), and any optional feedback you give after an export are sent to our server to improve the app and deleted after 90 days. They come with your device model, OS version, language and app version and a random per-install ID that is not linked to your account. You can turn this off in Settings &rarr; Privacy &amp; Ads &rarr; Send usage statistics (anonymous). To request deletion, send the Device ID shown on that screen through the <a href="/support#contact">contact form</a> (without it we cannot tell which records are yours). Except as described in this policy or as required by law, we do not share personal data with third parties. To measure Instagram and other ad campaigns, we use the Meta SDK to send Meta a notice that the app was installed (once, the first time you open it), the fact that the app was opened, the length of your previous session and the time between sessions, and a first purchase (amount and currency). Along with these, the SDK sends a random ID it creates for your device and device information (model, OS version, language, time zone, carrier, screen size and similar); this may happen even if you do not allow tracking. If you allow tracking, your advertising identifier is also sent. Meta may use this information to measure and deliver ads. Your videos and text are not sent. For details, see <a href="https://www.facebook.com/privacy/policy/">Meta's Privacy Policy</a>.</p>
 <h2>Google Photos</h2>
 <p>When you add media from Google Photos, you sign in with Google and the app uses the Google Photos Picker API. The app only receives the photos and videos you select in the Google Photos picker (and their file name and type); it cannot see the rest of your library or your albums. The selected items are downloaded directly from Google to your iPhone and used only for editing there. They are never sent to our server or to any third party, and are not used for advertising or AI training (the only exception: if you yourself choose a Cloud AI feature such as cloud transcription for an imported video, only its audio is sent as described above). Your Google sign-in tokens are stored only on your iPhone (in the Keychain) and are never sent to our server. You can disconnect with "Log out" in the app, and revoke access at any time in your Google Account under Security &rarr; Third-party apps &amp; services (<a href="https://myaccount.google.com/connections">myaccount.google.com/connections</a>).</p>
 <p>Video Mania's use and transfer to any other app of information received from Google APIs will adhere to <a href="https://developers.google.com/terms/api-services-user-data-policy#additional_requirements_for_specific_api_scopes">Google API Services User Data Policy</a>, including the Limited Use requirements.</p>
@@ -2394,13 +2399,14 @@ async function chat(request, user, env) {
 
 // ---------------------------------------------------------------------
 // おまかせ編集の AI カット(POST /v1/autoedit/cut。入力と答えの確かめは src/aiCut.js)
-// - クリップごとの話している言葉と、数秒おきの小さな静止画を GPT-6.3 Astra に見せ、起承転結の流れで「残す所」を選ばせる
-// - 値段は実際に使ったトークンの費用 × POINTS.aiCutPerDollar(原価 30%)。先に上限(cutReservePoints)を確保し、
+// - クリップごとの話している言葉と、数秒おきの小さな静止画を AI に見せ、起承転結の流れで「残す所」を選ばせる
+// - ふつうの作り方(本文の plan が "quick")は GPT-6.2 Sol。値段は素材の長さだけで決まり、アプリのボタンに出ている数のまま引く
+// - じっくり(plan なし)は GPT-6.3 Astra。値段は実際に使ったトークンの費用 × POINTS.aiCutPerDollar(原価 30%)。先に上限(cutReservePoints)を確保し、
 //   答えが来たら使った分との差を戻す。AI が失敗した・答えを読めなかったときは全部戻す
 // - wrangler.toml の AI_CUT で使える人を決める(modeAllows。"test" … TestFlight 版だけ / "1" … 全員)
 // - 1 人 1 時間に CUT_PER_USER_PER_HOUR 回まで
 // ---------------------------------------------------------------------
-const CUT_PER_USER_PER_HOUR = 10;
+const CUT_PER_USER_PER_HOUR = 20;
 
 // 答えの控え(cut_results): 応答が届かずに同じ要求が送り直されたときのため。残すのは残す所の番号・秒・起承転結だけで、
 // 話の内容がわかる文(理由・題・注文)は残さない。使うのは REQUEST_REPEAT_MS の間だけで、古い行は毎日の片づけで消す
@@ -2519,7 +2525,20 @@ async function autoEditCut(request, user, env, ctx) {
 /** ポイントを確保して(送り直しなら前の回の控え・確保を使って)AI に聞く */
 async function payAndCut(job) {
   const { user, env, parsed, repeat } = job;
-  const reserved = cutReservePoints(parsed, POINTS.aiCutPerDollar);
+  let reserved;
+  if (parsed.quick) {
+    reserved = quickCutPoints(parsed, POINTS.aiCutBase, POINTS.aiCutPerMinute);
+    // アプリのボタンに出ていた数より多くは引かない(端数の数え方で 1 分ずれたときなど)。大きく違えば、数を出し直してもらう
+    if (parsed.price != null && parsed.price < reserved) {
+      if (reserved - parsed.price > POINTS.aiCutPerMinute) {
+        return error(409, "必要なポイントが変わりました。アプリを開き直してください。", "price_changed");
+      }
+      reserved = parsed.price;
+    }
+  } else {
+    reserved = cutReservePoints(parsed, POINTS.aiCutPerDollar);
+  }
+  const model = parsed.quick ? QUICK_MODEL : CUT_MODEL;
   const busy = () => error(503, "同じ送信を処理しています。少し待ってからお試しください。", "busy");
 
   /** 確保して「待ち」を書く。ほかの処理の行がもうあれば、自分の確保は戻して "exists" */
@@ -2551,7 +2570,7 @@ async function payAndCut(job) {
     const state = text ? cutRow({ result: text }) : null;
     if (state && !state.pending) {
       const points = await balance(env, user.id);
-      return json({ ...state, points }, 200, { "x-vm-points": String(points), "x-vm-model": CUT_MODEL });
+      return json({ ...state, points }, 200, { "x-vm-points": String(points), "x-vm-model": model });
     }
     if (state) {
       const hold = await holdCut(env, repeat, state.reserved, state.fromPlan, text);
@@ -2610,8 +2629,9 @@ async function finishCut({ user, env, parsed, fileIDs, videoClips, repeat }, { t
   try {
     usage = JSON.parse(upstream.text).usage;
   } catch (_) {}
-  const actual = cutCostPoints(usage, POINTS.aiCutPerDollar);
-  const spent = actual == null ? reserved : Math.min(reserved, actual);
+  const actual = cutCostPoints(usage, POINTS.aiCutPerDollar, parsed.quick);
+  // ふつうの作り方は、ボタンに出ていた数のまま
+  const spent = parsed.quick || actual == null ? reserved : Math.min(reserved, actual);
   const back = reserved - spent;
   const unused = { amount: back, planPart: planShare(taken, reserved, back), reason: "autoedit:cut:unused" };
   let mine = true;
@@ -2620,11 +2640,13 @@ async function finishCut({ user, env, parsed, fileIDs, videoClips, repeat }, { t
   } else if (back > 0) {
     await refund(env, user.id, back, unused.reason, unused.planPart);
   }
-  await noteBackend(env, parsed.mode === "video" ? "autoedit:cut:video" : "autoedit:cut");
+  // ふつうの作り方は、値段が費用に見合っているかを /stats で確かめられるように、最後の回の費用だけを残す
+  if (parsed.quick) await noteBackend(env, "autoedit:cut:quick", `price ${reserved}pt, cost at 30% = ${actual == null ? "?" : actual}pt`);
+  else await noteBackend(env, parsed.mode === "video" ? "autoedit:cut:video" : "autoedit:cut");
   // 預けた動画はすぐ消す(消せなくても 1 時間で消える。VIDEO_EXPIRE_SECONDS)。送り直した回が使っている間は消さない
   if (mine) for (const fileID of Object.values(fileIDs)) await deleteOpenAIFile(fileID, env);
   const points = await balance(env, user.id);
-  return json({ ...cut, points, spent }, 200, { "x-vm-points": String(points), "x-vm-model": CUT_MODEL });
+  return json({ ...cut, points, spent }, 200, { "x-vm-points": String(points), "x-vm-model": parsed.quick ? QUICK_MODEL : CUT_MODEL });
 }
 
 // ---------------------------------------------------------------------

@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import { readFileSync } from "node:fs";
 import worker from "../src/index.js";
-import { cutCostPoints, cutReservePoints, parseCutRequest, sanitizeCut } from "../src/aiCut.js";
+import { cutCostPoints, cutPayload, cutReservePoints, parseCutRequest, quickCutPoints, sanitizeCut } from "../src/aiCut.js";
 
 const SESSION_SECRET = "test-session-secret";
 const realFetch = globalThis.fetch;
@@ -562,4 +562,98 @@ test("AI カット(動画): ほかの人の動画の印・書き換えた印は�
   // App Store 版は預けられない・大きすぎる・動画でない
   assert.equal((await uploadVideo(env, new Uint8Array(2048), {})).status, 403);
   assert.equal((await uploadVideo(env, new Uint8Array(100))).status, 400);
+});
+
+// ---------------------------------------------------------------------
+// ふつうの作り方(plan "quick"): 安いモデル・写真と言葉だけ・ボタンに出ている数のまま引く
+// ---------------------------------------------------------------------
+
+/** 長さ(秒)だけを決めたクリップ 1 つ */
+const footage = (seconds, extra = {}) => ({
+  ...REQUEST, plan: "quick", clips: [{ start: 0, end: seconds, lines: [] }], frames: [{ clip: 0, t: 1, image: IMAGE }], ...extra,
+});
+
+test("AI で作る(ふつう): 値段は素材の長さだけで決まる", () => {
+  const price = (seconds) => quickCutPoints(parseCutRequest(footage(seconds)), 30, 20);
+  assert.deepEqual([20, 60, 61, 62, 180, 300, 600, 1800].map(price), [50, 50, 50, 70, 90, 130, 230, 630]);
+  // 写真のクリップは長さに数えない
+  const photos = parseCutRequest({ ...footage(5), clips: [{ start: 0, end: 5, still: true }, { start: 0, end: 300, still: true }] });
+  assert.equal(quickCutPoints(photos, 30, 20), 50);
+});
+
+test("AI で作る(ふつう): 安いモデルに写真と言葉だけを渡し、ボタンに出ていた数のまま引く", async () => {
+  const env = setup();
+  const calls = [];
+  // たくさん考えて費用がかさんでも、引く数は変わらない
+  mockOpenAI(calls, ANSWER, { usage: { input_tokens: 90000, output_tokens: 8000 } });
+  const result = await cut(env, { ...REQUEST, plan: "quick", mode: "video", price: 50, heard: true });
+  assert.equal(result.status, 200);
+  assert.equal(result.body.spent, 50);
+  assert.equal(points(env), 1950);
+  assert.equal(result.headers.get("x-vm-model"), "gpt-6.2-sol");
+  assert.equal(calls[0].model, "gpt-6.2-sol");
+  assert.equal(calls[0].tools, undefined);
+  const content = calls[0].input[1].content;
+  assert.deepEqual([...new Set(content.filter((c) => c.type === "input_image").map((c) => c.detail))], ["low"]);
+  assert.match(content[0].text, /recognised by a machine/);
+  assert.doesNotMatch(content[0].text, /already has this cut/);
+  // 費用の記録は数だけ(/stats で、値段が見合っているかを確かめる)
+  const log = env.DB.raw.prepare("SELECT name, detail FROM ai_backend_log WHERE name = 'autoedit:cut:quick'").get();
+  assert.equal(log.detail, "price 50pt, cost at 30% = 531pt");
+});
+
+test("AI で作る(ふつう): 見せていた数より多くは引かず、大きく違えば出し直してもらう", async () => {
+  const calls = [];
+  mockOpenAI(calls, ANSWER);
+  // 1 分の境目: アプリは 50、サーバーの数え方では 70 → 50 のまま
+  const env = setup();
+  const near = await cut(env, footage(61.6, { price: 50 }));
+  assert.equal(near.status, 200);
+  assert.equal(points(env), 1950);
+  // アプリの数のほうが多いときは、決まった値段のまま
+  const more = setup();
+  assert.equal((await cut(more, footage(30, { price: 900 }))).body.spent, 50);
+  // 10 分の素材に 50 と出ていたら、引かずに断る
+  const far = setup();
+  const refused = await cut(far, footage(600, { price: 50 }));
+  assert.equal(refused.status, 409);
+  assert.equal(refused.body.error.code, "price_changed");
+  assert.equal(points(far), 2000);
+  assert.equal(calls.length, 2);
+});
+
+test("AI で作る(ふつう): ポイントが足りなければ聞かず、失敗したら全部戻し、送り直しでも 1 回分だけ引く", async () => {
+  const calls = [];
+  mockOpenAI(calls, ANSWER);
+  const poor = setup(49);
+  assert.equal((await cut(poor, footage(30))).status, 402);
+  assert.equal(points(poor), 49);
+  assert.equal(calls.length, 0);
+
+  const env = setup();
+  mockOpenAI(calls, "not json");
+  assert.equal((await cut(env, footage(30))).status, 502);
+  assert.equal(points(env), 2000);
+
+  mockOpenAI(calls, ANSWER);
+  const headers = { ...TESTFLIGHT, "x-vm-request-id": "11111111-2222-3333-4444-888888888888" };
+  const first = await cut(env, footage(30), headers);
+  const again = await cut(env, footage(30), headers);
+  assert.equal(again.status, 200);
+  assert.equal(again.headers.get("x-vm-model"), "gpt-6.2-sol");
+  assert.deepEqual(again.body.keep.map((k) => [k.start, k.end]), first.body.keep.map((k) => [k.start, k.end]));
+  assert.equal(points(env), 1950);
+});
+
+test("AI で作る: 直しのときは今の動画の並びを渡し、言われたこと以外を変えないように頼む", () => {
+  const parsed = parseCutRequest({
+    ...REQUEST, plan: "quick", order: "最初は海から",
+    current: [[1, 5, 9.04], [0, -3, 4], [0, 30, 90], [9, 0, 3], [0, 5], "x", [0, 8, 8]],
+  });
+  assert.deepEqual(parsed.current, [{ clip: 1, start: 5, end: 9 }, { clip: 0, start: 0, end: 4 }, { clip: 0, start: 30, end: 40 }]);
+  const text = cutPayload(parsed).input[1].content[0].text;
+  assert.match(text, /already has this cut, in playing order \(clip: start–end\): 1: 5–9, 0: 0–4, 0: 30–40/);
+  assert.match(text, /Change only what it asks for/);
+  // 前の版のアプリ(plan なし)は、これまでどおり Astra
+  assert.equal(cutPayload(parseCutRequest(REQUEST)).model, "gpt-6.3-astra");
 });
