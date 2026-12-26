@@ -36,7 +36,8 @@ enum AppSkin: String, CaseIterable, Identifiable, Sendable {
     /// スイッチ・チェックなど、iPhone の部品の色。スタンダードは AccentColor(コーラル)のまま
     var tint: Color? { self == .standard ? nil : colors.accent }
 
-    var colors: SkinColors {
+    /// 色・段の色・ガラス・文字・角丸
+    var values: SkinValues {
         switch self {
         case .standard: return .standard
         case .cool: return .cool
@@ -44,37 +45,11 @@ enum AppSkin: String, CaseIterable, Identifiable, Sendable {
         }
     }
 
-    var tracks: SkinTracks {
-        switch self {
-        case .standard: return .standard
-        case .cool: return .cool
-        case .cute: return .cute
-        }
-    }
-
-    var glass: SkinGlass {
-        switch self {
-        case .standard: return .standard
-        case .cool: return .cool
-        case .cute: return .cute
-        }
-    }
-
-    var fonts: SkinFonts {
-        switch self {
-        case .standard: return .standard
-        case .cool: return .cool
-        case .cute: return .cute
-        }
-    }
-
-    var radius: SkinRadius {
-        switch self {
-        case .standard: return SkinRadius(small: 8, button: 14, card: 18, sheet: 24)
-        case .cool: return SkinRadius(small: 3, button: 4, card: 6, sheet: 10)
-        case .cute: return SkinRadius(small: 12, button: 22, card: 24, sheet: 32)
-        }
-    }
+    var colors: SkinColors { values.colors }
+    var tracks: SkinTracks { values.tracks }
+    var glass: SkinGlass { values.glass }
+    var fonts: SkinFonts { values.fonts }
+    var radius: SkinRadius { values.radius }
 
     /// 主なボタンの形
     var buttonShape: SkinButtonShape {
@@ -87,6 +62,30 @@ enum AppSkin: String, CaseIterable, Identifiable, Sendable {
 
     /// 画面の文字に使う、同梱のフォント(使う前に登録が要る)
     var fontFiles: [String] { self == .cute ? [SkinFonts.puffy, SkinFonts.round] : [] }
+}
+
+/// 見た目 1 つ分の値。タイムラインなどは 1 コマのあいだに何百回も読むので、丸ごと写さずに済むよう参照で持つ
+final class SkinValues: Sendable {
+    let colors: SkinColors
+    let tracks: SkinTracks
+    let glass: SkinGlass
+    let fonts: SkinFonts
+    let radius: SkinRadius
+
+    init(colors: SkinColors, tracks: SkinTracks, glass: SkinGlass, fonts: SkinFonts, radius: SkinRadius) {
+        self.colors = colors
+        self.tracks = tracks
+        self.glass = glass
+        self.fonts = fonts
+        self.radius = radius
+    }
+
+    static let standard = SkinValues(colors: .standard, tracks: .standard, glass: .standard, fonts: .standard,
+                                     radius: SkinRadius(small: 8, button: 14, card: 18, sheet: 24))
+    static let cool = SkinValues(colors: .cool, tracks: .cool, glass: .cool, fonts: .cool,
+                                 radius: SkinRadius(small: 3, button: 4, card: 6, sheet: 10))
+    static let cute = SkinValues(colors: .cute, tracks: .cute, glass: .cute, fonts: .cute,
+                                 radius: SkinRadius(small: 12, button: 22, card: 24, sheet: 32))
 }
 
 // MARK: - 選んでいる見た目
