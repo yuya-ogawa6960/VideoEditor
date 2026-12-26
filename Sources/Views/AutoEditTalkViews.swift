@@ -51,8 +51,12 @@ struct AutoEditTalkView: View {
     let onReport: () -> Void
     let onBuild: () -> Void
     var suggestion: EditProposalCard? = nil
+    /// 「流行りの作り方」(最初の画面だけ)
+    var trends: TrendStylePicker? = nil
 
     @State private var answer = ""
+    /// 作り方のカードを押して説明を開いた回数(書きかけを戻しただけでは、画面を動かさない)
+    @State private var trendOpenings = 0
     @FocusState private var isTyping: Bool
 
     var body: some View {
@@ -91,6 +95,13 @@ struct AutoEditTalkView: View {
             .onChange(of: notice) { _, value in
                 if value != nil && talk.phase == .choosingMethod && aiAvailable {
                     proxy.scrollTo("end", anchor: .bottom)
+                }
+            }
+            .onChange(of: trendOpenings) { _, _ in
+                // 選んだら、すぐ下に出る説明と「最初に出す文字」まで見せる(置き場所が決まってから動かす)
+                isTyping = false
+                DispatchQueue.main.async {
+                    withAnimation(.easeOut(duration: 0.25)) { proxy.scrollTo("end", anchor: .bottom) }
                 }
             }
         }
@@ -149,7 +160,14 @@ struct AutoEditTalkView: View {
             if aiAvailable {
                 caption(String(localized: "次に、無料で作るかポイントを使うかを選びます。"))
             }
+            if let trends { trendSection(trends) }
         }
+    }
+
+    private func trendSection(_ picker: TrendStylePicker) -> some View {
+        var section = picker
+        section.onOpen = { trendOpenings += 1 }
+        return section.padding(.top, VM.Space.s)
     }
 
     private var methodSelection: some View {

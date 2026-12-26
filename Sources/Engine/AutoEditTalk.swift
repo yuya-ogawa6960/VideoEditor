@@ -188,6 +188,8 @@ struct AutoEditTalk: Equatable {
     var isChoosingMethod = false
     var understood: [String] = []
     var inferredPurpose: Purpose? = nil
+    /// 選んだ「流行りの作り方」
+    var trend: TrendStyle? = nil
     var initialRequest = ""
 
     var selectedPurpose: Purpose? {
@@ -211,20 +213,32 @@ struct AutoEditTalk: Equatable {
 
     var understandingText: String {
         let wish = request.trimmingCharacters(in: .whitespacesAndNewlines)
+        let lead = trend.map { String(localized: "「\($0.name)」の作り方で作ります。") }
 
         if wish.isEmpty {
-            return String(localized: "希望はまだ指定されていません。いくつか質問して決めます。")
+            return lead ?? String(localized: "希望はまだ指定されていません。いくつか質問して決めます。")
         }
 
         let items = Array(understood.prefix(4))
 
         guard !items.isEmpty else {
-            return String(localized: "この依頼は、かんたん自動では反映できません。長さや雰囲気を選ぶか、依頼を書き直してください。")
+            let note = String(localized: "この依頼は、かんたん自動では反映できません。長さや雰囲気を選ぶか、依頼を書き直してください。")
+            return [lead, note].compactMap { $0 }.joined(separator: "\n")
         }
 
         let description = items.joined(separator: "・")
+        let note = String(localized: "読み取れたのは「\(description)」です。ほかの希望はまだ確認できていません。")
 
-        return String(localized: "読み取れたのは「\(description)」です。ほかの希望はまだ確認できていません。")
+        return [lead, note].compactMap { $0 }.joined(separator: "\n")
+    }
+
+    /// 編集の提案を頼むときの文(依頼と、選んだ作り方)。サーバーで受け取れる長さを超えるときは依頼だけにする
+    var askOrder: String {
+        guard let trend else {
+            return request.isEmpty ? String(localized: "見どころを残して、見やすくまとめて") : request
+        }
+        let joined = request.isEmpty ? trend.instruction : request + "\n" + trend.instruction
+        return joined.count <= Self.maxAskCharacters ? joined : request
     }
 
     mutating func appendAIQuestions(_ incoming: [Question]) {
@@ -377,6 +391,8 @@ struct AutoEditTalk: Equatable {
 
     /// AI カットに渡せる文の長さ(サーバーの aiCut.js の MAX_ORDER_CHARS と同じ)
     static let maxOrderCharacters = 1500
+    /// 編集の提案を頼むときの文の長さ(サーバーの autoEditAsk.js と同じ)
+    static let maxAskCharacters = 500
 
     /// 依頼と、質問への答えを 1 つの文にする(長さは別に渡すので入れない)。clipIDs はスナップショットのクリップの順
     func orderText(clipIDs: [UUID]) -> String {
@@ -428,8 +444,10 @@ struct AutoEditTalk: Equatable {
         let wish = request.trimmingCharacters(in: .whitespacesAndNewlines)
         if isFollowUp {
             if !wish.isEmpty { lines.append(String(localized: "作り直しの希望: \(wish)")) }
-        } else if !wish.isEmpty {
-            lines.append(wish)
+        } else {
+            if !wish.isEmpty { lines.append(wish) }
+            // 直しのときは、前に渡した文(previousOrder)にもう入っている
+            if let trend { lines.append(trend.instruction) }
         }
         for answer in answers where answer.question.id != Self.lengthID {
             // 「おまかせ」は何も決めていないので渡さない

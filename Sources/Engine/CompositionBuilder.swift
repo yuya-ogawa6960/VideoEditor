@@ -892,6 +892,18 @@ enum CompositionBuilder {
                                   unreadable: &appearUnreadable)
         unreadable.append(contentsOf: appearUnreadable.filter { !$0.isOverLimit })
 
+        // --- BGM のうしろでずっと流す音(SoundBed)。これも声ではないので BGM は下げず、段も別に取る
+        var bedLanes: [AudioLane] = []
+        if let bed = snapshot.audio.bed {
+            _ = await insertNarration(bed.clips(total: totalSeconds),
+                                      fxPlan,
+                                      into: composition,
+                                      totalSeconds: totalSeconds,
+                                      purpose: purpose,
+                                      lanes: &bedLanes,
+                                      unreadable: &unreadable)
+        }
+
         // --- ドキュメンタリー風の仕上げ(全命令で共通のプレーンデータ)
         let documentaryInfo = DocumentaryRenderInfo(
             style: snapshot.documentary,
@@ -961,7 +973,7 @@ enum CompositionBuilder {
                 audioParameters.append(lane.makeParameters())
             }
         }
-        for lane in overlayLanes + narrationLanes + appearLanes {
+        for lane in overlayLanes + narrationLanes + appearLanes + bedLanes {
             if lane.isEmpty {
                 composition.removeTrack(lane.track)
             } else {

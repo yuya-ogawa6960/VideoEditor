@@ -21,6 +21,7 @@ import SoundAnalysis
 //              Vision の美しさスコア(記録用の画は 0)+ 景色(空・海・山・街並みなど)
 //              + 笑顔(CIDetector)+ カメラ目線で話す大きな顔(正面向き)の加点。
 //              誰も話していない景色や表情のいい場面も選ばれるようにするため
+//   - 作り方 : 「グルメ」「ペット」などの作り方を選んだときだけ、料理・動物・景色が映っている度合い(画と同じコマの分類)
 //   - 画の質 : 手ぶれ(画面全体のずれが細かく行ったり来たりする)、速いパン・振り回し、
 //              ピンぼけ(ラプラシアンの分散)、暗すぎ・白とび、素材の最初と最後の 0.7 秒
 //              (カメラを構える・下ろす所)を減点する(掛け算)
@@ -49,6 +50,8 @@ enum HighlightAnalyzer {
         var face: Double
         /// 画のよさ(景色・表情・カメラ目線)
         var visual: Double
+        /// 優先して選ぶもの(料理・動物・景色)が映っているか。頼まれていなければ 0
+        var subject: Double = 0
     }
 
     /// 画のよさの中で何が効いたか(理由の文に使う)
@@ -80,6 +83,8 @@ enum HighlightAnalyzer {
         var face: [Double]
         var visual: [Double]
         var visualKind: [VisualKind]
+        /// 優先して選ぶもの(料理・動物・景色)が映っている度合い 0...1
+        var subject: [Double]
         /// 似た画を見分けるための特徴(そのマスで最初に見たコマ)
         var descriptors: [ShotDescriptor?]
         /// 2 秒に 1 コマの VNFeaturePrint(マスの番号つき)
@@ -98,6 +103,7 @@ enum HighlightAnalyzer {
             face = [Double](repeating: 0, count: n)
             visual = [Double](repeating: 0, count: n)
             visualKind = [VisualKind](repeating: .none, count: n)
+            subject = [Double](repeating: 0, count: n)
             descriptors = [ShotDescriptor?](repeating: nil, count: n)
             prints = []
         }
@@ -123,7 +129,7 @@ enum HighlightAnalyzer {
     /// マスごとの点数
     private struct BinScores {
         var score: [Double]
-        /// 0 音量 / 1 会話 / 2 動き / 3 顔 / 4 画 / 5 目立つものなし(noReason)
+        /// 0 音量 / 1 会話 / 2 動き / 3 顔 / 4 画 / 5 優先して選ぶもの / 6 目立つものなし(noReason)
         var dominant: [Int]
         /// 正規化した動き 0...1(切れ目の選び方に使う)
         var motion: [Double]
@@ -205,7 +211,7 @@ enum HighlightAnalyzer {
             applySubtitles(snapshot.subtitles, clip: clip, timelineStart: timelineStarts[index], into: &features)
 
             do {
-                let video = try await analyzeVideo(clip: clip, bins: features.bins) { fraction in
+                let video = try await analyzeVideo(clip: clip, bins: features.bins, subject: settings.planHints?.subject) { fraction in
                     progress?(base + share * (0.3 + 0.7 * fraction))
                 }
                 features.motionRaw = video.motion
@@ -218,6 +224,7 @@ enum HighlightAnalyzer {
                 features.face = video.face
                 features.visual = video.visual
                 features.visualKind = video.visualKind
+                features.subject = video.subject
                 features.descriptors = video.descriptors
                 features.prints = video.prints
                 features.hasVideo = true
@@ -811,6 +818,7 @@ enum HighlightAnalyzer {
         var face: [Double]
         var visual: [Double]
         var visualKind: [VisualKind]
+        var subject: [Double]
         var descriptors: [ShotDescriptor?]
         var prints: [(bin: Int, print: VNFeaturePrintObservation)]
     }
@@ -824,7 +832,7 @@ enum HighlightAnalyzer {
         var atLimit: Bool
     }
 
-    private static func analyzeVideo(clip: Clip, bins: Int,
+    private static func analyzeVideo(clip: Clip, bins: Int, subject: AutoEditSubject? = nil,
                                      progress: @escaping (Double) -> Void) async throws -> VideoFeatures {
         final class VideoState {
             var previous: ShotFrameMetrics?
@@ -837,6 +845,7 @@ enum HighlightAnalyzer {
             var faceSampled: [Bool]
             var visual: [Double]
             var visualKind: [VisualKind]
+            var subject: [Double]
             var visualSampled: [Bool]
             var prints: [(bin: Int, print: VNFeaturePrintObservation)] = []
             var frameIndex = 0
@@ -854,6 +863,7 @@ enum HighlightAnalyzer {
                 faceSampled = [Bool](repeating: false, count: bins)
                 visual = [Double](repeating: 0, count: bins)
                 visualKind = [VisualKind](repeating: .none, count: bins)
+                subject = [Double](repeating: 0, count: bins)
                 visualSampled = [Bool](repeating: false, count: bins)
             }
         }
@@ -928,12 +938,17 @@ enum HighlightAnalyzer {
                 }
 
                 if sampleVisual {
+                    let labels = visualOK ? (state.classifyRequest.results ?? []) : []
                     let judged = judgeVisual(buffer: buffer,
                                              aesthetic: visualOK ? state.aestheticRequest.results?.first : nil,
-                                             labels: visualOK ? (state.classifyRequest.results ?? []) : [],
+                                             labels: labels,
                                              hasFace: largest > 0, toCamera: toCamera)
                     state.visual[bin] = judged.score
                     state.visualKind[bin] = judged.kind
+                    if let subject {
+                        state.subject[bin] = subject.presence(in: labels.filter { $0.confidence > 0.15 }
+                            .map { (name: $0.identifier, confidence: Double($0.confidence)) })
+                    }
                     state.visualSampled[bin] = true
                 }
             }
@@ -1035,20 +1050,24 @@ enum HighlightAnalyzer {
         fillGaps(&face, measured: state.faceSampled)
         var visual = state.visual
         var visualKind = state.visualKind
+        var subjects = state.subject
         var lastValue = 0.0
         var lastKind = VisualKind.none
+        var lastSubject = 0.0
         for b in 0..<n {
             if state.visualSampled[b] {
                 lastValue = visual[b]
                 lastKind = visualKind[b]
+                lastSubject = subjects[b]
             } else {
                 visual[b] = lastValue
                 visualKind[b] = lastKind
+                subjects[b] = lastSubject
             }
         }
         return VideoFeatures(motion: motion, shake: shake, whip: whip, sharpness: sharpness,
                              exposure: exposure, face: face, visual: visual, visualKind: visualKind,
-                             descriptors: descriptors, prints: state.prints)
+                             subject: subjects, descriptors: descriptors, prints: state.prints)
     }
 
     /// 暗すぎ・白とびの減点 0...1(夜景などもあるので強くはしない)
@@ -1136,13 +1155,16 @@ enum HighlightAnalyzer {
         }
         if !settings.preferFaces { w.face *= 0.3 }
         if !settings.preferSpeech { w.speech *= 0.3 }
-        let sum = w.loud + w.speech + w.motion + w.face + w.visual
+        // 作り方で決めたもの(料理・動物・景色)が映っている場面を、ほかの理由より先に選ぶ
+        if settings.planHints?.subject != nil { w.subject = 0.6 }
+        let sum = w.loud + w.speech + w.motion + w.face + w.visual + w.subject
         if sum > 0 {
             w.loud /= sum
             w.speech /= sum
             w.motion /= sum
             w.face /= sum
             w.visual /= sum
+            w.subject /= sum
         }
         return w
     }
@@ -1185,7 +1207,7 @@ enum HighlightAnalyzer {
             motion[b] = clamp01(m)
             let parts: [Double] = [w.loud * clamp01(loud), w.speech * f.speech[b],
                                    w.motion * motion[b], w.face * f.face[b],
-                                   w.visual * f.visual[b]]
+                                   w.visual * f.visual[b], w.subject * f.subject[b]]
             let total = parts.reduce(0, +)
             dominant[b] = leadingReason(parts, isLoud: f.hasAudio && f.loudRaw[b] >= norm.loudPeak)
 
@@ -1221,9 +1243,9 @@ enum HighlightAnalyzer {
     }
 
     /// 目立つものが無い(どの点もほとんど 0)
-    static let noReason = 5
+    static let noReason = 6
 
-    /// 点数(0 音量 / 1 会話 / 2 動き / 3 顔 / 4 画)の中でいちばん効いたもの。
+    /// 点数(0 音量 / 1 会話 / 2 動き / 3 顔 / 4 画 / 5 優先して選ぶもの)の中でいちばん効いたもの。
     /// 音量は、はっきり大きい音のときだけ理由にする(前は、音の無い動画でも先頭の「音が盛り上がる場面」が付いていた)
     static func leadingReason(_ parts: [Double], isLoud: Bool) -> Int {
         var best = noReason
@@ -1267,7 +1289,7 @@ enum HighlightAnalyzer {
             let dom = majority(Array(scores.dominant[s..<e]))
             let kind = majorityKind(Array(f.visualKind[s..<e]))
             let reason = f.hasVideo || f.hasAudio
-                ? reasonText(dominant: dom, visualKind: kind)
+                ? reasonText(dominant: dom, visualKind: kind, subject: settings.planHints?.subject)
                 : String(localized: "中身を調べられなかった場面")
             let segment = HighlightSegment(clipID: clip.id, start: startTime, end: endTime,
                                            score: clamp01(meanScore(s, e)), reason: reason)
@@ -1455,8 +1477,14 @@ enum HighlightAnalyzer {
         return VisualKind(rawValue: best) ?? .none
     }
 
-    private static func reasonText(dominant: Int, visualKind: VisualKind) -> String {
+    private static func reasonText(dominant: Int, visualKind: VisualKind, subject: AutoEditSubject?) -> String {
         switch dominant {
+        case 5:
+            switch subject ?? .scenery {
+            case .food: return String(localized: "料理が映っている場面")
+            case .animal: return String(localized: "動物が映っている場面")
+            case .scenery: return String(localized: "景色がきれい")
+            }
         case noReason: return String(localized: "音や動きが少なめの場面")
         case 1:
             // 話していて、かつカメラ目線ならそちらを理由にする

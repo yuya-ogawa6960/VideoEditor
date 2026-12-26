@@ -142775,6 +142775,1271 @@
           }
         }
       }
+    },
+    "「%@」の作り方で作ります。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "I'll make it in the \"%@\" style."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lo haré con el estilo «%@»."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vou criar no estilo \"%@\"."
+          }
+        }
+      }
+    },
+    "料理が映っている場面": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Food on screen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se ve comida"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Comida em cena"
+          }
+        }
+      }
+    },
+    "動物が映っている場面": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Animals on screen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se ven animales"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Animais em cena"
+          }
+        }
+      }
+    },
+    "「%@」の作り方": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "\"%@\" style"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Estilo «%@»"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Estilo \"%@\""
+          }
+        }
+      }
+    },
+    "最初の文字": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Opening text"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Texto inicial"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Texto de abertura"
+          }
+        }
+      }
+    },
+    "話した言葉から作る": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Made from what's said"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A partir de lo que se dice"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A partir do que é dito"
+          }
+        }
+      }
+    },
+    "見た目をそろえる": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Match the look"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Igualar el diseño"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Igualar o visual"
+          }
+        }
+      }
+    },
+    "「%@」の作り方で仕上げました": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Finished in the \"%@\" style"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Terminado con el estilo «%@»"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Finalizado no estilo \"%@\""
+          }
+        }
+      }
+    },
+    "話し声が見つからなかったので、字幕は付けていません": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No speech was found, so no captions were added"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se encontró ninguna voz, así que no se añadieron subtítulos"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nenhuma fala foi encontrada, então não foram adicionadas legendas"
+          }
+        }
+      }
+    },
+    "音声認識が許可されていないため、字幕を付けていません。設定アプリの Video Mania で「音声認識」をオンにすると、次から付けられます": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Captions weren't added because Speech Recognition isn't allowed. Turn it on for Video Mania in the Settings app to get captions next time"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se añadieron subtítulos porque el reconocimiento de voz no está permitido. Activa Reconocimiento de voz para Video Mania en Ajustes y se añadirán la próxima vez"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "As legendas não foram adicionadas porque o reconhecimento de fala não está permitido. Ative Reconhecimento de Fala para o Video Mania em Ajustes para ter legendas na próxima vez"
+          }
+        }
+      }
+    },
+    "この端末では話した言葉を文字にできないため、字幕は付けていません": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This device can't turn the speech into text, so no captions were added"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este dispositivo no puede convertir la voz en texto, así que no se añadieron subtítulos"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este aparelho não consegue transformar a fala em texto, então não foram adicionadas legendas"
+          }
+        }
+      }
+    },
+    "音声認識のデータをダウンロードしているため、今回は字幕を付けていません。終わったあとに作り直すと付けられます": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Speech recognition data is still downloading, so captions weren't added this time. Create the video again once it's done to get them"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Los datos de reconocimiento de voz aún se están descargando, así que esta vez no se añadieron subtítulos. Vuelve a crear el video cuando terminen para tenerlos"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Os dados de reconhecimento de fala ainda estão sendo baixados, então as legendas não foram adicionadas desta vez. Crie o vídeo de novo quando terminar para tê-las"
+          }
+        }
+      }
+    },
+    "話した言葉を文字にできなかったため、字幕は付けていません。「字幕」から作り直せます": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The speech couldn't be turned into text, so no captions were added. You can try again from Captions"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo convertir la voz en texto, así que no se añadieron subtítulos. Puedes volver a intentarlo desde Subtítulos"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível transformar a fala em texto, então não foram adicionadas legendas. Você pode tentar de novo em Legendas"
+          }
+        }
+      }
+    },
+    "文字にできなかった所があります。字幕を確かめてください": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Some parts couldn't be turned into text. Please check the captions"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Algunas partes no se pudieron convertir en texto. Revisa los subtítulos"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Algumas partes não puderam ser transformadas em texto. Confira as legendas"
+          }
+        }
+      }
+    },
+    "ミニVlog": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mini vlog"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mini vlog"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mini vlog"
+          }
+        }
+      }
+    },
+    "旅行・おでかけ": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Travel & outings"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Viajes y salidas"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Viagens e passeios"
+          }
+        }
+      }
+    },
+    "グルメ・カフェ": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Food & cafés"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Comida y cafés"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Comida e cafés"
+          }
+        }
+      }
+    },
+    "ペットの日常": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pet life"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vida de mascotas"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vida de pet"
+          }
+        }
+      }
+    },
+    "短い場面をぽんぽんつなぐ": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Short scenes, one after another"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Escenas cortas, una tras otra"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cenas curtas, uma após a outra"
+          }
+        }
+      }
+    },
+    "いちばんの景色から始まる": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Opens with the best view"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Empieza con la mejor vista"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Começa com a melhor vista"
+          }
+        }
+      }
+    },
+    "おいしそうな場面から始まる": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Opens with the tastiest shot"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Empieza con lo más apetitoso"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Começa com o mais apetitoso"
+          }
+        }
+      }
+    },
+    "泡の音と、ぷっくりした文字": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bubble sounds and puffy letters"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Burbujas y letras infladas"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bolhas e letras fofinhas"
+          }
+        }
+      }
+    },
+    "しぐさをゆっくり見せる": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Takes its time with every move"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Muestra cada gesto con calma"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mostra cada gesto com calma"
+          }
+        }
+      }
+    },
+    "1〜2秒の短い場面を、かわいい曲に合わせてつなぎます。字幕は小さめの丸い文字を真ん中に出し、出るたびに小さく「ぽこっ」と鳴ります。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Joins short 1–2 second scenes to a cute song. Captions are small rounded letters in the center, with a soft bloop each time one appears."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Une escenas de 1 o 2 segundos con una canción tierna. Los subtítulos son letras redondas y pequeñas en el centro, con un suave «bloop» cada vez que aparecen."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Une cenas de 1 a 2 segundos com uma música fofa. As legendas são letras redondas e pequenas no centro, com um leve \"bloop\" sempre que aparecem."
+          }
+        }
+      }
+    },
+    "景色のきれいな場面を先頭にして、2秒くらいずつつなぎます。色は少しあざやかに、字幕は下にすっきり出します。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Puts the most beautiful view first, then joins scenes of about 2 seconds each. Colors are a little more vivid, with clean captions at the bottom."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pone primero la vista más bonita y une escenas de unos 2 segundos. Los colores son algo más vivos y los subtítulos, sencillos, van abajo."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Coloca a vista mais bonita primeiro e une cenas de uns 2 segundos. As cores ficam um pouco mais vivas, com legendas simples embaixo."
+          }
+        }
+      }
+    },
+    "料理が映っている場面を優先して、いちばん良い場面から始めます。食べる音や店の音は残し、字幕は太い文字にします。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prefers scenes that show food and opens with the best one. Keeps the sounds of eating and of the café, with bold captions."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Da prioridad a las escenas con comida y empieza con la mejor. Conserva el sonido al comer y el del local, con subtítulos gruesos."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dá prioridade às cenas com comida e começa com a melhor. Mantém os sons de comer e do lugar, com legendas em letras grossas."
+          }
+        }
+      }
+    },
+    "泡の音を曲のうしろでずっと流します。字幕はぷっくりした丸い文字で、出るたびに「ぷくっ」と鳴ります。色は明るくやわらかめです。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bubble sounds keep playing behind the song. Captions are round, puffy letters that pop each time one appears. Colors are bright and soft."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El sonido de burbujas suena todo el tiempo detrás de la canción. Los subtítulos son letras redondas e infladas que hacen «pop» al aparecer. Los colores son claros y suaves."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O som de bolhas toca o tempo todo atrás da música. As legendas são letras redondas e fofinhas que fazem \"pop\" ao aparecer. As cores ficam claras e suaves."
+          }
+        }
+      }
+    },
+    "動物が映っている場面を優先して、撮った順にゆったり見せます。鳴き声はそのまま残し、字幕は茶色のふちの丸い文字にします。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prefers scenes that show animals and plays them at an easy pace in the order you filmed. Keeps their voices as they are, with round brown-edged captions."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Da prioridad a las escenas con animales y las muestra con calma en el orden en que las grabaste. Conserva sus sonidos, con subtítulos redondos de borde marrón."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dá prioridade às cenas com animais e mostra tudo com calma, na ordem em que você gravou. Mantém os sons deles, com legendas redondas de contorno marrom."
+          }
+        }
+      }
+    },
+    "例: 休日の過ごし方": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "e.g. My day off"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "p. ej., Mi día libre"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ex.: Meu dia de folga"
+          }
+        }
+      }
+    },
+    "例: 海まで行ってきた": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "e.g. A trip to the sea"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "p. ej., Fuimos al mar"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ex.: Fomos até o mar"
+          }
+        }
+      }
+    },
+    "例: いちごのパフェ": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "e.g. Strawberry parfait"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "p. ej., Parfait de fresa"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ex.: Parfait de morango"
+          }
+        }
+      }
+    },
+    "例: 今日のおやつ": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "e.g. Today's snack"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "p. ej., La merienda de hoy"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ex.: O lanche de hoje"
+          }
+        }
+      }
+    },
+    "例: おひるね中": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "e.g. Nap time"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "p. ej., Hora de la siesta"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ex.: Hora da soneca"
+          }
+        }
+      }
+    },
+    "作り方: 短い場面をテンポよくつなぐミニVlog。1カットは1〜2秒くらい。長い前置きは使わず、似た場面は1つにまとめてください。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Style: a mini vlog that joins short scenes at a good pace. Each shot is about 1–2 seconds. Skip long lead-ins and use only one of any similar scenes."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Estilo: un mini vlog que une escenas cortas con buen ritmo. Cada plano dura 1 o 2 segundos. Evita las introducciones largas y usa solo una de las escenas parecidas."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Estilo: um mini vlog que une cenas curtas com bom ritmo. Cada plano dura de 1 a 2 segundos. Evite introduções longas e use só uma das cenas parecidas."
+          }
+        }
+      }
+    },
+    "作り方: 旅行・おでかけの動画。いちばん景色のきれいな場面から始め、あとは撮った順に。1カットは2秒くらい。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Style: a travel and outing video. Start with the most beautiful view, then follow the order it was filmed. Each shot is about 2 seconds."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Estilo: un video de viaje o salida. Empieza con la vista más bonita y sigue en el orden en que se grabó. Cada plano dura unos 2 segundos."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Estilo: um vídeo de viagem ou passeio. Comece com a vista mais bonita e siga na ordem em que foi gravado. Cada plano dura uns 2 segundos."
+          }
+        }
+      }
+    },
+    "作り方: グルメ・カフェの動画。いちばんおいしそうな料理の場面から始め、料理と食べる場面を多めに。1カットは1〜2秒くらい。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Style: a food and café video. Start with the tastiest-looking dish and use plenty of food and eating scenes. Each shot is about 1–2 seconds."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Estilo: un video de comida y cafés. Empieza con el plato más apetitoso y usa muchas escenas de comida y de gente comiendo. Cada plano dura 1 o 2 segundos."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Estilo: um vídeo de comida e cafés. Comece com o prato mais apetitoso e use bastante comida e cenas de comer. Cada plano dura de 1 a 2 segundos."
+          }
+        }
+      }
+    },
+    "作り方: やわらかくてかわいい雰囲気の動画。1カットは1〜2秒くらい。暗い場面や激しい場面は少なめにしてください。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Style: a video with a soft, cute mood. Each shot is about 1–2 seconds. Use fewer dark or intense scenes."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Estilo: un video con un ambiente suave y tierno. Cada plano dura 1 o 2 segundos. Usa pocas escenas oscuras o agitadas."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Estilo: um vídeo com clima suave e fofo. Cada plano dura de 1 a 2 segundos. Use poucas cenas escuras ou agitadas."
+          }
+        }
+      }
+    },
+    "作り方: ペットの日常の動画。しぐさや表情が見える場面を多めに、撮った順に。おもしろいことが起きる直前の間は切らないでください。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Style: a video of a pet's daily life. Use plenty of scenes that show its gestures and face, in the order filmed. Don't cut the pause right before something funny happens."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Estilo: un video de la vida diaria de una mascota. Usa muchas escenas donde se vean sus gestos y su cara, en el orden grabado. No cortes la pausa justo antes de que pase algo gracioso."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Estilo: um vídeo do dia a dia de um pet. Use bastante as cenas que mostram os gestos e a carinha dele, na ordem gravada. Não corte a pausa logo antes de algo engraçado acontecer."
+          }
+        }
+      }
+    },
+    "泡の音をずっと流す": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keep bubble sounds playing"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mantener el sonido de burbujas"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Manter o som de bolhas"
+          }
+        }
+      }
+    },
+    "ぽこぽこという音が、動画の最後まで曲のうしろで鳴ります。BGM が無くても使えます": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Soft bubbling plays behind the music until the end of the video. You can use it without music, too"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un burbujeo suave suena detrás de la música hasta el final del video. También puedes usarlo sin música"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Um borbulhar suave toca atrás da música até o fim do vídeo. Também dá para usar sem música"
+          }
+        }
+      }
+    },
+    "泡の音の音量": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bubble sound volume"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Volumen de las burbujas"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Volume das bolhas"
+          }
+        }
+      }
+    },
+    "流行りの作り方": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trending styles"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Estilos de moda"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Estilos em alta"
+          }
+        }
+      }
+    },
+    "カットの長さ・曲・字幕・音を、まとめて合わせます。上に書いたことが優先です。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sets the cuts, song, captions and sounds all at once. What you wrote above comes first."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ajusta a la vez los cortes, la canción, los subtítulos y los sonidos. Lo que escribiste arriba tiene prioridad."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ajusta de uma vez os cortes, a música, as legendas e os sons. O que você escreveu acima vem primeiro."
+          }
+        }
+      }
+    },
+    "おまかせ編集をかける前の動画から作り直します。手で直した所は消えますが、「元に戻す」で戻せます。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This remakes the video from before Auto Edit. Changes you made by hand will be gone, but Undo brings them back."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se rehace a partir del video anterior a la edición automática. Lo que cambiaste a mano se pierde, pero puedes recuperarlo con Deshacer."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O vídeo é refeito a partir do original, antes da edição automática. O que você ajustou à mão some, mas dá para recuperar com Desfazer."
+          }
+        }
+      }
+    },
+    "最初に出す文字": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Opening text"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Texto inicial"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Texto de abertura"
+          }
+        }
+      }
+    },
+    "空欄なら出しません。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Leave it empty for no text."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Déjalo vacío para no mostrar texto."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deixe vazio para não mostrar texto."
+          }
+        }
+      }
+    },
+    "話した言葉を字幕にする": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Turn speech into captions"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Convertir la voz en subtítulos"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Transformar a fala em legendas"
+          }
+        }
+      }
+    },
+    "字幕の見た目もそろえる": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Match the look of the captions, too"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Igualar también el diseño de los subtítulos"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Igualar também o visual das legendas"
+          }
+        }
+      }
+    },
+    "iPhone の中だけで文字にします。ポイントは使いません。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This happens only on your iPhone and uses no points."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se hace solo en tu iPhone y no usa puntos."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Isso é feito só no seu iPhone e não usa pontos."
+          }
+        }
+      }
+    },
+    "流行りの作り方「%@」": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trending style: %@"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Estilo de moda: %@"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Estilo em alta: %@"
+          }
+        }
+      }
+    },
+    "変えるときは、最初の画面に戻って選び直してください。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "To change it, go back to the first screen and choose again."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Para cambiarlo, vuelve a la primera pantalla y elige otro."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Para mudar, volte à primeira tela e escolha de novo."
+          }
+        }
+      }
+    },
+    "朝のコーヒー": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Morning coffee"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Café matutino"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cafezinho"
+          }
+        }
+      }
+    },
+    "海まで来たよ": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hello, sea!"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "¡Hola, mar!"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Oi, mar!"
+          }
+        }
+      }
+    },
+    "ふわふわ!": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "So fluffy!"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "¡Esponjoso!"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Que fofinho!"
+          }
+        }
+      }
+    },
+    "ねむいにゃ": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "So sleepy"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Qué sueño"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Que soninho"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

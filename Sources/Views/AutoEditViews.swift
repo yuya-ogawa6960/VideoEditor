@@ -129,6 +129,10 @@ struct AutoEditSheetView: View {
     /// 作り直しのときの元の作品(前に作る前のもの)。nil ならいまの作品から作る
     @State private var protectedBase: ProjectSnapshot?
     @State private var redoBase: ProjectSnapshot?
+    /// 「流行りの作り方」で選んだこと
+    @State private var trend = TrendPick()
+    /// 前に作った作品で作り方を選んだときの、元の作品(切ったあとの動画に、もう一度別の作り方を重ねない)
+    @State private var trendBase: ProjectSnapshot?
     private struct AskedQuestions {
         var order: String
         var snapshot: ProjectSnapshot
@@ -189,7 +193,12 @@ struct AutoEditSheetView: View {
     }
 
     /// 作る元の作品
-    private var source: ProjectSnapshot { redoBase ?? project.snapshot() }
+    private var source: ProjectSnapshot { redoBase ?? trendBase ?? project.snapshot() }
+
+    /// 選んだ作り方(クリップ 1 つだけのとき・保存した型で作るときは使わない)
+    private var activeTrend: TrendStyle? {
+        onlyClipID == nil && activeVideoPattern == nil ? trend.style : nil
+    }
 
     private var sourceTotal: Double {
         if let onlyClip { return window.duration(onlyClip.outputDuration) }
@@ -217,6 +226,7 @@ struct AutoEditSheetView: View {
 
     private var automaticTarget: Double {
         let seconds = sourceTotal
+        if let style = activeTrend { return style.automaticTarget(footage: seconds) }
         let target = AutoEditSettings.automaticTarget(footage: seconds, vertical: isVerticalProject)
         return window.active ? min(seconds, target) : target
     }
@@ -359,9 +369,10 @@ struct AutoEditSheetView: View {
                     detailsBefore = nil
                 }
             }
-            .onChange(of: orderText) { _, value in
-                AutoEditDraft.order = value
-                AutoEditDraft.clipIDs = Set(project.clips.map(\.id))
+            .onChange(of: orderText) { _, _ in saveDraft() }
+            .onChange(of: trend) { _, _ in
+                // 直しのときに入る値(前に作ったときの選び方)は、書きかけとして残さない
+                if !talk.isFollowUp { saveDraft() }
             }
         }
         .preferredColorScheme(.dark)
@@ -415,7 +426,10 @@ struct AutoEditSheetView: View {
                     }
                 }
             }
-            if orderText.isEmpty, !AutoEditDraft.clipIDs.isDisjoint(with: ids) { orderText = AutoEditDraft.order }
+            if orderText.isEmpty, trend == TrendPick(), !AutoEditDraft.clipIDs.isDisjoint(with: ids) {
+                orderText = AutoEditDraft.order
+                trend = AutoEditDraft.trend
+            }
             if settings.automaticLength { settings.targetDuration = automaticTarget }
             // タイトルが空ならスタイルの既定のタイトル(「ある日の記録」など)を使う。
             // クリップ名は写真アプリの元のファイル名(IMG_1234 など)なので、初期値には入れない
@@ -440,6 +454,12 @@ struct AutoEditSheetView: View {
                 isConfirming = false
             }
         }
+    }
+
+    private func saveDraft() {
+        AutoEditDraft.order = orderText
+        AutoEditDraft.trend = trend
+        AutoEditDraft.clipIDs = Set(project.clips.map(\.id))
     }
 
     private func closeEditor() {
@@ -638,9 +658,12 @@ struct AutoEditSheetView: View {
             : settings
         let protected = protectedBase.map(VM3Keep.hints) ?? []
         let all = AutoEditScenes.merged(protected + userKeeps + SponsorCheck.mustSayKeeps(project.sponsorBrief, snapshot: snapshot))
-        guard !all.isEmpty || result.planHints != nil else { return result }
+        guard !all.isEmpty || result.planHints != nil || activeTrend != nil || protectedBase != nil else { return result }
         var hints = result.planHints ?? AutoEditPlanHints()
         hints.keeps = all
+        activeTrend?.apply(to: &hints, pace: result.pace)
+        // 手直しを守る作り直しは、前に作った作品がそのまま元になる。曲の下で小さくした音を、もう一度小さくしない
+        if protectedBase != nil { hints.ambientLevel = 1 }
         result.planHints = hints
         return result
     }
@@ -708,7 +731,8 @@ struct AutoEditSheetView: View {
             onSettings: { showsDetails = true },
             onReport: { showsReport = true },
             onBuild: build,
-            suggestion: proposalCard(snapshot)
+            suggestion: proposalCard(snapshot),
+            trends: trendPicker(snapshot)
         )
         .onChange(of: snapshot.clips) { _, _ in invalidateProposal() }
         .onChange(of: snapshot.subtitles) { _, _ in invalidateProposal() }
@@ -723,6 +747,13 @@ struct AutoEditSheetView: View {
                 }
             }
             .disabled(isConfirming || analysis.isRunning)
+    }
+
+    /// 最初の画面の「流行りの作り方」
+    private func trendPicker(_ snapshot: ProjectSnapshot) -> TrendStylePicker? {
+        guard talk.phase == .request, onlyClipID == nil, activeVideoPattern == nil else { return nil }
+        return TrendStylePicker(pick: $trend, captionWork: .init(snapshot),
+                                restarts: trend.style != nil && trendOriginal != nil)
     }
 
     /// かんたん自動で作るときに、反映できないことがあれば伝える
@@ -787,6 +818,10 @@ struct AutoEditSheetView: View {
             description.append(wish)
         }
 
+        if let style = activeTrend {
+            description.append(String(localized: "「\(style.name)」の作り方"))
+        }
+
         if let purpose = talk.selectedPurpose, purpose != .automatic {
             description.append(purpose.label)
         }
@@ -825,7 +860,9 @@ struct AutoEditSheetView: View {
                 value: length
             ))
 
-        if activeProposal != nil {
+        if let style = activeTrend {
+            rows += trendRows(style, snapshot: snapshot)
+        } else if activeProposal != nil {
             if settings.styleIsExplicit {
                 rows.append(AutoEditTalkRow(title: String(localized: "スタイル"), value: settings.style.displayName))
             }
@@ -847,19 +884,47 @@ struct AutoEditSheetView: View {
         return rows
     }
 
+    /// 作り方を選んだときに「こう作ります」に足す行
+    private func trendRows(_ style: TrendStyle, snapshot: ProjectSnapshot) -> [AutoEditTalkRow] {
+        // 直しで手直しを守るときは、文字と字幕はいまの作品のまま
+        guard protectedBase == nil else { return [] }
+        var rows: [AutoEditTalkRow] = []
+        let title = trend.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !title.isEmpty {
+            rows.append(AutoEditTalkRow(title: String(localized: "最初の文字"), value: title))
+        }
+        if trend.captions {
+            switch TrendFinisher.CaptionWork(snapshot) {
+            case .make: rows.append(AutoEditTalkRow(title: String(localized: "字幕"), value: String(localized: "話した言葉から作る")))
+            case .align: rows.append(AutoEditTalkRow(title: String(localized: "字幕"), value: String(localized: "見た目をそろえる")))
+            case .hidden: break
+            }
+        }
+        if !removesMusic {
+            let music = EditMusic.hasMusic(snapshot) ? String(localized: "今の曲を使う")
+                : settings.wantsMusic == false ? String(localized: "BGM なし") : String(localized: "自動選曲")
+            rows.append(AutoEditTalkRow(title: String(localized: "音楽"), value: music))
+        }
+        return rows
+    }
+
     /// 「こだわり設定」: 決めなくても作れるもの
     private var details: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: VM.Space.xl) {
                 lengthSection
                 if usesAICut { aiCutSourcePicker }
-                styleSection
+                if let style = activeTrend {
+                    TrendStyleNote(style: style)
+                } else {
+                    styleSection
+                }
                 // 作り直しのときの曲は、前に作ったときのものをそのまま使う(選び直すといまの作品の曲が変わるため)
-                if redoBase == nil, !removesMusic {
+                if redoBase == nil, trendBase == nil, !removesMusic {
                     bgmSection
                 }
                 abilitiesSection
-                if redoBase == nil, !usesAICut {
+                if redoBase == nil, trendBase == nil, !usesAICut {
                     highlightsSection
                 }
             }
@@ -1603,11 +1668,7 @@ struct AutoEditSheetView: View {
     private func questionCost(_ snapshot: ProjectSnapshot) -> Int {
         if talk.isFollowUp { return 0 }
 
-        let order = talk.request.isEmpty
-            ? String(localized: "見どころを残して、見やすくまとめて")
-            : talk.request
-
-        let same = asked?.order == order
+        let same = asked?.order == talk.askOrder
             && asked?.matches(snapshot) == true
 
         return same ? 0 : AutoEditPlanner.cost
@@ -1755,6 +1816,7 @@ struct AutoEditSheetView: View {
 
         if talk.skipMethodSelection(aiAvailable: canUseCutAI) {
             restoreCheckpoint(0)
+            leaveTrendBase()
             talk = AutoEditTalk()
             talkNotice = nil
             approvedCutMaximum = 0
@@ -1780,6 +1842,27 @@ struct AutoEditSheetView: View {
         highlights = nil
     }
 
+    /// 前のおまかせ編集の作品で作り方を選んだとき、作り直せる元の作品。
+    /// あとから足したクリップがあるとき・元の動画が見つからないときは nil(いまの作品から作る)
+    private var trendOriginal: ProjectSnapshot? {
+        guard let report = project.autoEditReport, let recipe = report.recipe, let original = report.original.first,
+              TrendFinisher.canRestart(from: original, present: project.clips),
+              !original.clips.contains(where: { ProjectStore.isMissingMedia($0) }) else { return nil }
+        return TrendFinisher.restart(from: original, present: project.snapshot(), pickedSong: recipe.pickedSong)
+    }
+
+    private func enterTrendBase() {
+        guard let base = trendOriginal else { return }
+        keeps = VM3Keep.rebase(keeps, from: project.snapshot(), to: base)
+        trendBase = base
+    }
+
+    private func leaveTrendBase() {
+        guard let base = trendBase else { return }
+        keeps = VM3Keep.rebase(keeps, from: base, to: project.snapshot())
+        trendBase = nil
+    }
+
     /// 依頼を受け取って質問を始める
     private func startTalk() {
         guard talk.phase == .request else { return }
@@ -1799,7 +1882,14 @@ struct AutoEditSheetView: View {
         isUnread = false
         checkpoints = []
         addCheckpoint()
+        if let style = activeTrend {
+            enterTrendBase()
+            // 先に作り方の設定を入れて、書いてくれた文(このあとの interpret)で上書きする
+            settings = style.applying(to: settings)
+            if settings.automaticLength { settings.targetDuration = automaticTarget }
+        }
         var next = AutoEditTalk(request: wish)
+        next.trend = activeTrend
         next.isStarted = true
         next.isReading = true
         next.isThinking = false
@@ -1816,7 +1906,9 @@ struct AutoEditSheetView: View {
                 return
             }
 
-            let purpose = AutoEditTalk.Purpose.inferred(from: wish)
+            // 作り方を選んであるときは、「話を中心に」だけを足す(並べ方と雰囲気は作り方で決まっている)
+            let inferred = AutoEditTalk.Purpose.inferred(from: wish)
+            let purpose = talk.trend == nil || inferred == .speech ? inferred : nil
 
             if let purpose {
                 settings = purpose.applying(to: settings)
@@ -1885,7 +1977,6 @@ struct AutoEditSheetView: View {
         }
 
         let snapshot = source
-        let wish = talk.request
 
         if ai {
             guard canUseCutAI else { return }
@@ -1922,8 +2013,9 @@ struct AutoEditSheetView: View {
             vertical: isVerticalProject,
             usesAI: ai,
             automaticTarget: automaticTarget,
-            knowsPurpose: talk.inferredPurpose != nil,
-            knowsLength: lengthIsExplicit,
+            // 作り方を選んであれば、雰囲気と長さはそれで決まる
+            knowsPurpose: talk.inferredPurpose != nil || activeTrend != nil,
+            knowsLength: lengthIsExplicit || activeTrend != nil,
             knowsKeeps: !keeps.isEmpty
         )
 
@@ -1957,7 +2049,7 @@ struct AutoEditSheetView: View {
                 talkNotice = String(localized: "素材またはアカウントが変わりました。送信前にもう一度確認してください。")
                 return
             }
-            let order = wish.isEmpty ? String(localized: "見どころを残して、見やすくまとめて") : wish
+            let order = talk.askOrder
             let isAsked = asked?.order == order && asked?.matches(snapshot) == true
             guard !Task.isCancelled,
             generation == methodGeneration,
@@ -1987,7 +2079,7 @@ struct AutoEditSheetView: View {
                     return
                 }
                 if let plan = result.proposal {
-                    proposal = plan
+                    proposal = activeTrend == nil ? plan : plan.keepingTrend()
                     proposalText = plan.summary
                     talk.appendAIQuestions(Array(result.questions.prefix(1)))
                     // もう許可されていれば、押されるのを待たずに探し始める(読んだ言葉は、作るときにも使い回す)
@@ -2106,6 +2198,7 @@ struct AutoEditSheetView: View {
             methodGeneration = UUID()
             talkTask?.cancel()
             restoreCheckpoint(0)
+            leaveTrendBase()
             cutEngine = "standard"
             talk = AutoEditTalk()
             return
@@ -2140,6 +2233,7 @@ struct AutoEditSheetView: View {
         restoreCheckpoint(0)
         protectedBase = nil
         redoBase = nil
+        trend = TrendPick()
         keeps = []
         if project.audio.bgmURL == nil { settings.useBGMBeats = false }
         setLength(automaticTarget, automatic: true)
@@ -2159,6 +2253,8 @@ struct AutoEditSheetView: View {
         checkpoints = []
         addCheckpoint()
         settings = recipe.settings
+        trend = recipe.trendPick
+        trendBase = nil
         keeps = AutoEditScenes.merged(recipe.keeps + (recipe.restoredKeeps ?? []))
         cutEngine = report.usedAI ? "astra" : "standard"
         // 案件の約束と曲は、いまのものを使う(変えた曲・外した曲を元に戻さない)
@@ -2281,10 +2377,16 @@ struct AutoEditSheetView: View {
         } else {
             snapshot = project.snapshot()
         }
-        let current = settings
+        var current = settings
+        if let style = activeTrend {
+            var hints = current.planHints ?? AutoEditPlanHints()
+            style.apply(to: &hints, pace: current.pace)
+            current.planHints = hints
+        }
+        let wanted = current
         analysis.run(title: String(localized: "見どころを探しています")) { report in
             // スタイルが「おまかせ」なら、作るときと同じように素材から決めてから探す(見どころの選び方がスタイルで変わるため)
-            let resolved = try await Self.resolvedSettings(current, snapshot: snapshot) { fraction in report(0.05 * fraction) }
+            let resolved = try await Self.resolvedSettings(wanted, snapshot: snapshot) { fraction in report(0.05 * fraction) }
             let found = try await HighlightAnalyzer.analyze(snapshot: snapshot, settings: resolved) { fraction in
                 report(0.05 + 0.95 * fraction)
             }
@@ -2557,10 +2659,19 @@ struct AutoEditSheetView: View {
         cleanup.minimumSpeechShare = 0.35
         let buildEnd = cleanup.isEnabled ? 0.8 : 1.0
         let buildStart = aiCut ? 0.42 : 0.08
+        // 「流行りの作り方」の仕上げ(字幕・色・音・最初の文字)。手直しを守る作り直しでは、いまの作品に付いているのでしない
+        let pick = activeTrend == nil || protectedBase != nil ? TrendPick() : trend
+        let makesCaptions = pick.style != nil && pick.captions && TrendFinisher.CaptionWork(original) == .make
+        let captionScopes = CaptionScopes(project: recoveryProjectID, hasBrief: project.sponsorBrief != nil)
+        let usesTrend = activeTrend != nil
         let idForBuild = UUID()
         buildID = idForBuild
         buildingWithAI = aiCut
-        analysis.run(title: String(localized: "おまかせ編集で作成中")) { report in
+        analysis.run(title: String(localized: "おまかせ編集で作成中")) { reportAll in
+            // 最後に字幕を作るときは、その分を残しておく
+            let report: (Double) -> Void = { value in
+                reportAll(makesCaptions && value > 0.42 ? 0.42 + (value - 0.42) * 0.8 : value)
+            }
             let meter = AutoBuildMeasure(ai: aiCut, clip: false)
             defer {
                 meter.end(cancelled: Task.isCancelled)
@@ -2579,6 +2690,10 @@ struct AutoEditSheetView: View {
             )
 
             var current = try await Self.resolvedSettings(requested, snapshot: snapshot) { fraction in report(0.04 * fraction) }
+            // 色は、スタイルの色味の代わりに、作り方の色を仕上げで付ける
+            let colorsClips = current.applyLook
+            if usesTrend { current.applyLook = false }
+            var pickedSong: String? = nil
             var candidates = chosen
             var aiNotes: [String] = ignoresAnswers ? [Self.aiOnlyAnswersNote] : []
             // 1.5) AI カット: 静止画と字幕の言葉を送り、起承転結で残す所を受け取って planHints(shots だけを使う)に入れる。
@@ -2665,6 +2780,7 @@ struct AutoEditSheetView: View {
                         snapshot.audio.bgmURL = picked.url
                         snapshot.audio.bgmName = picked.name
                         snapshot.audio.bgmSourceStart = 0
+                        pickedSong = picked.url.lastPathComponent
                         // 前の曲の拍のマーカーは、新しい曲には合わないので消す
                         snapshot.markers.removeAll { $0.fromBGM }
                         current.useBGMBeats = appliedPattern == nil
@@ -2801,6 +2917,19 @@ struct AutoEditSheetView: View {
                     return
                 }
             }
+            // 「流行りの作り方」の仕上げ。字幕は、切り終わった動画の言葉から作る(作れなくても動画は出す)
+            var captionTrouble: TrendFinisher.CaptionTrouble? = nil
+            if makesCaptions {
+                let captions = try await TrendFinisher.captions(for: completedSnapshot, reader: reader, scopes: captionScopes, started: {
+                    if buildID == idForBuild { analysis.progress?.title = String(localized: "字幕を作っています") }
+                }, progress: { fraction in
+                    reportAll(0.88 + 0.12 * fraction)
+                })
+                completedSnapshot.subtitles = captions.cues
+                captionTrouble = captions.trouble
+            }
+            completedSnapshot = TrendFinisher.finish(completedSnapshot, pick: pick, colors: colorsClips,
+                                                     pickedMusic: pickedSong != nil, addsBed: !submittedTalk.isFollowUp)
             let completedDuration = CompositionBuilder.totalDuration(
                 for: completedSnapshot
             )
@@ -2813,6 +2942,7 @@ struct AutoEditSheetView: View {
             }
             // 素材が頼んだ長さに足りないときは、そう伝える(黙って短い動画になると、長さを無視したように見える)
             var notes: [String] = aiNotes
+            if let style = pick.style { notes.insert(String(localized: "「\(style.name)」の作り方で仕上げました"), at: 0) }
             let finalLength = completedDuration
             if protectedBase != nil, VM3Keep.missed(target: requested.targetDuration, actual: finalLength, automatic: requested.automaticLength) {
                 let seconds = Int(finalLength.rounded(.up))
@@ -2828,7 +2958,9 @@ struct AutoEditSheetView: View {
             if !removedUnasked.isEmpty {
                 notes.append(String(localized: "切るか迷った所を \(removedUnasked.count) か所、聞かずに外しました"))
             }
-            if let trouble = reader.troubleText { notes.append(trouble) }
+            // 同じ理由(許可が無いなど)で言い直しも調べられなかったときは、字幕のほうの一言だけにする
+            if let trouble = reader.troubleText, captionTrouble?.isAboutReading != true { notes.append(trouble) }
+            if let captionTrouble { notes.append(captionTrouble.text) }
             if let musicNote { notes.append(musicNote) }
             if missedBeats { notes.append(Self.missedBeatsNote) }
             if let preferences {
@@ -2876,6 +3008,8 @@ struct AutoEditSheetView: View {
                                           restoredKeeps: previousRestored
                                       ))
                                   edit.recipe?.retakeSpeaker = speaker
+                                  if usesTrend { edit.recipe?.trendPick = trend }
+                                  edit.recipe?.pickedSong = pickedSong ?? beforeBuilding.autoEditReport?.recipe?.pickedSong
                                   edit.doubts = doubts.isEmpty ? nil : doubts
                                   edit.fillReasons(current: completedSnapshot.clips)
                                   VideoPatternRules.stamp(&edit, pattern: appliedPattern,
@@ -3041,9 +3175,10 @@ private struct AutoEditBGMPickerSheet: View {
 
 /// おまかせ編集の書きかけ(アプリを閉じるまで覚えておく。別の作品では使わない)
 @MainActor
-private enum AutoEditDraft {
+enum AutoEditDraft {
     static var keeps: [AutoEditShotHint] = []
     static var order = ""
+    static var trend = TrendPick()
     static var clipIDs: Set<UUID> = []
 }
 
@@ -3151,7 +3286,7 @@ private struct AutoEditStyleCard: View {
 }
 
 /// スタイルの「おまかせ」カード(素材を見てスタイルを決める)
-private struct AutoEditAutoStyleCard: View {
+struct AutoEditAutoStyleCard: View {
     let isSelected: Bool
     let action: () -> Void
 

@@ -2863,6 +2863,9 @@ private struct ProjectFile: Codable {
     /// BGM を流す範囲(タイムライン上の秒。後から追加したので省略可能。nil = 頭から / 最後まで)
     var bgmStart: Double?
     var bgmEnd: Double?
+    /// BGM のうしろでずっと流す音(後から追加したので省略可能。nil = なし)
+    var soundBed: String?
+    var soundBedVolume: Float?
     // 旧形式(version 1)の出力設定。新しいファイルには書かない
     var aspect: String?
     var scaling: String?
@@ -2891,6 +2894,8 @@ private struct ProjectFile: Codable {
         bgmSourceStart = s.audio.bgmSourceStart > 0 ? s.audio.bgmSourceStart : nil
         bgmStart = s.audio.bgmStart > 0 ? s.audio.bgmStart : nil
         bgmEnd = s.audio.bgmEnd
+        soundBed = s.audio.bed?.kind.rawValue
+        soundBedVolume = s.audio.bed?.volume
         documentary = StoredDocumentary(s.documentary)
         titleCards = s.titleCards.map { StoredTitleCard($0) }
         lowerThirds = s.lowerThirds.map { item -> StoredLowerThird in
@@ -3034,6 +3039,7 @@ private struct ProjectFile: Codable {
         audio.bgmSourceStart = max(0, bgmSourceStart ?? 0)
         audio.bgmStart = max(0, bgmStart ?? 0)
         audio.bgmEnd = bgmEnd.map { max(audio.bgmStart + AudioSettings.bgmMinimumLength, $0) }
+        audio.bed = SoundBed(storedKind: soundBed, volume: soundBedVolume)
 
         var unresolved: UnresolvedPhotoItems? = nil
         // 「映像なし」で残したクリップだけのときも、missingMedia を伝えるために作る(戻す項目は空)

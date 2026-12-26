@@ -1,0 +1,313 @@
+import AVFoundation
+import UIKit
+import XCTest
+@testable import VideoEditor
+
+/// 「流行りの作り方」(TrendStyle・TrendFinisher)と、BGM のうしろで流す泡の音(SoundBed)
+final class TrendStyleTests: XCTestCase {
+    private func clip(_ name: String, seconds: Double) -> Clip {
+        Clip(url: URL(fileURLWithPath: "/tmp/\(name).mov"), duration: seconds,
+             naturalSize: CGSize(width: 1080, height: 1920), preferredTransform: .identity,
+             hasAudio: true, thumbnail: nil, name: name)
+    }
+
+    private func snapshot(_ clips: [Clip], subtitles: [SubtitleCue] = []) -> ProjectSnapshot {
+        ProjectSnapshot(clips: clips, subtitles: subtitles, subtitleStyle: SubtitleStyle.starter,
+                        audio: AudioSettings(), canvas: CanvasSettings())
+    }
+
+    private func pick(_ style: TrendStyle, title: String = "", captions: Bool = true) -> TrendPick {
+        TrendPick(style: style, title: title, captions: captions)
+    }
+
+    // MARK: 設定
+
+    func testEachStyleSetsTheEditUp() {
+        for style in TrendStyle.allCases {
+            let settings = style.applying(to: AutoEditSettings())
+            XCTAssertEqual(settings.style, style.base, style.rawValue)
+            XCTAssertTrue(settings.styleIsExplicit, "素材を見てスタイルを選び直させない")
+            XCTAssertEqual(settings.pace, style.pace)
+            XCTAssertFalse(settings.addTitleCard)
+            XCTAssertTrue(settings.applyLook, "色を付けるかどうかは、画面の切り替えで決められるまま")
+            var hints = AutoEditPlanHints()
+            hints.keeps = [AutoEditShotHint(clipID: UUID(), start: 1, end: 2)]
+            style.apply(to: &hints, pace: settings.pace)
+            XCTAssertEqual(hints.keeps.count, 1, "必ず残す場面は消さない")
+            XCTAssertEqual(hints.shotSeconds, style.shotSeconds(for: style.pace))
+            XCTAssertEqual(hints.musicMood.flatMap { BGMMood(rawValue: $0) }, style.musicMood)
+            XCTAssertEqual(hints.subject, style.subject)
+        }
+    }
+
+    /// テンポを選び直すと、1 カットの長さも変わる
+    func testShotLengthFollowsThePace() {
+        for style in TrendStyle.allCases {
+            let slow = style.shotSeconds(for: .slow)
+            let normal = style.shotSeconds(for: .normal)
+            let fast = style.shotSeconds(for: .fast)
+            XCTAssertGreaterThan(slow, normal)
+            XCTAssertGreaterThan(normal, fast)
+        }
+        XCTAssertEqual(TrendStyle.miniVlog.shotSeconds(for: .fast), 1.2, accuracy: 0.001)
+        XCTAssertEqual(TrendStyle.miniVlog.shotSeconds(for: .slow), 1.2 * 1.4 * 1.4, accuracy: 0.001)
+        XCTAssertEqual(TrendStyle.pets.shotSeconds(for: .fast), 3 * 0.7, accuracy: 0.001)
+    }
+
+    func testAutomaticLengthStaysInRangeAndNeverExceedsTheFootage() {
+        for style in TrendStyle.allCases {
+            for footage in [6.0, 18, 40, 90, 300, 3600] {
+                let target = style.automaticTarget(footage: footage)
+                XCTAssertGreaterThanOrEqual(target, 5)
+                XCTAssertLessThanOrEqual(target, max(footage, style.lengthRange.upperBound))
+                if footage < style.lengthRange.lowerBound { XCTAssertLessThanOrEqual(target, footage) }
+                if footage >= 300 { XCTAssertEqual(target, style.lengthRange.upperBound) }
+            }
+        }
+    }
+
+    /// 作り方を選んでも、書いてくれた言葉が勝つ
+    func testWrittenWishesWin() async {
+        let start = TrendStyle.poko.applying(to: AutoEditSettings())
+        let slow = await AutoEditOrder.interpret("ゆっくりめで。BGMなし", current: start)
+        XCTAssertEqual(slow.settings.pace, .slow)
+        XCTAssertEqual(slow.settings.wantsMusic, false)
+        var hints = AutoEditPlanHints()
+        TrendStyle.poko.apply(to: &hints, pace: slow.settings.pace)
+        XCTAssertGreaterThan(hints.shotSeconds ?? 0, TrendStyle.poko.shotSeconds(for: .normal))
+        let long = await AutoEditOrder.interpret("1分にまとめて", current: start)
+        XCTAssertEqual(long.settings.targetDuration, 60)
+    }
+
+    // MARK: AI に渡す文
+
+    func testInstructionReachesTheOrderOnce() {
+        var talk = AutoEditTalk(request: "友だちとカフェに行った日")
+        talk.trend = .cafe
+        let order = talk.completeOrderText(clipIDs: [])
+        XCTAssertTrue(order.hasPrefix("友だちとカフェに行った日"), order)
+        XCTAssertEqual(order.components(separatedBy: TrendStyle.cafe.instruction).count, 2, order)
+        XCTAssertTrue(talk.askOrder.contains(TrendStyle.cafe.instruction))
+
+        // 直しのときは、前の文にもう入っているので足さない
+        talk.isFollowUp = true
+        XCTAssertFalse(talk.completeOrderText(clipIDs: []).contains(TrendStyle.cafe.instruction))
+    }
+
+    func testAskOrderFitsTheServer() {
+        for style in TrendStyle.allCases {
+            var talk = AutoEditTalk(request: "")
+            talk.trend = style
+            XCTAssertEqual(talk.askOrder, style.instruction)
+            XCTAssertLessThanOrEqual(talk.askOrder.count, AutoEditTalk.maxAskCharacters)
+            XCTAssertFalse(talk.understandingText.isEmpty)
+            talk.request = String(repeating: "あ", count: 480)
+            XCTAssertEqual(talk.askOrder, talk.request, "長すぎるときは、書いてくれた文だけを送る")
+        }
+    }
+
+    /// 作り方を選んであるとき、AI の提案は文・長さ・場面だけを使う
+    func testProposalKeepsTheChosenStyle() {
+        let moment = AutoEditTalk.Proposal.Moment(id: "s0", hint: AutoEditShotHint(clipID: UUID(), start: 0, end: 3), clipIndex: 0,
+                                                 quote: "", shorten: false, local: false)
+        let plan = AutoEditTalk.Proposal(summary: "ひと口目を残す", moments: [moment], seconds: 45, style: .documentary, pace: .slow,
+                                         music: false, transitions: true, look: true).keepingTrend()
+        XCTAssertNil(plan.style)
+        XCTAssertNil(plan.pace)
+        XCTAssertNil(plan.music)
+        XCTAssertNil(plan.transitions)
+        XCTAssertNil(plan.look)
+        XCTAssertEqual(plan.seconds, 45)
+        XCTAssertEqual(plan.moments.count, 1)
+        XCTAssertEqual(plan.summary, "ひと口目を残す")
+    }
+
+    // MARK: 仕上げ
+
+    func testFinishingKeepsWhatThePersonMade() throws {
+        var edited = clip("b", seconds: 5)
+        edited.filter.adjustments.saturation = 0
+        var made = snapshot([clip("a", seconds: 5), edited], subtitles: [SubtitleCue(start: 0, end: 2, text: "おいしい")])
+        made.textClips = [TextClip(text: "自分の文字", start: 3)]
+        made.audio.bgmURL = URL(fileURLWithPath: "/tmp/song.m4a")
+        made.audio.bgmVolume = 0.62
+
+        let done = TrendFinisher.finish(made, pick: pick(.poko, title: "今日のおやつ"), colors: true, pickedMusic: false)
+        XCTAssertEqual(done.clips[0].filter.adjustments, TrendStyle.poko.color)
+        XCTAssertEqual(done.clips[1].filter.adjustments.saturation, 0, "自分で変えた色はそのまま")
+        XCTAssertEqual(done.audio.bgmVolume, 0.62, accuracy: 0.001, "自分で選んだ曲の音量はそのまま")
+        XCTAssertEqual(done.subtitleStyle.fontName, PuffyCaption.fontName)
+        XCTAssertEqual(done.subtitleStyle.sound?.kind, .puku)
+        XCTAssertEqual(done.audio.bed, SoundBed())
+        XCTAssertEqual(done.textClips.map(\.text), ["今日のおやつ", "自分の文字"])
+        XCTAssertLessThanOrEqual(try XCTUnwrap(done.textClips.first).end, 3)
+        XCTAssertEqual(done.subtitles, made.subtitles, "字幕の言葉は変えない")
+
+        let quiet = TrendFinisher.finish(made, pick: pick(.poko, captions: false), colors: false, pickedMusic: true, addsBed: false)
+        XCTAssertEqual(quiet.clips[0].filter.adjustments, ColorAdjustments())
+        XCTAssertEqual(quiet.subtitleStyle, made.subtitleStyle)
+        XCTAssertEqual(quiet.audio.bgmVolume, TrendStyle.poko.musicVolume, accuracy: 0.001)
+        XCTAssertNil(quiet.audio.bed)
+        XCTAssertEqual(quiet.textClips.count, 1, "書いていない文字を勝手に出さない")
+
+        XCTAssertEqual(TrendFinisher.finish(made, pick: TrendPick(), colors: true, pickedMusic: true), made, "選んでいなければ何もしない")
+    }
+
+    /// 文字と字幕に使うフォントと音が、全部アプリに入っている
+    func testFontsAndSoundsAreInTheApp() throws {
+        BundledFonts.registerAll()
+        for style in TrendStyle.allCases {
+            let caption = style.captionStyle(from: SubtitleStyle())
+            let opening = try XCTUnwrap(style.openingText("ためし", total: 20))
+            for name in [caption.fontName, opening.style.fontName] {
+                let name = try XCTUnwrap(name, style.rawValue)
+                XCTAssertNotNil(UIFont(name: name, size: 20), "\(style.rawValue): \(name)")
+            }
+            for sound in [caption.sound, opening.sound].compactMap({ $0 }) {
+                let url = try XCTUnwrap(sound.kind.url, sound.kind.rawValue)
+                XCTAssertTrue(FileManager.default.fileExists(atPath: url.path))
+            }
+            XCTAssertGreaterThanOrEqual(caption.sizeRatio, 0.04)
+            XCTAssertLessThanOrEqual(opening.end, 20)
+        }
+        let bed = try XCTUnwrap(SoundBed().kind.url)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: bed.path))
+    }
+
+    func testOpeningTextNeedsWordsAndRoom() throws {
+        XCTAssertNil(TrendStyle.outing.openingText("  \n", total: 30))
+        XCTAssertNil(TrendStyle.outing.openingText("海", total: 0.5))
+        let short = try XCTUnwrap(TrendStyle.outing.openingText("海", total: 1.5))
+        XCTAssertLessThanOrEqual(short.end, 1.5)
+        let shown = SubtitleStyle()
+        var translated = shown
+        translated.displayMode = .translated
+        XCTAssertEqual(TrendStyle.cafe.captionStyle(from: translated).displayMode, .translated)
+    }
+
+    // MARK: 泡の音
+
+    func testBedCoversTheWholeVideoAndNoMore() throws {
+        let file = URL(fileURLWithPath: "/tmp/bed.m4a")
+        for total in [0.5, 3, 23.8, 24, 47.5, 61, 600] {
+            let clips = SoundBed(volume: 0.4).clips(total: total) { _ in file }
+            XCTAssertEqual(try XCTUnwrap(clips.first).start, 0)
+            XCTAssertEqual(try XCTUnwrap(clips.last).end, total, accuracy: 0.01, "\(total) 秒")
+            for (a, b) in zip(clips, clips.dropFirst()) {
+                XCTAssertLessThan(b.start, a.end, "すき間を作らない")
+                XCTAssertGreaterThan(b.start, a.start)
+            }
+            for item in clips {
+                XCTAssertLessThanOrEqual(item.duration, 23.87)
+                XCTAssertLessThanOrEqual(item.fadeIn + item.fadeOut, item.duration + 0.001)
+                XCTAssertEqual(item.volume, 0.4, accuracy: 0.001)
+            }
+        }
+        XCTAssertTrue(SoundBed(volume: 0).clips(total: 10) { _ in file }.isEmpty)
+        XCTAssertTrue(SoundBed().clips(total: 0) { _ in file }.isEmpty)
+        XCTAssertTrue(SoundBed().clips(total: .nan) { _ in file }.isEmpty)
+        XCTAssertTrue(SoundBed().clips(total: 10) { _ in nil }.isEmpty)
+    }
+
+    func testBedIsSavedWithTheProject() throws {
+        var saved = snapshot([])
+        for bed in [nil, SoundBed(), SoundBed(volume: 0.12)] {
+            saved.audio.bed = bed
+            let data = try ProjectStore.projectFileData(from: saved)
+            let opened = try XCTUnwrap(ProjectStore.snapshot(fromProjectFileData: data))
+            XCTAssertEqual(opened.audio.bed, bed)
+        }
+        XCTAssertNil(SoundBed(storedKind: "rain-from-the-future", volume: 0.5))
+        XCTAssertNil(SoundBed(storedKind: nil, volume: 0.5))
+        XCTAssertEqual(SoundBed(storedKind: "bubbles", volume: nil), SoundBed())
+        XCTAssertEqual(SoundBed(volume: .nan).volume, SoundBed.defaultVolume)
+    }
+
+    // MARK: 映っているもの
+
+    func testSubjectsMatchWholeWords() {
+        XCTAssertTrue(AutoEditSubject.food.matches("Ice_Cream"))
+        XCTAssertTrue(AutoEditSubject.animal.matches("cat"))
+        XCTAssertFalse(AutoEditSubject.animal.matches("cathedral"))
+        XCTAssertFalse(AutoEditSubject.food.matches("teapot"))
+        XCTAssertTrue(AutoEditSubject.scenery.matches("sunset_sunrise"))
+        XCTAssertEqual(AutoEditSubject.food.presence(in: [("cake", 0.05)]), 0)
+        XCTAssertEqual(AutoEditSubject.food.presence(in: [("cake", 0.9), ("table", 1)]), 1)
+        XCTAssertEqual(AutoEditSubject.food.presence(in: [("dog", 0.9)]), 0)
+        XCTAssertEqual(AutoEditSubject.food.presence(in: [("cake", .nan)]), 0)
+        XCTAssertEqual(AutoEditSubject.food.presence(in: []), 0)
+    }
+
+    // MARK: 記録と作り直し
+
+    func testRecordRemembersTheChoice() throws {
+        var recipe = AutoEditReport.Recipe(settings: AutoEditSettings(), order: "", keeps: [])
+        XCTAssertEqual(recipe.trendPick, TrendPick())
+        let old = try JSONEncoder().encode(recipe)
+        XCTAssertFalse(String(decoding: old, as: UTF8.self).contains("trend"), "選んでいない作品の記録は、前の版と同じ形のまま")
+
+        recipe.trendPick = pick(.pets, title: "おひるね", captions: false)
+        recipe.pickedSong = "song.m4a"
+        let opened = try JSONDecoder().decode(AutoEditReport.Recipe.self, from: JSONEncoder().encode(recipe))
+        XCTAssertEqual(opened.trendPick, pick(.pets, title: "おひるね", captions: false))
+        XCTAssertEqual(opened.pickedSong, "song.m4a")
+
+        recipe.trend = "style-from-the-future"
+        let unknown = try JSONDecoder().decode(AutoEditReport.Recipe.self, from: JSONEncoder().encode(recipe))
+        XCTAssertNil(unknown.trendPick.style, "知らない作り方は、選んでいないものとして開く")
+    }
+
+    /// 前に作った作品で別の作り方を選んだら、切る前の動画から作り直す
+    func testRestartUsesTheOriginalButKeepsThePersonsSong() {
+        let whole = clip("a", seconds: 60)
+        let original = snapshot([whole])
+        var piece = whole.duplicated()
+        piece.startTime = 10
+        piece.endTime = 12
+        var present = snapshot([piece])
+        present.canvas.aspect = .portrait9x16
+        present.audio.bed = SoundBed()
+        present.audio.bgmURL = URL(fileURLWithPath: "/tmp/picked.m4a")
+        XCTAssertTrue(TrendFinisher.canRestart(from: original, present: present.clips))
+        XCTAssertFalse(TrendFinisher.canRestart(from: original, present: present.clips + [clip("added", seconds: 4)]),
+                       "あとから足した動画があれば、いまの作品から作る")
+
+        let again = TrendFinisher.restart(from: original, present: present, pickedSong: "picked.m4a")
+        XCTAssertEqual(again.clips, original.clips)
+        XCTAssertNil(again.audio.bgmURL, "アプリが選んだ曲は選び直す")
+        XCTAssertNil(again.audio.bed, "前の作り方の泡の音を引きつがない")
+        XCTAssertEqual(again.canvas.aspect, .portrait9x16)
+
+        let own = TrendFinisher.restart(from: original, present: present, pickedSong: "other.m4a")
+        XCTAssertEqual(own.audio.bgmURL, present.audio.bgmURL, "自分で選んだ曲はそのまま")
+        XCTAssertNil(own.audio.bed)
+    }
+
+    // MARK: 通しで作る
+
+    /// 合成した動画 2 本で、組み立てから仕上げ・再生の準備まで通す
+    @MainActor
+    func testWholeEdit() async throws {
+        let urls = try await FootageLibrary.shared.shortSet()
+        let input = try await AutoEditHarness.loadInput(urls: Array(urls.prefix(2)), bgmURL: nil)
+        for style in [TrendStyle.poko, .cafe] {
+            var settings = style.applying(to: AutoEditSettings())
+            settings.targetDuration = style.automaticTarget(footage: input.footageSeconds)
+            settings.applyLook = false
+            var hints = AutoEditPlanHints()
+            style.apply(to: &hints, pace: settings.pace)
+            settings.planHints = hints
+            let built = try await AutoEditor.build(snapshot: input.snapshot, settings: settings, highlights: nil, progress: nil)
+            var spoken = built
+            spoken.subtitles = [SubtitleCue(start: 0.5, end: 1.5, text: "おいしい"), SubtitleCue(start: 2, end: 3, text: "また来たい")]
+            let done = TrendFinisher.finish(spoken, pick: pick(style, title: "ためし"), colors: true, pickedMusic: false)
+            let total = CompositionBuilder.totalDuration(for: done)
+            XCTAssertGreaterThan(total, 4, style.rawValue)
+            XCTAssertLessThan(total, settings.targetDuration * 1.6 + 5, style.rawValue)
+
+            let playable = try await CompositionBuilder.build(done, purpose: .preview)
+            let sound = playable.composition.tracks(withMediaType: .audio).map { $0.timeRange.end.seconds }.max() ?? 0
+            XCTAssertLessThanOrEqual(sound, total + 0.2, "音が動画より長くならない")
+        }
+    }
+}

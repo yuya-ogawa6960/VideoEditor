@@ -255,11 +255,18 @@ struct AutoEditPlanHints: Equatable {
     /// 必ず残す場面(人が選んだ所・案件で言う約束の言葉がある所)。並び順は決めず、どのカットの決め方でも、
     /// 長さを超えても、この区間は全部残す(AutoEditor.enforceKeeps)
     var keeps: [AutoEditShotHint] = []
+    /// 曲を付けたときに、話していない切れ端の音をどれだけ残すか(元の音量に掛ける)。nil ならスタイルで決める
+    var ambientLevel: Float? = nil
+    /// 優先して選ぶ、映っているもの(HighlightAnalyzer の点数に足す)
+    var subject: AutoEditSubject? = nil
 
     init(shots: [AutoEditShotHint] = [], clipOrder: [UUID] = [], openingClipID: UUID? = nil,
          endingClipID: UUID? = nil, excludedClipIDs: [UUID] = [], musicMood: String? = nil,
-         shotSeconds: Double? = nil, exclusiveShots: Bool = false, keeps: [AutoEditShotHint] = []) {
+         shotSeconds: Double? = nil, exclusiveShots: Bool = false, keeps: [AutoEditShotHint] = [],
+         ambientLevel: Float? = nil, subject: AutoEditSubject? = nil) {
         self.keeps = keeps
+        self.ambientLevel = ambientLevel
+        self.subject = subject
         self.shots = shots
         self.clipOrder = clipOrder
         self.openingClipID = openingClipID

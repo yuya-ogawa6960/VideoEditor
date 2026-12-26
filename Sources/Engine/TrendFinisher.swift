@@ -1,0 +1,180 @@
+import Foundation
+
+// =====================================================================
+// 「流行りの作り方」の仕上げ(TrendStyle)。おまかせ編集の組み立てと話の整理が済んだ作品に、
+// 字幕の見た目・色・曲の音量・泡の音・最初の文字を入れる。
+//   - 自分で付けたもの(色を変えてあるクリップ・自分で選んだ曲の音量・ほかの文字)は変えない
+//   - 字幕が無ければ、話した言葉を iPhone の中だけで文字にする(どこにも送らず、ポイントも使わない)。
+//     作れなくても動画はそのまま出し、理由を一言だけ伝える
+// =====================================================================
+
+enum TrendFinisher {
+
+    /// colors: 色を変えてよいか(「スタイルに合った色味」を切っていたら false)。pickedMusic: いま、曲をアプリが選んで付けたか。
+    /// addsBed: 泡の音を足すか(できあがったあとの直しでは、いまの作品のままにする)
+    static func finish(_ input: ProjectSnapshot, pick: TrendPick, colors: Bool, pickedMusic: Bool, addsBed: Bool = true) -> ProjectSnapshot {
+        guard let style = pick.style else { return input }
+        var result = input
+        if pick.captions, !result.subtitles.isEmpty {
+            result.subtitleStyle = style.captionStyle(from: result.subtitleStyle)
+            result.canvas.burnInSubtitles = true
+        }
+        if colors {
+            for i in result.clips.indices where result.clips[i].filter.isIdentity {
+                result.clips[i].filter.adjustments = style.color
+            }
+        }
+        if pickedMusic, result.audio.bgmURL != nil { result.audio.bgmVolume = style.musicVolume }
+        if addsBed, let bed = style.bed { result.audio.bed = bed }
+        if let opening = style.openingText(pick.title, total: CompositionBuilder.totalDuration(for: result)) {
+            result.textClips.append(opening)
+            result.textClips.sort { $0.start < $1.start }
+        }
+        return result
+    }
+
+    // MARK: - 前に作った作品から、別の作り方で作り直す
+
+    /// いまのクリップが全部、前に作る前の作品の素材から来ているか(あとから足した素材があれば、元の作品には戻さない)
+    static func canRestart(from original: ProjectSnapshot, present: [Clip]) -> Bool {
+        let known = Set(original.clips.map { ClipOrigin.key($0) })
+        return !original.clips.isEmpty && present.allSatisfy { known.contains(ClipOrigin.key($0)) }
+    }
+
+    /// 作り直す元の作品。画面の形・案件の約束と、自分で選んだ曲はいまのものを使う。
+    /// アプリが選んだ曲(pickedSong)は外して、新しい作り方に合わせて選び直す
+    static func restart(from original: ProjectSnapshot, present: ProjectSnapshot, pickedSong: String?) -> ProjectSnapshot {
+        var base = original
+        let song = present.audio.bgmURL?.lastPathComponent
+        let isPicked = song != nil && song == pickedSong && !present.narration.contains { $0.isMusic }
+        if !isPicked {
+            base = EditMusic.copyTracks(from: present, into: base)
+            base.audio.bed = original.audio.bed
+        }
+        base.canvas = present.canvas
+        base.sponsorBrief = present.sponsorBrief
+        base.autoEditReport = nil
+        return base
+    }
+
+    // MARK: - 字幕
+
+    /// 作り方の「字幕」で何をするか
+    enum CaptionWork {
+        /// 話した言葉から作る
+        case make
+        /// もう付いている字幕の見た目をそろえる
+        case align
+        /// できない(声の入った素材が無い・日本語でも英語でもない)ので、選ばせない
+        case hidden
+
+        @MainActor
+        init(_ snapshot: ProjectSnapshot) {
+            let hasVoice = snapshot.clips.contains { $0.hasAudio && !$0.isMuted && !$0.isStill } || TrendFinisher.hasNarration(snapshot)
+            if !snapshot.subtitles.isEmpty {
+                self = .align
+            } else {
+                self = hasVoice && SpokenReader.likelyLanguage(captions: []) != nil ? .make : .hidden
+            }
+        }
+    }
+
+    /// 録音した声・読み上げが入っているか(効果音と曲は数えない)
+    private static func hasNarration(_ snapshot: ProjectSnapshot) -> Bool {
+        snapshot.narration.contains {
+            !$0.isMusic && $0.soundRecipeID == nil && !SoundEffectLibrary.isGenerated($0.url) && $0.volume > 0.01 && $0.duration >= 1
+        }
+    }
+
+    /// 字幕を作れなかった理由
+    enum CaptionTrouble: Equatable {
+        /// 話し声が無い
+        case silent
+        /// 「音声認識」が許可されていない
+        case permission
+        /// この端末・話す言語では読めない
+        case unsupported
+        /// 読むためのデータのダウンロードが間に合わなかった
+        case preparing
+        /// 読めなかった
+        case failed
+        /// 一部だけ読めた
+        case partial
+
+        /// 端末が言葉を読めない状態だったか(言い直しを調べられなかったのと同じ理由)
+        var isAboutReading: Bool { self == .permission || self == .unsupported || self == .preparing }
+
+        var text: String {
+            switch self {
+            case .silent: return String(localized: "話し声が見つからなかったので、字幕は付けていません")
+            case .permission:
+                return String(localized: "音声認識が許可されていないため、字幕を付けていません。設定アプリの Video Mania で「音声認識」をオンにすると、次から付けられます")
+            case .unsupported: return String(localized: "この端末では話した言葉を文字にできないため、字幕は付けていません")
+            case .preparing:
+                return String(localized: "音声認識のデータをダウンロードしているため、今回は字幕を付けていません。終わったあとに作り直すと付けられます")
+            case .failed: return String(localized: "話した言葉を文字にできなかったため、字幕は付けていません。「字幕」から作り直せます")
+            case .partial: return String(localized: "文字にできなかった所があります。字幕を確かめてください")
+            }
+        }
+    }
+
+    struct Captions {
+        var cues: [SubtitleCue] = []
+        var trouble: CaptionTrouble? = nil
+    }
+
+    /// できあがりで人が話しているクリップ(話し声の合計が 1 秒に満たなければ空)
+    static func talkingClips(in snapshot: ProjectSnapshot, voice: SpeechGuard) -> Set<UUID> {
+        var result = Set<UUID>()
+        var seconds = 0.0
+        for (index, clip) in snapshot.clips.enumerated()
+        where clip.hasAudio && !clip.isMuted && !clip.isStill && !clip.isReversed && clip.audio.volume > 0.01 {
+            let length = clip.trimmedDuration
+            let spoken = voice.speechCoverage(start: clip.startTime, end: clip.endTime, clip: index) * length
+            guard spoken >= 0.4, spoken >= length * 0.2 else { continue }
+            seconds += spoken
+            result.insert(clip.id)
+        }
+        return seconds >= 1 ? result : []
+    }
+
+    /// 話した言葉を iPhone の中で文字にして、できあがりの時刻の字幕にする。投げるのは、途中で中止したときの CancellationError だけ。
+    /// started: 準備が済んで、文字にし始めるとき
+    @MainActor
+    static func captions(for snapshot: ProjectSnapshot, reader: SpokenReader, scopes: CaptionScopes,
+                         started: () -> Void, progress: @escaping (Double) -> Void) async throws -> Captions {
+        try await HighlightAnalyzer.ensureVoiceRuns(snapshot: snapshot, progress: nil)
+        let talking = talkingClips(in: snapshot, voice: SpeechGuard(snapshot: snapshot, pad: 0))
+        let readsNarration = hasNarration(snapshot)
+        guard !talking.isEmpty || readsNarration else { return Captions(trouble: .silent) }
+        guard let language = try await reader.languageForCaptions() else {
+            switch reader.trouble {
+            case .permission: return Captions(trouble: .permission)
+            case .preparing: return Captions(trouble: .preparing)
+            default: return Captions(trouble: .unsupported)
+            }
+        }
+        started()
+        let service = TranscriptionService(seriesLocal: true)
+        let ticker = Task { @MainActor in
+            while !Task.isCancelled {
+                progress(service.progress)
+                try? await Task.sleep(nanoseconds: 300_000_000)
+            }
+        }
+        defer { ticker.cancel() }
+        do {
+            // ナレーションがあれば全体から、無ければ話しているクリップだけから作る(話していない所の雑音を文字にしない)
+            let cues = try await service.transcribe(snapshot: snapshot, language: language, scopes: scopes,
+                                                    clipIDs: readsNarration ? nil : talking)
+            try Task.checkCancellation()
+            let ready = SubtitleWordTiming.fillingMissing(VM2LineMemory.apply(cues))
+            guard !ready.isEmpty else { return Captions(trouble: service.lastUnfinishedRanges.isEmpty ? .silent : .failed) }
+            return Captions(cues: ready, trouble: service.lastUnfinishedRanges.isEmpty ? nil : .partial)
+        } catch {
+            try Task.checkCancellation()
+            if error is CancellationError { throw error }
+            return Captions(trouble: .failed)
+        }
+    }
+}

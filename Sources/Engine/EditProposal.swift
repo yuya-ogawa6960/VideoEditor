@@ -133,6 +133,17 @@ extension AutoEditTalk.Proposal {
         moments.sorted { $0.clipIndex != $1.clipIndex ? $0.clipIndex < $1.clipIndex : $0.hint.start < $1.hint.start }
     }
 
+    /// 「流行りの作り方」を選んであるとき。見た目・テンポ・曲は作り方で決まっているので、提案からは文・長さ・場面だけを使う
+    func keepingTrend() -> Self {
+        var copy = self
+        copy.style = nil
+        copy.pace = nil
+        copy.music = nil
+        copy.transitions = nil
+        copy.look = nil
+        return copy
+    }
+
     /// 端末の中で見つけた候補を足す(同じ所の候補があれば足さない)
     func adding(_ found: [Moment]) -> Self {
         var copy = self

@@ -225,6 +225,90 @@ final class DesignSnapshotTests: XCTestCase {
         }
     }
 
+    /// おまかせ編集の「流行りの作り方」。選ぶ前・選んだあと・文字を大きくしたとき・カード全部
+    @MainActor
+    func testTrendStyles() throws {
+        BundledFonts.registerAll()
+        let snapshot = try videoSample()
+        defer {
+            AutoEditDraft.trend = TrendPick()
+            AutoEditDraft.clipIDs = []
+        }
+        let chosen = TrendPick(style: .poko, title: "今日のおやつ")
+        for (name, pick, type, height) in [("9-trends.png", TrendPick(), DynamicTypeSize.large, 852.0),
+                                           ("9-trends-poko.png", chosen, DynamicTypeSize.large, 1250.0),
+                                           ("9-trends-large.png", chosen, DynamicTypeSize.accessibility2, 2100.0)] {
+            let project = EditorProject()
+            project.restore(snapshot)
+            AutoEditDraft.trend = pick
+            AutoEditDraft.clipIDs = Set(project.clips.map(\.id))
+            try render(name: name, wait: 1.5, size: CGSize(width: 393, height: height)) {
+                AnyView(AutoEditSheetView(project: project, player: PlayerController(), history: EditorHistory(), onApplied: { _ in })
+                    .environment(\.dynamicTypeSize, type)
+                    .preferredColorScheme(.dark))
+            }
+        }
+        try render(name: "9-trends-cards.png", size: CGSize(width: 760, height: 640)) {
+            AnyView(TrendStylePicker(pick: .constant(TrendPick(style: .cafe)), captionWork: .align, restarts: true)
+                .padding(VM.Space.l)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                .vmScreenBackground()
+                .preferredColorScheme(.dark))
+        }
+        let project = EditorProject()
+        project.restore(snapshot)
+        project.audio.bed = SoundBed()
+        try render(name: "9-bed.png", size: CGSize(width: 393, height: 1100)) {
+            AnyView(AudioSettingsView(project: project).preferredColorScheme(.dark))
+        }
+    }
+
+    /// 作り方ごとの、最初の文字・字幕・色を、動画と同じ描き方で並べたもの
+    @MainActor
+    func testTrendFrames() throws {
+        BundledFonts.registerAll()
+        let canvas = CGSize(width: 540, height: 960)
+        guard let backs = SampleProject.prepareImages(in: MediaStore.mediaDirectory), backs.count >= 2 else {
+            throw XCTSkip("見本の写真を作れなかった")
+        }
+        let context = CIContext()
+        var frames: [(name: String, image: UIImage)] = []
+        for (index, style) in TrendStyle.allCases.enumerated() {
+            guard let photo = CIImage(contentsOf: backs[index % backs.count]) else { return XCTFail("写真を開けなかった") }
+            let fit = max(canvas.width / photo.extent.width, canvas.height / photo.extent.height)
+            let whole = CGRect(origin: .zero, size: canvas)
+            let back = photo.transformed(by: CGAffineTransform(scaleX: fit, y: fit)).cropped(to: whole)
+            var filter = FilterSettings()
+            filter.adjustments = style.color
+            var image = FilterEngine.apply(filter, to: back)
+            let text = "日曜日にお店へ行ったよ"
+            if let caption = SubtitleRenderer.positioned(lines: [text], words: [], originalText: text, time: 1, cueStart: 0, cueEnd: 4,
+                                                         style: style.captionStyle(from: SubtitleStyle()), renderSize: canvas,
+                                                         letterboxBar: 0, placement: nil) {
+                image = caption.composited(over: image)
+            }
+            if let opening = style.openingText("いちごのパフェを食べに", total: 20),
+               let layer = TextRenderer.layer(for: opening, time: 1.6, canvasSize: canvas, documentary: DocumentaryStyle()) {
+                image = layer.composited(over: image)
+            }
+            guard let cg = context.createCGImage(image, from: whole) else { return XCTFail("描けなかった") }
+            frames.append((style.name, UIImage(cgImage: cg)))
+        }
+        try render(name: "9-trend-frames.png", size: CGSize(width: 1000, height: 380)) {
+            AnyView(HStack(spacing: 6) {
+                ForEach(frames.indices, id: \.self) { index in
+                    VStack(spacing: 2) {
+                        Image(uiImage: frames[index].image).resizable().scaledToFit()
+                        Text(verbatim: frames[index].name).font(.system(size: 11)).foregroundStyle(.white)
+                    }
+                }
+            }
+            .padding(8)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Color.black))
+        }
+    }
+
     // MARK: 見本の作品
 
     private final class Box {

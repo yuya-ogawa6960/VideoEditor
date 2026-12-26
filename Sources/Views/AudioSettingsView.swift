@@ -55,6 +55,7 @@ struct AudioSettingsView: View {
                 }
                 // 音量は曲の一覧の上に置く(前は 183 曲の一覧の下で、長くスクロールしないと出てこなかった)
                 volumeSection
+                SoundBedSection(project: project, onListen: { bgmPreview.stop() })
                 // アプリが作る曲(BGMLibrarySection.swift)
                 BGMLibrarySection(project: project, player: bgmPreview, onPick: { url, name in
                     pick(url: url, name: name)

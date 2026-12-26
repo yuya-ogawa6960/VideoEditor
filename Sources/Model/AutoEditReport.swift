@@ -68,6 +68,24 @@ struct AutoEditReport: Equatable {
         var patternStart: Data? = nil
         var retakeSpeaker: Int? = nil
         var manualBaseline: Data? = nil
+
+        // 「流行りの作り方」で作った作品だけに入る(TrendPick)。
+        // 知らない作り方が増えても記録ごと読めなくならないよう、名前は文字で持つ。
+        var trend: String? = nil
+        var trendTitle: String? = nil
+        var trendCaptions: Bool? = nil
+
+        /// アプリが選んで付けた曲のファイル名。別の作り方で作り直すとき、自分で選んだ曲と区別する。
+        var pickedSong: String? = nil
+
+        var trendPick: TrendPick {
+            get { TrendPick(style: TrendStyle(stored: trend), title: trendTitle ?? "", captions: trendCaptions ?? true) }
+            set {
+                trend = newValue.style?.rawValue
+                trendTitle = newValue.style == nil || newValue.title.isEmpty ? nil : newValue.title
+                trendCaptions = newValue.style == nil ? nil : newValue.captions
+            }
+        }
     }
 
     /// 切ってよいか決めきれずに残した所。結果の画面で「外す」「そのまま」を選んでもらう。

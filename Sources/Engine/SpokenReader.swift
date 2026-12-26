@@ -435,6 +435,20 @@ final class SpokenReader {
         return false
     }
 
+    /// 字幕を作る前に、話している言語を決め、許可を確かめて、読むためのデータを用意する。
+    /// 読めなければ nil(理由は trouble)
+    func languageForCaptions() async throws -> TranscriptionLanguage? {
+        defer { setTitle(nil) }
+        guard let language else {
+            note(.unsupported)
+            return nil
+        }
+        // ダウンロードが間に合わなかった・許可の確認に答えが無かったあとに、もう一度同じだけ待たせない
+        if trouble == .preparing || trouble == .permission { return nil }
+        guard try await askPermission(), try await isReady(language) else { return nil }
+        return language
+    }
+
     /// この言語を端末の中で読めるか(必要なら、読むためのデータをダウンロードする)
     private func isReady(_ language: TranscriptionLanguage) async throws -> Bool {
         if let known = ready[language] { return known }

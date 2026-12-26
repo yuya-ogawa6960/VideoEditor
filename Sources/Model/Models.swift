@@ -757,6 +757,8 @@ struct AudioSettings: Equatable {
     var bgmFadeIn: Double = 0
     /// 曲のどこから使うか(曲の中の秒、0 = 頭から)。くり返すときは 2 回目から曲の頭に戻る
     var bgmSourceStart: Double = 0
+    /// BGM のうしろで、動画の最後までずっと流す音(nil = なし。SoundBed.swift)
+    var bed: SoundBed? = nil
 
     /// 流す範囲の最短の長さ(秒)
     static let bgmMinimumLength = 0.5
