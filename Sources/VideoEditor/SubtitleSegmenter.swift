@@ -163,6 +163,17 @@ struct SubtitleSegmenter {
         "れ", "れる", "られ", "られる", "せ", "せる", "させ", "させる", "し", "い", "よ", "ね", "な", "か", "さ", "わ", "ぞ", "ぜ", "っけ", "っぽい",
         "さん", "くん", "ちゃん", "さま", "様", "君", "たち", "達", "らしい", "みたい",
     ]
+    /// 日本語: 「〜て」のすぐ後ろに付く言葉(「行って／きました」「見て／ください」にしない)
+    static let japaneseAfterTe: Set<String> = [
+        "い", "いる", "いた", "き", "きた", "くる", "く", "いっ", "いく", "いき", "み", "みる", "みた", "みて", "おく", "おい", "おき",
+        "しまう", "しまっ", "しまい", "ある", "あり", "あっ", "あげ", "あげる", "くれ", "くれる", "もらう", "もらっ", "もらい", "ください", "ほしい", "欲しい",
+    ]
+
+    /// word が、すぐ前の言葉(previous)に付く言葉か。付くなら、その間ではできるだけ分けない
+    static func attaches(_ word: String, to previous: String) -> Bool {
+        if japaneseAttached.contains(word) { return true }
+        return (previous.hasSuffix("て") || previous.hasSuffix("で")) && japaneseAfterTe.contains(word)
+    }
     /// 英語: この語の直前は分割候補(優先度 2)
     static let englishBreakWords: Set<String> = [
         "and", "but", "because", "so", "or", "which", "that", "when", "while",
@@ -1272,7 +1283,7 @@ struct SubtitleSegmenter {
             // 「あの」「この」のすぐ後ろでは分けない(「あの」/「店は…」)
             if ["あの", "この", "その", "どの"].contains(item.word) { continue }
             // 続きが語尾や助詞なら、言葉の途中(「でき」/「た」、「に」/「は」)
-            if k + 1 < found.count, found[k + 1].lo == item.hi, Self.japaneseAttached.contains(found[k + 1].word) {
+            if k + 1 < found.count, found[k + 1].lo == item.hi, Self.attaches(found[k + 1].word, to: item.word) {
                 tier4.append(item.hi)
                 continue
             }

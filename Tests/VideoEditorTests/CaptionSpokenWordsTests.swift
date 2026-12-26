@@ -1,4 +1,7 @@
 import XCTest
+#if canImport(UIKit)
+import UIKit
+#endif
 @testable import VideoEditor
 
 /// 話した言葉が字幕から消えないか(SubtitleSegmenter と SpokenWordRules)。文はどれも作り話
@@ -117,9 +120,25 @@ final class CaptionSpokenWordsTests: XCTestCase {
         XCTAssertTrue(good.contains(12), "できた／カフェ: \(tiers)")
         XCTAssertFalse(good.contains(15), "カフェ／に: \(tiers)")
         XCTAssertTrue(good.contains(16), "カフェに／行って: \(tiers)")
+        XCTAssertFalse(good.contains(19), "行って／きました: \(tiers)")
         // 読点の後ろは、助詞と同じ字でも分けてよい
         let other = "そうだね、でももう行こう"
         XCTAssertTrue(SubtitleRenderer.lineBreakCandidates(Array(other), text: other, japanese: true)[0].contains(5))
+    }
+
+    /// 実際に 2 行に分けた結果
+    func testTwoLinesReadNaturally() {
+        let font = UIFont.systemFont(ofSize: 40)
+        for (text, width) in [("今日は友達と新しくできたカフェに行ってきました", 14), ("このお店の一番人気のメニューを食べてみました", 13),
+                              ("明日は朝から海に行きたいと思っています", 12), ("そこで買ったお土産を家族にあげました", 11)] {
+            let lines = SubtitleRenderer.brokenLines(text, font: font, maxWidth: CGFloat(width) * 40 + 4)
+            XCTAssertEqual(lines.joined(), text)
+            XCTAssertEqual(lines.count, 2, "\(lines)")
+            guard let second = lines.last else { continue }
+            for start in ["た", "に", "を", "ま", "て", "は", "と", "が", "み", "き", "い", "た"] where second.hasPrefix(start) {
+                XCTFail("言葉の途中で改行した: \(lines)")
+            }
+        }
     }
     #endif
 
