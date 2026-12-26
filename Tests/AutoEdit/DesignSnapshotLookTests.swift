@@ -221,6 +221,28 @@ extension DesignSnapshotTests {
         ])
     }
 
+    /// たまにしか出ないお知らせ(使わない言葉・直した所・長さの上限・型で作る帯)と、画面を覆う進み具合
+    @MainActor
+    func testNoticeGallery() throws {
+        let (project, player) = try fullSample()
+        let (long, _) = try loadedSample()
+        for i in long.clips.indices { long.clips[i].endTime = long.clips[i].startTime + 200 }
+        let pattern = VideoPattern(source: project.snapshot(), name: "夏の旅")
+        let words = ["最安", "絶対", "必ず", "日本一"].enumerated().map { JobWordWatch.Hit(word: $1, time: Double($0) * 4 + 1.5) }
+        let spots = [RevisionSpots.Spot(id: 0, time: 1, label: "字幕を直しました"), RevisionSpots.Spot(id: 1, time: 4, label: "文字を直しました")]
+        try gallery("29-notices.png", columns: 4, cell: CGSize(width: 393, height: 420), [
+            AnyView(JobWordBanner(hits: .constant(words), onSeek: { _ in })),
+            AnyView(RevisionSpotsBanner(spots: .constant(spots), player: player)),
+            AnyView(VStack(spacing: 14) {
+                PlanLengthNotice(project: long, onFirstExceed: { _ in })
+                VideoPatternStartBar(pattern: pattern, enabled: true, onStart: {}, onCancel: {})
+                VideoPatternStartBar(pattern: pattern, enabled: false, onStart: {}, onCancel: {})
+                HStack(spacing: 14) { TimelineMultiSelectBadge(isOn: true); TimelineMultiSelectBadge(isOn: false); TimelineTimeBubble(time: 3.4) }
+            }),
+            AnyView(AudioToolProgressOverlay(progress: AudioToolProgress(title: "無音を検出中", done: 2, total: 8), onCancel: {})),
+        ])
+    }
+
     // MARK: 並べて描く
 
     /// 部品を cell の大きさで columns 列に並べて 1 枚に描く。

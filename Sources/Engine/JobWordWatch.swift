@@ -80,7 +80,7 @@ struct JobWordBanner: View {
                 HStack(alignment: .firstTextBaseline) {
                     Label("案件で使わない言葉が入っています", systemImage: "exclamationmark.triangle.fill")
                         .font(VM.Font.label(.subheadline))
-                        .foregroundStyle(.yellow)
+                        .foregroundStyle(VM.skin == .standard ? Color.yellow : VM.Palette.warning)
 
                     Spacer(minLength: 8)
 
@@ -126,7 +126,7 @@ struct JobWordBanner: View {
                     .foregroundStyle(.secondary)
             }
                 .padding(12)
-                .background(VM.Palette.floating, in: RoundedRectangle(cornerRadius: 14))
+                .background(VM.Palette.floating, in: RoundedRectangle(cornerRadius: VM.Radius.adjusted(14)))
                 .padding(.horizontal, 12)
                 // 上のバー(閉じる・書き出し)には重ねない
                 .padding(.top, 60)

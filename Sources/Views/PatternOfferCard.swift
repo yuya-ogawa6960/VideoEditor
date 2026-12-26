@@ -31,7 +31,7 @@ struct PatternOfferCard: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 16)
                     .padding(.vertical, 8)
-                    .background(.ultraThinMaterial)
+                    .background(VM.Palette.floating)
             } else if pattern != nil, !fields.isEmpty {
                 VStack(alignment: .leading, spacing: 8) {
                     Label("最近の手直しからの提案", systemImage: "slider.horizontal.3")
@@ -70,7 +70,7 @@ struct PatternOfferCard: View {
                 }
                     .padding(12)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(.ultraThinMaterial)
+                    .background(VM.Palette.floating)
             }
         }
             .onAppear { load() }

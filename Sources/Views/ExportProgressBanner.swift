@@ -107,8 +107,8 @@ struct ExportProgressBanner: View {
         .padding(.leading, 14)
         .padding(.trailing, 4)
         .padding(.vertical, 2)
-        .background(.regularMaterial, in: Capsule())
-        .shadow(color: Color.black.opacity(0.15), radius: 6, y: 2)
+        .background(VM.skin == .standard ? AnyShapeStyle(.regularMaterial) : VM.Palette.floating, in: VM.pill)
+        .shadow(color: VM.Palette.shadow(0.15), radius: 6, y: 2)
         .transition(.move(edge: .top).combined(with: .opacity))
     }
 
@@ -166,8 +166,8 @@ struct ExportProgressBanner: View {
         }
         .padding(.trailing, failed ? 4 : 0)
         .padding(.vertical, 2)
-        .background(.regularMaterial, in: Capsule())
-        .shadow(color: Color.black.opacity(0.15), radius: 6, y: 2)
+        .background(VM.skin == .standard ? AnyShapeStyle(.regularMaterial) : VM.Palette.floating, in: VM.pill)
+        .shadow(color: VM.Palette.shadow(0.15), radius: 6, y: 2)
         .transition(.move(edge: .top).combined(with: .opacity))
     }
 

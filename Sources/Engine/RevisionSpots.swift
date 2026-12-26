@@ -157,7 +157,7 @@ struct RevisionSpotsBanner: View {
                     .foregroundStyle(.secondary)
             }
                 .padding(12)
-                .background(VM.Palette.floating, in: RoundedRectangle(cornerRadius: 14))
+                .background(VM.Palette.floating, in: RoundedRectangle(cornerRadius: VM.Radius.adjusted(14)))
                 .padding(.horizontal, 12)
                 // 上のバー(閉じる・書き出し)には重ねない
                 .padding(.top, 60)
