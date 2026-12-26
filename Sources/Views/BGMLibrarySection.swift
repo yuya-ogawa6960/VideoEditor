@@ -169,9 +169,10 @@ struct BGMLibrarySection: View {
                 .labelStyle(.titleAndIcon)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 7)
-                .background(selected ? VM.Palette.accentDeep : Color(uiColor: .secondarySystemFill),
+                .background(selected ? VM.Palette.accentDeep
+                                : VM.skin == .standard ? Color(uiColor: .secondarySystemFill) : VM.Palette.surfaceRaised,
                             in: VM.pill)
-                .foregroundStyle(selected ? Color.white : Color.primary)
+                .foregroundStyle(selected ? Color.white : VM.skin == .standard ? Color.primary : VM.Palette.ink)
         }
         .buttonStyle(.plain)
     }

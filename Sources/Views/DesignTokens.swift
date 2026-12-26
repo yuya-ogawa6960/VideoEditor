@@ -66,6 +66,8 @@ enum VM {
         static var placeholder: Color { values.colors.placeholder }
         /// 差し色の帯・札の上の小さな文字
         static var onAccentLabel: Color { values.colors.onAccentLabel }
+        /// 浮いているもの(お知らせ・持ち上げたクリップなど)の影。strength はスタンダードの濃さ
+        static func shadow(_ strength: Double) -> Color { values.colors.shadow.opacity(strength) }
         /// 画面の上に重ねて出す小さなカードの面(スタンダードはすりガラス)
         static var floating: AnyShapeStyle {
             VM.skin == .standard ? AnyShapeStyle(.ultraThinMaterial) : AnyShapeStyle(values.colors.surface)

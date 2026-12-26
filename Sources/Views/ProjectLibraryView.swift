@@ -292,7 +292,8 @@ struct ProjectLibraryView: View {
                 library.touch(id: meta.id, duration: Double(count) * SampleProject.sceneSeconds, clipCount: count)
                 onOpen(library.project(id: meta.id) ?? meta, false, nil)
             }
-            .tint(VM.Palette.textPrimary)
+            // 明るい画面では、文字の色から作ったうすい面が灰色ににごるので、差し色から作る
+            .tint(VM.skin == .cute ? VM.Palette.accent : VM.Palette.textPrimary)
             .buttonBorderShape(.roundedRectangle(radius: VM.Radius.button))
             HStack(spacing: VM.Space.s) { cameraProjectButton; scriptProjectButton }
         } else {
@@ -326,7 +327,7 @@ struct ProjectLibraryView: View {
         NavigationStack {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: VM.Space.m) {
-                    if VM.skin != .standard { SkinLargeTitle(title: "プロジェクト") }
+                    if VM.skin != .standard, !SkinLargeTitle.fitsInBar { SkinLargeTitle(title: "プロジェクト") }
                     homeList
                 }
                 .padding(.horizontal, VM.Space.l)
@@ -420,8 +421,9 @@ struct ProjectLibraryView: View {
                 }
             }
             .navigationTitle("プロジェクト")
-            // スタンダード以外では、大きな題名を SkinLargeTitle で描く。バーの小さな題名は、それが隠れたら出す
-            .navigationBarTitleDisplayMode(VM.skin == .standard ? .automatic : .inline)
+            // スタンダード以外では、大きな題名を SkinLargeTitle で描く(下の .toolbar。iOS 25 までは一覧のいちばん上に並べ、
+            // バーの小さな題名は、それが隠れたら出す)
+            .navigationBarTitleDisplayMode(VM.skin == .standard || SkinLargeTitle.fitsInBar ? .automatic : .inline)
             // 画面の下にバナー広告(広告が届く前から同じ高さで場所を取り、届かなければ閉じる。BannerAdView.swift)
             .safeAreaInset(edge: .bottom) {
                 BannerAdSlot()
@@ -436,12 +438,24 @@ struct ProjectLibraryView: View {
             .toolbarColorScheme(VM.skin.colorScheme, for: .navigationBar)
             .toolbar {
                 if VM.skin != .standard {
-                    ToolbarItem(placement: .principal) {
-                        Text("プロジェクト")
-                            .font(VM.Font.heading)
-                            .foregroundStyle(VM.Palette.textPrimary)
-                            .opacity(titleIsHidden ? 1 : 0)
-                            .accessibilityHidden(!titleIsHidden)
+                    if #available(iOS 26.0, *) {
+                        ToolbarItem(placement: .largeTitle) {
+                            SkinLargeTitle(title: "プロジェクト")
+                        }
+                        // スクロールで小さくなったときの題名
+                        ToolbarItem(placement: .title) {
+                            Text("プロジェクト")
+                                .font(VM.Font.heading)
+                                .foregroundStyle(VM.Palette.textPrimary)
+                        }
+                    } else {
+                        ToolbarItem(placement: .principal) {
+                            Text("プロジェクト")
+                                .font(VM.Font.heading)
+                                .foregroundStyle(VM.Palette.textPrimary)
+                                .opacity(titleIsHidden ? 1 : 0)
+                                .accessibilityHidden(!titleIsHidden)
+                        }
                     }
                 }
                 ToolbarItem(placement: .topBarLeading) {

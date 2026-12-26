@@ -128,6 +128,8 @@ struct VideoPatternHomeSheet: View {
                         "Video Mania で作ったプロジェクトから選ぶ",
                         systemImage: "film.stack"
                     )
+                        // 長い名前なので、太い文字の見た目では 1 段小さくする
+                        .font(VM.skin == .standard ? .body : VM.Font.label(.subheadline))
                         .frame(maxWidth: .infinity, minHeight: 42)
                 }
                     .buttonStyle(BrandProminentButtonStyle())

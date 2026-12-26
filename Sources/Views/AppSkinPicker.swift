@@ -60,17 +60,22 @@ private struct AppSkinCard: View {
                     RoundedRectangle(cornerRadius: AppSkinSample.corner, style: .continuous)
                         .strokeBorder(isSelected ? VM.Palette.accent : VM.Palette.ink.opacity(0.18), lineWidth: isSelected ? 2.5 : 1)
                 }
-            VStack(spacing: VM.Space.xs) {
-                Text(skin.name)
-                    .font(VM.Font.panelTitle)
-                    .foregroundStyle(VM.Palette.textPrimary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
-                Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
-                    .font(.title3)
-                    .foregroundStyle(isSelected ? VM.Palette.accent : VM.Palette.textSecondary)
-            }
-            .frame(maxWidth: .infinity)
+                // 選んでいる印は、「流行りの作り方」などのカードと同じ丸いチェック
+                .overlay(alignment: .bottomTrailing) {
+                    if isSelected {
+                        Image(systemName: "checkmark.circle.fill")
+                            .font(.system(size: 20, weight: .semibold))
+                            .foregroundStyle(VM.Palette.onAccent, VM.Palette.accent)
+                            .padding(7)
+                    }
+                }
+            // 幅の狭い画面でも、3 つの名前が同じ大きさで入る大きさ
+            Text(skin.name)
+                .font(VM.Font.label(.footnote))
+                .foregroundStyle(VM.Palette.textPrimary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+                .frame(maxWidth: .infinity, alignment: isWide ? .leading : .center)
         }
         .contentShape(Rectangle())
     }
@@ -179,7 +184,7 @@ struct AppSkinSheet: View {
             .padding(.bottom, VM.Space.l)
         }
         .scrollBounceBehavior(.basedOnSize)
-        .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.height(430)])
+        .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.height(400)])
         .presentationDragIndicator(.visible)
         .presentationBackground(VM.Palette.background)
         .presentationCornerRadius(VM.Radius.sheet)

@@ -144501,29 +144501,6 @@
         }
       }
     },
-    "スタンダード": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Standard"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Estándar"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Padrão"
-          }
-        }
-      }
-    },
     "かっこいい": {
       "extractionState": "manual",
       "localizations": {
@@ -144612,6 +144589,35 @@
           "stringUnit": {
             "state": "translated",
             "value": "Só mudam as cores, as letras e o formato dos botões do app. Suas legendas, letreiros e vídeos exportados continuam iguais."
+          }
+        }
+      }
+    },
+    "標準(アプリの見た目)": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Original"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Original"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "標準"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Original"
           }
         }
       }

@@ -943,7 +943,7 @@ struct EditorToastView: View {
                 .fill(VM.Palette.base.opacity(0.92))
                 .overlay(RoundedRectangle(cornerRadius: VM.Radius.adjusted(22), style: .continuous).fill(BrandStyle.surfaceStrong))
         }
-        .shadow(color: Color.black.opacity(0.4), radius: 8, y: 2)
+        .shadow(color: VM.Palette.shadow(0.4), radius: 8, y: 2)
         .padding(.horizontal, 16)
     }
 

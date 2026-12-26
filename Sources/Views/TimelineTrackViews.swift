@@ -1170,7 +1170,7 @@ struct TimelineClipView: View {
         }
         .contentShape(Rectangle())
         .scaleEffect(isLifted ? 1.06 : 1)
-        .shadow(color: Color.black.opacity(isLifted ? 0.6 : 0), radius: isLifted ? 8 : 0, x: 0, y: isLifted ? 4 : 0)
+        .shadow(color: VM.Palette.shadow(isLifted ? 0.6 : 0), radius: isLifted ? 8 : 0, x: 0, y: isLifted ? 4 : 0)
         .opacity(isLifted ? 0.92 : 1)
     }
 
@@ -1353,7 +1353,7 @@ struct TimelineTrimHandle: View {
                 .font(.system(size: 13, weight: .heavy))
                 .foregroundStyle(VM.Palette.onInk.opacity(0.6))
         }
-        .shadow(color: Color.black.opacity(0.35), radius: 1.5)
+        .shadow(color: VM.Palette.shadow(0.35), radius: 1.5)
         .contentShape(Rectangle())
     }
 }
@@ -1393,11 +1393,11 @@ struct TimelineSelectionFrame: View {
             Rectangle()
                 .fill(VM.Track.selectedEdge)
                 .frame(width: max(0, visibleWidth), height: bar)
-                .shadow(color: Color.black.opacity(0.35), radius: 1)
+                .shadow(color: VM.Palette.shadow(0.35), radius: 1)
             Rectangle()
                 .fill(VM.Track.selectedEdge)
                 .frame(width: max(0, visibleWidth), height: bar)
-                .shadow(color: Color.black.opacity(0.35), radius: 1)
+                .shadow(color: VM.Palette.shadow(0.35), radius: 1)
                 .offset(y: max(0, height - bar))
             if showsBadge {
                 Text(TimelineFormat.duration(duration))
@@ -1472,7 +1472,7 @@ struct TimelineTimeBubble: View {
             .padding(.horizontal, 7)
             .padding(.vertical, 2)
             .background(VM.Track.playhead, in: Capsule())
-            .shadow(color: Color.black.opacity(0.4), radius: 2, x: 0, y: 1)
+            .shadow(color: VM.Palette.shadow(0.4), radius: 2, x: 0, y: 1)
             .fixedSize()
             .allowsHitTesting(false)
     }
@@ -2114,7 +2114,7 @@ struct TimelinePlayheadView: View {
                 .fill(VM.Track.playhead)
                 .frame(width: 2)
         }
-        .shadow(color: Color.black.opacity(0.5), radius: 1.5)
+        .shadow(color: VM.Palette.shadow(0.5), radius: 1.5)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
 }

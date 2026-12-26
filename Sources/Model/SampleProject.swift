@@ -209,7 +209,7 @@ struct SampleProjectButton: View {
                     .font(VM.Font.label(.subheadline))
                 Text("写真へのアクセスもポイントも使いません")
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(VM.skin == .standard ? AnyShapeStyle(.secondary) : AnyShapeStyle(VM.Palette.textSecondary))
             }
                 .frame(maxWidth: .infinity, minHeight: 48)
         }

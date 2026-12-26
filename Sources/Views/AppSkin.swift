@@ -21,7 +21,8 @@ enum AppSkin: String, CaseIterable, Identifiable, Sendable {
 
     var name: String {
         switch self {
-        case .standard: return String(localized: "スタンダード")
+        // 「Standard」は有料プランの名前でもあるので、ほかの言語では Original と出す
+        case .standard: return String(localized: "標準(アプリの見た目)", defaultValue: "標準")
         case .cool: return String(localized: "かっこいい")
         case .cute: return String(localized: "かわいい")
         }
@@ -163,6 +164,8 @@ struct SkinColors: Sendable {
     let placeholder: Color
     /// 差し色の帯・札の上の小さな文字
     let onAccentLabel: Color
+    /// 浮いているものの影(明るい画面に黒い影は濃すぎるので、うすい色にする)
+    let shadow: Color
     let success: Color
     let warning: Color
     let danger: Color
@@ -176,6 +179,7 @@ struct SkinColors: Sendable {
         robot: .rgb(0x75E5BD), robotSoft: .rgb(0x75E5BD).opacity(0.16),
         textPrimary: .rgb(0xF5F5F7), textSecondary: .rgb(0xA1A1AA), textDisabled: .white.opacity(0.32),
         ink: .white, wash: .white, onInk: .black, control: .white, base: .black, placeholder: Color(white: 0.2), onAccentLabel: .white,
+        shadow: .black,
         success: .rgb(0x4AD38A), warning: .rgb(0xF5C24B), danger: .rgb(0xFF5C5C))
 
     static let cool = SkinColors(
@@ -187,7 +191,7 @@ struct SkinColors: Sendable {
         robot: .rgb(0x75E5BD), robotSoft: .rgb(0x75E5BD).opacity(0.16),
         textPrimary: .rgb(0xF2F7FC), textSecondary: .rgb(0x93A5BA), textDisabled: .white.opacity(0.32),
         ink: .white, wash: .rgb(0xA8D0FF), onInk: .black, control: .rgb(0x45CBFF), base: .rgb(0x06090E), placeholder: .rgb(0x232C39),
-        onAccentLabel: .rgb(0x04070C),
+        onAccentLabel: .rgb(0x04070C), shadow: .black,
         success: .rgb(0x4AD38A), warning: .rgb(0xF5C24B), danger: .rgb(0xFF5F6B))
 
     /// 明るい画面の色と、映像の上など黒い所(.vmOnVideo())の色の組
@@ -204,6 +208,7 @@ struct SkinColors: Sendable {
         textDisabled: .pair(0x4A2337, 0xFFFFFF, lightAlpha: 0.36, darkAlpha: 0.32),
         ink: .pair(0x4A2337, 0xFFFFFF), wash: .pair(0xD9548C, 0xFFFFFF), onInk: .pair(0xFFFFFF, 0x000000), control: .pair(0xC42766, 0xFF8FB8),
         base: .pair(0xFFF2F7, 0x1C1218), placeholder: .rgb(0xFBD5E3), onAccentLabel: .pair(0xFFFFFF, 0x3A0F26),
+        shadow: .pair(0x4A2337, 0x000000, lightAlpha: 0.45),
         success: .pair(0x1B7F4C, 0x4AD38A), warning: .pair(0x955A00, 0xF5C24B), danger: .pair(0xC62828, 0xFF6B6B))
 }
 
@@ -372,7 +377,8 @@ struct SkinFonts: Sendable {
 
     // 自作の文字(.custom)は、外側に .fontDesign を付けると iPhone の標準の文字に戻ってしまう。英数字を丸くするのは、ここで 1 つずつ指定する
 
-    /// 自作の「ぷにまるポップ」と、丸いゴシック(どちらも同梱。BundledFonts)
+    /// 自作の「ぷにまるポップ」と、丸いゴシック(どちらも同梱。BundledFonts)。
+    /// ぷにまるポップは太いので、漢字がつぶれない大きな題名だけに使う
     static let puffy = "VMPunimaru-Regular"
     static let round = "ZenMaruGothic-Bold"
 
@@ -387,10 +393,10 @@ struct SkinFonts: Sendable {
         toolLabel: .caption2.weight(.bold), time: .system(.footnote, design: .monospaced), pill: .footnote.weight(.bold))
 
     static let cute = SkinFonts(
-        largeTitle: .custom(puffy, size: 32, relativeTo: .largeTitle), title: .custom(puffy, size: 21, relativeTo: .title2),
+        largeTitle: .custom(puffy, size: 32, relativeTo: .largeTitle), title: .custom(round, size: 21, relativeTo: .title2),
         heading: .custom(round, size: 17, relativeTo: .headline), body: .system(.body, design: .rounded),
-        caption: .system(.footnote, design: .rounded), subtitle: .custom(puffy, size: 19, relativeTo: .title3),
-        panelTitle: .custom(round, size: 16, relativeTo: .subheadline), smallButton: .custom(round, size: 15, relativeTo: .subheadline),
+        caption: .system(.footnote, design: .rounded), subtitle: .custom(round, size: 19, relativeTo: .title3),
+        panelTitle: .custom(round, size: 16, relativeTo: .subheadline), smallButton: .custom(round, size: 14, relativeTo: .subheadline),
         toolLabel: .custom(round, size: 11, relativeTo: .caption2), time: .system(.footnote, design: .rounded).monospacedDigit(),
         pill: .custom(round, size: 13, relativeTo: .footnote), fixedName: round)
 }
@@ -584,11 +590,22 @@ private struct SkinSlant: GeometryEffect {
 struct SkinLargeTitle: View {
     let title: LocalizedStringKey
 
+    /// iPhone の「大きな題名の場所」に、自分で描いた題名を置けるか(iOS 26 から)。
+    /// 置けるときは、題名の位置も、スクロールで小さくなる動きもスタンダードと同じになる。
+    /// 置けない iPhone では、一覧のいちばん上に並べる
+    static var fitsInBar: Bool {
+        if #available(iOS 26.0, *) { return true }
+        return false
+    }
+
     var body: some View {
+        let slant: CGFloat = VM.skin == .cool ? 0.14 : 0
         Text(title)
             .font(VM.Font.largeTitle)
             .foregroundStyle(VM.Palette.textPrimary)
-            .modifier(SkinSlant(amount: VM.skin == .cool ? 0.14 : 0))
+            // 傾けた分、右上が外へ出る(バーの中では外側が切られるので、先に空けておく)
+            .padding(.trailing, slant * 60)
+            .modifier(SkinSlant(amount: slant))
             .accessibilityAddTraits(.isHeader)
     }
 }

@@ -77,7 +77,8 @@ struct CoverMakerView: View {
                         .listRowBackground(VM.Palette.surface)
                     }
                     .scrollContentBackground(.hidden)
-                    .background(VM.Palette.background)
+                    // 地に柄のある見た目では、後ろの画面の地をそのまま見せる(ここで塗ると、柄が途中で切れる)
+                    .background(VM.skin == .standard ? VM.Palette.background : .clear)
                 }
             }
             .vmListBackground()

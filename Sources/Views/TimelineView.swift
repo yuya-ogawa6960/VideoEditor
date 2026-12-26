@@ -672,7 +672,7 @@ struct TimelineView: View {
             .padding(.horizontal, 10)
             .padding(.vertical, 5)
             .background(VM.Palette.ink.opacity(0.92), in: RoundedRectangle(cornerRadius: VM.Radius.adjusted(12), style: .continuous))
-            .shadow(color: Color.black.opacity(0.4), radius: 3, x: 0, y: 1)
+            .shadow(color: VM.Palette.shadow(0.4), radius: 3, x: 0, y: 1)
             .onTapGesture {
                 hintShown = true
             }
@@ -1031,7 +1031,7 @@ struct TimelineView: View {
                                    height: h,
                                    isSelected: isSel)
                     .timelineLaneHitArea(row: laneCount - 1 - item.depth, rows: laneCount)
-                    .shadow(color: .black.opacity(item.id == carryingOverlayID ? 0.45 : 0), radius: 6, y: 3)
+                    .shadow(color: VM.Palette.shadow(item.id == carryingOverlayID ? 0.45 : 0), radius: 6, y: 3)
                     // 上下に動かしている間は指に付いて動く(離した段へ置く)
                     .offset(x: item.visibleX, y: laneY + (item.id == carryingOverlayID ? carryOffsetY : 0))
                     .onTapGesture {
@@ -3482,7 +3482,7 @@ struct TimelineView: View {
             }
             .frame(width: w, height: h)
             .clipShape(RoundedRectangle(cornerRadius: 6))
-            .shadow(color: .black.opacity(slot.showsGhost ? 0.4 : 0), radius: 6, y: 3)
+            .shadow(color: VM.Palette.shadow(slot.showsGhost ? 0.4 : 0), radius: 6, y: 3)
             .offset(x: x)
         }
     }
