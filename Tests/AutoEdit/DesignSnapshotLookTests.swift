@@ -51,6 +51,56 @@ extension DesignSnapshotTests {
         }
     }
 
+    /// 端末の画面いっぱいに描く(上の testLooks は、どの端末でも 393 × 852pt の窓)。iPhone Duo では、開いた広い画面も描く
+    @MainActor
+    func testFullScreenLooks() throws {
+        guard let screen = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first?.screen.bounds.size else {
+            throw XCTSkip("画面が無い")
+        }
+        // 使い方の吹き出しは出さない(testLooks に写る)
+        let hint = "timeline.reorderTrimHintShown"
+        let shown = UserDefaults.standard.object(forKey: hint)
+        UserDefaults.standard.set(true, forKey: hint)
+        defer { UserDefaults.standard.set(shown, forKey: hint) }
+        let library = ProjectLibrary.shared
+        let pictures = SampleProject.prepareImages(in: MediaStore.mediaDirectory) ?? []
+        var made: [UUID] = []
+        defer { made.forEach { library.delete(id: $0) } }
+        // 表紙のある作品を並べる(先頭が編集画面で開く作品)
+        for (name, picture, seconds) in [("夜のきらきら", 3, 34.0), ("夕方のさんぽ", 2, 61.0), ("カフェでひと息", 1, 28.0), ("朝のルーティン", 0, 12.0)] {
+            let id = try makeSample().id
+            made.append(id)
+            library.rename(id: id, to: name)
+            library.touch(id: id, duration: seconds, clipCount: 4)
+            if pictures.indices.contains(picture), let image = UIImage(contentsOfFile: pictures[picture].path) {
+                ProjectStore.saveThumbnail(image, projectID: id)
+            }
+        }
+        library.noteThumbnailChanged()
+        let sample = try XCTUnwrap(made.last)
+
+        let isDuo = (ProcessInfo.processInfo.environment["SIMULATOR_DEVICE_NAME"] ?? "").contains("Duo")
+        for look in AppSkin.allCases {
+            try render(name: "full-\(look.rawValue)-1-home.png", wait: 2, size: screen, look: look) {
+                AnyView(ProjectLibraryView(openedPackageURL: .constant(nil), onOpen: { _, _, _ in }).vmSkinRoot())
+            }
+            try render(name: "full-\(look.rawValue)-2-editor.png", wait: 2.5, size: screen, look: look) {
+                AnyView(ContentView(projectID: sample, onClose: { _ in }).vmSkinRoot())
+            }
+            try render(name: "full-\(look.rawValue)-3-settings.png", size: screen, look: look) {
+                AnyView(NavigationStack { AppSettingsView() }.vmSkinRoot())
+            }
+            guard isDuo else { continue }
+            let wide = CGSize(width: 904, height: 640)
+            try render(name: "open-\(look.rawValue)-1-home.png", wait: 2, size: wide, scale: 2, ignoresSafeArea: true, look: look, opened: true) {
+                AnyView(ProjectLibraryView(openedPackageURL: .constant(nil), onOpen: { _, _, _ in }).vmSkinRoot())
+            }
+            try render(name: "open-\(look.rawValue)-2-editor.png", wait: 2.5, size: wide, scale: 2, ignoresSafeArea: true, look: look, opened: true) {
+                AnyView(ContentView(projectID: sample, onClose: { _ in }).vmSkinRoot())
+            }
+        }
+    }
+
     // MARK: 編集画面の部品
 
     /// 段が全部そろったタイムラインと、下のツールバー。選んでいるもの(無し・クリップ・字幕・文字・音声・重ね)ごと

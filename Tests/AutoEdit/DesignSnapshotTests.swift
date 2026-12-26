@@ -410,10 +410,11 @@ final class DesignSnapshotTests: XCTestCase {
     /// ignoresSafeArea: 部品を並べた絵では、端末の右の列や下の余白のぶん中身がずれて左が切れるので true にする
     /// scrolled: いちばん上から、この長さ(pt)だけ下へスクロールしてから描く
     /// switchedTo: look で開いた後、画面を閉じずにこの見た目へ変えてから描く(設定で選んだときと同じ)
+    /// opened: iPhone Duo を開いたときの、縦横とも広い画面として描く
     @MainActor
     func render(name: String, wait: TimeInterval = 1.0, size: CGSize = DesignSnapshotTests.size, scale: CGFloat = 3,
                 ignoresSafeArea: Bool = false, scrolled: CGFloat = 0, look: AppSkin = DesignSnapshotTests.look,
-                switchedTo: AppSkin? = nil, view make: () -> AnyView) throws {
+                switchedTo: AppSkin? = nil, opened: Bool = false, view make: () -> AnyView) throws {
         guard let directory = outputDirectory else {
             throw XCTSkip("AUTO_EDIT_OUTPUT_DIR が無いので書き出さない")
         }
@@ -430,6 +431,10 @@ final class DesignSnapshotTests: XCTestCase {
 
         let host = UIHostingController(rootView: make())
         if ignoresSafeArea { host.safeAreaRegions = [] }
+        if opened {
+            host.traitOverrides.horizontalSizeClass = .regular
+            host.traitOverrides.verticalSizeClass = .regular
+        }
         let window = UIWindow(windowScene: scene)
         window.frame = CGRect(origin: .zero, size: size)
         window.overrideUserInterfaceStyle = look.colorScheme == .light ? .light : .dark
