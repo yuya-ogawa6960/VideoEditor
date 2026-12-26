@@ -9,6 +9,8 @@ import Foundation
 //                  2) 言いかけて間をあけ、すぐ同じ出だしから話し直した所
 //   - 切れ目は、いつも音のない所に置く。次の言葉にくっついた「えー」は、切ると言葉が欠けるのでそのままにする
 //   - 迷ったら切らない。わざと 2 回言う言葉・あいさつ・呼びかけ・言い終えた文は残す
+//   - 切ってよいか決めきれない所(「何だっけ」と言葉を探して話し直した所など)は doubts で別に返す。
+//     結果の画面で、利用者に「外す」「そのまま」を選んでもらう(おもしろくて残したい人もいるため)
 //
 // 時刻はすべて元素材の秒。動画も音声も読まないので、例文だけで確かめられる(Tests/AutoEdit/SpokenTidyTests.swift)。
 // =====================================================================
@@ -44,6 +46,28 @@ enum SpokenTidy {
         var isEnabled: Bool { retakes || fillers }
     }
 
+    /// 切ってよいか決めきれない所 1 つ(元素材の秒)。外すときは start の前の間から after まで
+    struct Doubt: Equatable {
+        enum Kind: String, Codable, CaseIterable {
+            /// 言葉を探しながら話して、同じ出だしに戻った所(戻る前の回)
+            case again
+            /// 言葉を探しているだけの所
+            case search
+            /// 言い直しかもしれない所
+            case retake
+        }
+        var kind: Kind
+        /// 前の音の終わり(無ければ素材の始まり)
+        var before: Double
+        var start: Double
+        var end: Double
+        /// 次の音の始まり
+        var after: Double
+        var text: String = ""
+        /// 外すと短くなる長さ(秒)
+        var length: Double { after - start }
+    }
+
     /// 音のない所で区切った、ひと息の話
     struct Phrase: Equatable {
         var start: Double
@@ -51,6 +75,8 @@ enum SpokenTidy {
         var text: String
         /// 音のうち、言葉の時刻がかかっている割合(0...1)
         var covered: Double
+        /// 最初の言葉(normalized の形)
+        var lead: String = ""
     }
 
     // MARK: - 決まり(秒)
@@ -116,6 +142,19 @@ enum SpokenTidy {
     private static let softCues: [String] = [
         "ごめんなさい", "ごめん", "すみません", "すいません", "失礼しました", "もう一回", "もう一度", "もっかい", "sorry", "onemoretime"
     ]
+    /// おわびの合図(「もう一回」は、体操の声かけなどでも使うので入れない)
+    private static let apologies: Set<String> = ["ごめんなさい", "ごめん", "すみません", "すいません", "失礼しました", "sorry"]
+    /// 前の言葉に続く助詞(ひと息の最初の言葉がこれなら、前のひと息は終わっていない)
+    private static let attached: Set<String> = [
+        "が", "を", "に", "は", "の", "で", "と", "も", "へ", "から", "まで", "って", "には", "では", "とは", "での", "との", "からの", "までの"
+    ]
+    /// 言葉を探している印(長いものから)
+    private static let searching: [String] = ([
+        "なんだっけ", "何だっけ", "なんだったっけ", "何だったっけ", "なんていうんだっけ", "何ていうんだっけ", "なんて言うんだっけ", "何て言うんだっけ",
+        "なんていうんだろう", "何ていうんだろう", "なんて言うんだろう", "何て言うんだろう", "なんていうの", "何ていうの", "なんて言うの", "何て言うの",
+        "なんて言えば", "なんていえば", "何て言えば", "何ていえば", "思い出せない", "出てこない", "出てこなく", "でてこない", "ど忘れ", "忘れちゃった", "わすれちゃった",
+        "whatsitcalled", "whatdoyoucallit", "whatwasit", "whatsthename", "howdoyousay", "icantremember", "iforgot"
+    ] as [String]).sorted { $0.count != $1.count ? $0.count > $1.count : $0 < $1 }
     /// 言いかけで終わる形(助詞は isOpen)
     private static let openEndings: [String] = ["から", "まで", "けど", "って", "ので", "とか", "たら", "より", "など"]
     /// この字で終わっていれば、言い終えているかもしれない(「食べる」「だよ」など)
@@ -221,7 +260,8 @@ enum SpokenTidy {
             }
             let texts = items.map { $0.text }
             let text = texts.contains(where: { hasJapanese($0) }) ? texts.joined() : texts.joined(separator: " ")
-            result.append(Phrase(start: span.start, end: span.end, text: text, covered: covered / length))
+            result.append(Phrase(start: span.start, end: span.end, text: text, covered: covered / length,
+                                 lead: normalized(texts.first ?? "")))
         }
         return result
     }
@@ -251,6 +291,148 @@ enum SpokenTidy {
         }
         // 0.3 秒に満たない残りは読まない(言葉は入らない)
         if upper - start >= 0.3 { result.append((start: start, end: upper)) }
+        return result
+    }
+
+    // MARK: - 決めきれない所
+
+    /// 切ってよいか決めきれない所(長いものから limit 個までを、始まりの順に返す)。
+    /// 途中に、find がもう切っている言いよどみが入っていることはある
+    static func doubts(words: [TimedToken], quiet: [ClosedRange<Double>], lower: Double, upper: Double,
+                       level: Int = 0, limit: Int = 3) -> [Doubt] {
+        guard upper > lower, limit > 0 else { return [] }
+        let list = phrases(words: words, quiet: quiet, lower: lower, upper: upper)
+        guard list.count >= 2 else { return [] }
+        var search = Search(phrases: list, lower: lower, upper: upper, level: level)
+        search.findRestartsAfterCue()
+        search.findRestarts()
+        search.findFillers()
+        let sure = search.gone
+        let marks = list.map { phrase -> Bool in
+            let text = normalized(phrase.text)
+            return searching.contains { text.contains($0) }
+        }
+        var found: [(first: Int, last: Int, kind: Doubt.Kind)] = []
+        func isTaken(_ a: Int, _ b: Int) -> Bool { found.contains { $0.first <= b && $0.last >= a } }
+
+        // 1) 言葉を探しながら話して、同じ出だしに戻った所(30 秒まで。最後に戻った回だけを残す)
+        /// i 番目からの出だし(14 文字ほど。言いよどみと、言葉を探している印は抜く)
+        func opening(_ i: Int) -> String {
+            var text = ""
+            var k = i
+            while k < list.count, text.count < 14 {
+                if k > i, search.pause(before: k) > 3 || sure[k] { break }
+                if search.fillers[k] != .sure { text += withoutSearching(list[k].text) }
+                k += 1
+            }
+            return text
+        }
+        let openings = list.indices.map { i -> [Character] in
+            guard !list[i].text.isEmpty, search.fillers[i] == .no, !sure[i], !withoutSearching(list[i].text).isEmpty else { return [] }
+            return Array(opening(i))
+        }
+        var i = 0
+        while i < list.count {
+            var last: Int? = nil
+            if openings[i].count >= 6 {
+                for j in stride(from: i + 1, to: list.count, by: 1) {
+                    let apart = list[j].start - list[i].start
+                    if apart > 30 { break }
+                    guard apart >= 3, commonStart(openings[i], openings[j]) >= 6 else { continue }
+                    if (i..<j).contains(where: { marks[$0] }) || (i..<j).filter({ search.fillers[$0] == .sure }).count >= 2 { last = j }
+                }
+            }
+            if let last {
+                found.append((first: i, last: last - 1, kind: .again))
+                i = last
+            } else {
+                i += 1
+            }
+        }
+        // 2) 言葉を探しているだけの所
+        var k = 0
+        while k < list.count {
+            guard marks[k], !sure[k] else {
+                k += 1
+                continue
+            }
+            var a = k
+            var b = k
+            var m = k + 1
+            while m < list.count, search.pause(before: m) <= 5 {
+                if marks[m] || search.fillers[m] != .no {
+                    b = m
+                } else if !list[m].text.isEmpty, normalized(list[m].text).count > 3 {
+                    break
+                }
+                m += 1
+            }
+            while a > 0, search.fillers[a - 1] != .no, search.pause(before: a) <= 3 { a -= 1 }
+            if b + 1 < list.count, !list[b + 1].text.isEmpty, list[b].end - list[a].start >= 2, !isTaken(a, b) {
+                found.append((first: a, last: b, kind: .search))
+            }
+            k = m
+        }
+        // 3) 切り方が 1 つ強ければ、言い直しとみる所
+        if level < 1 {
+            var strong = Search(phrases: list, lower: lower, upper: upper, level: level + 1)
+            strong.findRestartsAfterCue()
+            strong.findRestarts()
+            for cut in strong.cuts where !(cut.first...cut.last).contains(where: { sure[$0] }) && !isTaken(cut.first, cut.last) {
+                found.append((first: cut.first, last: cut.last, kind: .retake))
+            }
+        }
+        var all: [Doubt] = []
+        for item in found {
+            let doubt = Doubt(kind: item.kind,
+                              before: item.first > 0 ? list[item.first - 1].end : lower,
+                              start: list[item.first].start, end: list[item.last].end,
+                              after: item.last + 1 < list.count ? list[item.last + 1].start : upper,
+                              text: joined(list[item.first...item.last].map { $0.text }))
+            // 1 秒も縮まない所は聞かない
+            if doubt.length >= 1 { all.append(doubt) }
+        }
+        all.sort { $0.length != $1.length ? $0.length > $1.length : $0.start < $1.start }
+        return all.prefix(limit).sorted { $0.start < $1.start }
+    }
+
+    /// 言葉を探している印と、頭の言いよどみを除いた言葉(normalized の形)
+    private static func withoutSearching(_ text: String) -> String {
+        var rest = withoutLeadingFillers(normalized(text))
+        for word in searching { rest = rest.replacingOccurrences(of: word, with: "") }
+        return rest
+    }
+
+    /// 音のある所のうち、声の区間(sound)に入っていないのに、認識した言葉がかかっている所(元素材の秒)。
+    /// 「を」「は」のような短くて小さい言葉は、声の区間から漏れることがある。ここも声として扱い、切り落とさない
+    static func spokenIslands(words: [TimedToken], quiet: [ClosedRange<Double>], sound: [ClosedRange<Double>],
+                              lower: Double, upper: Double) -> [ClosedRange<Double>] {
+        let said = words.filter { $0.end > lower && $0.start < upper && $0.end > $0.start && !normalized($0.text).isEmpty }
+            .sorted { $0.start < $1.start }
+        guard !said.isEmpty, !quiet.isEmpty, upper > lower else { return [] }
+        // 音のない所(0.1 秒以上)と、もう声としている所を除いた残り
+        let known = (quiet.filter { $0.upperBound - $0.lowerBound >= minQuiet - slack } + sound)
+            .sorted { $0.lowerBound < $1.lowerBound }
+        var rest: [(start: Double, end: Double)] = []
+        var cursor = lower
+        for range in known where range.upperBound > cursor {
+            let edge = min(range.lowerBound, upper)
+            if edge - cursor >= minQuiet - slack { rest.append((start: cursor, end: edge)) }
+            cursor = max(cursor, range.upperBound)
+        }
+        if upper - cursor >= minQuiet - slack { rest.append((start: cursor, end: upper)) }
+        var result: [ClosedRange<Double>] = []
+        var next = 0
+        for part in rest {
+            while next < said.count, said[next].end <= part.start { next += 1 }
+            var shared = 0.0
+            var k = next
+            while k < said.count, said[k].start < part.end {
+                shared += max(0, min(said[k].end, part.end) - max(said[k].start, part.start))
+                k += 1
+            }
+            if shared >= 0.5 * (part.end - part.start) { result.append(part.start...part.end) }
+        }
         return result
     }
 
@@ -310,9 +492,26 @@ enum SpokenTidy {
             return true
         }
 
+        /// k 番目が、「同級生？」「が…」のように、言葉を探して自分に聞いているだけの「？」か(文はまだ続いている)
+        func isGuess(_ k: Int) -> Bool {
+            guard SpokenTidy.asks(phrases[k].text) else { return false }
+            var m = k + 1
+            while m < phrases.count, m <= k + 3, !phrases[m].text.isEmpty, pause(before: m) <= SpokenTidy.maxPause {
+                if SpokenTidy.isAttached(phrases[m].lead) { return true }
+                guard SpokenTidy.asks(phrases[m].text), SpokenTidy.normalized(phrases[m].text).count <= 8 else { return false }
+                m += 1
+            }
+            return false
+        }
+
         mutating func mark(_ first: Int, _ last: Int, _ kind: Drop.Kind) {
             for k in first...last { gone[k] = true }
             cuts.append(Cut(first: first, last: last, kind: kind))
+        }
+
+        /// a 番目から b 番目の手前までに話した言葉(言いよどみは抜く)
+        func said(from a: Int, before b: Int) -> String {
+            SpokenTidy.joined((a..<b).filter { fillers[$0] != .sure }.map { phrases[$0].text })
         }
 
         /// 1) 「間違えた」「ごめんなさい」「もう一回」などのすぐあとに、同じ出だしから話し直した所
@@ -330,10 +529,17 @@ enum SpokenTidy {
                 while i >= 0 {
                     if phrases[f].end - phrases[i].start > 20 || gone[i] || pause(before: i + 1) > SpokenTidy.maxPause { break }
                     // 言い終えた文は、はっきりした合図のあとだけ、直前の 1 つまで
-                    let finished = SpokenTidy.isFinished(phrases[i].text)
+                    let finished = SpokenTidy.isFinished(phrases[i].text) && !isGuess(i)
+                    // おわびのあとに、言い終えた文をそっくり話し直したときは、前の文を外す
+                    if finished, clear == nil, choice == nil, level >= 0, SpokenTidy.apologies.contains(cue),
+                       SpokenTidy.repeatsWhole(first: phrases[i].text, second: second) {
+                        choice = i
+                        break
+                    }
                     if finished, clear == nil || choice != nil { break }
                     if !phrases[i].text.isEmpty,
-                       SpokenTidy.sameStart(first: phrases[i].text, second: second, least: clear != nil ? 3 : 4) {
+                       SpokenTidy.sameStart(first: phrases[i].text, second: second, least: clear != nil ? 3 : 4)
+                        || (i < f - 1 && SpokenTidy.holdsStart(of: second, in: said(from: i, before: f))) {
                         choice = i
                     }
                     if finished { break }
@@ -475,6 +681,20 @@ enum SpokenTidy {
     private static func exclaims(_ text: String) -> Bool {
         guard let last = text.trimmingCharacters(in: .whitespacesAndNewlines).last else { return false }
         return "！？!?‼⁉".contains(last)
+    }
+
+    /// 「？」で終わっているか
+    private static func asks(_ text: String) -> Bool {
+        guard let last = text.trimmingCharacters(in: .whitespacesAndNewlines).last else { return false }
+        return "？?".contains(last)
+    }
+
+    /// ひと息の最初の言葉(normalized の形)が、前の言葉に続く助詞か(「が」「が好き」など。「がんばる」「はい」は違う)
+    private static func isAttached(_ lead: String) -> Bool {
+        if attached.contains(lead) { return true }
+        let letters = Array(lead.prefix(2))
+        guard letters.count == 2, "がをにはのでともへ".contains(letters[0]), let next = letters[1].unicodeScalars.first else { return false }
+        return (0x4E00...0x9FFF).contains(next.value) || (0x30A1...0x30FA).contains(next.value)
     }
 
     /// 文として言い終えているか
@@ -622,8 +842,21 @@ enum SpokenTidy {
         if common >= least, Double(common) >= 0.4 * Double(min(f.count, s.count)) { return true }
         guard common >= 2, f.count >= 8 else { return false }
         // 話し直した回の頭(8 文字以上)が、前の回の中に順番どおり入っている(途中でつかえた・少し言い換えた)
+        return isWritten(s.prefix(f.count), in: f)
+    }
+
+    /// 途中でつかえながら話した前の回(いくつかのひと息)に、話し直した回(second)の頭(8 文字以上)が順番どおり入っているか
+    private static func holdsStart(of second: String, in first: String) -> Bool {
+        let f = Array(withoutLeadingFillers(normalized(first)))
+        let s = Array(withoutLeadingFillers(normalized(second)))
+        guard f.count >= 8, s.count >= 8, hasJapanese(String(f)), commonStart(f, s) >= 2 else { return false }
+        return isWritten(s.prefix(min(f.count, 24)), in: f)
+    }
+
+    /// head の頭 8 文字以上のどこかまでが、f の中に順番どおり(85% 以上)入っているか
+    private static func isWritten(_ head: ArraySlice<Character>, in f: [Character]) -> Bool {
         var row = [Int](repeating: 0, count: f.count + 1)
-        for (i, x) in s.prefix(f.count).enumerated() {
+        for (i, x) in head.enumerated() {
             var current = [Int](repeating: 0, count: f.count + 1)
             for j in 1...f.count {
                 current[j] = x == f[j - 1] ? row[j - 1] + 1 : max(row[j], current[j - 1])
@@ -632,6 +865,20 @@ enum SpokenTidy {
             if i + 1 >= 8, Double(row[f.count]) >= 0.85 * Double(i + 1) { return true }
         }
         return false
+    }
+
+    /// 言い終えた文(first)を、そっくりもう一度話しているか(問いかけ・驚きは、相手に聞き直すことがあるので違う)
+    private static func repeatsWhole(first: String, second: String) -> Bool {
+        guard !exclaims(first) else { return false }
+        let a = normalized(first)
+        guard hasJapanese(a) else {
+            let x = dropping(englishLinks, from: englishWords(first))
+            let common = commonStart(x, dropping(englishLinks, from: englishWords(second)))
+            return common >= 5 && Double(common) >= 0.8 * Double(x.count)
+        }
+        let f = Array(withoutLeadingFillers(a))
+        let common = commonStart(f, Array(withoutLeadingFillers(normalized(second))))
+        return common >= 10 && Double(common) >= 0.8 * Double(f.count)
     }
 
     /// 頭から同じものがいくつ続くか

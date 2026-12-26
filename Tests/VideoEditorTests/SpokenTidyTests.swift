@@ -193,7 +193,26 @@ final class SpokenTidyTests: XCTestCase {
         ("Wow, _0.4 wow |that's |big.",
          "Wow,wow that's big."),
         ("This |is |great! _0.5 This |is |great |food.",
-         "This is great!This is great food.")
+         "This is great!This is great food."),
+        // おわびの前に、自分に聞く「？」をはさんだ言い直し
+        ("姉|の|せん、|せん|ぱ？ _0.4 先輩？ _0.4 が|撮って|くれた _0.5 ごめんなさい。 _0.7 姉|の|先輩|が|撮って|くれた|写真|です。",
+         "姉の先輩が撮ってくれた写真です。"),
+        ("この|駅|は、|何|線？ _0.5 銀座|線？ _0.4 の|駅|で _0.5 すみません|ちょっと _0.8 この|駅|は|銀座|線|の|駅|です。",
+         "この駅は銀座線の駅です。"),
+        // 言い終えた文を、おわびのあとにそっくり話し直した
+        ("この|写真|は|姉|の|先輩|が|撮って|くれました。 _0.5 ごめんなさい。 _0.8 この|写真|は|姉|の|先輩|が|撮って|くれました、|お気に入り|の|一枚|です。",
+         "この写真は姉の先輩が撮ってくれました、お気に入りの一枚です。"),
+        ("This |camera |is |really |light |and |small. _0.5 sorry, _0.6 this |camera |is |really |light |and |small |too.",
+         "this camera is really light and small too."),
+        // 問いかけ・あやまり・声かけのあとの、似た言葉は残す
+        ("この|パン|食べる？ _0.5 ごめん。 _0.6 この|パン|食べ|られない。", nil),
+        ("この|席|は|空いて|います|か？ _0.5 すみません。 _0.6 この|席|は|空いて|います|か？", nil),
+        ("いちご？ _0.4 と|メロン？ _0.5 すみません。 _0.6 いちご|と|メロン|ください。", nil),
+        ("いちご？ _0.4 が|好き。 _0.5 ごめん。 _0.6 いちご|が|ない。", nil),
+        ("腕|を|大きく|前|に|回して|いきます。 _0.6 もう一回。 _0.6 腕|を|大きく|前|に|回して|いきます。", nil),
+        ("これ|おいしい？ _0.4 はい、 _0.5 ごめん。 _0.6 これ|おいしい|ね。", nil),
+        ("明日|行く、 _0.4 いや、 _0.4 明後日|行く。", nil),
+        ("本当|に、 _0.5 本当|に|おいしい。", nil)
     ]
 
     /// 認識した言葉の時刻の付き方
@@ -447,6 +466,79 @@ final class SpokenTidyTests: XCTestCase {
                 edge = drop.after
             }
             _ = rest(talk, drops, spec)
+            // 決めきれない所も、順に並び、音のない所から音のない所までで、多くても 3 つ
+            let doubts = SpokenTidy.doubts(words: talk.words, quiet: talk.quiet, lower: 0, upper: talk.end, level: level)
+            XCTAssertLessThanOrEqual(doubts.count, 3, spec)
+            var last = 0.0
+            for doubt in doubts {
+                XCTAssertGreaterThanOrEqual(doubt.start, last, spec)
+                XCTAssertGreaterThanOrEqual(doubt.length, 1, spec)
+                XCTAssertTrue(doubt.before <= doubt.start && doubt.start < doubt.end && doubt.end <= doubt.after, spec)
+                XCTAssertLessThan(doubt.after, talk.end - 0.05, "あとに話が無い所を聞いた: \(spec)")
+                XCTAssertTrue(talk.quiet.contains { abs($0.upperBound - doubt.start) < 0.001 }, spec)
+                XCTAssertTrue(talk.quiet.contains { abs($0.lowerBound - doubt.end) < 0.001 }, spec)
+                last = doubt.after
+            }
         }
+    }
+
+    private func doubts(_ spec: String, level: Int = 0) -> [SpokenTidy.Doubt] {
+        var dice = Dice(state: 1)
+        let talk = makeTalk(spec, dice: &dice)
+        return SpokenTidy.doubts(words: talk.words, quiet: talk.quiet, lower: 0, upper: talk.end, level: level)
+    }
+
+    /// 言葉を探しながら話して、同じ出だしに戻った所・言葉を探しているだけの所は、黙って切らずに聞く
+    func test09_placesToAskAbout() throws {
+        let again = "この|お菓子|は|京都|で|買った _0.5 えっと、 _0.4 何だっけ、 _0.6 何て|いう|んだっけ、 _0.8 あの、 _0.5 この|お菓子|は|京都|で|買った|生|八つ橋|です。"
+        let first = try XCTUnwrap(doubts(again).first)
+        XCTAssertEqual(doubts(again).map { $0.kind }, [.again])
+        XCTAssertEqual(first.start, 0.3, accuracy: 0.01)
+        XCTAssertEqual(first.after, 6.87, accuracy: 0.01)
+        XCTAssertTrue(first.text.hasPrefix("このお菓子は京都で買った"), first.text)
+        // 話そのもの(戻る前の回)は、自動では切らない
+        var dice = Dice(state: 1)
+        let talk = makeTalk(again, dice: &dice)
+        let sure = SpokenTidy.find(words: talk.words, quiet: talk.quiet, lower: 0, upper: talk.end)
+        XCTAssertEqual(Set(sure.map { $0.kind }), [.filler])
+
+        let search = doubts("この|お菓子|の|名前|は _0.6 何|だっけ、 _0.8 出てこない、 _1.2 えーと、 _0.9 生|八つ橋|です。")
+        XCTAssertEqual(search.map { $0.kind }, [.search])
+        XCTAssertEqual(try XCTUnwrap(search.first).start, 2.07, accuracy: 0.01)
+        XCTAssertEqual(try XCTUnwrap(search.first).after, 6.53, accuracy: 0.01)
+
+        // 切り方が 1 つ強ければ言い直しとみる所。強めの人には、もう切ってあるので聞かない
+        XCTAssertEqual(doubts("コタロウ _0.5 コタロウ|おいで。").map { $0.kind }, [.retake])
+        XCTAssertEqual(doubts("コタロウ _0.5 コタロウ|おいで。", level: 1), [])
+        XCTAssertEqual(doubts("The |name |of |this |place |is _0.5 what |was |it, _0.8 i |can't |remember, _1.0 um, _0.6 the |name |of |this |place |is |Riverside |Park.").map { $0.kind },
+                       [.again])
+    }
+
+    /// ふつうの話には、聞く所を作らない
+    func test10_ordinaryTalkIsNotAskedAbout() {
+        XCTAssertEqual(doubts("今日|は|晴れ|です。 _1.0 ここ|が|入口|です。 _0.6 右|に|曲がります。"), [])
+        XCTAssertEqual(doubts("あれ、|何だっけ。 _0.4 思い出した、|水族館|です。"), [])
+        XCTAssertEqual(doubts("すごい、 _0.4 すごい|きれい|だ|ね。"), [])
+        XCTAssertEqual(doubts(""), [])
+        XCTAssertEqual(SpokenTidy.doubts(words: [], quiet: [0...1], lower: 0, upper: 5), [])
+    }
+
+    /// 声の区間から漏れた短い音のうち、言葉がかかっている所だけを、声として返す
+    func test11_shortSpokenSounds() {
+        let words = [TimedToken(text: "パン", start: 1.0, end: 1.6), TimedToken(text: "を", start: 1.6, end: 2.4),
+                     TimedToken(text: "食べます", start: 3.0, end: 4.0)]
+        // 1.6–1.9 秒と 2.2–3.0 秒は音がない。間の 1.9–2.2 秒に「を」、4.6–4.9 秒に物音がある
+        let quiet: [ClosedRange<Double>] = [0...1.0, 1.6...1.9, 2.2...3.0, 4.0...4.6, 4.9...6.0]
+        let sound: [ClosedRange<Double>] = [1.0...1.6, 3.0...4.0]
+        let found = SpokenTidy.spokenIslands(words: words, quiet: quiet, sound: sound, lower: 0, upper: 6)
+        XCTAssertEqual(found.count, 1)
+        XCTAssertEqual(found.first?.lowerBound ?? 0, 1.9, accuracy: 0.001)
+        XCTAssertEqual(found.first?.upperBound ?? 0, 2.2, accuracy: 0.001)
+        // もう声に入っている所・言葉がない所・何も読めていないときは、何も足さない
+        XCTAssertTrue(SpokenTidy.spokenIslands(words: words, quiet: quiet, sound: sound + [1.9...2.2], lower: 0, upper: 6).isEmpty)
+        XCTAssertTrue(SpokenTidy.spokenIslands(words: [], quiet: quiet, sound: sound, lower: 0, upper: 6).isEmpty)
+        XCTAssertTrue(SpokenTidy.spokenIslands(words: words, quiet: [], sound: sound, lower: 0, upper: 6).isEmpty)
+        // 使う範囲の外は見ない
+        XCTAssertTrue(SpokenTidy.spokenIslands(words: words, quiet: quiet, sound: sound, lower: 2.3, upper: 6).isEmpty)
     }
 }
