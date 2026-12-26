@@ -1210,6 +1210,7 @@ final class TranscriptionService {
                 CaptionCleanup.removeDuplicateTokens(Self.mapToTimeline(inside, job: placement)))
             var segmenter = SubtitleSegmenter(language: jobLanguage, removeFillers: removeFillers)
             segmenter.hardEnd = placement.clipTimelineEnd
+            segmenter.earlier = cues.last.map { (text: $0.text, end: $0.end) }
             cues.append(contentsOf: segmenter.segment(timelineTokens))
         }
         guard matchedClips > 0 else {

@@ -293,12 +293,14 @@ final class DesignSnapshotTests: XCTestCase {
                     .preferredColorScheme(.dark))
             }
         }
-        try render(name: "9-trends-cards.png", size: CGSize(width: 760, height: 640)) {
-            AnyView(TrendStylePicker(pick: .constant(TrendPick(style: .cafe)), captionWork: .align, restarts: true)
-                .padding(VM.Space.l)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                .vmScreenBackground()
-                .preferredColorScheme(.dark))
+        for (name, loading) in [("9-trends-cards.png", false), ("9-trends-loading.png", true)] {
+            try render(name: name, size: CGSize(width: 760, height: 640)) {
+                AnyView(TrendStylePicker(pick: .constant(TrendPick(style: .cafe)), captionWork: .align, restarts: true, isLoading: loading)
+                    .padding(VM.Space.l)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                    .vmScreenBackground()
+                    .preferredColorScheme(.dark))
+            }
         }
         let project = EditorProject()
         project.restore(snapshot)

@@ -330,6 +330,120 @@ final class TrendStyleTests: XCTestCase {
         let plain = TrendFinisher.restart(from: original, present: present, added: nil)
         XCTAssertEqual(plain.audio.bgmURL, present.audio.bgmURL)
         XCTAssertEqual(plain.audio.bed, SoundBed())
+
+        // 元の作品にあった曲を自分で外してあれば、作り直しても戻らない
+        var withSong = original
+        withSong.audio.bgmURL = URL(fileURLWithPath: "/tmp/mine.m4a")
+        withSong.markers = [TimelineMarker(time: 1, fromBGM: true)]
+        var silent = present
+        silent.audio.bgmURL = nil
+        let quiet = TrendFinisher.restart(from: withSong, present: silent, added: .init(style: "poko", bed: true))
+        XCTAssertNil(quiet.audio.bgmURL)
+        XCTAssertTrue(quiet.markers.isEmpty)
+    }
+
+    /// 作り方で作ったあとに動画を足して、もう一度作ったとき。「最初の作品」に、前の回にアプリが足したものが残らない
+    func testTheFirstWorkHasNothingTheAppAdded() throws {
+        var quiet = clip("a", seconds: 30)
+        quiet.audio.volume = 0.8
+        let original = snapshot([quiet])
+        var built = original
+        built.clips[0].endTime = 12
+        built.clips[0].audio.volume = 0.8 * TrendStyle.poko.ambientLevel
+        built.audio.bgmURL = URL(fileURLWithPath: "/tmp/picked.m4a")
+        let first = TrendFinisher.finish(built, pick: pick(.poko, title: "今日のおやつ"), colors: true, pickedMusic: true)
+        let recipe = AutoEditReport.Recipe(settings: AutoEditSettings(), order: "", keeps: [])
+        var report = AutoEditReport(original: original, recipe: recipe)
+        report.additions = first.added
+        report.additions?.song = "picked.m4a"
+
+        var start = first.snapshot
+        start.clips.append(clip("b", seconds: 8))
+        var second = AutoEditReport(original: start, recipe: recipe)
+        second.inheritFirst(from: report)
+        XCTAssertEqual(second.original.count, 2)
+        XCTAssertEqual(second.original[0].textClips.count, 1, "この回を始めたときの作品は、そのまま")
+        let clean = try XCTUnwrap(second.firstOriginal)
+        XCTAssertEqual(clean.clips.map(\.name), ["a", "b"])
+        XCTAssertTrue(clean.textClips.isEmpty)
+        XCTAssertTrue(clean.clips.allSatisfy { $0.filter.isIdentity })
+        XCTAssertNil(clean.audio.bed)
+        XCTAssertNil(clean.audio.bgmURL)
+        XCTAssertEqual(clean.clips[0].audio.volume, 0.8, accuracy: 0.001)
+
+        // そのあとで別の作り方を選ぶ(2 回目は作り方を選んでいないので、文字も色も 1 回目のまま)
+        second.additions = AutoEditReport.Additions.merged(nil, report.additions, in: start)
+        XCTAssertTrue(TrendFinisher.canRestart(from: clean, present: start.clips))
+        let again = TrendFinisher.restart(from: clean, present: start, added: second.additions, next: .cafe)
+        let done = TrendFinisher.finish(again, pick: pick(.cafe, title: "パフェ"), colors: true, pickedMusic: false).snapshot
+        XCTAssertEqual(done.textClips.map(\.text), ["パフェ"], "文字が 2 つ重ならない")
+        XCTAssertTrue(done.clips.allSatisfy { $0.filter.adjustments == TrendStyle.cafe.color })
+        XCTAssertEqual(done.clips[0].audio.volume, 0.8, accuracy: 0.001, "音を 2 回小さくしない")
+        XCTAssertNil(done.audio.bed)
+        XCTAssertNil(done.audio.bgmURL)
+    }
+
+    /// 泡の音の音量を自分で変えてあれば、次も泡の音を流す作り方ではそのまま使い、流さない作り方では外す
+    func testBedVolumeChangedByHand() throws {
+        let done = TrendFinisher.finish(snapshot([clip("a", seconds: 9)]), pick: pick(.poko), colors: true, pickedMusic: false)
+        var louder = done.snapshot
+        louder.audio.bed = SoundBed(volume: 0.55)
+        XCTAssertEqual(TrendFinisher.removing(done.added, from: louder, next: .poko).audio.bed, SoundBed(volume: 0.55))
+        XCTAssertNil(TrendFinisher.removing(done.added, from: louder, next: .cafe).audio.bed)
+        XCTAssertNil(TrendFinisher.removing(done.added, from: louder).audio.bed)
+        XCTAssertNil(TrendFinisher.removing(done.added, from: done.snapshot, next: .poko).audio.bed, "変えていなければ、仕上げで入れ直す")
+        let other = AutoEditReport.Additions(style: "cafe")
+        XCTAssertEqual(TrendFinisher.removing(other, from: louder, next: .cafe).audio.bed, SoundBed(volume: 0.55), "自分で流した泡の音は外さない")
+        // 選び直したあとも、アプリが足した音として覚えている
+        let base = TrendFinisher.restart(from: snapshot([clip("a", seconds: 9)]), present: louder, added: done.added, next: .poko)
+        let again = TrendFinisher.finish(base, pick: pick(.poko), colors: true, pickedMusic: false)
+        XCTAssertEqual(again.snapshot.audio.bed, SoundBed(volume: 0.55))
+        XCTAssertEqual(AutoEditReport.Additions.merged(again.added, done.added, in: again.snapshot)?.bed, true)
+    }
+
+    /// 先頭の場面を戻しても、「最初の文字」は最初に 1 つだけ出る
+    func testRestoringTheFirstSceneKeepsOneOpening() throws {
+        let whole = clip("a", seconds: 30)
+        let before = snapshot([whole])
+        var piece = whole
+        piece.startTime = 10
+        piece.endTime = 20
+        let done = TrendFinisher.finish(snapshot([piece]), pick: pick(.cafe, title: "パフェ"), colors: true, pickedMusic: false)
+        let head = AutoEditScene(clipIndex: 0, clipID: whole.id, start: 0, end: 10)
+        func restored(_ work: ProjectSnapshot, _ report: AutoEditReport) throws -> [TextClip] {
+            let project = EditorProject()
+            project.restore(work)
+            XCTAssertEqual(try XCTUnwrap(project.restoreCutScene(head, from: report)), 0, accuracy: 0.01)
+            XCTAssertEqual(project.layoutDuration, 20, accuracy: 0.05)
+            return project.textClips
+        }
+        // 切る前の動画から作った作品
+        var report = AutoEditReport(original: before)
+        report.additions = done.added
+        XCTAssertEqual(try restored(done.snapshot, report).map(\.start), [TrendStyle.openingStart])
+        // できあがりから続けて作った作品。この回を始めたときの作品にも、同じ文字がある
+        var started = before
+        started.textClips = done.snapshot.textClips
+        var next = AutoEditReport(original: started)
+        next.additions = done.added
+        XCTAssertEqual(try restored(done.snapshot, next).map(\.start), [TrendStyle.openingStart])
+        // 自分で動かした文字は、ほかの文字と同じに、映像と一緒にずれる
+        var moved = done.snapshot
+        moved.textClips[0].start = 3
+        let shifted = try restored(moved, report)
+        XCTAssertEqual(try XCTUnwrap(shifted.first).start, 13, accuracy: 0.05)
+    }
+
+    /// 作品を取り込んで曲のファイル名が変わっても、アプリが選んだ曲だと分かる
+    func testPickedSongIsKnownAfterItsFileIsRenamed() throws {
+        var work = snapshot([])
+        var report = AutoEditReport(original: snapshot([]))
+        report.additions = .init(song: "picked.m4a", style: "poko")
+        work.autoEditReport = report
+        let data = try ProjectStore.rewritingMediaFileNames(inProjectFileData: ProjectStore.projectFileData(from: work),
+                                                            mediaMapping: ["picked.m4a": "picked-2.m4a"], lutMapping: [:])
+        let opened = try XCTUnwrap(ProjectStore.snapshot(fromProjectFileData: data))
+        XCTAssertEqual(opened.autoEditReport?.additions, AutoEditReport.Additions(song: "picked-2.m4a", style: "poko"))
     }
 
     /// 元の動画から作り直せないとき(動画を足したあとなど)は、前の回に足したものだけを外してから、次の作り方で仕上げる
@@ -367,27 +481,28 @@ final class TrendStyleTests: XCTestCase {
         var made = snapshot([clip("a", seconds: 5), clip("b", seconds: 5)])
         made.audio.bgmURL = URL(fileURLWithPath: "/tmp/mine.m4a")
         var done = TrendFinisher.finish(made, pick: pick(.poko, title: "おやつ"), colors: true, pickedMusic: false)
-        let opening = try XCTUnwrap(done.added?.opening)
         done.snapshot.clips[1].filter.adjustments.saturation = 0.3
         done.snapshot.clips[0].audio.volume = 0.6
-        let plain = TrendFinisher.removing(done.added, from: done.snapshot, before: made.clips, keeping: [opening])
-        XCTAssertEqual(plain.textClips.count, 1, "自分で直した文字は残す")
+        let plain = TrendFinisher.removing(done.added, from: done.snapshot, before: made.clips, keepsEditedOpening: true)
+        XCTAssertTrue(plain.textClips.isEmpty, "出したままの文字は外す")
         XCTAssertEqual(plain.audio.bgmURL, made.audio.bgmURL)
         XCTAssertEqual(plain.clips[1].filter.adjustments.saturation, 0.3)
         XCTAssertEqual(plain.clips[0].audio.volume, 0.6, accuracy: 0.001)
+
+        // 出る時刻や長さだけ変えた文字は「出したまま」。言葉や見た目を直した文字は、新しい文字を出すときだけ入れ替える
+        done.snapshot.textClips[0].start = 2
+        done.snapshot.textClips[0].duration = 1
+        XCTAssertTrue(TrendFinisher.removing(done.added, from: done.snapshot, keepsEditedOpening: true).textClips.isEmpty)
+        done.snapshot.textClips[0].text = "おやつの時間"
+        XCTAssertEqual(TrendFinisher.removing(done.added, from: done.snapshot, keepsEditedOpening: true).textClips.map(\.text), ["おやつの時間"])
+        XCTAssertTrue(TrendFinisher.removing(done.added, from: done.snapshot).textClips.isEmpty)
         XCTAssertEqual(TrendFinisher.removing(nil, from: done.snapshot), done.snapshot, "記録の無い作品には何もしない")
     }
 
     /// 手直しを守る直しで始まりの場面が切られても、「最初の文字」は最初に出る
     func testOpeningStaysAtTheStart() throws {
-        var done = TrendFinisher.finish(snapshot([clip("a", seconds: 9)]), pick: pick(.outing, title: "海まで"), colors: true, pickedMusic: false)
+        let done = TrendFinisher.finish(snapshot([clip("a", seconds: 9)]), pick: pick(.outing, title: "海まで"), colors: true, pickedMusic: false)
         let id = try XCTUnwrap(done.added?.opening)
-        var recipe = AutoEditReport.Recipe(settings: AutoEditSettings(), order: "", keeps: [])
-        recipe.manualBaseline = VM4Baseline.capture(done.snapshot)
-        var report = AutoEditReport(original: snapshot([clip("a", seconds: 9)]), recipe: recipe)
-        report.additions = done.added
-        done.snapshot.autoEditReport = report
-
         var shorter = done.snapshot
         shorter.textClips = []
         shorter.clips[0].endTime = 2
@@ -399,6 +514,10 @@ final class TrendStyleTests: XCTestCase {
         var moved = done.snapshot
         moved.textClips[0].start = 5
         XCTAssertEqual(TrendFinisher.keepingOpening(done.added, of: done.snapshot, in: moved).textClips.map(\.start), [TrendStyle.openingStart])
+        // 長さだけ変えてあれば、その長さのまま
+        var longer = done.snapshot
+        longer.textClips[0].duration = 4
+        XCTAssertEqual(try XCTUnwrap(TrendFinisher.keepingOpening(done.added, of: longer, in: moved).textClips.first).duration, 4, accuracy: 0.001)
 
         // 自分で直した文字・動かした文字は、組み立てにまかせる
         var edited = done.snapshot

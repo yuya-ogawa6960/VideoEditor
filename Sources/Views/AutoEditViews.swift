@@ -136,6 +136,8 @@ struct AutoEditSheetView: View {
     @State private var trend = TrendPick()
     /// 前に作った作品で作り方を選んだときの、元の作品(切ったあとの動画に、もう一度別の作り方を重ねない)
     @State private var trendBase: ProjectSnapshot?
+    /// 切る前の動画を読み込んでいる間だけ入る(読み込み終わる前に進むと、切ったあとの動画から作ることになる)
+    @State private var loadingFirst: UUID?
     private struct AskedQuestions {
         var order: String
         var snapshot: ProjectSnapshot
@@ -161,8 +163,14 @@ struct AutoEditSheetView: View {
 
     @State private var methodGeneration = UUID()
     @State private var detailsBefore: AutoEditSettings?
-    /// 「こだわり設定」で変えた所(変える前と後。古い順)。最初の画面に戻って作り方を選び直しても、そのまま使う
-    @State private var manualChanges: [(previous: AutoEditSettings, current: AutoEditSettings)] = []
+    /// 「こだわり設定」で変えた所(古い順)。最初の画面に戻って作り方を選び直しても、そのまま使う
+    @State private var manualChanges: [ManualChange] = []
+    private struct ManualChange {
+        var previous: AutoEditSettings
+        var current: AutoEditSettings
+        /// 変えたときの依頼の文
+        var wish: String
+    }
     @State private var approvedCutMaximum = 0
     @State private var selectedAnswerKeeps: [AutoEditShotHint] = []
     @State private var choosingAnswerScenes = false
@@ -359,7 +367,7 @@ struct AutoEditSheetView: View {
             .sheet(isPresented: $showsSponsor) {
                 SponsorCheckView(project: project, history: history)
             }
-            .sheet(isPresented: $showsReport) {
+            .sheet(isPresented: $showsReport, onDismiss: refreshTrendBase) {
                 AutoEditReportView(project: project, player: player, history: history, onFollowUp: { wish in
                     showsReport = false
                     beginFollowUp(wish)
@@ -744,7 +752,7 @@ struct AutoEditSheetView: View {
             disclosure: wishes.map { AICutEditor.disclosure(snapshot: snapshot, source: aiCutSource, wishes: $0) },
             price: cost.map { String(localized: "カット分 約\($0.typical)ポイント（最大\($0.maximum)ポイント）") }
                 ?? String(localized: "無料(ポイントは使いません)"),
-            canBuild: !snapshot.clips.isEmpty && !analysis.isRunning && !isConfirming,
+            canBuild: !snapshot.clips.isEmpty && !analysis.isRunning && !isConfirming && !isLoadingFirst,
             hasReport: project.autoEditReport != nil,
             protecting: protectedBase != nil,
             checkingBalance: isConfirming && talk.phase == .choosingMethod,
@@ -790,7 +798,7 @@ struct AutoEditSheetView: View {
         guard talk.phase == .request, onlyClipID == nil, activeVideoPattern == nil else { return nil }
         // 字幕の切り替えは、作る元の作品(前に作ったときは、切る前の動画)に字幕があるかで決まる
         let first = trend.style == nil ? nil : trendOriginal
-        return TrendStylePicker(pick: $trend, captionWork: .init(first ?? snapshot), restarts: first != nil)
+        return TrendStylePicker(pick: $trend, captionWork: .init(first ?? snapshot), restarts: first != nil, isLoading: isLoadingFirst)
     }
 
     /// かんたん自動で作るときに、反映できないことがあれば伝える
@@ -1783,7 +1791,8 @@ struct AutoEditSheetView: View {
     ) {
         guard previous != current else { return }
 
-        manualChanges.append((previous: previous, current: current))
+        manualChanges.append(ManualChange(previous: previous, current: current,
+                                          wish: orderText.trimmingCharacters(in: .whitespacesAndNewlines)))
 
         for index in checkpoints.indices {
             checkpoints[index].settings = checkpoints[index].settings.takingChanges(from: previous, to: current)
@@ -1868,7 +1877,7 @@ struct AutoEditSheetView: View {
         guard let report = project.autoEditReport, let original = report.firstOriginal,
               TrendFinisher.canRestart(from: original, present: project.clips),
               !original.clips.contains(where: { ProjectStore.isMissingMedia($0) }) else { return nil }
-        return TrendFinisher.restart(from: original, present: project.snapshot(), added: report.additions)
+        return TrendFinisher.restart(from: original, present: project.snapshot(), added: report.additions, next: trend.style)
     }
 
     /// いまの作品から作るときの元: 前の回に足したもの(文字・色・泡の音など)を外したもの。外すものが無ければ nil
@@ -1876,20 +1885,30 @@ struct AutoEditSheetView: View {
         guard let report = project.autoEditReport, let added = report.additions else { return nil }
         let present = project.snapshot()
         // 新しい文字を出さないなら、自分で直した文字は残す
-        let edited = trend.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? VM4Baseline.changes(present).text : []
-        let plain = TrendFinisher.removing(added, from: present, before: report.original.first?.clips ?? [], keeping: edited)
+        let plain = TrendFinisher.removing(added, from: present, before: report.firstOriginal?.clips ?? [], next: trend.style,
+                                           keepsEditedOpening: trend.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         return plain == present ? nil : plain
     }
 
     /// 切った場面だけで使う写真ライブラリの動画は、作品を開いたときには読み込んでいない。
     /// 作り方を選んだら読み込んで、切る前の動画から作り直せるようにする
     private func loadFirstVideos() async {
-        guard trend.style != nil, !talk.isStarted, let report = project.autoEditReport, let first = report.firstOriginal else { return }
+        guard trend.style != nil, !talk.isStarted, let report = project.autoEditReport, let first = report.firstOriginal else {
+            loadingFirst = nil
+            return
+        }
         let missing = AutoEditReport.videosToLoad(in: first)
-        guard !missing.isEmpty, let fresh = await report.loadingVideos(missing),
+        guard !missing.isEmpty else { return }
+        let token = UUID()
+        loadingFirst = token
+        defer { if loadingFirst == token { loadingFirst = nil } }
+        guard let fresh = await report.loadingVideos(missing),
               let current = project.autoEditReport, let merged = current.replacingLoadedOriginal(from: fresh) else { return }
         project.autoEditReport = merged
     }
+
+    /// 切る前の動画を待っているか(「おまかせ」を選べば、待たずに進める)
+    private var isLoadingFirst: Bool { loadingFirst != nil && trend.style != nil && !talk.isStarted }
 
     private func enterTrendBase() {
         guard let base = trendOriginal ?? presentWithoutAdditions else { return }
@@ -1897,10 +1916,39 @@ struct AutoEditSheetView: View {
         trendBase = base
     }
 
+    /// 会話の途中で結果の画面を開いて、場面を戻すなどしたとき。作り直す元の作品を、いまの作品に合わせる
+    private func refreshTrendBase() {
+        guard let old = trendBase else { return }
+        let fresh = trendOriginal ?? presentWithoutAdditions ?? project.snapshot()
+        guard fresh != old else { return }
+        keeps = VM3Keep.rebase(keeps, from: old, to: fresh)
+        for i in talk.answers.indices {
+            guard case .keep(let shots) = talk.answers[i].effect else { continue }
+            let left = VM3Keep.rebase(shots, from: old, to: fresh)
+            talk.answers[i].effect = left.isEmpty ? .none : .keep(left)
+        }
+        trendBase = fresh
+    }
+
     private func leaveTrendBase() {
         guard let base = trendBase else { return }
         keeps = VM3Keep.rebase(keeps, from: base, to: project.snapshot())
         trendBase = nil
+    }
+
+    /// 同じ依頼のまま進み直したときは、その依頼を読んだあとに「こだわり設定」で変えた所を先にする
+    /// (依頼の文をもう一度読むので、そのままだと、変えた所が文の内容に戻ってしまう)
+    private func keepLaterChanges(for wish: String) {
+        let later = manualChanges.filter { $0.wish == wish }
+        guard !later.isEmpty else { return }
+        let before = settings
+        settings = later.reduce(settings) { $0.takingChanges(from: $1.previous, to: $1.current) }
+        // スタイルは、選んだ作り方で決まる
+        if talk.trend != nil {
+            settings.style = before.style
+            settings.styleIsExplicit = before.styleIsExplicit
+        }
+        if settings.automaticLength != before.automaticLength { lengthIsExplicit = !settings.automaticLength }
     }
 
     /// 依頼を受け取って質問を始める
@@ -1925,7 +1973,7 @@ struct AutoEditSheetView: View {
         if let style = activeTrend {
             enterTrendBase()
             // 先に作り方の設定を入れて、書いてくれた文(このあとの interpret)で上書きする
-            settings = style.applying(to: settings, keeping: manualChanges)
+            settings = style.applying(to: settings, keeping: manualChanges.map { (previous: $0.previous, current: $0.current) })
             if settings.automaticLength { settings.targetDuration = automaticTarget }
         }
         var next = AutoEditTalk(request: wish)
@@ -1957,6 +2005,7 @@ struct AutoEditSheetView: View {
                     orderSummary.append(purpose.label)
                 }
             }
+            keepLaterChanges(for: wish)
 
             isUnread = !wish.isEmpty && orderSummary.isEmpty
 
@@ -2592,8 +2641,13 @@ struct AutoEditSheetView: View {
             if project.autoEditReport != nil {
                 edit.notes = [String(localized: "カットした場面の一覧は、このクリップの編集のものに変わりました。前の一覧は「元に戻す」で戻ります")]
             }
+            let start = project.snapshot()
             let seconds = project.removeOutputRanges(removed)
-            edit.additions = AutoEditReport.Additions.merged(nil, project.autoEditReport?.additions, in: project.snapshot())
+            // 始まりを詰めても、おまかせ編集で出した「最初の文字」は最初に出す
+            let shortened = project.snapshot()
+            let opened = TrendFinisher.keepingOpening(start.autoEditReport?.additions, of: start, in: shortened)
+            if opened.textClips != shortened.textClips { project.textClips = opened.textClips }
+            edit.additions = AutoEditReport.Additions.merged(nil, start.autoEditReport?.additions, in: opened)
             edit.fillReasons(current: project.clips)
             project.autoEditReport = edit
             meter.completed = true

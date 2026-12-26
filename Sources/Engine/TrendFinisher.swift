@@ -42,17 +42,17 @@ enum TrendFinisher {
             result.textClips.append(opening)
             result.textClips.sort { $0.start < $1.start }
             added.opening = opening.id
+            added.openingMark = VM4Baseline.mark(opening)
         }
         return Finished(snapshot: result, added: added)
     }
 
-    /// いまの作品から続けて作ったとき(作り方を選んでいない・手直しを守る直し)も、前の回に出した「最初の文字」は最初に出す。
-    /// (始まりの場面が切られると消え、場面が動くと途中に出ていた)。自分で直した・動かした文字は、組み立てにまかせる
+    /// いまの作品から続けて作ったとき(作り方を選んでいない・手直しを守る直し・クリップ 1 つの編集)も、前の回に出した「最初の文字」は
+    /// 最初に出す(始まりの場面が切られると消え、場面が動くと途中に出ていた)。自分で直した・動かした文字は、組み立てにまかせる
     static func keepingOpening(_ added: AutoEditReport.Additions?, of old: ProjectSnapshot, in input: ProjectSnapshot) -> ProjectSnapshot {
-        guard let id = added?.opening, let opening = old.textClips.first(where: { $0.id == id }),
-              abs(opening.start - TrendStyle.openingStart) < 0.05, !VM4Baseline.changes(old).text.contains(id) else { return input }
+        guard let opening = added?.untouchedOpening(in: old), abs(opening.start - TrendStyle.openingStart) < 0.05 else { return input }
         var result = input
-        result.textClips.removeAll { $0.id == id }
+        result.textClips.removeAll { $0.id == opening.id }
         let room = CompositionBuilder.totalDuration(for: input) - opening.start
         guard room > 0.6 else { return result }
         var item = opening
@@ -71,12 +71,15 @@ enum TrendFinisher {
     }
 
     /// 前の回に足したもの(最初の文字・選んだ曲・泡の音・色・曲の下で小さくした音)だけを外す。手で付けたものは残す。
-    /// before: 前の回を始めたときのクリップ(小さくした音を、元の大きさに戻すため)。keeping: 残す文字(自分で直したもの)
+    /// before: おまかせ編集をかける前のクリップ(小さくした音を、元の大きさに戻すため)。next: このあと仕上げる作り方
+    /// (次も泡の音を流すなら、自分で決めた音量のまま使う)。keepsEditedOpening: 自分で直した「最初の文字」を残すか
     static func removing(_ added: AutoEditReport.Additions?, from input: ProjectSnapshot, before: [Clip] = [],
-                         keeping: Set<UUID> = []) -> ProjectSnapshot {
+                         next: TrendStyle? = nil, keepsEditedOpening: Bool = false) -> ProjectSnapshot {
         guard let added else { return input }
         var result = input
-        if let opening = added.opening, !keeping.contains(opening) { result.textClips.removeAll { $0.id == opening } }
+        if let opening = added.opening, !keepsEditedOpening || added.untouchedOpening(in: input) != nil {
+            result.textClips.removeAll { $0.id == opening }
+        }
         if hasOnlyPickedSong(input, added) {
             result.audio.bgmURL = nil
             result.audio.bgmName = nil
@@ -84,8 +87,9 @@ enum TrendFinisher {
             result.audio.bgmVolume = AudioSettings().bgmVolume
             result.markers.removeAll { $0.fromBGM }
         }
-        if added.bed == true { result.audio.bed = nil }
-        guard let style = TrendStyle(stored: added.style) else { return result }
+        let last = TrendStyle(stored: added.style)
+        if added.bed == true, next?.bed == nil || result.audio.bed == last?.bed { result.audio.bed = nil }
+        guard let style = last else { return result }
         let origins = ClipOrigin.assign(result.clips, to: before)
         for i in result.clips.indices {
             if result.clips[i].filter.adjustments == style.color {
@@ -110,13 +114,11 @@ enum TrendFinisher {
         return !original.clips.isEmpty && present.allSatisfy { known.contains(ClipOrigin.key($0)) }
     }
 
-    /// 作り直す元の作品。画面の形・案件の約束と、自分で選んだ曲・自分で足した泡の音はいまのものを使う。
-    /// 前の回に足したもの(added)は外して、曲も新しい作り方に合わせて選び直す
-    static func restart(from original: ProjectSnapshot, present: ProjectSnapshot, added: AutoEditReport.Additions?) -> ProjectSnapshot {
-        var base = removing(added, from: original)
-        let bed = added?.bed == true ? base.audio.bed : present.audio.bed
-        if !hasOnlyPickedSong(present, added) { base = EditMusic.copyTracks(from: present, into: base) }
-        base.audio.bed = bed
+    /// 作り直す元の作品。画面の形・案件の約束と、音(自分で選んだ曲・自分で足した泡の音・自分で決めた音量)はいまのものを使う。
+    /// 元の作品の音には戻さない(自分で外した曲が、また付いてしまう)。前の回に足したもの(added)は外して、曲も次の作り方(next)に合わせて選び直す
+    static func restart(from original: ProjectSnapshot, present: ProjectSnapshot, added: AutoEditReport.Additions?,
+                        next: TrendStyle? = nil) -> ProjectSnapshot {
+        var base = removing(added, from: EditMusic.copyTracks(from: present, into: original), next: next)
         base.canvas = present.canvas
         base.sponsorBrief = present.sponsorBrief
         base.autoEditReport = nil

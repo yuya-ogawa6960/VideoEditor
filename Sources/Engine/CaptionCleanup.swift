@@ -38,6 +38,9 @@ enum CaptionCleanup {
     static let duplicateMinimumLength = 4
     /// 「おいしい！」「おいしい！」のように続けて上げた声とみなす、いちばん長い文字数(空白・句読点を除く)
     static let shoutMaximumLength = 7
+    /// 「ほんとに？」「ほんとに？」のように続けて聞いた声とみなす、いちばん長い文字数。
+    /// 「本当ですか？」のような長めの問いかけは、音声認識が窓の継ぎ目で 2 度書き出すことがあるので、ひとつにする
+    static let askedTwiceMaximumLength = 4
     /// これより短い定型文は誤認識として捨てる(秒)
     static let hallucinationMaxDuration: Double = 0.5
     /// 締めの定型文(「ご視聴ありがとうございました」など)は、字幕の最後からこの秒数より前にあれば長くても捨てる
@@ -50,6 +53,8 @@ enum CaptionCleanup {
     static let minimumDuration: Double = 0.2
     /// 同じ単語が時間でこれ以上重なっていたら、同じ音声をもう一度認識したものとみなす(短い方の長さに対する比)
     static let tokenOverlapRatio: Double = 0.5
+    /// 4 文字以上のひとかたまり(「行きます！」)は、少しでもはっきり重なっていたら 2 度書き出したもの(言い終わる前に、もう一度は言えない)
+    static let phraseOverlapRatio: Double = 0.2
     /// 同じ単語として比べるのは、空白・句読点を除いてこの文字数以上の単語だけ(「ハ」「ハ」「ハ」のような 1 文字の繰り返しは残す)
     static let tokenMinimumLength = 2
 
@@ -127,10 +132,12 @@ enum CaptionCleanup {
 
     /// 「おいしい！」「おいしい！」のように、短い声を続けて 2 回上げたか(どちらも「！」「？」で終わり、時間が重ならない)。
     /// 音声認識が同じ文を 2 度書き出したものは、もっと長い文か、時間が重なっている
+    /// (字幕の終わりは、もう次の字幕の前までに縮めてあるので、ここでは重なりが見えない。言葉の重なりは removeDuplicateTokens が見る)
     private static func isSaidTwice(_ first: SubtitleCue, _ second: SubtitleCue) -> Bool {
         func isShout(_ cue: SubtitleCue) -> Bool {
             guard let mark = cue.text.trimmingCharacters(in: .whitespacesAndNewlines).last, "！!？?".contains(mark) else { return false }
-            return normalizedText(cue.text).count <= shoutMaximumLength && cue.end - cue.start >= minimumDuration
+            let limit = "！!".contains(mark) ? shoutMaximumLength : askedTwiceMaximumLength
+            return normalizedText(cue.text).count <= limit && cue.end - cue.start >= minimumDuration
         }
         return isShout(first) && isShout(second) && second.start >= first.end - 0.02
     }
@@ -319,7 +326,8 @@ enum CaptionCleanup {
             let text = normalizedText(token.text)
             // 直前の数個とだけ比べる(重なるのは近くの単語だけ)
             let isDuplicate = text.count >= tokenMinimumLength && result.suffix(12).contains { kept in
-                normalizedText(kept.text) == text && overlapsMostly(kept, token)
+                normalizedText(kept.text) == text
+                    && overlapsMostly(kept, token, ratio: text.count >= duplicateMinimumLength ? phraseOverlapRatio : tokenOverlapRatio)
             }
             if !isDuplicate {
                 result.append(token)
@@ -328,7 +336,7 @@ enum CaptionCleanup {
         return result
     }
 
-    private static func overlapsMostly(_ a: TimedToken, _ b: TimedToken) -> Bool {
+    private static func overlapsMostly(_ a: TimedToken, _ b: TimedToken, ratio: Double) -> Bool {
         let shorter = min(a.end - a.start, b.end - b.start)
         if shorter <= 0.001 {
             // 長さのない単語は重なりで見分けられないので、同じものとはみなさない
@@ -336,7 +344,7 @@ enum CaptionCleanup {
             return false
         }
         let overlap = min(a.end, b.end) - max(a.start, b.start)
-        return overlap >= shorter * tokenOverlapRatio
+        return overlap >= shorter * ratio
     }
 
     // MARK: - 文の比べ方

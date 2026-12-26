@@ -24,12 +24,12 @@ struct GoogleFontFamily: Identifiable, Hashable {
     var id: String { family }
 
     /// 一覧の絞り込みに出す分類名(表示のみ。比べるときも categoryName どうしで比べる)。
-    /// 「セリフ」「手書き」はほかの画面のキー(台詞・描く)と訳が違うので、別の書き方にしている
+    /// 「セリフ」「手書き」「デザイン」はほかの画面のキー(台詞・描く・見た目)と訳が違うので、別の書き方にしている
     var categoryName: String {
         switch category {
         case "Sans Serif": return japanese ? String(localized: "ゴシック") : String(localized: "サンセリフ")
         case "Serif": return japanese ? String(localized: "明朝") : String(localized: "セリフ体")
-        case "Display": return String(localized: "デザイン")
+        case "Display": return String(localized: "デザイン書体")
         case "Handwriting": return String(localized: "手書き風")
         case "Monospace": return String(localized: "等幅")
         default: return category

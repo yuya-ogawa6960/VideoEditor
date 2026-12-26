@@ -25,8 +25,9 @@ enum CaptionFixGuard {
     static func keepsDenials(original: String, candidate: String) -> Bool {
         var a = original.trimmingCharacters(in: .whitespacesAndNewlines)
         var b = candidate.trimmingCharacters(in: .whitespacesAndNewlines)
-        // 両方が同じ返事で始まるなら、返事は外して比べる(「いやそれは…」→「いや、それは…」の「、」で、数え方が変わるため)
-        if let reply = ["ううん", "いいえ", "いや"].first(where: { a.hasPrefix($0) && b.hasPrefix($0) }) {
+        // 両方が同じ返事で始まるなら、返事は外して比べる(「いやそれは…」→「いや、それは…」の「、」で、数え方が変わるため)。
+        // 「いやいや全然…」のように、続けて言うこともある
+        while let reply = ["ううん", "いいえ", "いや"].first(where: { a.hasPrefix($0) && b.hasPrefix($0) }) {
             a.removeFirst(reply.count)
             b.removeFirst(reply.count)
         }
@@ -79,7 +80,8 @@ enum CaptionFixGuard {
                 if hasArabic {
                     result.arabic.insert(value)
                 } else {
-                    let isClear = next - i >= 2 || (next < c.count && counters.contains(c[next]))
+                    // 「マイナス三」「五パーセント」のように、符号や単位があれば 1 文字でも数
+                    let isClear = next - i >= 2 || (next < c.count && counters.contains(c[next])) || value != amount
                     if value == "1" {
                         result.loose.insert(value)
                         if isClear { result.hasClearOne = true }
@@ -119,11 +121,21 @@ enum CaptionFixGuard {
     private static let counters: Set<Character> = Set(
         "円時分秒日月年週回人名個本枚杯匹台階番度倍歳才割点件軒店組冊着足皿品席位代通話つヶヵカケ箇丁号棟泊食膳切玉束袋箱缶瓶粒滴世%")
 
-    /// 数の前の「-」「マイナス」(「3-4人」「A-5」「twenty-five」のような、つなぎの「-」は数えない)
+    /// 数の前の「-」「マイナス」「氷点下」(「3-4人」「10時-18時」「A-5」「twenty-five」のような、つなぎの「-」は数えない)
     private static func sign(_ c: [Character], before index: Int) -> String {
-        for word in ["マイナス", "minus "] where index >= word.count && String(c[(index - word.count)..<index]) == word { return "-" }
+        for word in ["マイナス", "氷点下", "minus ", "negative "] where index >= word.count && String(c[(index - word.count)..<index]) == word {
+            return "-"
+        }
         guard index > 0, "-−–".contains(c[index - 1]) else { return "" }
-        return index >= 2 && (isArabic(c[index - 2]) || isLatin(c[index - 2])) ? "" : "-"
+        guard index >= 2 else { return "-" }
+        let before = c[index - 2]
+        if isArabic(before) || isLatin(before) { return "" }
+        // 「10時-18時」。「気温-5度」の「温」のように、数の後ろの単位でないときは符号
+        return index >= 3 && counters.contains(before) && isDigit(c[index - 3]) ? "" : "-"
+    }
+
+    private static func isDigit(_ c: Character) -> Bool {
+        isArabic(c) || kanjiDigits[c] != nil || smallUnits[c] != nil || bigUnits[c] != nil
     }
 
     /// 数の後ろの「%」「パーセント」

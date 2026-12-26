@@ -135,8 +135,9 @@ struct AutoEditReport: Equatable {
         var song: String? = nil
         /// 仕上げた作り方(TrendStyle の名前。色と、曲の下で小さくした音は、この作り方の値と比べて見分ける)
         var style: String? = nil
-        /// 最初に出した文字
+        /// 最初に出した文字と、その印(VM4Baseline.mark。あとで手で直したかを見分ける)
         var opening: UUID? = nil
+        var openingMark: Data? = nil
         /// 泡の音を足したか
         var bed: Bool? = nil
 
@@ -147,20 +148,32 @@ struct AutoEditReport: Equatable {
             if now?.style != nil {
                 all.style = now?.style
                 all.opening = now?.opening
+                all.openingMark = now?.openingMark
             } else {
                 all.style = before?.style
-                all.opening = before?.opening.flatMap { id in result.textClips.contains { $0.id == id } ? id : nil }
+                if let id = before?.opening, result.textClips.contains(where: { $0.id == id }) {
+                    all.opening = id
+                    all.openingMark = before?.openingMark
+                }
             }
             if result.audio.bed != nil { all.bed = now?.bed ?? before?.bed }
             let song = result.audio.bgmURL?.lastPathComponent
             if song != nil, song == now?.song || song == before?.song { all.song = song }
             return all == Additions() ? nil : all
         }
+
+        /// 出したままの(手で直していない)「最初の文字」。直した・消したときは nil
+        func untouchedOpening(in snapshot: ProjectSnapshot) -> TextClip? {
+            guard let opening, let openingMark, let item = snapshot.textClips.first(where: { $0.id == opening }),
+                  VM4Baseline.mark(item) == openingMark else { return nil }
+            return item
+        }
     }
 
     var id = UUID()
     /// 作る前の作品(構造体の中に自分を含められないので配列で持つ)。先頭が、この回を始めたときの作品。
-    /// 前の回のできあがりから続けて作ったときだけ、うしろに、いちばん最初の作品(どの回もかける前)が入る
+    /// 前の回のできあがりから続けて作ったときだけ、うしろに、いちばん最初の作品(どの回もかける前)が入る。
+    /// うしろの作品には、おまかせ編集が足したもの(文字・色など)は入っていない
     var original: [ProjectSnapshot]
     var reasons: [Reason] = []
     var requests: [Request] = []
@@ -192,11 +205,18 @@ struct AutoEditReport: Equatable {
     var firstOriginal: ProjectSnapshot? { recipe != nil || original.count > 1 ? original.last : nil }
 
     /// 前の回の記録から、いちばん最初の作品を引きつぐ(別の作り方で、切る前から作り直せるように)。
-    /// あとから足した動画があるときは、この回を始めたときの作品のほうを「最初」にする
+    /// あとから足した動画があるときは、この回を始めたときの作品から、前の回までに足したもの(文字・色・曲など)を外したものを「最初」にする。
+    /// 外しておかないと、そのあとに別の作り方で作り直したとき、前の回の文字や色が残って二重になる
     mutating func inheritFirst(from previous: AutoEditReport?) {
-        guard let start = original.first, let first = previous?.firstOriginal, first.clips != start.clips,
-              TrendFinisher.canRestart(from: first, present: start.clips) else { return }
-        original = [start, first]
+        guard let start = original.first, let previous else { return }
+        let first: ProjectSnapshot
+        if let before = previous.firstOriginal, TrendFinisher.canRestart(from: before, present: start.clips) {
+            first = before
+        } else {
+            first = TrendFinisher.removing(previous.additions, from: start, before: previous.firstOriginal?.clips ?? [])
+        }
+        // 曲や画面の形は、作り直すときにいまのものを使う。そのほかが同じなら、1 つだけ持つ
+        if TrendFinisher.restart(from: first, present: start, added: nil) != start { original = [start, first] }
     }
 
     /// 読み込み中に「戻す」などで変更された記録を上書きせず、
@@ -721,6 +741,9 @@ extension EditorProject {
         let opening = Set(titleCards.filter { index == 0 && $0.start < 0.05 }.map(\.id))
         let fullLength = Set(textClips.filter { !$0.isMosaic && $0.start < edge - 0.05 && $0.end >= oldEnd - 0.1 }.map(\.id))
         let openingText = Set(textClips.filter { index == 0 && !$0.isMosaic && $0.start < 0.05 && $0.end >= oldEnd - 0.1 }.map(\.id))
+        // おまかせ編集が出した「最初の文字」は、先頭に場面を戻しても最初に出す(自分で動かしてあれば、ほかの文字と同じにずらす)
+        let title = report.additions?.opening
+        let titleStart = index == 0 ? textClips.first { $0.id == title && abs($0.start - TrendStyle.openingStart) < 0.05 }?.start : nil
         // 切れ目をまたいでいる文字・重ねた素材は、元の作品でもこの場面の前後に続いていたなら、戻した分だけのばす
         // (編集で短くなった分まで。長さが変わっていないもの・次のクリップの頭から始まって一緒にずれるものは触らない)
         let spanLimit = min(edge, nextStart ?? edge) - 0.05
@@ -774,6 +797,7 @@ extension EditorProject {
             return moved
         })
         for i in titleCards.indices where opening.contains(titleCards[i].id) { titleCards[i].start = 0 }
+        if let titleStart, let i = textClips.firstIndex(where: { $0.id == title }) { textClips[i].start = titleStart }
         let newEnd = newLayout.last?.end ?? oldEnd
         for i in textClips.indices {
             if openingText.contains(textClips[i].id) { textClips[i].start = 0 }
@@ -785,13 +809,14 @@ extension EditorProject {
         // 4) その場面にあった部品を戻す
         for id in spanning { coverOverlay(id, from: edge, as: before) }
         restoreItems(of: before, from: shownFrom, to: shownTo,
-                     newStart: placed.start, newEnd: placed.end)
+                     newStart: placed.start, newEnd: placed.end, title: title)
         return placed.start
     }
 
-    /// 元の作品の old〜oldEnd にあった部品を、newStart から置き直す。まだ残っている部品(同じ id)は二重に入れない
+    /// 元の作品の old〜oldEnd にあった部品を、newStart から置き直す。まだ残っている部品(同じ id)は二重に入れない。
+    /// title: おまかせ編集が出した「最初の文字」(1 つだけ出すので、残っていれば何もしない)
     private func restoreItems(of before: ProjectSnapshot, from old: Double, to oldEnd: Double,
-                              newStart: Double, newEnd: Double) {
+                              newStart: Double, newEnd: Double, title: UUID?) {
         let shift = newStart - old
         func overlap(_ start: Double, _ end: Double) -> (from: Double, to: Double)? {
             let from = max(start, old)
@@ -851,6 +876,7 @@ extension EditorProject {
             moved.start = place(part.from)
             moved.duration = place(part.to) - moved.start
             if let i = textClips.firstIndex(where: { $0.id == item.id }) {
+                if item.id == title { continue }
                 // 切れ目で短くなっていた文字は、つながるならのばす。離れているなら、この場面の分だけ別に入れる
                 if touches(textClips[i].start, textClips[i].end, moved.start), item.keyframes.isEmpty || textClips[i].end >= moved.end - 0.05 {
                     textClips[i].duration = max(textClips[i].duration, moved.end - textClips[i].start)

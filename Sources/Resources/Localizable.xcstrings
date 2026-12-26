@@ -48822,19 +48822,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Display"
+            "value": "Design"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Decorativa"
+            "value": "Diseño"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Decorativa"
+            "value": "Design"
           }
         }
       }
@@ -144474,6 +144474,29 @@
           "stringUnit": {
             "state": "translated",
             "value": "Toca baixinho o tempo todo"
+          }
+        }
+      }
+    },
+    "デザイン書体": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Display"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Decorativa"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Decorativa"
           }
         }
       }

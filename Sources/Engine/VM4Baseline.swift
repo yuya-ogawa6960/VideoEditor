@@ -44,6 +44,14 @@ struct VM4Baseline: Codable {
         return digest(stored)
     }
 
+    /// 文字そのものの印(出る時刻と長さは入れない)。アプリが出した文字を、あとで手で直したかを見分けるのに使う
+    static func mark(_ item: TextClip) -> Data? {
+        var stored = StoredTextClip(item)
+        stored.start = 0
+        stored.duration = 0
+        return digest(stored)
+    }
+
     static func capture(_ s: ProjectSnapshot, carrying prior: ProjectSnapshot? = nil) -> Data? {
         let locked = prior.map(changes) ?? Locks()
         var base = Self()

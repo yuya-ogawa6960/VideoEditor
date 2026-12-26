@@ -209,20 +209,20 @@ private struct MissedSpeechRow: View {
         // 1 行に入らなければ(狭い画面・大きい文字)、2 段に分ける
         ViewThatFits(in: .horizontal) {
             HStack(spacing: VM.Space.s) {
-                listenButton
+                listenButton(oneLine: true)
                 Spacer(minLength: VM.Space.s)
-                writeButton
+                writeButton(oneLine: true)
             }
             VStack(alignment: .leading, spacing: 0) {
-                listenButton
-                writeButton
+                listenButton(oneLine: false)
+                writeButton(oneLine: false)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
     }
 
-    private var listenButton: some View {
+    private func listenButton(oneLine: Bool) -> some View {
         Button(action: listen) {
             HStack(spacing: VM.Space.s) {
                 Image(systemName: "play.circle.fill")
@@ -231,7 +231,8 @@ private struct MissedSpeechRow: View {
                     .font(VM.Font.time)
                     .foregroundStyle(VM.Palette.textPrimary)
                     .lineLimit(1)
-                    .fixedSize()
+                    .minimumScaleFactor(oneLine ? 1 : 0.6)
+                    .fixedSize(horizontal: oneLine, vertical: true)
             }
             .frame(minHeight: 44)
             .contentShape(Rectangle())
@@ -241,14 +242,15 @@ private struct MissedSpeechRow: View {
         .accessibilityValue(Text(verbatim: time))
     }
 
-    private var writeButton: some View {
+    private func writeButton(oneLine: Bool) -> some View {
         Button(action: write) {
             // 一覧の中の Label は、幅を小さく見積もって文字が切れるので使わない
             HStack(spacing: VM.Space.s) {
                 Image(systemName: "square.and.pencil")
                 Text("字幕を書く")
-                    .lineLimit(1)
-                    .fixedSize()
+                    .lineLimit(oneLine ? 1 : nil)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: oneLine, vertical: true)
             }
             .font(VM.Font.body)
             .frame(minHeight: 44)

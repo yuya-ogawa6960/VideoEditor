@@ -3170,6 +3170,12 @@ private struct ProjectFile: Codable {
         }
         if var report = autoEditReport {
             for i in report.original.indices { report.original[i].rewriteFileNames(media: media, luts: luts) }
+            // おまかせ編集が選んだ曲は、名前で見分けている(名前が変わると、自分で選んだ曲とみなして外せなくなる)
+            if let data = report.additions, var added = try? JSONDecoder().decode(AutoEditReport.Additions.self, from: data),
+               let song = added.song, let renamed = media[song] {
+                added.song = renamed
+                report.additions = (try? JSONEncoder().encode(added)) ?? data
+            }
             autoEditReport = report
         }
     }

@@ -46,6 +46,16 @@ final class CaptionFixGuardTests: XCTestCase {
         // つなぎの「-」は、数の符号ではない
         keeps("3-4人で行く", "3〜4人で行く")
         keeps("twenty-five people", "25 people")
+        keeps("10時-18時の営業", "10時〜18時の営業")
+        refuses("気温-5度です", "気温5度です")
+        // 漢数字 1 文字でも、符号や「パーセント」があれば数
+        refuses("成長率はマイナス三パーセント", "成長率は三パーセント")
+        refuses("手数料は五パーセントです", "手数料は八パーセントです")
+        refuses("手数料は十パーセントです", "手数料は二十パーセントです")
+        refuses("今日は氷点下5度です", "今日は5度です")
+        refuses("it is negative ten degrees", "it is ten degrees")
+        keeps("今日は氷点下五度です", "今日は氷点下5度です。")
+        keeps("it is negative ten degrees", "It is -10 degrees.")
         XCTAssertEqual(CaptionFixGuard.numbers(in: "A-5と3-4").arabic, ["5", "3", "4"])
         XCTAssertEqual(CaptionFixGuard.numbers(in: "-5度で50%").arabic, ["-5", "50%"])
     }
@@ -118,6 +128,8 @@ final class CaptionFixGuardTests: XCTestCase {
         keeps("いやそれは違うよ", "いや、それは違うよ。")
         keeps("いいえまだです", "いいえ、まだです。")
         refuses("いやそれは行かないよ", "いや、それは行くよ")
+        keeps("いやいや全然だいじょうぶ", "いやいや、全然大丈夫。")
+        refuses("いやいやそれは行かないよ", "いやいや、それは行くよ")
         keeps("I do not know", "I don't know.")
         keeps("i can not see", "I can't see.")
     }
