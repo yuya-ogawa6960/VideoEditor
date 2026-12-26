@@ -311,11 +311,11 @@ struct ProjectLibraryView: View {
                     .foregroundStyle(VM.Palette.textPrimary)
                 Spacer()
                 Text("\(library.projects.count) 件")
-                    .font(VM.Font.time)
+                    .font(VM.Font.caption.monospacedDigit())
                     .foregroundStyle(VM.Palette.textSecondary)
                     .padding(.horizontal, VM.Space.s)
                     .padding(.vertical, VM.Space.xs)
-                    .background(VM.Palette.surface, in: Capsule())
+                    .background(VM.Palette.surface, in: VM.pill)
             }
             .padding(.top, VM.Space.s)
             grid
