@@ -22,6 +22,8 @@ import Vision
 struct TalkCleanupOptions: Equatable {
     var cutNonSpeech = true
     var cutRetakes = true
+    /// 言い直しは、話した言葉から見つけた所だけを切る(字幕の言葉では探さない)。中身を見た AI が残す所を選んだときに使う
+    var retakesByWordsOnly = false
     var retakeLevel = 0
     var cutLookups = false
     /// 言いよどみ(「えー」「あのー」)も切る。テンプレートでは、言いよどみカットを使えるプランか試用のポイントがあるときだけ
@@ -96,6 +98,24 @@ struct TalkCleanupPlan {
         cuts.removeAll { $0.reason == .nonSpeech || $0.reason == .lookup }
         if totalSeconds > built * 0.25 { cuts.removeAll { !$0.spoken } }
         if totalSeconds > built * 0.7 { cuts = [] }
+    }
+    /// できあがりを聞き直して見つけた、言い直しの前の回を足す(SpokenCheck)。その中に入る詰めは、1 つにまとめる
+    mutating func add(retakes found: [(start: Double, end: Double)]) {
+        guard !found.isEmpty else { return }
+        for item in found {
+            cuts.removeAll { $0.start >= item.start - 0.001 && $0.end <= item.end + 0.001 }
+            cuts.append(Cut(start: item.start, end: item.end, reason: .retake, spoken: true))
+        }
+        closeGaps()
+    }
+    /// 始まりの順に並べ、話した言葉から見つけた所と、隣の切る所との間が 0.2 秒も無ければ、つなげる
+    /// (音の無い一瞬だけのカットを残さない。話の前後には余白を残してあるので、言葉は入らない)
+    mutating func closeGaps() {
+        cuts.sort { $0.start < $1.start }
+        for i in cuts.indices.dropFirst() where cuts[i].spoken || cuts[i - 1].spoken {
+            let gap = cuts[i].start - cuts[i - 1].end
+            if gap > 0, gap < 0.2 { cuts[i].start = cuts[i - 1].end }
+        }
     }
     /// 話した言葉から見つけた所と重なるか(字幕の言葉でも見つかった同じ所を、2 回数えないように)
     func hasSpokenCut(from start: Double, to end: Double) -> Bool {
@@ -259,7 +279,7 @@ enum TalkCleanup {
             }
 
             // 2. 言い直し(前の回を捨てて最後の回だけ残す)
-            if options.cutRetakes, talks.count >= 2 {
+            if options.cutRetakes, !options.retakesByWordsOnly, talks.count >= 2 {
                 for i in 0..<(talks.count - 1) {
                     let first = talks[i]
                     let second = talks[i + 1]
@@ -297,13 +317,7 @@ enum TalkCleanup {
             }
         }
 
-        result.cuts.sort { $0.start < $1.start }
-        // 話した言葉から見つけた所と、隣の切る所との間が 0.2 秒も無ければ、つなげる
-        // (音の無い一瞬だけのカットを残さない。話の前後には余白を残してあるので、言葉は入らない)
-        for i in result.cuts.indices.dropFirst() where result.cuts[i].spoken || result.cuts[i - 1].spoken {
-            let gap = result.cuts[i].start - result.cuts[i - 1].end
-            if gap > 0, gap < 0.2 { result.cuts[i].start = result.cuts[i - 1].end }
-        }
+        result.closeGaps()
         progress?(1)
         return result
     }

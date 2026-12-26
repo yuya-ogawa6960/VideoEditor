@@ -474,16 +474,20 @@ enum TalkPlanner {
     }
 
     /// 話していない間(minimumGap 秒以上)の頭を、見せ場にする(食べる・手を動かすなど、言葉のあとの動き)。
-    /// 長さは間の 4 割(shortest〜longest 秒)。runs は normalized 済みの音、upper は素材の終わり
+    /// 長さは間の 4 割(shortest〜longest 秒)。runs は normalized 済みの音、upper は素材の終わり。
+    /// settled: 間のはじめの動きが落ち着く所(元素材の秒。QuietAction.settles)。動きの途中(食べかけ・持ち上げかけ)で
+    /// 切らないように、そこまで見せる。動きが無い・なかなか落ち着かないときは nil
     static func quietScenes(after runs: [ClosedRange<Double>], upper: Double, minimumGap: Double = 3.0,
-                            shortest: Double = 1.2, longest: Double = 2.0) -> [ClosedRange<Double>] {
+                            shortest: Double = 1.2, longest: Double = 2.0,
+                            settled: (ClosedRange<Double>) -> Double? = { _ in nil }) -> [ClosedRange<Double>] {
         var result: [ClosedRange<Double>] = []
         for (i, run) in runs.enumerated() {
             let next = i + 1 < runs.count ? runs[i + 1].lowerBound : upper
             let gap = next - run.upperBound
             guard gap >= minimumGap else { continue }
-            let length = min(longest, max(shortest, gap * 0.4))
-            result.append(run.upperBound...(run.upperBound + length))
+            var end = run.upperBound + min(longest, max(shortest, gap * 0.4))
+            if let calm = settled(run.upperBound...next), calm > end { end = min(calm, next) }
+            result.append(run.upperBound...end)
         }
         return result
     }

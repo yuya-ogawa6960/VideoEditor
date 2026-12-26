@@ -214,6 +214,44 @@ test("AI カット: 注文・必ず残す場面・言葉を AI に渡し、削�
   assert.deepEqual(sanitizeCut({ ...ANSWER, requests: [{ request: "a", result: "done", note: "" }] }, parseCutRequest(REQUEST)).requests, []);
 });
 
+test("AI カット: 詰めずに残す間は、残す所の中にある分だけを元素材の秒で返す", async () => {
+  const parsed = parseCutRequest({
+    clips: [{ start: 100, end: 160 }, { start: 0, end: 30 }], mode: "video",
+    frames: [{ clip: 0, t: 101, image: "AAAA" }, { clip: 1, t: 1, image: "AAAA" }],
+  });
+  const answer = {
+    ...ANSWER,
+    keep: [{ clip: 0, start: 10, end: 20, part: "intro", reason: "" }, { clip: 1, start: 5, end: 29, part: "ending", reason: "" }],
+    pauses: [
+      { clip: 0, start: 12, end: 14.5 }, { clip: 0, start: 19, end: 25 }, { clip: 0, start: 30, end: 33 },
+      { clip: 1, start: 28, end: 6 }, { clip: 1, start: 8, end: 8.1 }, { clip: 7, start: 1, end: 3 }, { clip: 0, start: "x", end: 3 }, null,
+    ],
+  };
+  // クリップ 0 は動画で見せた(答えはファイルの先頭からの秒)
+  assert.deepEqual(sanitizeCut(answer, parsed, new Set([0])).pauses, [
+    { clip: 0, start: 112, end: 114.5 }, { clip: 0, start: 119, end: 120 }, { clip: 1, start: 6, end: 26 },
+  ]);
+  // 前の版の答え(欄が無い)でも作れる。多すぎる分は捨てる
+  assert.deepEqual(sanitizeCut({ ...ANSWER, pauses: undefined }, parseCutRequest(REQUEST)).pauses, []);
+  const many = Array.from({ length: 30 }, () => ({ clip: 0, start: 12, end: 14 }));
+  assert.equal(sanitizeCut({ ...answer, pauses: many }, parsed, new Set([0])).pauses.length, 12);
+
+  // 送り直しでも同じ間を返す(控えには時刻だけ)
+  const env = setup();
+  const calls = [];
+  const kept = ANSWER.keep[0];
+  mockOpenAI(calls, { ...ANSWER, pauses: [{ clip: kept.clip, start: kept.start, end: kept.start + 1 }] });
+  const headers = { ...TESTFLIGHT, "x-vm-request-id": "11111111-2222-3333-4444-777777777777" };
+  const first = await cut(env, REQUEST, headers);
+  assert.equal(first.status, 200);
+  assert.equal(first.body.pauses.length, 1);
+  assert.deepEqual((await cut(env, REQUEST, headers)).body.pauses, first.body.pauses);
+  assert.equal(calls.length, 1);
+  // AI には、アプリが間を詰めることと、残す間の書き方を伝える
+  assert.match(calls[0].input[0].content[0].text, /"pauses"/);
+  assert.ok(calls[0].text.format.schema.required.includes("pauses"));
+});
+
 test("AI カット: 応答が届かずに送り直しても、AI に二度聞かず、二度引かず、同じ残す所を返す", async () => {
   const env = setup();
   const calls = [];

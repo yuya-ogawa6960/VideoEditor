@@ -2580,6 +2580,8 @@ struct AutoEditSheetView: View {
             // 1.5) AI カット: 静止画と字幕の言葉を送り、起承転結で残す所を受け取って planHints(shots だけを使う)に入れる。
             //      失敗したらいつもの自動で作り、一言だけ伝える
             var talkOptions = cleanup
+            /// AI が「詰めずに残す」と選んだ間
+            var aiPauses: [AutoEditShotHint] = []
             var requests: [AutoEditReport.Request] = []
             var reasons: [AutoEditReport.Reason] = []
             if aiCut {
@@ -2599,9 +2601,10 @@ struct AutoEditSheetView: View {
                         current.planHints = applied.hints
                         current.targetDuration = max(1, applied.seconds)
                         candidates = []
-                        // 言い直しは、話を見聞きした AI が選び分けたので、整理では切らない(間を詰めるのはそのまま)。
-                        // 字幕が無く、写真だけを見せたときは、AI には話の中身が分からないので整理で切る
-                        if input.mode == "video" || !snapshot.subtitles.isEmpty { talkOptions.cutRetakes = false }
+                        // 話の中身が分かる AI が残す所を選んだときは、字幕の言葉だけでの推測では言い直しを切らない。
+                        // 端末で読んだ言葉と音の間の両方で確かめた所だけを切る(AI の選ぶ秒は粗く、前の回が残ることがある)
+                        if input.mode == "video" || !snapshot.subtitles.isEmpty { talkOptions.retakesByWordsOnly = true }
+                        aiPauses = AICutEditor.pauses(from: cutPlan, clips: snapshot.clips)
                         requests = (cutPlan.requests ?? []).map { item in
                             var shown = item
                             shown.request = AutoEditTalk.withoutClipMarks(item.request)
@@ -2683,6 +2686,12 @@ struct AutoEditSheetView: View {
                 guard buildID == idForBuild else { return }
                 analysis.progress?.title = title ?? String(localized: "おまかせ編集で作成中")
             }
+            // 切るか迷って残した所で、前の回に選んだ答え(作り直しても、また聞かずにそのとおりにする)
+            let answered = AutoEditReport.answeredDoubts(beforeBuilding.autoEditReport, originals: original.clips)
+            // 詰めず、聞きもしない所: 必ず残す場面・AI が「詰めずに残す」と選んだ間・前の回に「そのまま」を選んだ所
+            let untouched = keptScenes + aiPauses
+                + answered.filter { $0.removed == false }.compactMap { $0.hint(in: original.clips) }
+            let unwanted = answered.filter { $0.removed == true }.compactMap { $0.hint(in: original.clips) }
             let buildSnapshot = snapshot
             let buildSettings = current
             let buildHighlights = candidates
@@ -2718,8 +2727,14 @@ struct AutoEditSheetView: View {
                     plan = TalkCleanupPlan()
                 }
                 if Task.isCancelled { return }
-                // 必ず残す場面の中は詰めない
-                plan.protect(AutoEditScenes.outputRanges(of: keptScenes, originals: original.clips, in: result))
+                let safe = AutoEditScenes.outputRanges(of: untouched, originals: original.clips, in: result)
+                plan.protect(safe)
+                if talkOptions.cutRetakes {
+                    // 詰めたあとの並びで聞き直して、続けて聞こえてしまう言い直しの前の回と、前の回に「外す」を選んだ所を外す
+                    let again = try await reader.retakes(in: result, cuts: plan.cuts.map { (start: $0.start, end: $0.end) })
+                        + AutoEditScenes.outputRanges(of: unwanted, originals: original.clips, in: result)
+                    plan.add(retakes: again.filter { item in !safe.contains { $0.start < item.end && $0.end > item.start } })
+                }
                 // 整理で、頼んだ長さから大きく縮まないようにする
                 if current.targetDuration > 0 {
                     plan.limit(to: CompositionBuilder.timelineLayout(for: result).last?.end ?? 0)
@@ -2815,6 +2830,15 @@ struct AutoEditSheetView: View {
                     AutoEditFreeVerification.keepResult(hint: $0, original: original, output: completedSnapshot)
                 }
             }
+            // 切ってよいか決めきれない所は、切らずに結果の画面で選んでもらう
+            var doubts = answered
+            if talkOptions.cutRetakes {
+                let decided = AutoEditScenes.outputRanges(of: untouched, originals: original.clips, in: completedSnapshot)
+                let unsure = try await reader.doubts(in: completedSnapshot).filter { item in
+                    !decided.contains { $0.start < item.end && $0.end > item.start }
+                }
+                doubts += AutoEditReport.doubts(unsure, built: completedSnapshot, originals: original.clips)
+            }
             // 何をカットしたかの記録(結果の画面と、あとから「戻す」ため)
             reasons += AutoEditReport.reasons(for: dropped)
             reasons += AutoEditReport.reasons(for: plan, built: result, originals: original.clips)
@@ -2836,6 +2860,7 @@ struct AutoEditSheetView: View {
                                           restoredKeeps: previousRestored
                                       ))
                                   edit.recipe?.retakeSpeaker = speaker
+                                  edit.doubts = doubts.isEmpty ? nil : doubts
                                   edit.fillReasons(current: completedSnapshot.clips)
                                   VideoPatternRules.stamp(&edit, pattern: appliedPattern,
                                                           previousID: original.autoEditReport?.recipe?.patternID ?? project.autoEditReport?.recipe?.patternID,

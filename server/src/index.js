@@ -2468,7 +2468,7 @@ async function settleCut(env, hold, { amount, planPart, reason }, answer = null)
 function cutAnswerText(cut, spent) {
   return JSON.stringify({
     keep: cut.keep.map((k) => ({ clip: k.clip, start: k.start, end: k.end, part: k.part, reason: "" })),
-    parts: [], removed: [], requests: [], notes: "", spent,
+    parts: [], pauses: cut.pauses, removed: [], requests: [], notes: "", spent,
   });
 }
 

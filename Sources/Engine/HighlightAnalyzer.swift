@@ -212,6 +212,7 @@ enum HighlightAnalyzer {
                 features.shake = video.shake
                 features.whip = video.whip
                 storeCutCosts(whip: video.whip, shake: video.shake, for: clip)
+                storeMotion(video.motion, for: clip)
                 features.sharpness = video.sharpness
                 features.exposure = video.exposure
                 features.face = video.face
@@ -462,6 +463,52 @@ enum HighlightAnalyzer {
         voiceLock.unlock()
     }
 
+    /// 話した言葉を読んで分かった、声の区間から漏れていた短い音(SpokenTidy.spokenIslands)を、声の区間に足す
+    static func addSpoken(_ ranges: [ClosedRange<Double>], for clipID: UUID) {
+        guard !ranges.isEmpty else { return }
+        voiceLock.lock()
+        defer { voiceLock.unlock() }
+        guard var entry = voiceCache[clipID] else { return }
+        entry.sound = joined(entry.sound + ranges)
+        entry.runs = joined(entry.runs + ranges)
+        voiceCache[clipID] = entry
+    }
+
+    /// 重なり・すき間 0.05 秒までをつないだ区間(始まりの順)
+    private static func joined(_ list: [ClosedRange<Double>]) -> [ClosedRange<Double>] {
+        var result: [ClosedRange<Double>] = []
+        for range in list.sorted(by: { $0.lowerBound < $1.lowerBound }) {
+            if let last = result.last, range.lowerBound <= last.upperBound + 0.05 {
+                result[result.count - 1] = last.lowerBound...max(last.upperBound, range.upperBound)
+            } else {
+                result.append(range)
+            }
+        }
+        return result
+    }
+
+    /// 写っているものの動きの大きさ(0.25 秒ごと)と、測ったときのクリップの始まり(元素材の秒)
+    private static var motionCache: [UUID: (start: Double, values: [Double])] = [:]
+
+    private static func storeMotion(_ values: [Double], for clip: Clip) {
+        voiceLock.lock()
+        motionCache[clip.id] = (start: clip.startTime, values: values)
+        voiceLock.unlock()
+    }
+
+    /// from〜to(元素材の秒)で動いている所(QuietAction.movingParts)。映像を解析していなければ空
+    static func movingParts(for clipID: UUID, from: Double, to: Double) -> [ClosedRange<Double>] {
+        voiceLock.lock()
+        let entry = motionCache[clipID]
+        voiceLock.unlock()
+        guard let entry, to > from else { return [] }
+        let perSecond = Double(binsPerSecond)
+        let first = max(0, Int(((from - entry.start) * perSecond).rounded(.down)))
+        let last = min(entry.values.count, Int(((to - entry.start) * perSecond).rounded(.up)))
+        guard last > first else { return [] }
+        return QuietAction.movingParts(Array(entry.values[first..<last]), start: entry.start + Double(first) / perSecond)
+    }
+
     /// 声の解析を済ませたか(声が無かったクリップも、解析済みなら何度も解析し直さない)
     static func hasVoiceAnalysis(for clipID: UUID) -> Bool {
         voiceLock.lock()
@@ -598,38 +645,18 @@ enum HighlightAnalyzer {
         }
         var runs: [ClosedRange<Double>] = spans.map { seconds($0.first, $0.last) }
 
-        // 声かもしれない音の区間: 上の区間の端を、音が続く所まで広げる(最大 0.8 秒。0.15 秒までの切れ目は続きとみなす)。
+        // 声かもしれない音の区間: 上の区間の端を、音が続く所まで広げる(最大 0.8 秒)。
         // 「す」「し」などの子音は声の特徴(ゼロ交差)から外れるので、語頭・語尾が区間の外に出ていた
         // (「です」の「す」など)。ここは音の分類ではふるい分けない(soundRuns)
-        let reach = Int((0.8 * windowsPerSecond).rounded())
-        let dip = Int((0.15 * windowsPerSecond).rounded())
+        // 「を」「は」のような短くて低い言葉は、声の特徴から外れることが多い。その手前の間(0.3 秒まで)ごと切り落とし
+        // ていたので、声らしい高さの音が 0.1 秒以上あれば、そこまで広げる(widened)
+        let isLoud = (0..<windowTotal).map { Double(rmsValues[$0]) > speechThreshold }
+        let isVoiceLike = (0..<windowTotal).map { isLoud[$0] && zcrValues[$0] >= 0.008 && zcrValues[$0] <= 0.35 }
         var sound: [ClosedRange<Double>] = []
         for span in spans {
-            var first = span.first
-            var quiet = 0
-            var k = span.first - 1
-            while k >= 0, span.first - k <= reach, quiet <= dip {
-                if Double(rmsValues[k]) > speechThreshold {
-                    first = k
-                    quiet = 0
-                } else {
-                    quiet += 1
-                }
-                k -= 1
-            }
-            var last = span.last
-            quiet = 0
-            k = span.last + 1
-            while k < windowTotal, k - span.last <= reach, quiet <= dip {
-                if Double(rmsValues[k]) > speechThreshold {
-                    last = k
-                    quiet = 0
-                } else {
-                    quiet += 1
-                }
-                k += 1
-            }
-            let wide = seconds(first, last)
+            let edges = widened(first: span.first, last: span.last, loud: isLoud, voiceLike: isVoiceLike,
+                                windowsPerSecond: windowsPerSecond)
+            let wide = seconds(edges.first, edges.last)
             if let previous = sound.last, wide.lowerBound <= previous.upperBound + 0.05 {
                 sound[sound.count - 1] = previous.lowerBound...max(previous.upperBound, wide.upperBound)
             } else {
@@ -702,6 +729,44 @@ enum HighlightAnalyzer {
             speech[b] = Double(speechWindows) / windows * modulation
         }
         return (loud, speech)
+    }
+
+    /// 声の区間(窓の番号)の端を、音が続く所まで広げる(片側 0.8 秒まで)。
+    ///   - 0.15 秒までの切れ目は、続きとみなす
+    ///   - 0.3 秒までの切れ目は、その先に声らしい音(voiceLike)が 0.1 秒以上あって、0.8 秒の中で鳴り終わるときだけ越える
+    static func widened(first: Int, last: Int, loud: [Bool], voiceLike: [Bool],
+                        windowsPerSecond: Double) -> (first: Int, last: Int) {
+        let reach = Int((0.8 * windowsPerSecond).rounded())
+        let dip = Int((0.15 * windowsPerSecond).rounded())
+        let far = Int((0.3 * windowsPerSecond).rounded())
+        let shortest = max(1, Int((0.1 * windowsPerSecond).rounded()))
+        func edge(from origin: Int, step: Int) -> Int {
+            var edge = origin
+            var quiet = 0
+            var k = origin + step
+            while k >= 0, k < loud.count, abs(k - origin) <= reach, quiet <= far {
+                if loud[k] {
+                    if quiet > dip {
+                        var end = k
+                        var voices = 0
+                        while end >= 0, end < loud.count, loud[end], abs(end - origin) <= reach {
+                            if end < voiceLike.count, voiceLike[end] { voices += 1 }
+                            end += step
+                        }
+                        // 鳴り終わらない(曲・物音の続き)・声らしくない音なら、ここまで
+                        if abs(end - origin) > reach || voices < shortest { break }
+                    }
+                    edge = k
+                    quiet = 0
+                } else {
+                    quiet += 1
+                }
+                k += step
+            }
+            return edge
+        }
+        guard first <= last, first >= 0, last < loud.count else { return (first, last) }
+        return (edge(from: first, step: -1), edge(from: last, step: 1))
     }
 
     /// 字幕(出力タイムライン上)がかかっているマスは会話 = 1

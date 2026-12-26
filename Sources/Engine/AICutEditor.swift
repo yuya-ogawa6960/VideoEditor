@@ -45,6 +45,14 @@ struct AICutPlan: Decodable, Equatable {
         var reason: String
     }
 
+    /// 詰めずに残す間(落ちの前の間・見せ場など。元素材上の秒)
+    struct Pause: Decodable, Equatable {
+        var clip: Int
+        var start: Double
+        var end: Double
+    }
+
+    var pauses: [Pause]?
     var removed: [Removed]?
     /// 注文の 1 つずつと、できたか
     var requests: [AutoEditReport.Request]?
@@ -592,6 +600,17 @@ enum AICutEditor {
         hints.openingClipID = nil
         hints.endingClipID = nil
         return (hints, seconds)
+    }
+
+    /// AI が「詰めずに残す」と選んだ間(話の整理で切らないように、必ず残す場面と同じ扱いにする)
+    static func pauses(from plan: AICutPlan, clips: [Clip]) -> [AutoEditShotHint] {
+        (plan.pauses ?? []).compactMap { pause in
+            guard clips.indices.contains(pause.clip) else { return nil }
+            let clip = clips[pause.clip]
+            let start = max(clip.startTime, min(pause.start, pause.end))
+            let end = min(clip.endTime, max(pause.start, pause.end))
+            return end - start >= 0.3 ? AutoEditShotHint(clipID: clip.id, start: start, end: end) : nil
+        }
     }
 
     /// 起承転結の名前

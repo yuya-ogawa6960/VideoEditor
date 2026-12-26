@@ -51,6 +51,9 @@ const MAX_WORD_CHARS = 40;
 const MAX_KEEPS_PER_CLIP = 60;
 /** 削った所の理由・注文への答えの数の上限 */
 const MAX_REMOVED = 40;
+/** 詰めずに残す間の数と、1 つの長さ(秒)の上限 */
+const MAX_PAUSES = 12;
+const MAX_PAUSE_SECONDS = 20;
 const MAX_REQUESTS = 10;
 
 function wordList(value) {
@@ -206,6 +209,8 @@ Your job is the cut edit a skilled human editor would do: keep what the story ne
 - An action is one unit. Keep it whole, from the moment it starts until it settles, even when nobody speaks: lifting the food, the bite, the face and
   the comment; a throw and its landing; a reveal and the reaction. Never cut away in the middle, and never keep only half of it: keep it or drop it.
 - Silence is not always dead air. Keep the pause before a punchline or an answer, a look, a first bite, a shared laugh.
+- "pauses": after your cut, the app shortens silent gaps of 0.6 seconds or more inside the ranges you keep. List here the silent moments inside "keep"
+  that must stay at full length because they work: that pause, look, bite or reveal. At most 12. Leave out ordinary gaps between sentences.
 - Keep a set-up together with its pay-off (a question and its answer, a plan and its result, a joke and its later call-back). If you drop one, drop both.
 - A retake is the same sentence started again. These are NOT retakes: saying a word twice on purpose, correcting a fact ("tomorrow, no, the day after"),
   two people saying the same thing. When people laugh at a stumble, it is a moment worth keeping, not a mistake.
@@ -281,7 +286,7 @@ export function cutPayload(parsed, fileIDs = {}) {
         schema: {
           type: "object",
           additionalProperties: false,
-          required: ["parts", "keep", "removed", "requests", "notes"],
+          required: ["parts", "keep", "pauses", "removed", "requests", "notes"],
           properties: {
             parts: {
               type: "array",
@@ -305,6 +310,15 @@ export function cutPayload(parsed, fileIDs = {}) {
                   part: { type: "string", enum: CUT_PARTS },
                   reason: { type: "string" },
                 },
+              },
+            },
+            pauses: {
+              type: "array",
+              items: {
+                type: "object",
+                additionalProperties: false,
+                required: ["clip", "start", "end"],
+                properties: { clip: { type: "integer" }, start: { type: "number" }, end: { type: "number" } },
               },
             },
             removed: {
@@ -375,6 +389,7 @@ export function parseCutOutput(responseText) {
  * 秒はクリップの範囲の中、0.5 秒より短い所は捨てる、同じクリップで重なる所はつなぐ(順番は AI の順のまま)。
  * 残す所が無ければ null。videoClips: 動画で見せたクリップの番号の集まり。
  * 返すのは { keep: [{ clip, start, end, part, reason }](元素材上の秒), parts: [{ part, title }],
+ *           pauses: [{ clip, start, end }](残す所の中の、詰めずに残す間。元素材上の秒),
  *           removed: [{ clip, start, end, reason }](削った所の理由), requests: [{ request, result, note }](注文への答え), notes }
  */
 export function sanitizeCut(answer, parsed, videoClips = new Set()) {
@@ -414,6 +429,21 @@ export function sanitizeCut(answer, parsed, videoClips = new Set()) {
     const title = oneLine(p.title, 60);
     if (title) parts.push({ part: p.part, title });
   }
+  // 詰めずに残す間: 残す所の中にある分だけ
+  const pauses = [];
+  for (const p of Array.isArray(answer.pauses) ? answer.pauses.slice(0, 60) : []) {
+    const clip = finite(p && p.clip);
+    const a = finite(p && p.start);
+    const b = finite(p && p.end);
+    if (clip == null || !Number.isInteger(clip) || clip < 0 || clip >= parsed.clips.length || a == null || b == null) continue;
+    const base = videoClips.has(clip) ? parsed.clips[clip].start : 0;
+    for (const k of keep) {
+      if (k.clip !== clip || pauses.length >= MAX_PAUSES) continue;
+      const start = round1(Math.max(k.start, Math.min(a, b) + base));
+      const end = round1(Math.min(k.end, Math.max(a, b) + base, start + MAX_PAUSE_SECONDS));
+      if (end - start >= 0.3) pauses.push({ clip, start, end });
+    }
+  }
   const removed = [];
   for (const r of Array.isArray(answer.removed) ? answer.removed.slice(0, MAX_REMOVED) : []) {
     const clip = finite(r && r.clip);
@@ -434,5 +464,5 @@ export function sanitizeCut(answer, parsed, videoClips = new Set()) {
     if (!request || !["done", "partly", "not_done", "not_mine"].includes(q.result)) continue;
     requests.push({ request, result: q.result, note: oneLine(q.note, 120) });
   }
-  return { keep, parts, removed, requests, notes: oneLine(answer.notes, 300) };
+  return { keep, parts, pauses, removed, requests, notes: oneLine(answer.notes, 300) };
 }

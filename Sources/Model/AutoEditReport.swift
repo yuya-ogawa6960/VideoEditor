@@ -70,6 +70,25 @@ struct AutoEditReport: Equatable {
         var manualBaseline: Data? = nil
     }
 
+    /// 切ってよいか決めきれずに残した所。結果の画面で「外す」「そのまま」を選んでもらう。
+    /// 話した言葉は入れない(端末の中で読んだ言葉を、作品のファイルに残さないため)
+    struct Doubt: Codable, Equatable, Identifiable {
+        var id = UUID()
+        /// 元の作品のクリップの番号と、切る範囲(元素材上の秒)
+        var clip: Int
+        var start: Double
+        var end: Double
+        /// SpokenTidy.Doubt.Kind の名前
+        var kind: String
+        /// 選んだ答え(true: 外した、false: そのまま)。まだなら nil
+        var removed: Bool? = nil
+
+        /// 元の作品のクリップでの、この所
+        func hint(in originals: [Clip]) -> AutoEditShotHint? {
+            originals.indices.contains(clip) ? AutoEditShotHint(clipID: originals[clip].id, start: start, end: end) : nil
+        }
+    }
+
     var id = UUID()
     /// 作る前の作品(1 つだけ。構造体の中に自分を含められないので配列で持つ)
     var original: [ProjectSnapshot]
@@ -81,6 +100,8 @@ struct AutoEditReport: Equatable {
     var usedAI = false
     /// 作品全体を作ったときだけ入る(クリップ 1 つの編集では nil。直しを頼む欄を出さない)
     var recipe: Recipe? = nil
+    /// 切るか迷って残した所(前の版で作った作品には無い)
+    var doubts: [Doubt]? = nil
 
     /// 元の作品は大きいので比較しない。
     /// 作成後に変更する記録は、履歴と保存の変更判定に含める。
@@ -91,6 +112,7 @@ struct AutoEditReport: Equatable {
             && lhs.requests == rhs.requests
             && lhs.notes == rhs.notes
             && lhs.usedAI == rhs.usedAI
+            && lhs.doubts == rhs.doubts
     }
 
     /// 読み込み中に「戻す」などで変更された記録を上書きせず、
@@ -111,6 +133,12 @@ struct AutoEditReport: Equatable {
     }
 
     mutating func rememberRestoredScene(_ scene: AutoEditScene) {
+        // 迷った所で「外す」を選んだあとに戻したら、「そのまま」に変えたとみなす(作り直しても外さず、もう聞かない)
+        for index in (doubts ?? []).indices {
+            guard let doubt = doubts?[index], doubt.removed == true, doubt.clip == scene.clipIndex,
+                  doubt.start < scene.end, doubt.end > scene.start else { continue }
+            doubts?[index].removed = false
+        }
         guard var current = recipe else { return }
         let hint = AutoEditShotHint(
             clipID: scene.clipID,
@@ -352,6 +380,93 @@ extension AutoEditReport {
             }
         }
         return result
+    }
+}
+
+// MARK: - 切るか迷って残した所
+
+extension AutoEditReport {
+    /// 迷った所(できあがり built の出力の秒)を、元の作品のクリップと元素材の秒にする。元のクリップをまたぐ所は聞かない
+    static func doubts(_ found: [SpokenCheck.Doubt], built: ProjectSnapshot, originals: [Clip]) -> [Doubt] {
+        guard !found.isEmpty else { return [] }
+        let layout = CompositionBuilder.timelineLayout(for: built)
+        let origins = ClipOrigin.assign(built.clips, to: originals)
+        var result: [Doubt] = []
+        for item in found {
+            let inside = built.clips.indices.filter { index in
+                index < layout.count && min(layout[index].end, item.end) - max(layout[index].start, item.start) > 0.01
+            }
+            guard let first = inside.first, let last = inside.last, let origin = origins[first],
+                  inside.allSatisfy({ origins[$0] == origin }) else { continue }
+            let start = built.clips[first].sourceTime(atOutputOffset: max(0, item.start - layout[first].start))
+            let end = built.clips[last].sourceTime(atOutputOffset: min(item.end, layout[last].end) - layout[last].start)
+            // 頭の見せ場などで同じ場面を 2 回使っていても、聞くのは 1 回だけ
+            guard end - start >= 0.5, !result.contains(where: { $0.clip == origin && $0.start < end && $0.end > start }) else { continue }
+            result.append(Doubt(clip: origin, start: start, end: end, kind: item.kind.rawValue))
+        }
+        return result
+    }
+
+    /// 前の回(previous)に選んだ答え。作り直しても、また聞かずにそのとおりにする。番号は、今回の元の作品 originals に合わせる
+    static func answeredDoubts(_ previous: AutoEditReport?, originals: [Clip]) -> [Doubt] {
+        guard let before = previous?.original.first?.clips else { return [] }
+        return (previous?.doubts ?? []).compactMap { doubt in
+            guard doubt.removed != nil, before.indices.contains(doubt.clip) else { return nil }
+            let key = ClipOrigin.key(before[doubt.clip])
+            if originals.indices.contains(doubt.clip), ClipOrigin.key(originals[doubt.clip]) == key { return doubt }
+            guard let index = originals.firstIndex(where: {
+                ClipOrigin.key($0) == key && $0.startTime < doubt.end && $0.endTime > doubt.start
+            }) else { return nil }
+            var moved = doubt
+            moved.clip = index
+            return moved
+        }
+    }
+
+    /// 迷った所が、いまの作品のどこ(出力の秒)にあるか。もう無ければ nil。
+    /// 同じ場面を頭の見せ場などでも使っているときは、長い方だけ
+    func place(of doubt: Doubt, in snapshot: ProjectSnapshot) -> (start: Double, end: Double)? {
+        guard let clips = original.first?.clips, let hint = doubt.hint(in: clips) else { return nil }
+        var groups: [(start: Double, end: Double)] = []
+        for range in AutoEditScenes.outputRanges(of: [hint], originals: clips, in: snapshot) {
+            if let last = groups.last, abs(range.start - last.end) < 0.05 {
+                groups[groups.count - 1].end = max(last.end, range.end)
+            } else {
+                groups.append(range)
+            }
+        }
+        guard let longest = groups.max(by: { $0.end - $0.start < $1.end - $1.start }), longest.end - longest.start >= 0.8 else { return nil }
+        return longest
+    }
+
+    /// まだ選んでいない所と、いまの場所(始まりの順)
+    func openDoubts(in snapshot: ProjectSnapshot) -> [(doubt: Doubt, start: Double, end: Double)] {
+        (doubts ?? []).filter { $0.removed == nil }.compactMap { doubt in
+            place(of: doubt, in: snapshot).map { (doubt: doubt, start: $0.start, end: $0.end) }
+        }.sorted { $0.start < $1.start }
+    }
+}
+
+extension EditorProject {
+    /// 迷って残した所を外す。外した所は「カットした場面」に並び、あとから戻せる。呼ぶ前に history.record すること。
+    /// 返すのは、つなぎ目(出力の秒)と短くなった秒
+    @discardableResult
+    func removeDoubt(_ doubt: AutoEditReport.Doubt) -> (time: Double, seconds: Double)? {
+        guard var report = autoEditReport, let index = report.doubts?.firstIndex(where: { $0.id == doubt.id }),
+              let place = report.place(of: doubt, in: snapshot()) else { return nil }
+        let seconds = removeOutputRanges([place])
+        guard seconds > 0.05 else { return nil }
+        report.doubts?[index].removed = true
+        report.reasons.append(.init(clip: doubt.clip, start: doubt.start, end: doubt.end,
+                                    text: String(localized: "「外す」を選んだ所"), kind: "choice"))
+        autoEditReport = report
+        return (place.start, seconds)
+    }
+
+    /// 迷って残した所を、そのままにする(もう聞かない)
+    func keepDoubt(_ doubt: AutoEditReport.Doubt) {
+        guard let index = autoEditReport?.doubts?.firstIndex(where: { $0.id == doubt.id }) else { return }
+        autoEditReport?.doubts?[index].removed = false
     }
 }
 

@@ -220,7 +220,7 @@ extension AutoEditTalk.Proposal {
             case .pace(.fast): return String(localized: "速いテンポ")
             case .music(let isOn): return isOn ? String(localized: "BGM は自動で選ぶ") : String(localized: "BGM なし")
             case .transitions(let isOn): return isOn ? String(localized: "切り替え効果あり") : String(localized: "切り替え効果なし")
-            case .look(let isOn): return isOn ? String(localized: "スタイルに合った色味") : String(localized: "色はそのまま")
+            case .look(let isOn): return isOn ? String(localized: "スタイルに合った色味") : String(localized: "色味はそのまま")
             }
         }
 

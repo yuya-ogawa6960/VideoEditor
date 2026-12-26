@@ -1,0 +1,96 @@
+import SwiftUI
+
+// =====================================================================
+// おまかせ編集が切るか迷って残した所(AutoEditReport.Doubt)を、できあがりの画面で選んでもらうカード。
+//   - 言葉を思い出している間は、間のびにもなるし、おもしろい所にもなる。どちらかは見る人にしか決められない
+//   - 「聞く」で前後 1.5 秒を付けて流し、「外す」か「そのまま」を選ぶ。外した所は「カットした場面」から戻せる
+// =====================================================================
+
+/// 迷って残した所と、いまの場所(できあがりの秒)
+struct DoubtPlace: Identifiable, Equatable {
+    let doubt: AutoEditReport.Doubt
+    let start: Double
+    let end: Double
+
+    var id: UUID { doubt.id }
+    var seconds: Int { max(1, Int((end - start).rounded())) }
+
+    /// 前後を付けて流す範囲
+    var listeningRange: ClosedRange<Double> { max(0, start - 1.5)...(end + 1.5) }
+
+    var title: String {
+        switch SpokenTidy.Doubt.Kind(rawValue: doubt.kind) {
+        case .again: return String(localized: "言葉を思い出しながら、話し直した所")
+        case .search: return String(localized: "言葉を思い出している所")
+        case .retake, nil: return String(localized: "言い直しかもしれない所")
+        }
+    }
+}
+
+struct DoubtsCard: View {
+    let places: [DoubtPlace]
+    /// いま流している所
+    let playing: UUID?
+    let isBusy: Bool
+    let listen: (DoubtPlace) -> Void
+    let remove: (DoubtPlace) -> Void
+    let keep: (DoubtPlace) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: VM.Space.m) {
+            VStack(alignment: .leading, spacing: VM.Space.xs) {
+                Text("切るか迷って残した所")
+                    .font(VM.Font.heading)
+                    .foregroundStyle(VM.Palette.textPrimary)
+                Text("おもしろい間かもしれないので、切らずに残しました。聞いて選んでください。")
+                    .font(VM.Font.caption)
+                    .foregroundStyle(VM.Palette.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            ForEach(places) { place in
+                Divider().overlay(VM.Palette.hairline)
+                row(place)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .vmCard()
+    }
+
+    private func row(_ place: DoubtPlace) -> some View {
+        VStack(alignment: .leading, spacing: VM.Space.s) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(verbatim: place.title)
+                    .font(VM.Font.body.weight(.semibold))
+                    .foregroundStyle(VM.Palette.textPrimary)
+                Text("\(SponsorCheck.clock(place.start)) から約\(place.seconds)秒")
+                    .font(VM.Font.time)
+                    .foregroundStyle(VM.Palette.textSecondary)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityElement(children: .combine)
+            // 文字を大きくしていて 1 行に並ばないときは、縦に並べる
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: VM.Space.s) { buttons(place) }
+                VStack(alignment: .leading, spacing: VM.Space.s) { buttons(place) }
+            }
+            .font(VM.Font.caption.weight(.semibold))
+            .buttonStyle(.bordered)
+            .disabled(isBusy)
+        }
+    }
+
+    @ViewBuilder
+    private func buttons(_ place: DoubtPlace) -> some View {
+        let isPlaying = playing == place.id
+        Button { listen(place) } label: {
+            Label(isPlaying ? String(localized: "止める") : String(localized: "聞く"),
+                  systemImage: isPlaying ? "stop.fill" : "play.fill")
+                .frame(minHeight: 30)
+        }
+        .accessibilityHint(Text("前後も少し付けて再生します"))
+        Button { remove(place) } label: { Text("外す").frame(minHeight: 30) }
+            .accessibilityLabel(Text("\(place.title)を外す"))
+        Button { keep(place) } label: { Text("そのまま").frame(minHeight: 30) }
+            .accessibilityLabel(Text("\(place.title)をそのままにする"))
+    }
+}

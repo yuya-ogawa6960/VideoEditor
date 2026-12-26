@@ -268,8 +268,12 @@ struct AutoEditReportView: View {
     @AppStorage(VM3Keep.key) private var protectWork = true
     @State private var followUp = ""
     @FocusState private var followUpFocused: Bool
-    /// 最後に戻した場面の一言
+    /// 最後に戻した場面・外した所の一言
     @State private var restoredNote: String?
+    /// 切るか迷って残した所(まだ選んでいないもの)
+    @State private var doubts: [DoubtPlace] = []
+    /// 「聞く」で流している所
+    @State private var listening: UUID?
     @State private var showsSponsor = false
 
     private var report: AutoEditReport? { project.autoEditReport }
@@ -281,6 +285,10 @@ struct AutoEditReportView: View {
                     if let report {
                         preview
                         summaryCard(report)
+                        if !doubts.isEmpty {
+                            DoubtsCard(places: doubts, playing: listening, isBusy: quickChange != nil,
+                                       listen: listen, remove: remove, keep: keep)
+                        }
                         VM3HookPanel(project: project, history: history) {
                             restoredNote = nil
                             player.pause()
@@ -345,8 +353,13 @@ struct AutoEditReportView: View {
         .preferredColorScheme(.dark)
         .onAppear { refresh() }
             .onDisappear {
+            stopListening()
             player.pause()
             cancelQuickEdit()
+        }
+        // ほかの操作で再生が止まったら、「聞く」の繰り返しもやめる
+        .onChange(of: player.isPlaying) { _, isPlaying in
+            if !isPlaying { stopListening() }
         }
             .task(id: !cutVideosToLoad.isEmpty) {
             await loadCutVideos()
@@ -358,6 +371,61 @@ struct AutoEditReportView: View {
 
     private func refresh() {
         scenes = report?.cutScenes(current: project.clips) ?? []
+        doubts = (report?.openDoubts(in: project.snapshot()) ?? []).map {
+            DoubtPlace(doubt: $0.doubt, start: $0.start, end: $0.end)
+        }
+    }
+
+    // MARK: 切るか迷って残した所
+
+    private func listen(_ place: DoubtPlace) {
+        guard listening != place.id else {
+            stopListening()
+            return
+        }
+        listening = place.id
+        player.startLoop(place.listeningRange)
+    }
+
+    private func stopListening() {
+        guard listening != nil else { return }
+        listening = nil
+        player.stopLoop()
+    }
+
+    private func remove(_ place: DoubtPlace) {
+        guard quickChange == nil, let report,
+              report.doubts?.contains(where: { $0.id == place.id && $0.removed == nil }) == true else { return }
+        stopListening()
+        player.pause()
+        quickMessage = nil
+        let before = project.snapshot()
+        let draft = EditorProject()
+        draft.restore(before)
+        guard let done = draft.removeDoubt(place.doubt) else {
+            quickMessage = String(localized: "ここを外せませんでした。今のプロジェクトは変更していません。")
+            refresh()
+            return
+        }
+        history.record(project)
+        project.restore(draft.snapshot())
+        // 話す人を選んで作ったときは、言い直しの切り方の好みとして覚える(VM3Retake)
+        if place.doubt.kind != SpokenTidy.Doubt.Kind.search.rawValue { VM3Retake.record(report, restored: false) }
+        refresh()
+        EditorHaptics.success()
+        // 押したらすぐ、つなぎ目を確かめられるように
+        player.seek(to: max(0, done.time - 1.5))
+        let seconds = max(1, Int(done.seconds.rounded()))
+        withAnimation {
+            restoredNote = String(localized: "\(SponsorCheck.clock(done.time)) の所を外しました(約\(seconds)秒短くなりました)")
+        }
+    }
+
+    private func keep(_ place: DoubtPlace) {
+        stopListening()
+        project.keepDoubt(place.doubt)
+        EditorHaptics.tap()
+        withAnimation { refresh() }
     }
 
     /// カットした場面だけで使う写真ライブラリの動画は、作品を開くときには読み込まない(開くのが遅くなるため)。ここで読み込む
@@ -412,13 +480,18 @@ struct AutoEditReportView: View {
             }
             .clipShape(RoundedRectangle(cornerRadius: VM.Radius.card, style: .continuous))
             .contentShape(Rectangle())
-            .onTapGesture { player.togglePlay() }
+            .onTapGesture { togglePreview() }
             .accessibilityElement()
             .accessibilityLabel(player.isPlaying ? Text("一時停止") : Text("再生"))
             .accessibilityAddTraits(.isButton)
-            .accessibilityAction { player.togglePlay() }
+            .accessibilityAction { togglePreview() }
             .frame(height: size.width > size.height ? 210 : 340)
             .frame(maxWidth: .infinity)
+    }
+
+    /// 「聞く」の繰り返しの途中なら、止めるだけ(次に押したら、そこから続きを流す)
+    private func togglePreview() {
+        if listening != nil { stopListening() } else { player.togglePlay() }
     }
 
     enum QuickSource: Equatable {

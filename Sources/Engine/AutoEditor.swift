@@ -244,7 +244,7 @@ enum AutoEditor {
         }
         try Task.checkCancellation()
         // ディゾルブなどで音が重なる分だけ余白を広げる(文末がフェードで削られないように)
-        let guardSpeech = SpeechGuard(snapshot: snapshot, pad: 0.15 + maxTransitionDuration(settings: settings))
+        var guardSpeech = SpeechGuard(snapshot: snapshot, pad: 0.15 + maxTransitionDuration(settings: settings))
         let shape = ShotShape(settings: settings)
         // 人が話しているクリップは、音のない間だけを切る(声の途中で切らない。TalkPlanner)。
         // ほかのクリップは、残りの長さの分を今までどおり見どころから選ぶ
@@ -254,6 +254,8 @@ enum AutoEditor {
         if let readSpoken, !talking.isEmpty {
             drops = try await readSpoken(talking.map { snapshot.clips[$0] })
             try Task.checkCancellation()
+            // 読んだ言葉で、声の区間から漏れていた短い音(「を」「は」など)が足されていることがある
+            guardSpeech = SpeechGuard(snapshot: snapshot, pad: 0.15 + maxTransitionDuration(settings: settings))
         }
         let talk = talkPlan(indexes: talking, clips: snapshot.clips, settings: settings, highlights: segments,
                             guardSpeech: guardSpeech, drops: drops)
@@ -849,9 +851,14 @@ enum AutoEditor {
             let clip = clips[index]
             let runs = TalkPlanner.normalized(guardSpeech.soundRuns(clip: index), lower: clip.startTime, upper: clip.endTime)
             var track = TalkPlanner.Track(lower: clip.startTime, upper: clip.endTime, runs: runs)
-            // 言葉のあと 3 秒以上話していない所(食べる・手を動かす・見せるなど)は、頭を少し見せる
+            // 言葉のあと 3 秒以上話していない所(食べる・手を動かす・見せるなど)は、頭を少し見せる。
+            // 何かをしている途中なら、落ち着く所まで見せる(あと 2.5 秒まで)
             track.scenes = TalkPlanner.quietScenes(after: runs, upper: clip.endTime,
-                                                   shortest: glimpse.shortest, longest: glimpse.longest)
+                                                   shortest: glimpse.shortest, longest: glimpse.longest) { gap in
+                let last = min(gap.upperBound, gap.lowerBound + QuietAction.longest)
+                return QuietAction.settles(after: gap.lowerBound, by: min(last, gap.lowerBound + glimpse.longest + 2.5),
+                                           moving: HighlightAnalyzer.movingParts(for: clip.id, from: gap.lowerBound, to: last))
+            }
             track.confirmed = HighlightAnalyzer.voiceRuns(for: clip.id)
             track.scores = highlights.filter { $0.clipID == clip.id }.map { (start: $0.start, end: $0.end, score: $0.score) }
             track.keeps = (hints?.keeps ?? []).filter { $0.clipID == clip.id && $0.end > $0.start }.map { $0.start...$0.end }

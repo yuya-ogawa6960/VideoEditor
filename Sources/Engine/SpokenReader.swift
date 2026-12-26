@@ -148,15 +148,80 @@ final class SpokenReader {
             guard let known = reading(for: clip) ?? partialReading(for: clip) else { continue }
             let words = known.words
             let quiet = HighlightAnalyzer.quietRuns(for: clip.id)
+            let sound = HighlightAnalyzer.soundRuns(for: clip.id)
             let lower = max(clip.startTime, known.lower)
             let upper = min(clip.endTime, known.upper)
             let rules = options
             // 長い話では時間がかかるので、画面の外で探す
-            let found = await Task.detached(priority: .userInitiated) {
-                SpokenTidy.find(words: words, quiet: quiet, lower: lower, upper: upper, options: rules)
+            let (found, islands) = await Task.detached(priority: .userInitiated) {
+                (SpokenTidy.find(words: words, quiet: quiet, lower: lower, upper: upper, options: rules),
+                 SpokenTidy.spokenIslands(words: words, quiet: quiet, sound: sound, lower: lower, upper: upper))
             }.value
             try Task.checkCancellation()
+            // 言葉なのに声の区間から漏れていた短い音も、切り落とさないようにする
+            HighlightAnalyzer.addSpoken(islands, for: clip.id)
             if !found.isEmpty { result[clip.id] = found }
+        }
+        return result
+    }
+
+    // MARK: - できあがりを聞き直す(SpokenCheck)
+
+    /// 整理で詰める所(cuts)を詰めてつなげて聞いたとき、言い直しの前の回が残って聞こえる所(snapshot の出力の秒)。
+    /// もう読んである言葉だけを使い、新しく読むことはしない
+    func retakes(in snapshot: ProjectSnapshot, cuts: [(start: Double, end: Double)]) async throws -> [(start: Double, end: Double)] {
+        guard options.retakes else { return [] }
+        let parts = spokenParts(of: snapshot)
+        let level = options.level
+        let found = await Task.detached(priority: .userInitiated) {
+            SpokenCheck.retakes(parts: parts, cuts: cuts, level: level)
+        }.value
+        try Task.checkCancellation()
+        return found
+    }
+
+    /// 切ってよいか決めきれない所(整理まで済んだできあがり snapshot の出力の秒)。結果の画面で選んでもらう
+    func doubts(in snapshot: ProjectSnapshot) async throws -> [SpokenCheck.Doubt] {
+        guard options.retakes else { return [] }
+        let parts = spokenParts(of: snapshot)
+        let level = options.level
+        let found = await Task.detached(priority: .userInitiated) { SpokenCheck.doubts(parts: parts, level: level) }.value
+        try Task.checkCancellation()
+        return found
+    }
+
+    /// できあがりの切れ端を、読んだ言葉と音のない所を付けて並べる
+    private func spokenParts(of snapshot: ProjectSnapshot) -> [SpokenCheck.Part] {
+        let layout = CompositionBuilder.timelineLayout(for: snapshot)
+        var result: [SpokenCheck.Part] = []
+        for (index, clip) in snapshot.clips.enumerated() where index < layout.count {
+            let place = layout[index]
+            var part = SpokenCheck.Part(start: place.start, end: place.end)
+            // つなぎで重なる所の 2 倍までは切られずに残る(removeOutputRanges)
+            if index > 0 { part.headRoom = 2 * max(0, layout[index - 1].end - place.start) }
+            if index + 1 < layout.count { part.tailRoom = 2 * max(0, place.end - layout[index + 1].start) }
+            if clip.hasAudio, !clip.isMuted, !clip.isStill, !clip.isReversed, HighlightAnalyzer.hasVoiceAnalysis(for: clip),
+               let known = reading(for: clip) ?? partialReading(for: clip) {
+                func moved(_ time: Double) -> Double {
+                    place.start + ClipFXTimeline.outputOffset(sourceTime: min(max(time, clip.startTime), clip.endTime), clip: clip)
+                }
+                for word in known.words {
+                    let middle = (word.start + word.end) / 2
+                    guard middle >= clip.startTime, middle <= clip.endTime else { continue }
+                    part.words.append(TimedToken(text: word.text, start: moved(word.start), end: moved(word.end)))
+                }
+                for range in HighlightAnalyzer.quietRuns(for: clip.id)
+                where range.upperBound > clip.startTime && range.lowerBound < clip.endTime {
+                    let start = moved(range.lowerBound)
+                    part.quiet.append(start...max(start, moved(range.upperBound)))
+                }
+            }
+            if let last = result.last {
+                let previous = snapshot.clips[index - 1]
+                result[index - 1].continues = !last.words.isEmpty && !part.words.isEmpty && part.headRoom <= 0.001
+                    && ClipOrigin.key(previous) == ClipOrigin.key(clip) && clip.startTime >= previous.endTime - 0.05
+            }
+            result.append(part)
         }
         return result
     }

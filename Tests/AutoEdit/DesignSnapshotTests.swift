@@ -63,7 +63,70 @@ final class DesignSnapshotTests: XCTestCase {
         }
     }
 
+    /// おまかせ編集の「編集の提案」。文字を大きくしたときの並びも見る
+    @MainActor
+    func testProposal() throws {
+        let clips = try videoSample().clips
+        func moment(_ id: String, _ clip: Int, _ start: Double, _ quote: String, shorten: Bool = false,
+                    local: Bool = false) -> AutoEditTalk.Proposal.Moment {
+            .init(id: id, hint: AutoEditShotHint(clipID: clips[clip].id, start: start, end: start + 6), clipIndex: clip,
+                  quote: quote, shorten: shorten, local: local)
+        }
+        let plan = AutoEditTalk.Proposal(
+            summary: "焼き上がりを取り出す所と、ひと口目の感想は最後まで残す。材料の説明は、要点が分かる長さにまとめる。",
+            moments: [moment("s0", 0, 1, "材料はこの三つだけです", shorten: true), moment("s1", 0, 9, "見てください、この焼き色"),
+                      moment("s2", 1, 3, "")],
+            seconds: 45, style: .vlog, pace: .normal, music: true, transitions: false, look: false)
+        for (name, type, height) in [("6-proposal.png", DynamicTypeSize.large, 1500.0), ("6-proposal-large.png", DynamicTypeSize.accessibility2, 2400.0)] {
+            try render(name: name, wait: 2, size: CGSize(width: 393, height: height)) {
+                AnyView(ProposalSample(plan: plan, clips: clips, text: plan.summary, choices: ["s1": .keep])
+                    .environment(\.dynamicTypeSize, type)
+                    .preferredColorScheme(.dark))
+            }
+        }
+    }
+
+    /// できあがりの画面の「切るか迷って残した所」
+    @MainActor
+    func testDoubts() throws {
+        let snapshot = try videoSample()
+        for (name, type, height) in [("7-doubts.png", DynamicTypeSize.large, 1300.0), ("7-doubts-large.png", DynamicTypeSize.accessibility2, 2000.0)] {
+            let project = EditorProject()
+            project.restore(snapshot)
+            var report = AutoEditReport(original: snapshot, notes: [String(localized: "言い直し \(2) か所")])
+            report.doubts = [.init(clip: 0, start: 2, end: 14, kind: "again"), .init(clip: 1, start: 3, end: 9, kind: "search")]
+            project.autoEditReport = report
+            try render(name: name, wait: 2, size: CGSize(width: 393, height: height)) {
+                AnyView(AutoEditReportView(project: project, player: PlayerController(), history: EditorHistory())
+                    .environment(\.dynamicTypeSize, type)
+                    .preferredColorScheme(.dark))
+            }
+        }
+    }
+
     // MARK: 見本の作品
+
+    private final class Box {
+        var value: Result<ProjectSnapshot, Error>?
+    }
+
+    /// 合成した動画 2 本の作品。描いている間に縮小画像の読み込みも進むように、async にせず、ここで待つ
+    @MainActor
+    private func videoSample() throws -> ProjectSnapshot {
+        let box = Box()
+        Task { @MainActor in
+            do {
+                let urls = try await FootageLibrary.shared.shortSet()
+                box.value = .success(try await AutoEditHarness.loadInput(urls: Array(urls.prefix(2)), bgmURL: nil).snapshot)
+            } catch {
+                box.value = .failure(error)
+            }
+        }
+        let limit = Date().addingTimeInterval(600)
+        while box.value == nil, Date() < limit { RunLoop.main.run(until: Date().addingTimeInterval(0.1)) }
+        guard let result = box.value else { throw XCTSkip("合成した動画を用意できなかった") }
+        return try result.get()
+    }
 
     @MainActor
     private func makeSample() throws -> ProjectMeta {
@@ -88,7 +151,8 @@ final class DesignSnapshotTests: XCTestCase {
     // MARK: 描いて書き出す
 
     @MainActor
-    private func render(name: String, wait: TimeInterval = 1.0, view make: () -> AnyView) throws {
+    private func render(name: String, wait: TimeInterval = 1.0, size: CGSize = DesignSnapshotTests.size,
+                        view make: () -> AnyView) throws {
         guard let directory = outputDirectory else {
             throw XCTSkip("AUTO_EDIT_OUTPUT_DIR が無いので書き出さない")
         }
@@ -99,7 +163,7 @@ final class DesignSnapshotTests: XCTestCase {
 
         let host = UIHostingController(rootView: make())
         let window = UIWindow(windowScene: scene)
-        window.frame = CGRect(origin: .zero, size: Self.size)
+        window.frame = CGRect(origin: .zero, size: size)
         window.overrideUserInterfaceStyle = .dark
         window.rootViewController = host
         window.isHidden = false
@@ -115,9 +179,9 @@ final class DesignSnapshotTests: XCTestCase {
         let format = UIGraphicsImageRendererFormat()
         format.scale = 3
         format.opaque = true
-        let image = UIGraphicsImageRenderer(size: Self.size, format: format).image { context in
+        let image = UIGraphicsImageRenderer(size: size, format: format).image { context in
             UIColor.black.setFill()
-            context.fill(CGRect(origin: .zero, size: Self.size))
+            context.fill(CGRect(origin: .zero, size: size))
             _ = window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
         }
         guard let data = image.pngData() else {
@@ -127,5 +191,32 @@ final class DesignSnapshotTests: XCTestCase {
         let url = directory.appendingPathComponent(name)
         try data.write(to: url)
         print("DESIGN_SNAPSHOT=\(url.path)")
+    }
+}
+
+/// 「編集の提案」のカードを、おまかせ編集の会話の中と同じ余白で置いたもの
+private struct ProposalSample: View {
+    let plan: AutoEditTalk.Proposal
+    let clips: [Clip]
+    @State var text: String
+    @State var choices: [String: ProposalChoice]
+    @State private var settings = AutoEditSettings()
+
+    init(plan: AutoEditTalk.Proposal, clips: [Clip], text: String, choices: [String: ProposalChoice]) {
+        self.plan = plan
+        self.clips = clips
+        _text = State(initialValue: text)
+        _choices = State(initialValue: choices)
+    }
+
+    var body: some View {
+        ScrollView {
+            EditProposalCard(plan: plan, clips: clips, locked: [], text: $text, choices: $choices, settings: $settings,
+                             duration: 120, allowsMusic: true, voice: .offered, orderPreview: text,
+                             onLength: { _ in }, onVoice: {}, onCancelVoice: {}, onPreview: {})
+                .padding(VM.Space.l)
+        }
+        .vmScreenBackground()
+        .tint(VM.Palette.accent)
     }
 }
