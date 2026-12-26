@@ -1509,7 +1509,7 @@ struct EditorKeyframePanel: View {
             .foregroundStyle(isSelected ? VM.Palette.accent : VM.Palette.textPrimary)
             .padding(.horizontal, VM.Space.m)
             .padding(.vertical, VM.Space.s)
-            .background(isSelected ? VM.Palette.accentSoft : VM.Palette.surfaceRaised, in: Capsule())
+            .background(isSelected ? VM.Palette.accentSoft : VM.Palette.surfaceRaised, in: VM.pill)
             .frame(minHeight: 44)
             .contentShape(Rectangle())
         }
@@ -1883,7 +1883,7 @@ struct EditorMarkerKindPanel: View {
                             .foregroundStyle(selected ? VM.Palette.accent : VM.Palette.textPrimary)
                             .padding(.horizontal, VM.Space.m)
                             .padding(.vertical, 7)
-                            .background(selected ? VM.Palette.accentSoft : VM.Palette.surfaceRaised, in: Capsule())
+                            .background(selected ? VM.Palette.accentSoft : VM.Palette.surfaceRaised, in: VM.pill)
                             .padding(.vertical, 7)
                             .contentShape(Rectangle())
                             .padding(.vertical, -7)
@@ -1941,7 +1941,7 @@ struct EditorWatermarkPanel: View {
                             .foregroundStyle(VM.Palette.textPrimary)
                             .padding(.horizontal, VM.Space.m)
                             .padding(.vertical, VM.Space.s)
-                            .background(VM.Palette.surfaceRaised, in: Capsule())
+                            .background(VM.Palette.surfaceRaised, in: VM.pill)
                             .frame(minWidth: 44, minHeight: 44)
                             .contentShape(Rectangle())
                     }
@@ -2502,7 +2502,7 @@ struct EditorTextToSpeechPanel: View {
                     .foregroundStyle(VM.Palette.textPrimary)
                     .padding(.horizontal, VM.Space.m)
                     .padding(.vertical, 7)
-                    .background(VM.Palette.surfaceRaised, in: Capsule())
+                    .background(VM.Palette.surfaceRaised, in: VM.pill)
                     .frame(minWidth: 44, minHeight: 44)
                     .contentShape(Rectangle())
                 }

@@ -613,6 +613,8 @@ struct ExportView: View {
         // SNS 向け・軽量はプランの最高画質に下げて選ぶ(下げた 4K は SNS 向けと同じ値になるので、選択中に見せない)
         let locked = preset == .uhd4k && !plans.terms.allows(preset.resolution)
         let selected = !locked && preset.matches(project.canvas, cap: cap)
+        // 一覧の行の丸い角で切られるので、角ばった見た目でもここは丸くする
+        let corner = max(BrandStyle.Radius.card, 18)
         return Button {
             EditorHaptics.tap()
             if locked {
@@ -645,8 +647,8 @@ struct ExportView: View {
             }
             .frame(maxWidth: .infinity, minHeight: 76)
             .background(selected ? BrandStyle.surfaceStrong : BrandStyle.surface,
-                        in: RoundedRectangle(cornerRadius: BrandStyle.Radius.card))
-            .brandSelected(selected)
+                        in: RoundedRectangle(cornerRadius: corner))
+            .brandSelected(selected, cornerRadius: corner)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -1101,7 +1103,7 @@ struct ExportView: View {
                 if outputs.count > 1 {
                     ShareLink(items: outputs) {
                         Label("共有", systemImage: "square.and.arrow.up")
-                            .font(.headline)
+                            .font(VM.Font.heading)
                             .lineLimit(1)
                             .frame(maxWidth: .infinity, minHeight: 44)
                     }
@@ -1109,7 +1111,7 @@ struct ExportView: View {
                 } else {
                     ShareLink(item: url) {
                         Label("共有", systemImage: "square.and.arrow.up")
-                            .font(.headline)
+                            .font(VM.Font.heading)
                             .lineLimit(1)
                             .frame(maxWidth: .infinity, minHeight: 44)
                     }
@@ -1128,7 +1130,7 @@ struct ExportView: View {
                             .frame(maxWidth: .infinity, minHeight: 44)
                         } else {
                             Label("TikTok に投稿", systemImage: "music.note")
-                                .font(.headline)
+                                .font(VM.Font.heading)
                                 .lineLimit(1)
                                 .frame(maxWidth: .infinity, minHeight: 44)
                         }
@@ -1164,7 +1166,7 @@ struct ExportView: View {
                     }
                 } label: {
                     Text(outputStatus == .changed ? String(localized: "変更を反映して書き出す") : String(localized: "書き出す"))
-                        .font(.headline)
+                        .font(VM.Font.heading)
                         .lineLimit(1)
                         .frame(maxWidth: .infinity, minHeight: 44)
                 }
@@ -1186,7 +1188,7 @@ struct ExportView: View {
         .padding(.horizontal, 16)
         .padding(.top, 10)
         .padding(.bottom, 8)
-        .background(.bar)
+        .background(VM.Palette.bar)
     }
 
     // MARK: 書き出し
@@ -1295,7 +1297,7 @@ struct ExportView: View {
                             .frame(width: 52)
                     }
                     Label(finishedText, systemImage: "checkmark.circle.fill")
-                        .font(.headline)
+                        .font(VM.Font.heading)
                         .foregroundStyle(VM.Palette.success)
                 }
                 if exporter.stoppedAfterFirstJob {

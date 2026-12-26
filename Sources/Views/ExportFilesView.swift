@@ -147,7 +147,7 @@ struct ExportFilesView: View {
                 pendingDeletion = selected
             } label: {
                 Label("\(selected.count) 本を削除(\(size))", systemImage: "trash")
-                    .font(.headline)
+                    .font(VM.Font.heading)
                     .lineLimit(1)
             }
             .buttonStyle(.bordered)
@@ -155,7 +155,7 @@ struct ExportFilesView: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 8)
-        .background(.bar)
+        .background(VM.Palette.bar)
     }
 
     private var deletionPresented: Binding<Bool> {

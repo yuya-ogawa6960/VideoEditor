@@ -442,7 +442,7 @@ struct EditorPanelContainer<Content: View>: View {
                     .accessibilityLabel("キャンセル")
                 }
                 Text(title)
-                    .font(.subheadline.weight(.semibold))
+                    .font(VM.Font.panelTitle)
                     .lineLimit(1)
                     // 文字を大きくしていても「字幕デザ…」と切れないように
                     .minimumScaleFactor(0.6)
@@ -605,7 +605,7 @@ struct EditorPillButton: View {
                 .foregroundStyle(prominent ? VM.Palette.onAccent : tint)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 8)
-                .background(prominent ? VM.Palette.accent : tint.opacity(0.15), in: Capsule())
+                .background(prominent ? VM.Palette.accent : tint.opacity(0.15), in: VM.pill)
                 // 見た目はそのままで、押せる範囲だけ上下に広げる(高さ 44pt 相当)
                 .padding(.vertical, 5)
                 .contentShape(Rectangle())
@@ -1339,7 +1339,7 @@ struct EditorTextEditPanel: View {
             .foregroundStyle(VM.Palette.ink)
             .padding(.horizontal, 8)
             .padding(.vertical, 5)
-            .background(VM.Palette.surfaceRaised, in: Capsule())
+            .background(VM.Palette.surfaceRaised, in: VM.pill)
             .padding(.vertical, 9)
             .contentShape(Rectangle())
             .padding(.vertical, -9)

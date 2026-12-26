@@ -170,7 +170,7 @@ struct BGMLibrarySection: View {
                 .padding(.horizontal, 12)
                 .padding(.vertical, 7)
                 .background(selected ? VM.Palette.accentDeep : Color(uiColor: .secondarySystemFill),
-                            in: Capsule())
+                            in: VM.pill)
                 .foregroundStyle(selected ? Color.white : Color.primary)
         }
         .buttonStyle(.plain)
@@ -262,7 +262,7 @@ struct BGMLibrarySection: View {
                         .font(.subheadline.weight(.semibold))
                         .padding(.horizontal, 14)
                         .padding(.vertical, 6)
-                        .background(VM.Palette.accentDeep, in: Capsule())
+                        .background(VM.Palette.accentDeep, in: VM.pill)
                         .foregroundStyle(.white)
                 }
                 .buttonStyle(.borderless)
@@ -276,7 +276,7 @@ struct BGMLibrarySection: View {
                     .lineLimit(1)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 6)
-                    .overlay(Capsule().stroke(VM.Palette.accentInk, lineWidth: 1.5))
+                    .overlay(VM.pill.stroke(VM.Palette.accentInk, lineWidth: 1.5))
                     .foregroundStyle(VM.Palette.accentInk)
             }
             .buttonStyle(.borderless)

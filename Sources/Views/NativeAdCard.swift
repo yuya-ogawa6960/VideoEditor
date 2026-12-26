@@ -131,7 +131,7 @@ struct NativeAdCard: View {
         ZStack {
             Color.clear
             if ad != nil || (reservesSpace && !timedOut) {
-                RoundedRectangle(cornerRadius: 10)
+                RoundedRectangle(cornerRadius: VM.Radius.adjusted(10))
                     .fill(VM.Palette.ink.opacity(0.08))
             }
             if let ad {
@@ -268,7 +268,7 @@ struct NativeAdPanel: View {
         ZStack {
             Color.clear
             if ad != nil || !timedOut {
-                RoundedRectangle(cornerRadius: 16)
+                RoundedRectangle(cornerRadius: VM.Radius.adjusted(16))
                     .fill(VM.Palette.surface.opacity(0.92))
             }
             if let ad {

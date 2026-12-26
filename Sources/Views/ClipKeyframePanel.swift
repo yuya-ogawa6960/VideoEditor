@@ -245,7 +245,7 @@ struct EditorClipKeyframePanel: View {
             .foregroundStyle(isSelected ? VM.Palette.onInk : VM.Palette.ink)
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
-            .background(isSelected ? VM.Palette.ink : VM.Palette.ink.opacity(0.1), in: Capsule())
+            .background(isSelected ? VM.Palette.ink : VM.Palette.ink.opacity(0.1), in: VM.pill)
             .frame(minHeight: 44)
             .contentShape(Rectangle())
         }

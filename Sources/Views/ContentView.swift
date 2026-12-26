@@ -1051,7 +1051,7 @@ struct ContentView: View {
                 openExport()
             } label: {
                 Text("書き出し")
-                    .font(.subheadline.weight(.bold))
+                    .font(VM.Font.smallButton)
                     .foregroundStyle(VM.Palette.onGlass)
                     // 幅の狭い画面(iPhone Duo を開いたたて持ちなど)でも 2 行に折り返さない
                     .lineLimit(1)
@@ -1101,7 +1101,7 @@ struct ContentView: View {
                 requestMediaAdd(appendAtEnd: false)
             } label: {
                 Label("動画・写真を追加", systemImage: "plus.circle.fill")
-                    .font(.title2.bold())
+                    .font(VM.skin == .standard ? .title2.bold() : VM.Font.title)
                     .foregroundStyle(VM.Palette.onGlass)
                     .padding(.horizontal, 32)
                     .padding(.vertical, 16)
@@ -1317,7 +1317,7 @@ struct ContentView: View {
                     .tint(VM.Palette.control)
                     .frame(maxWidth: 260)
                 Text(String(localized: "写真ライブラリから動画を読み込んでいます…"))
-                    .font(.headline)
+                    .font(VM.Font.heading)
                     .foregroundStyle(VM.Palette.ink)
                     .multilineTextAlignment(.center)
                 Text(String(localized: "\(min(photoLoadDone + 1, photoLoadTotal)) / \(photoLoadTotal) 本"))
@@ -1333,7 +1333,7 @@ struct ContentView: View {
                 ProgressView()
                     .tint(VM.Palette.control)
                 Text(String(localized: "プロジェクトを開いています…"))
-                    .font(.headline)
+                    .font(VM.Font.heading)
                     .foregroundStyle(VM.Palette.ink)
                     .multilineTextAlignment(.center)
             }
@@ -1446,7 +1446,7 @@ struct ContentView: View {
                 .font(.system(size: 44))
                 .foregroundStyle(VM.Palette.warning)
             Text(String(localized: "このプロジェクトを読み込めませんでした"))
-                .font(.title3.bold())
+                .font(VM.skin == .standard ? .title3.bold() : VM.Font.subtitle)
                 .foregroundStyle(VM.Palette.ink)
                 .multilineTextAlignment(.center)
             Text(unreadableProjectMessage)
@@ -1460,7 +1460,7 @@ struct ContentView: View {
                     restoreProjectBackup()
                 } label: {
                     Text(String(localized: "前回の状態に戻す"))
-                        .font(.headline)
+                        .font(VM.Font.heading)
                         .foregroundStyle(VM.Palette.onGlass)
                         .padding(.horizontal, 28)
                         .padding(.vertical, 14)
@@ -5780,7 +5780,7 @@ struct ContentView: View {
                         .foregroundStyle(VM.Palette.ink)
                         .padding(.horizontal, 18)
                         .padding(.vertical, 8)
-                        .background(VM.Palette.surfaceRaised, in: Capsule())
+                        .background(VM.Palette.surfaceRaised, in: VM.pill)
                         .frame(minWidth: 44, minHeight: 44)
                         .contentShape(Rectangle())
                 }
@@ -5788,7 +5788,7 @@ struct ContentView: View {
             }
             .padding(20)
             .frame(width: 260)
-            .background(VM.Palette.floating, in: RoundedRectangle(cornerRadius: 14))
+            .background(VM.Palette.floating, in: RoundedRectangle(cornerRadius: VM.Radius.adjusted(14)))
         }
     }
 

@@ -93,7 +93,7 @@ private struct DocumentaryActionRow: View {
                     .foregroundStyle(VM.Palette.ink)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 8)
-                    .background(BrandStyle.surfaceStrong, in: Capsule())
+                    .background(BrandStyle.surfaceStrong, in: VM.pill)
                     .frame(minWidth: 44, minHeight: 44)
                     .contentShape(Rectangle())
             }
@@ -110,7 +110,7 @@ private struct DocumentaryActionRow: View {
                     .foregroundStyle(VM.Palette.danger)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 8)
-                    .background(VM.Palette.danger.opacity(0.15), in: Capsule())
+                    .background(VM.Palette.danger.opacity(0.15), in: VM.pill)
                     .frame(minWidth: 44, minHeight: 44)
                     .contentShape(Rectangle())
             }

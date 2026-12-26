@@ -65,7 +65,7 @@ struct EditorSlipPanel: View {
                         .foregroundStyle(VM.Palette.ink)
                         .padding(.horizontal, 10)
                         .padding(.vertical, 7)
-                        .background(BrandStyle.surfaceStrong, in: Capsule())
+                        .background(BrandStyle.surfaceStrong, in: VM.pill)
                 }
                 .buttonStyle(.plain)
                 VStack(alignment: .leading, spacing: 2) {
@@ -261,7 +261,7 @@ struct EditorSlipPanel: View {
                 .foregroundStyle(VM.Palette.ink)
                 .padding(.horizontal, 8)
                 .padding(.vertical, 7)
-                .background(BrandStyle.surfaceStrong, in: Capsule())
+                .background(BrandStyle.surfaceStrong, in: VM.pill)
         }
         .buttonStyle(.plain)
     }

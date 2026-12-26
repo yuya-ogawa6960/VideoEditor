@@ -63,7 +63,7 @@ struct PlanPaywallView: View {
                         if yearly {
                             ForEach(offers) { offer in
                                 VStack(spacing: 3) {
-                                    Text(offer.total).font(.headline)
+                                    Text(offer.total).font(VM.Font.heading)
                                     Text(offer.comparison).font(.caption).foregroundStyle(.secondary)
                                 }
                             }
@@ -410,10 +410,10 @@ private struct PlanMarketingHeader: View {
         VStack(alignment: .leading, spacing: 14) {
             if let feature {
                 Text("「\(feature.displayName)」は\(feature.requiredTier.displayName)で使えます")
-                    .font(.title3.weight(.bold))
+                    .font(VM.Font.subtitle)
             } else {
                 Text("書き出し画質とプランの違い")
-                    .font(.title3.weight(.bold))
+                    .font(VM.Font.subtitle)
             }
             if feature?.requiredTier != .pro {
                 row("video", String(localized: "Standard"),

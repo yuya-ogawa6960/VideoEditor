@@ -140,7 +140,7 @@ struct AutoEditKeepPickerView: View {
             }
             .navigationTitle("必ず残す場面")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbarBackground(VM.Palette.background, for: .navigationBar)
+            .vmBarBackground()
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("完了") { dismiss() }
@@ -339,7 +339,7 @@ struct AutoEditReportView: View {
             }
             .navigationTitle("できあがり")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbarBackground(VM.Palette.background, for: .navigationBar)
+            .vmBarBackground()
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("閉じる") { dismiss() }

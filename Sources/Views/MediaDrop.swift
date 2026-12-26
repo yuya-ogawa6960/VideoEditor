@@ -125,9 +125,9 @@ struct MediaDropHighlight: View {
     let title: String
 
     var body: some View {
-        RoundedRectangle(cornerRadius: 10)
+        RoundedRectangle(cornerRadius: VM.Radius.adjusted(10))
             .strokeBorder(VM.Palette.accentInk, lineWidth: 2)
-            .background(VM.Palette.accentInk.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
+            .background(VM.Palette.accentInk.opacity(0.12), in: RoundedRectangle(cornerRadius: VM.Radius.adjusted(10)))
             .overlay {
                 Text(title)
                     .font(.system(size: 13, weight: .semibold))

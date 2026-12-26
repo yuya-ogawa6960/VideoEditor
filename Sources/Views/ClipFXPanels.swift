@@ -728,7 +728,7 @@ struct SpeedCurveGraphView: View {
             )
         }
         .frame(height: 150)
-        .background(VM.Palette.surfaceRaised, in: RoundedRectangle(cornerRadius: 10))
+        .background(VM.Palette.surfaceRaised, in: RoundedRectangle(cornerRadius: VM.Radius.adjusted(10)))
         .opacity(isEnabled ? 1 : 0.4)
         .disabled(!isEnabled)
     }
@@ -1759,7 +1759,7 @@ struct ScopeSheetView: View {
                 }
             }
             .frame(height: 160)
-            .clipShape(RoundedRectangle(cornerRadius: 10))
+            .clipShape(RoundedRectangle(cornerRadius: VM.Radius.adjusted(10)))
         }
     }
 
@@ -1780,7 +1780,7 @@ struct ScopeSheetView: View {
                 }
             }
             .frame(height: 120)
-            .background(VM.Palette.ink.opacity(0.06), in: RoundedRectangle(cornerRadius: 10))
+            .background(VM.Palette.ink.opacity(0.06), in: RoundedRectangle(cornerRadius: VM.Radius.adjusted(10)))
             // 軸の目盛り: 左が暗い、右が明るい
             HStack {
                 Image(systemName: "moon.fill")
@@ -1822,7 +1822,7 @@ struct ScopeSheetView: View {
                 }
             }
             .frame(height: 140)
-            .background(VM.Palette.ink.opacity(0.06), in: RoundedRectangle(cornerRadius: 10))
+            .background(VM.Palette.ink.opacity(0.06), in: RoundedRectangle(cornerRadius: VM.Radius.adjusted(10)))
             // 軸の目盛り: 上が明るい、下が暗い
             .overlay(alignment: .leading) {
                 VStack {

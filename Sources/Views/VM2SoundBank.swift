@@ -128,7 +128,7 @@ struct VM2SoundManager: View {
             .vmScreenBackground()
             .tint(VM.Palette.accent)
             .navigationTitle("お気に入りの効果音")
-            .toolbarBackground(VM.Palette.background, for: .navigationBar)
+            .vmBarBackground()
             .toolbar { Button("閉じる") { dismiss() } }
         }
     }

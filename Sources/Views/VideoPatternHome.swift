@@ -21,7 +21,7 @@ struct VideoPatternHomeButton: View {
 
                 VStack(alignment: .leading, spacing: 4) {
                     Text("いつもの型で作る")
-                        .font(.headline)
+                        .font(VM.Font.heading)
                         .foregroundStyle(VM.Palette.ink)
 
                     Text("前のプロジェクトの字幕・色・音楽の設定を使えます")
@@ -39,7 +39,7 @@ struct VideoPatternHomeButton: View {
                 .padding(16)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(
-                RoundedRectangle(cornerRadius: 16)
+                RoundedRectangle(cornerRadius: VM.Radius.adjusted(16))
                     .fill(VM.Palette.surface)
             )
         }
@@ -137,8 +137,9 @@ struct VideoPatternHomeSheet: View {
                     .padding(.horizontal)
                     .padding(.bottom, 8)
 
-                VideoPatternListView(onChoose: onChoose)
+                VideoPatternListView(onChoose: onChoose, drawsGround: false)
             }
+                .vmListBackground()
                 .navigationTitle("いつもの型で作る")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
@@ -247,7 +248,7 @@ struct VideoPatternProjectPicker: View {
                         .padding(24)
                         .background(
                             VM.Palette.floating,
-                        in: RoundedRectangle(cornerRadius: 16)
+                        in: RoundedRectangle(cornerRadius: VM.Radius.adjusted(16))
                     )
                 }
             }

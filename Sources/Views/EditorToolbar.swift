@@ -939,9 +939,9 @@ struct EditorToastView: View {
         .background {
             // 動画の上に出るので、黒で下地を作ってから面の色を重ねる
             // 1 行のときはカプセルと同じ形、3〜4 行になっても角が丸くなりすぎない
-            RoundedRectangle(cornerRadius: 22, style: .continuous)
+            RoundedRectangle(cornerRadius: VM.Radius.adjusted(22), style: .continuous)
                 .fill(VM.Palette.base.opacity(0.92))
-                .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(BrandStyle.surfaceStrong))
+                .overlay(RoundedRectangle(cornerRadius: VM.Radius.adjusted(22), style: .continuous).fill(BrandStyle.surfaceStrong))
         }
         .shadow(color: Color.black.opacity(0.4), radius: 8, y: 2)
         .padding(.horizontal, 16)

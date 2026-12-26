@@ -288,7 +288,7 @@ struct MulticamEditorView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 6) {
                         Text("アングル\(number)")
-                            .font(.headline)
+                            .font(VM.Font.heading)
                         syncBadge(angle: angle, isSyncing: isSyncing, isQueued: isQueued)
                     }
                     Text(angle.name)

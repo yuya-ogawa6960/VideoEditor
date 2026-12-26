@@ -79,7 +79,7 @@ struct VideoPatternBookendsRow: View {
                                                  closingName: closing.flatMap(Self.clipName))
             VStack(alignment: .leading, spacing: 10) {
                 Text("いつものオープニング・エンディング")
-                    .font(.headline)
+                    .font(VM.Font.heading)
                 Text("「\(pattern.name)」で使うパーツを選んでおくと、次からも同じものをすぐ入れられます。")
                     .font(.caption)
                     .foregroundStyle(.secondary)

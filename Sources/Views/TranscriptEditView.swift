@@ -83,7 +83,7 @@ struct TranscriptEditView: View {
             .tint(VM.Palette.accent)
             .navigationTitle(onlyCueIDs == nil ? String(localized: "文字起こし編集") : String(localized: "このクリップの文字起こし"))
             .navigationBarTitleDisplayMode(.inline)
-            .toolbarBackground(VM.Palette.background, for: .navigationBar)
+            .vmBarBackground()
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("閉じる") { dismiss() }

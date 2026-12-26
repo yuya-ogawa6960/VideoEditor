@@ -88,7 +88,7 @@ struct TranscriptionSettingsView: View {
         .vmScreenBackground()
         .navigationTitle("文字起こしとAI仕上げ")
         .navigationBarTitleDisplayMode(.inline)
-        .toolbarBackground(VM.Palette.background, for: .navigationBar)
+        .vmBarBackground()
         // 設定アプリで Apple Intelligence をオンにして戻ってきたら、表示を見直す
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { availabilityCheck += 1 }

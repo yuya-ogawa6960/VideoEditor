@@ -267,7 +267,7 @@ struct EditorPacingPanel: View {
 
             if !timeline.pacingChecks.isEmpty {
                 Text("編集チェック")
-                    .font(.headline)
+                    .font(VM.Font.heading)
                     .padding(.top, 4)
                 ForEach(timeline.pacingChecks) { check in
                     checkRow(check)
@@ -275,7 +275,7 @@ struct EditorPacingPanel: View {
             }
 
             Text("中だるみ")
-                .font(.headline)
+                .font(VM.Font.heading)
                 .padding(.top, 4)
             if issues.isEmpty {
                 Text(timeline.pacing.isEmpty ? String(localized: "まだチェックしていません。") : String(localized: "中だるみしそうな所は見つかりませんでした。"))
@@ -303,7 +303,7 @@ struct EditorPacingPanel: View {
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(10)
-                    .background(VM.Palette.surfaceRaised, in: RoundedRectangle(cornerRadius: 10))
+                    .background(VM.Palette.surfaceRaised, in: RoundedRectangle(cornerRadius: VM.Radius.adjusted(10)))
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -361,7 +361,7 @@ struct EditorPacingPanel: View {
             Spacer(minLength: 0)
         }
         .padding(10)
-        .background(VM.Palette.surfaceRaised, in: RoundedRectangle(cornerRadius: 10))
+        .background(VM.Palette.surfaceRaised, in: RoundedRectangle(cornerRadius: VM.Radius.adjusted(10)))
     }
 
     private func summary(_ level: PacingLevel) -> some View {

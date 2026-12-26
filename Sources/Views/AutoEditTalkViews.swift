@@ -149,7 +149,7 @@ struct AutoEditTalkView: View {
                         .foregroundStyle(VM.Palette.accent)
                         .padding(.horizontal, VM.Space.m)
                         .padding(.vertical, VM.Space.s)
-                        .background(VM.Palette.accentSoft, in: Capsule())
+                        .background(VM.Palette.accentSoft, in: VM.pill)
                         .frame(minHeight: 44)
                 }
                 .buttonStyle(.borderless)

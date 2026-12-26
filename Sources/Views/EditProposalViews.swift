@@ -158,7 +158,7 @@ struct EditProposalCard: View {
         .font(VM.Font.caption.weight(.semibold))
         .padding(.horizontal, VM.Space.m)
         .padding(.vertical, VM.Space.s)
-        .background(applied ? VM.Palette.accentSoft : VM.Palette.surfaceRaised, in: Capsule())
+        .background(applied ? VM.Palette.accentSoft : VM.Palette.surfaceRaised, in: VM.pill)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(applied ? .isSelected : [])
     }

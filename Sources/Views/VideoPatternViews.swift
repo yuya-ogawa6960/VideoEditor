@@ -354,6 +354,8 @@ struct VideoPatternSaveSheet: View {
 
 struct VideoPatternListView: View {
     var onChoose: ((VideoPattern) -> Void)? = nil
+    /// false なら地を描かない(外側の画面が描いているとき)
+    var drawsGround = true
 
     @State private var renameID: UUID?
     @State private var renameText = ""
@@ -365,7 +367,7 @@ struct VideoPatternListView: View {
     }
 
     var body: some View {
-        VMList {
+        VMList(drawsGround: drawsGround) {
             if store.unavailable {
                 Section {
                     Text("保存した型を読み込めませんでした。元のファイルは変更していません。")
@@ -457,7 +459,7 @@ struct VideoPatternListView: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Text(item.name)
-                    .font(.headline)
+                    .font(VM.Font.heading)
 
                 Spacer()
 

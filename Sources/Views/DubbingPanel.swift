@@ -249,7 +249,7 @@ struct EditorDubbingPanel: View {
                     .foregroundStyle(VM.Palette.ink)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 7)
-                    .background(VM.Palette.ink.opacity(0.12), in: Capsule())
+                    .background(VM.Palette.ink.opacity(0.12), in: VM.pill)
                     .frame(minWidth: 44, minHeight: 44)
                     .contentShape(Rectangle())
                 }
@@ -301,7 +301,7 @@ struct EditorDubbingPanel: View {
                 .font(.system(size: 16, weight: .semibold))
                 .foregroundStyle(.white)
                 .frame(maxWidth: .infinity, minHeight: 48)
-                .background(VM.Palette.accentDeep, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .background(VM.Palette.accentDeep, in: RoundedRectangle(cornerRadius: VM.Radius.adjusted(12), style: .continuous))
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)

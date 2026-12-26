@@ -323,6 +323,7 @@ struct CaptionSplitSheet: View {
                 .padding(16)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
+            .vmListBackground()
             .navigationTitle("字幕を分ける")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

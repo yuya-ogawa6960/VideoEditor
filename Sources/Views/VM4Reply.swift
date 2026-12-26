@@ -74,7 +74,7 @@ struct VM4ReplyButton: View {
                 .padding(VM.Space.l)
                 .vmScreenBackground()
                 .tint(VM.Palette.accent)
-                .toolbarBackground(VM.Palette.background, for: .navigationBar)
+                .vmBarBackground()
                 .navigationTitle("企業への返信下書き")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar { Button("閉じる") { showing = false } }

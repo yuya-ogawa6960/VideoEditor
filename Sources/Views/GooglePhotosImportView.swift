@@ -46,6 +46,7 @@ struct GooglePhotosImportView: View {
                 .frame(maxWidth: 520)
                 .frame(maxWidth: .infinity)
             }
+            .vmListBackground()
             .navigationTitle("Google フォトから追加")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -84,7 +85,7 @@ struct GooglePhotosImportView: View {
                 .font(.system(size: 44, weight: .semibold))
                 .foregroundStyle(BrandStyle.gradient)
             Text("Google フォト")
-                .font(.title3.weight(.bold))
+                .font(VM.Font.subtitle)
         }
         .padding(.top, 4)
     }
@@ -123,7 +124,7 @@ struct GooglePhotosImportView: View {
     private var notConfiguredView: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text("Google フォトから直接取り込む機能は準備中です")
-                .font(.headline)
+                .font(VM.Font.heading)
             Text("今は次の方法で、Google フォトの写真・動画を追加できます。")
                 .font(.subheadline)
                 .foregroundStyle(VM.Palette.textSecondary)
@@ -160,7 +161,7 @@ struct GooglePhotosImportView: View {
                             .tint(VM.skin == .standard ? Color.white : VM.Palette.onGlass)
                     } else {
                         Label("Google でログイン", systemImage: "person.crop.circle.badge.checkmark")
-                            .font(.headline)
+                            .font(VM.Font.heading)
                     }
                 }
                 .frame(maxWidth: .infinity, minHeight: 44)
@@ -181,7 +182,7 @@ struct GooglePhotosImportView: View {
                 model.startPicking()
             } label: {
                 Label("Google フォトを開いて選ぶ", systemImage: "arrow.up.forward.app")
-                    .font(.headline)
+                    .font(VM.Font.heading)
                     .frame(maxWidth: .infinity, minHeight: 44)
             }
             .buttonStyle(BrandProminentButtonStyle())
@@ -255,7 +256,7 @@ struct GooglePhotosImportView: View {
                 model.acceptPartial()
             } label: {
                 Text("\(model.resultFiles.count) 個を追加する")
-                    .font(.headline)
+                    .font(VM.Font.heading)
                     .frame(maxWidth: .infinity, minHeight: 44)
             }
             .buttonStyle(BrandProminentButtonStyle())
@@ -277,7 +278,7 @@ struct GooglePhotosImportView: View {
                 model.retry()
             } label: {
                 Label("もう一度試す", systemImage: "arrow.clockwise")
-                    .font(.headline)
+                    .font(VM.Font.heading)
                     .frame(maxWidth: .infinity, minHeight: 44)
             }
             .buttonStyle(BrandProminentButtonStyle())

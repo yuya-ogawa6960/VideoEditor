@@ -109,6 +109,6 @@ struct CaptionTermListView: View {
         .tint(VM.Palette.accent)
         .navigationTitle("用語の登録")
         .navigationBarTitleDisplayMode(.inline)
-        .toolbarBackground(VM.Palette.background, for: .navigationBar)
+        .vmBarBackground()
     }
 }

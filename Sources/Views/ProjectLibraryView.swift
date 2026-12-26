@@ -28,7 +28,8 @@ struct RootView: View {
 
     var body: some View {
         ZStack {
-            VM.Palette.preview
+            // 画面が入れ替わる間に見える色(明るい見た目で黒く光らないように)
+            (VM.skin == .standard ? VM.Palette.preview : VM.Palette.background)
                 .ignoresSafeArea()
 
             if let projectID = openProjectID {
@@ -263,6 +264,8 @@ struct ProjectLibraryView: View {
     @State private var showCameraRecorder = false
     /// 「アプリの見た目」のシート(「その他」から開く)
     @State private var showsSkinSheet = false
+    /// 自分で描いた大きな題名(SkinLargeTitle)が、スクロールで上に隠れたか
+    @State private var titleIsHidden = false
     /// カメラで撮った動画(閉じ終わってから、その動画で新しいプロジェクトを作って開く)
     @State private var cameraClipURL: URL?
 
@@ -323,6 +326,7 @@ struct ProjectLibraryView: View {
         NavigationStack {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: VM.Space.m) {
+                    if VM.skin != .standard { SkinLargeTitle(title: "プロジェクト") }
                     homeList
                 }
                 .padding(.horizontal, VM.Space.l)
@@ -341,6 +345,9 @@ struct ProjectLibraryView: View {
                         Text("既存のプロジェクトに追加するには「あとで」を押して、そのプロジェクトを開いてください。")
                     }
                 }
+            }
+            .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top > 44 } action: { _, hidden in
+                titleIsHidden = hidden
             }
             .sheet(isPresented: $showAspectPicker, onDismiss: {
                 // シートが閉じ終わってから開く(閉じる途中で画面を切り替えない)
@@ -413,6 +420,8 @@ struct ProjectLibraryView: View {
                 }
             }
             .navigationTitle("プロジェクト")
+            // スタンダード以外では、大きな題名を SkinLargeTitle で描く。バーの小さな題名は、それが隠れたら出す
+            .navigationBarTitleDisplayMode(VM.skin == .standard ? .automatic : .inline)
             // 画面の下にバナー広告(広告が届く前から同じ高さで場所を取り、届かなければ閉じる。BannerAdView.swift)
             .safeAreaInset(edge: .bottom) {
                 BannerAdSlot()
@@ -426,6 +435,15 @@ struct ProjectLibraryView: View {
             .toolbarBackground(VM.Palette.background, for: .navigationBar)
             .toolbarColorScheme(VM.skin.colorScheme, for: .navigationBar)
             .toolbar {
+                if VM.skin != .standard {
+                    ToolbarItem(placement: .principal) {
+                        Text("プロジェクト")
+                            .font(VM.Font.heading)
+                            .foregroundStyle(VM.Palette.textPrimary)
+                            .opacity(titleIsHidden ? 1 : 0)
+                            .accessibilityHidden(!titleIsHidden)
+                    }
+                }
                 ToolbarItem(placement: .topBarLeading) {
                     // ポイントのサーバーが無いビルド(準備中)では出さない
                     if AccountService.shared.isAvailable {

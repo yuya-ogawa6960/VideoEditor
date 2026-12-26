@@ -775,7 +775,8 @@ struct SubtitleEditorView: View {
                 .containerRelativeFrame(.vertical) { length, _ in
                     UX1CaptionFlow.previewHeight(length: length, portrait: portrait, editing: editing)
                 }
-                .background(VM.Palette.preview)
+                // スタンダード以外では黒を上のバーまで延ばさない(明るい見た目で題名が読めなくなる)
+                .background(VM.Palette.preview, ignoresSafeAreaEdges: VM.skin == .standard ? .all : [])
             HStack(spacing: VM.Space.l) {
                 Button {
                     player.togglePlay()

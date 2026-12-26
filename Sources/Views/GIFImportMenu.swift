@@ -37,7 +37,7 @@ struct GIFImportMenu: View {
                 .lineLimit(1)
                 .padding(.horizontal, VM.Space.m)
                 .padding(.vertical, 7)
-                .background(VM.Palette.accentSoft, in: Capsule())
+                .background(VM.Palette.accentSoft, in: VM.pill)
                 .frame(minHeight: 44)
                 .contentShape(Rectangle())
             }

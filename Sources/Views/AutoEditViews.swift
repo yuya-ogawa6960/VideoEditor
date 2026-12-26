@@ -272,7 +272,7 @@ struct AutoEditSheetView: View {
             .navigationTitle(onlyClipID != nil ? String(localized: "このクリップをおまかせ編集")
                              : (showsDetails ? String(localized: "こだわり設定") : String(localized: "おまかせ編集")))
             .navigationBarTitleDisplayMode(.inline)
-            .toolbarBackground(VM.Palette.background, for: .navigationBar)
+            .vmBarBackground()
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     if showsDetails {
@@ -3297,7 +3297,7 @@ private struct AutoEditBGMPickerSheet: View {
             .onDisappear { bgmPreview.stop() }
             .navigationTitle("BGMを選ぶ")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbarBackground(VM.Palette.background, for: .navigationBar)
+            .vmBarBackground()
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("完了") { dismiss() }
@@ -3915,7 +3915,7 @@ struct SlideshowSheetView: View {
             }
             .navigationTitle("スライドショー")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbarBackground(VM.Palette.background, for: .navigationBar)
+            .vmBarBackground()
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("閉じる") {

@@ -44,6 +44,7 @@ struct PacePreview: View {
                     }.buttonStyle(VMPrimaryButtonStyle()).disabled(ready != pace || !active)
                 }.padding()
             }
+            .vmListBackground()
             .navigationTitle("切り方を試す")
             .toolbar { Button("キャンセル") { dismiss() } }
             .onAppear {

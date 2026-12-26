@@ -104,7 +104,7 @@ struct ExportPresetBar: View {
             .font(.subheadline.weight(.semibold))
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
-            .background(Capsule().strokeBorder(VM.Palette.accent, lineWidth: 1))
+            .background(VM.pill.strokeBorder(VM.Palette.accent, lineWidth: 1))
             .foregroundStyle(VM.Palette.accent)
         }
         .buttonStyle(.plain)

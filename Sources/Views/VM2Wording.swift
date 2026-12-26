@@ -115,7 +115,7 @@ struct VM2WordingButton: View {
                 .vmScreenBackground()
                 .tint(VM.Palette.accent)
                 .navigationTitle("字幕の表記ゆれを確認")
-                .toolbarBackground(VM.Palette.background, for: .navigationBar)
+                .vmBarBackground()
                 .toolbar { Button("閉じる") { open = false } }
                 .alert("字幕の原文を「\(choice ?? "")」にそろえますか？",
                        isPresented: Binding(get: { choice != nil }, set: { if !$0 { choice = nil } }),

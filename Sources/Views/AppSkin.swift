@@ -30,9 +30,6 @@ enum AppSkin: String, CaseIterable, Identifiable, Sendable {
     /// 画面の明るさ
     var colorScheme: ColorScheme { self == .cute ? .light : .dark }
 
-    /// 文字の形(英数字)。nil は iPhone の標準
-    var fontDesign: Font.Design? { self == .cute ? .rounded : nil }
-
     /// スイッチ・チェックなど、iPhone の部品の色。スタンダードは AccentColor(コーラル)のまま
     var tint: Color? { self == .standard ? nil : colors.accent }
 
@@ -59,6 +56,12 @@ enum AppSkin: String, CaseIterable, Identifiable, Sendable {
         case .cute: return SkinButtonShape(kind: .capsule)
         }
     }
+
+    /// 小さなボタン・札の形(かっこいいだけ、角ばらせる)
+    var pillShape: SkinButtonShape { SkinButtonShape(kind: self == .cool ? .rounded(5) : .capsule) }
+
+    /// iPhone の標準のボタン(.bordered など)の形
+    var borderShape: ButtonBorderShape { self == .cool ? .roundedRectangle(radius: 5) : .automatic }
 
     /// 画面の文字に使う、同梱のフォント(使う前に登録が要る)
     var fontFiles: [String] { self == .cute ? [SkinFonts.puffy, SkinFonts.round] : [] }
@@ -290,10 +293,18 @@ struct SkinFonts: Sendable {
     let heading: Font
     let body: Font
     let caption: Font
+    /// 画面の中の、少し小さい題名
+    let subtitle: Font
+    /// 編集画面の下から出るパネルの題名
+    let panelTitle: Font
+    /// 編集画面の上の「書き出し」など、小さめのボタンの文字
+    let smallButton: Font
     /// ツールバーのボタン名(小さくても読める太さ)
     let toolLabel: Font
     /// 時刻・長さ(桁がずれないよう等幅数字)
     let time: Font
+
+    // 自作の文字(.custom)は、外側に .fontDesign を付けると iPhone の標準の文字に戻ってしまう。英数字を丸くするのは、ここで 1 つずつ指定する
 
     /// 自作の「ぷにまるポップ」と、丸いゴシック(どちらも同梱。BundledFonts)
     static let puffy = "VMPunimaru-Regular"
@@ -301,16 +312,20 @@ struct SkinFonts: Sendable {
 
     static let standard = SkinFonts(
         largeTitle: .largeTitle.weight(.bold), title: .title2.weight(.bold), heading: .headline, body: .body,
-        caption: .footnote, toolLabel: .caption2.weight(.semibold), time: .footnote.monospacedDigit())
+        caption: .footnote, subtitle: .title3.weight(.bold), panelTitle: .subheadline.weight(.semibold), smallButton: .subheadline.weight(.bold),
+        toolLabel: .caption2.weight(.semibold), time: .footnote.monospacedDigit())
 
     static let cool = SkinFonts(
         largeTitle: .largeTitle.weight(.black).width(.expanded), title: .title2.weight(.heavy), heading: .headline.weight(.heavy),
-        body: .body, caption: .footnote, toolLabel: .caption2.weight(.bold), time: .system(.footnote, design: .monospaced))
+        body: .body, caption: .footnote, subtitle: .title3.weight(.heavy), panelTitle: .subheadline.weight(.heavy), smallButton: .subheadline.weight(.heavy),
+        toolLabel: .caption2.weight(.bold), time: .system(.footnote, design: .monospaced))
 
     static let cute = SkinFonts(
         largeTitle: .custom(puffy, size: 32, relativeTo: .largeTitle), title: .custom(puffy, size: 21, relativeTo: .title2),
-        heading: .custom(round, size: 17, relativeTo: .headline), body: .body, caption: .footnote,
-        toolLabel: .caption2.weight(.semibold), time: .footnote.monospacedDigit())
+        heading: .custom(round, size: 17, relativeTo: .headline), body: .system(.body, design: .rounded),
+        caption: .system(.footnote, design: .rounded), subtitle: .custom(puffy, size: 19, relativeTo: .title3),
+        panelTitle: .custom(round, size: 16, relativeTo: .subheadline), smallButton: .custom(round, size: 15, relativeTo: .subheadline),
+        toolLabel: .system(.caption2, design: .rounded).weight(.semibold), time: .system(.footnote, design: .rounded).monospacedDigit())
 }
 
 struct SkinRadius: Sendable {
@@ -407,7 +422,7 @@ struct SkinBackdrop: View {
         Canvas { context, size in
             let step: CGFloat = 68
             let color = GraphicsContext.Shading.color(Color(uiColor: UIColor {
-                $0.userInterfaceStyle == .dark ? UIColor(white: 1, alpha: 0.04) : UIColor(red: 1, green: 0.873, blue: 0.918, alpha: 1)
+                $0.userInterfaceStyle == .dark ? UIColor(white: 1, alpha: 0.04) : UIColor(red: 1, green: 0.898, blue: 0.936, alpha: 1)
             }))
             var y: CGFloat = 0
             while y < size.height {
@@ -449,7 +464,7 @@ private struct SkinRootModifier: ViewModifier {
         content
             .preferredColorScheme(skin.colorScheme)
             .tint(skin.tint)
-            .fontDesign(skin.fontDesign)
+            .buttonBorderShape(skin.borderShape)
             .environment(\.appSkin, skin)
             .onAppear {
                 if skin != .standard { SkinChrome.apply(skin) }
@@ -464,13 +479,50 @@ private struct SkinSchemeModifier: ViewModifier {
 }
 
 private struct SkinListModifier: ViewModifier {
+    let drawsGround: Bool
+
     func body(content: Content) -> some View {
         let isStandard = AppSkinStore.shared.skin == .standard
         content
             .scrollContentBackground(isStandard ? .automatic : .hidden)
             .background {
-                if !isStandard { SkinBackdrop().ignoresSafeArea() }
+                if !isStandard, drawsGround { SkinBackdrop().ignoresSafeArea() }
             }
+    }
+}
+
+/// 画面の上のバーの地。色で塗るとバーの題名が iPhone の標準の文字になるので、スタンダードだけ塗る。
+/// (見た目を選ぶときに開いている画面には使わない。中身が作り直されるため)
+private struct SkinBarModifier: ViewModifier {
+    func body(content: Content) -> some View {
+        if AppSkinStore.shared.skin == .standard {
+            content.toolbarBackground(VM.Palette.background, for: .navigationBar)
+        } else {
+            content
+        }
+    }
+}
+
+/// 文字を右へ少し倒す(日本語には斜体が無いので、形ごと傾ける)
+private struct SkinSlant: GeometryEffect {
+    var amount: CGFloat
+
+    func effectValue(size: CGSize) -> ProjectionTransform {
+        ProjectionTransform(CGAffineTransform(a: 1, b: 0, c: -amount, d: 1, tx: amount * size.height, ty: 0))
+    }
+}
+
+/// 一覧の画面のいちばん上の大きな題名(スタンダード以外の見た目で、iPhone の題名の代わりに置く)。
+/// iPhone の大きな題名は、バーの地を色で塗った画面では文字の形を変えられないので、自分で描く
+struct SkinLargeTitle: View {
+    let title: LocalizedStringKey
+
+    var body: some View {
+        Text(title)
+            .font(VM.Font.largeTitle)
+            .foregroundStyle(VM.Palette.textPrimary)
+            .modifier(SkinSlant(amount: VM.skin == .cool ? 0.14 : 0))
+            .accessibilityAddTraits(.isHeader)
     }
 }
 
@@ -483,7 +535,11 @@ extension View {
 
     /// iPhone の標準の地の色で出している一覧(Form・List)に付ける。スタンダードでは標準の色のまま。
     /// ふつうは、行の色もまとめて合わせる VMForm・VMList を使う
-    func vmListBackground() -> some View { modifier(SkinListModifier()) }
+    /// drawsGround: false なら地を描かない(外側の画面が、もう地を描いているとき)
+    func vmListBackground(drawsGround: Bool = true) -> some View { modifier(SkinListModifier(drawsGround: drawsGround)) }
+
+    /// 画面の上のバーの地(スタンダードは画面の地と同じ色。ほかの見た目は塗らず、後ろの地を見せる)
+    func vmBarBackground() -> some View { modifier(SkinBarModifier()) }
 
     /// 一覧の行の面の色。スタンダードでは iPhone の標準の色のまま
     func vmRowSurface(_ color: Color = VM.Palette.surface) -> some View {
@@ -505,10 +561,12 @@ struct VMForm<Content: View>: View {
 
 /// 一覧(List)。地と行の色を見た目に合わせる
 struct VMList<Content: View>: View {
+    /// false なら地を描かない(外側の画面が、もう地を描いているとき)
+    var drawsGround = true
     @ViewBuilder let content: () -> Content
 
     var body: some View {
-        List { content().vmRowSurface() }.vmListBackground()
+        List { content().vmRowSurface() }.vmListBackground(drawsGround: drawsGround)
     }
 }
 

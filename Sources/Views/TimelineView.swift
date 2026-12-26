@@ -653,7 +653,7 @@ struct TimelineView: View {
             .foregroundStyle(VM.Palette.textPrimary.opacity(0.85))
             .padding(.horizontal, 12)
             .frame(height: 26)
-            .background(VM.Palette.surfaceRaised, in: Capsule())
+            .background(VM.Palette.surfaceRaised, in: VM.pill)
             .frame(minWidth: 44, minHeight: h)
             .contentShape(Rectangle())
         }
@@ -671,7 +671,7 @@ struct TimelineView: View {
             .foregroundStyle(VM.Palette.onInk)
             .padding(.horizontal, 10)
             .padding(.vertical, 5)
-            .background(VM.Palette.ink.opacity(0.92), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .background(VM.Palette.ink.opacity(0.92), in: RoundedRectangle(cornerRadius: VM.Radius.adjusted(12), style: .continuous))
             .shadow(color: Color.black.opacity(0.4), radius: 3, x: 0, y: 1)
             .onTapGesture {
                 hintShown = true
@@ -1062,7 +1062,7 @@ struct TimelineView: View {
                         .foregroundStyle(VM.Palette.onAccent)
                         .padding(.horizontal, 8)
                         .frame(height: max(20, h - 8))
-                        .background(VM.Palette.accent, in: Capsule())
+                        .background(VM.Palette.accent, in: VM.pill)
                 }
                 .buttonStyle(.plain)
                 .offset(x: width / 2 + 6, y: laneTop + (h - max(20, h - 8)) / 2)

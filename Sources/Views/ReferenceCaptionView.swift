@@ -98,7 +98,7 @@ struct ReferenceCaptionView: View {
                 .tint(VM.Palette.accent)
                 .navigationTitle("完成動画から読み取る")
                 .navigationBarTitleDisplayMode(.inline)
-                .toolbarBackground(VM.Palette.background, for: .navigationBar)
+                .vmBarBackground()
                 .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("閉じる") {

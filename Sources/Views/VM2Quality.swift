@@ -195,7 +195,7 @@ struct VM2QualityButton: View {
                     .vmScreenBackground()
                     .tint(VM.Palette.accent)
                     .navigationTitle("納品前の品質チェック")
-                    .toolbarBackground(VM.Palette.background, for: .navigationBar)
+                    .vmBarBackground()
                     .toolbar { Button("閉じる") { showing = false } }
                     .task {
                         results = []

@@ -87,7 +87,7 @@ struct VM2TelopMenu: View {
                         .vmScreenBackground()
                         .tint(VM.Palette.accent)
                         .navigationTitle("定型テロップ")
-                        .toolbarBackground(VM.Palette.background, for: .navigationBar)
+                        .vmBarBackground()
                         .toolbar { Button("閉じる") { open = false } }
                     }
                 }

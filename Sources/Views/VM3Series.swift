@@ -168,7 +168,7 @@ struct VM3Series: View {
             .vmScreenBackground()
             .tint(VM.Palette.accent)
             .navigationTitle("シリーズをまとめて作る")
-            .toolbarBackground(VM.Palette.background, for: .navigationBar)
+            .vmBarBackground()
         }
         .interactiveDismissDisabled(job != nil)
         .onDisappear { job?.cancel() }

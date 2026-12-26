@@ -43,13 +43,13 @@ struct AudioToolProgressOverlay: View {
                         .foregroundStyle(VM.Palette.ink)
                         .padding(.horizontal, 18)
                         .padding(.vertical, 8)
-                        .background(VM.Palette.ink.opacity(0.15), in: Capsule())
+                        .background(VM.Palette.ink.opacity(0.15), in: VM.pill)
                 }
                 .buttonStyle(.plain)
             }
             .padding(20)
             .frame(width: 280)
-            .background(VM.Palette.floating, in: RoundedRectangle(cornerRadius: 14))
+            .background(VM.Palette.floating, in: RoundedRectangle(cornerRadius: VM.Radius.adjusted(14)))
         }
     }
 }

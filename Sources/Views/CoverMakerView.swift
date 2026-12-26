@@ -80,6 +80,7 @@ struct CoverMakerView: View {
                     .background(VM.Palette.background)
                 }
             }
+            .vmListBackground()
             .navigationTitle("サムネイル")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

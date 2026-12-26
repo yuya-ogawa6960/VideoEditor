@@ -67,6 +67,11 @@ enum VM {
             VM.skin == .standard ? AnyShapeStyle(.ultraThinMaterial) : AnyShapeStyle(values.colors.surface)
         }
 
+        /// 画面の下に固定した帯(スタンダードは iPhone のバーと同じすりガラス)
+        static var bar: AnyShapeStyle {
+            VM.skin == .standard ? AnyShapeStyle(.bar) : AnyShapeStyle(values.colors.background)
+        }
+
         /// 状態
         static var success: Color { values.colors.success }
         static var warning: Color { values.colors.warning }
@@ -113,6 +118,12 @@ enum VM {
         static var heading: SwiftUI.Font { values.fonts.heading }
         static var body: SwiftUI.Font { values.fonts.body }
         static var caption: SwiftUI.Font { values.fonts.caption }
+        /// 画面の中の、少し小さい題名
+        static var subtitle: SwiftUI.Font { values.fonts.subtitle }
+        /// 編集画面の下から出るパネルの題名
+        static var panelTitle: SwiftUI.Font { values.fonts.panelTitle }
+        /// 編集画面の上の「書き出し」など、小さめのボタンの文字
+        static var smallButton: SwiftUI.Font { values.fonts.smallButton }
         /// ツールバーのボタン名(小さくても読める太さ)
         static var toolLabel: SwiftUI.Font { values.fonts.toolLabel }
         /// 時刻・長さ(桁がずれないよう等幅数字)
@@ -126,7 +137,19 @@ enum VM {
         static var button: CGFloat { VM.skin.radius.button }
         static var card: CGFloat { VM.skin.radius.card }
         static var sheet: CGFloat { VM.skin.radius.sheet }
+
+        /// 決まりの 4 つに当てはまらない角丸。スタンダードでは value のまま、ほかの見た目では形に合わせて寄せる
+        static func adjusted(_ value: CGFloat) -> CGFloat {
+            switch VM.skin {
+            case .standard: return value
+            case .cool: return min(value, card)
+            case .cute: return max(value, 16)
+            }
+        }
     }
+
+    /// 小さなボタン・札の形(かっこいいは角ばった形、ほかは両端が丸い形)
+    static var pill: SkinButtonShape { VM.skin.pillShape }
 
     enum Space {
         static let xs: CGFloat = 4

@@ -147,7 +147,7 @@ struct AccountPointsView: View {
                     .font(.system(size: 40))
                     .foregroundStyle(VM.Palette.accentInk)
                 Text("ポイントで字幕や音声を作る")
-                    .font(.title3.weight(.bold))
+                    .font(VM.Font.subtitle)
                 Text("初回のサインインで\(AccountPrices.signup)ポイントもらえます。")
                     .font(.subheadline)
                     .foregroundStyle(VM.Palette.textSecondary)

@@ -123,7 +123,7 @@ struct AudioSettingsView: View {
             .fixedSize(horizontal: false, vertical: true)
             .padding(12)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(.bar)
+            .background(VM.Palette.bar)
     }
 
     /// time に置けないとき、置ける位置を 0.5 秒きざみで探す(先に後ろへ、無ければ前へ)。見つからなければ time のまま
@@ -224,7 +224,7 @@ struct AudioSettingsView: View {
         }
             .padding(12)
             .frame(maxWidth: .infinity)
-            .background(.bar)
+            .background(VM.Palette.bar)
     }
 
     // MARK: BGM
@@ -264,7 +264,7 @@ struct AudioSettingsView: View {
                     }
                     .foregroundStyle(.white)
                     .frame(maxWidth: .infinity, minHeight: 52)
-                    .background(VM.Palette.accentDeep, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .background(VM.Palette.accentDeep, in: RoundedRectangle(cornerRadius: VM.Radius.adjusted(12), style: .continuous))
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)

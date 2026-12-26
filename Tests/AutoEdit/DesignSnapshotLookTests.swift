@@ -25,6 +25,14 @@ extension DesignSnapshotTests {
                 AnyView(NavigationStack { AppSettingsView() }.vmSkinRoot())
             }
         }
+        // 素材をまだ入れていない編集画面(ロボットと大きなボタン)
+        let empty = ProjectLibrary.shared.create(mediaMode: .appCopy)
+        defer { ProjectLibrary.shared.delete(id: empty.id) }
+        for look in AppSkin.allCases {
+            try render(name: "look-\(look.rawValue)-4-empty.png", wait: 1.5, look: look) {
+                AnyView(ContentView(projectID: empty.id, onClose: { _ in }).vmSkinRoot())
+            }
+        }
     }
 
     // MARK: 編集画面の部品
@@ -177,6 +185,13 @@ extension DesignSnapshotTests {
             AnyView(AudioSettingsView(project: project)),
             AnyView(TeleprompterScriptSheet()),
         ])
+        try gallery("28-screens-more.png", columns: 3, cell: cell, [
+            AnyView(VideoPatternHomeSheet(onChoose: { _ in })),
+            AnyView(VM2SoundManager(data: .constant(Data()), selected: .constant(nil))),
+            AnyView(GooglePhotosImportView(onPicked: { _ in })),
+            AnyView(PacePreview(snapshot: project.snapshot(), only: nil, apply: { _ in })),
+            AnyView(JobDeliverySheet(id: meta.id, source: project.snapshot(), url: URL(fileURLWithPath: "/tmp/sample.mp4"))),
+        ])
         // 選ぶ所。大きな文字の設定では縦に並ぶ
         try gallery("27-look-picker.png", columns: 3, cell: cell, [
             AnyView(AppSkinSheet().background(VM.Palette.background)),
@@ -187,9 +202,13 @@ extension DesignSnapshotTests {
 
     // MARK: 並べて描く
 
-    /// 部品を cell の大きさで columns 列に並べて 1 枚に描く
+    /// 部品を cell の大きさで columns 列に並べて 1 枚に描く。
+    /// 部品を作るときに読む色(.tint など)もあるので、見た目を決めてから makeViews を呼ぶ
     @MainActor
-    private func gallery(_ name: String, columns: Int, cell: CGSize, _ views: [AnyView]) throws {
+    private func gallery(_ name: String, columns: Int, cell: CGSize, _ makeViews: @autoclosure () -> [AnyView]) throws {
+        AppSkinStore.shared.choose(Self.look)
+        defer { AppSkinStore.shared.choose(.standard) }
+        let views = makeViews()
         let rows = (views.count + columns - 1) / columns
         let size = CGSize(width: CGFloat(columns) * (cell.width + 12) + 12, height: CGFloat(rows) * (cell.height + 12) + 12)
         try render(name: name, wait: 2, size: size, scale: 2) {
