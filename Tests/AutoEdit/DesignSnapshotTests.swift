@@ -102,6 +102,17 @@ final class DesignSnapshotTests: XCTestCase {
                     .preferredColorScheme(.dark))
             }
         }
+        try render(name: "7-doubts-tile.png", wait: 0.5, size: CGSize(width: 393, height: 260)) {
+            AnyView(HStack(alignment: .top, spacing: 10) {
+                DoubtTasteTile()
+                DoubtTasteTile()
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(VM.Space.l)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .vmScreenBackground()
+            .preferredColorScheme(.dark))
+        }
     }
 
     // MARK: 見本の作品

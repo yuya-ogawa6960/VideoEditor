@@ -317,6 +317,29 @@ final class EditConsultTests: XCTestCase {
         XCTAssertTrue(project.autoEditReport?.openDoubts(in: project.snapshot()).isEmpty == true)
     }
 
+    /// 「聞かずに外す」を選んであるとき。できあがりに無い所は外さず、数にも入れない
+    func testDoubtsAreRemovedWithoutAsking() {
+        let (original, built) = editedTalk()
+        let project = EditorProject()
+        project.restore(built)
+        let before = CompositionBuilder.totalDuration(for: project.snapshot())
+        let done = project.removeDoubts([.init(clip: 0, start: 17, end: 30, kind: "again"), .init(clip: 0, start: 21, end: 23, kind: "search")],
+                                        originals: original.clips)
+        XCTAssertEqual(done.map(\.removed), [true, nil])
+        XCTAssertEqual(before - CompositionBuilder.totalDuration(for: project.snapshot()), 9, accuracy: 0.02)
+        XCTAssertEqual(done[0].reason.kind, "choice")
+        XCTAssertEqual(done[0].reason.start, 17)
+
+        let saved = UserDefaults.standard.string(forKey: DoubtTaste.key)
+        defer { UserDefaults.standard.set(saved, forKey: DoubtTaste.key) }
+        UserDefaults.standard.removeObject(forKey: DoubtTaste.key)
+        XCTAssertEqual(DoubtTaste.current, .ask)
+        UserDefaults.standard.set("remove", forKey: DoubtTaste.key)
+        XCTAssertEqual(DoubtTaste.current, .remove)
+        UserDefaults.standard.set("unknown", forKey: DoubtTaste.key)
+        XCTAssertEqual(DoubtTaste.current, .ask)
+    }
+
     /// 作り直すときは、前に選んだ答えだけを、今回の元の作品の番号に直して使う
     func testAnswersAreCarriedToTheNextEdit() {
         let (original, _) = editedTalk()

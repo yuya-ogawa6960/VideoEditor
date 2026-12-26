@@ -4,7 +4,88 @@ import SwiftUI
 // おまかせ編集が切るか迷って残した所(AutoEditReport.Doubt)を、できあがりの画面で選んでもらうカード。
 //   - 言葉を思い出している間は、間のびにもなるし、おもしろい所にもなる。どちらかは見る人にしか決められない
 //   - 「聞く」で前後 1.5 秒を付けて流し、「外す」か「そのまま」を選ぶ。外した所は「カットした場面」から戻せる
+//   - いつも同じ答えの人は、次から聞かないようにできる(DoubtTaste。この iPhone の中だけで覚える)
 // =====================================================================
+
+/// 切るか迷った所を、次からどうするか
+enum DoubtTaste: String, CaseIterable, Identifiable {
+    case ask, remove, keep
+
+    static let key = "vm.autoEdit.doubtTaste"
+    static var current: DoubtTaste {
+        UserDefaults.standard.string(forKey: key).flatMap { DoubtTaste(rawValue: $0) } ?? .ask
+    }
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .ask: return String(localized: "毎回聞く")
+        case .remove: return String(localized: "聞かずに外す")
+        case .keep: return String(localized: "聞かずに残す")
+        }
+    }
+}
+
+/// 好みを選ぶメニュー
+struct DoubtTasteMenu: View {
+    @AppStorage(DoubtTaste.key) private var taste = DoubtTaste.ask
+
+    var body: some View {
+        Menu {
+            Picker("切るか迷った所", selection: $taste) {
+                ForEach(DoubtTaste.allCases) { Text($0.label).tag($0) }
+            }
+        } label: {
+            HStack(spacing: VM.Space.xs) {
+                Text(taste.label)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                Image(systemName: "chevron.up.chevron.down")
+                    .imageScale(.small)
+            }
+            .font(VM.Font.caption.weight(.semibold))
+            .foregroundStyle(VM.Palette.accent)
+            .frame(minHeight: 36)
+            .contentShape(Rectangle())
+        }
+        .accessibilityLabel(Text("切るか迷った所"))
+        .accessibilityValue(Text(taste.label))
+    }
+}
+
+/// 作る前の「自動でやること」に、ほかの項目と並べる形
+struct DoubtTasteTile: View {
+    var body: some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: "questionmark")
+                .font(VM.Font.caption.weight(.semibold))
+                .foregroundStyle(VM.Palette.accent)
+                .frame(width: 32, height: 32)
+                .background(VM.Palette.accentSoft, in: Circle())
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("切るか迷った所")
+                    .font(VM.Font.caption.weight(.semibold))
+                    .foregroundStyle(VM.Palette.textPrimary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text("言葉を思い出している間など、切ってよいか決めきれない所")
+                    .font(VM.Font.toolLabel)
+                    .foregroundStyle(VM.Palette.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                DoubtTasteMenu()
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(VM.Palette.surface, in: RoundedRectangle(cornerRadius: VM.Radius.card, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: VM.Radius.card, style: .continuous)
+                .strokeBorder(VM.Palette.hairline, lineWidth: 1)
+        )
+    }
+}
 
 /// 迷って残した所と、いまの場所(できあがりの秒)
 struct DoubtPlace: Identifiable, Equatable {
@@ -51,9 +132,27 @@ struct DoubtsCard: View {
                 Divider().overlay(VM.Palette.hairline)
                 row(place)
             }
+            Divider().overlay(VM.Palette.hairline)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: VM.Space.s) {
+                    next
+                    Spacer(minLength: 0)
+                    DoubtTasteMenu()
+                }
+                VStack(alignment: .leading, spacing: 0) {
+                    next
+                    DoubtTasteMenu()
+                }
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .vmCard()
+    }
+
+    private var next: some View {
+        Text("次から同じような所は")
+            .font(VM.Font.caption)
+            .foregroundStyle(VM.Palette.textSecondary)
     }
 
     private func row(_ place: DoubtPlace) -> some View {

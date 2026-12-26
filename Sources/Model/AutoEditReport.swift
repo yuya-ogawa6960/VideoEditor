@@ -87,6 +87,11 @@ struct AutoEditReport: Equatable {
         func hint(in originals: [Clip]) -> AutoEditShotHint? {
             originals.indices.contains(clip) ? AutoEditShotHint(clipID: originals[clip].id, start: start, end: end) : nil
         }
+
+        /// 外したときに、「カットした場面」に並べる理由
+        var reason: Reason {
+            Reason(clip: clip, start: start, end: end, text: String(localized: "「外す」を選んだ所"), kind: "choice")
+        }
     }
 
     var id = UUID()
@@ -426,9 +431,13 @@ extension AutoEditReport {
     /// 迷った所が、いまの作品のどこ(出力の秒)にあるか。もう無ければ nil。
     /// 同じ場面を頭の見せ場などでも使っているときは、長い方だけ
     func place(of doubt: Doubt, in snapshot: ProjectSnapshot) -> (start: Double, end: Double)? {
-        guard let clips = original.first?.clips, let hint = doubt.hint(in: clips) else { return nil }
+        original.first.flatMap { Self.place(of: doubt, originals: $0.clips, in: snapshot) }
+    }
+
+    static func place(of doubt: Doubt, originals: [Clip], in snapshot: ProjectSnapshot) -> (start: Double, end: Double)? {
+        guard let hint = doubt.hint(in: originals) else { return nil }
         var groups: [(start: Double, end: Double)] = []
-        for range in AutoEditScenes.outputRanges(of: [hint], originals: clips, in: snapshot) {
+        for range in AutoEditScenes.outputRanges(of: [hint], originals: originals, in: snapshot) {
             if let last = groups.last, abs(range.start - last.end) < 0.05 {
                 groups[groups.count - 1].end = max(last.end, range.end)
             } else {
@@ -457,10 +466,21 @@ extension EditorProject {
         let seconds = removeOutputRanges([place])
         guard seconds > 0.05 else { return nil }
         report.doubts?[index].removed = true
-        report.reasons.append(.init(clip: doubt.clip, start: doubt.start, end: doubt.end,
-                                    text: String(localized: "「外す」を選んだ所"), kind: "choice"))
+        report.reasons.append(doubt.reason)
         autoEditReport = report
         return (place.start, seconds)
+    }
+
+    /// 迷った所 found を、聞かずに外す(DoubtTaste.remove)。外せたものを removed にして返す(外せなかったものは、いつもどおり聞く)
+    func removeDoubts(_ found: [AutoEditReport.Doubt], originals: [Clip]) -> [AutoEditReport.Doubt] {
+        found.map { doubt in
+            var answered = doubt
+            if let place = AutoEditReport.place(of: doubt, originals: originals, in: snapshot()),
+               removeOutputRanges([place]) > 0.05 {
+                answered.removed = true
+            }
+            return answered
+        }
     }
 
     /// 迷って残した所を、そのままにする(もう聞かない)

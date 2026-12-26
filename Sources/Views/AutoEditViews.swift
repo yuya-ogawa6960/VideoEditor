@@ -1353,6 +1353,7 @@ struct AutoEditSheetView: View {
                                     detail: String(localized: "同じ出だしをすぐ話し直した所は、前の回を切ります"),
                                     isOn: $settings.cutRetakes)
                 if settings.cutRetakes && !usesAICut { VM3SpeakerPicker() }
+                if settings.cutRetakes { DoubtTasteTile() }
                 AutoEditAbilityTile(icon: "magnifyingglass", title: String(localized: "調べ物の場面を切る"),
                                     detail: String(localized: "黙って手元を見ている 2 秒以上の所を切ります。切った所にはマーカーが付きます"),
                                     isOn: $settings.cutLookups)
@@ -2765,6 +2766,23 @@ struct AutoEditSheetView: View {
                 TalkCleanup.apply(plan, to: completed)
             }
 
+            // 切ってよいか決めきれない所は、切らずに結果の画面で選んでもらう(DoubtTaste で、聞かないことも選べる)
+            var doubts = answered
+            var removedUnasked: [AutoEditReport.Doubt] = []
+            if talkOptions.cutRetakes, DoubtTaste.current != .keep {
+                let tidy = completed.snapshot()
+                let decided = AutoEditScenes.outputRanges(of: untouched, originals: original.clips, in: tidy)
+                let unsure = try await reader.doubts(in: tidy).filter { item in
+                    !decided.contains { $0.start < item.end && $0.end > item.start }
+                }
+                var found = AutoEditReport.doubts(unsure, built: tidy, originals: original.clips)
+                if DoubtTaste.current == .remove {
+                    found = completed.removeDoubts(found, originals: original.clips)
+                    removedUnasked = found.filter { $0.removed == true }
+                }
+                doubts += found
+            }
+
             let builtCopy = completed.snapshot()
             let mergedCopy = EditMusic.hasMusic(original)
                 ? EditMusic.copyTracks(from: original, into: builtCopy)
@@ -2807,6 +2825,9 @@ struct AutoEditSheetView: View {
                 notes.append(String(localized: "素材が足りないため、\(AutoEditOrder.durationText(current.targetDuration))ではなく\(AutoEditOrder.durationText(finalLength))になりました。クリップを足すと長くできます"))
             }
             if let summary = plan.summaryText { notes.append(summary) }
+            if !removedUnasked.isEmpty {
+                notes.append(String(localized: "切るか迷った所を \(removedUnasked.count) か所、聞かずに外しました"))
+            }
             if let trouble = reader.troubleText { notes.append(trouble) }
             if let musicNote { notes.append(musicNote) }
             if missedBeats { notes.append(Self.missedBeatsNote) }
@@ -2833,18 +2854,10 @@ struct AutoEditSheetView: View {
                     AutoEditFreeVerification.keepResult(hint: $0, original: original, output: completedSnapshot)
                 }
             }
-            // 切ってよいか決めきれない所は、切らずに結果の画面で選んでもらう
-            var doubts = answered
-            if talkOptions.cutRetakes {
-                let decided = AutoEditScenes.outputRanges(of: untouched, originals: original.clips, in: completedSnapshot)
-                let unsure = try await reader.doubts(in: completedSnapshot).filter { item in
-                    !decided.contains { $0.start < item.end && $0.end > item.start }
-                }
-                doubts += AutoEditReport.doubts(unsure, built: completedSnapshot, originals: original.clips)
-            }
             // 何をカットしたかの記録(結果の画面と、あとから「戻す」ため)
             reasons += AutoEditReport.reasons(for: dropped)
             reasons += AutoEditReport.reasons(for: plan, built: result, originals: original.clips)
+            reasons += removedUnasked.map(\.reason)
             var made = chosenSettings
             made.useBGMBeats = current.useBGMBeats
             let patternOriginal = VideoPatternRules.prepared(
