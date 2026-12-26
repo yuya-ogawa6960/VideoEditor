@@ -1662,34 +1662,18 @@ struct EditorDrawingToolsPanel: View {
                 }
             }
 
-            HStack(spacing: 10) {
-                EditorPillButton(title: String(localized: "1つ戻す"), systemImage: "arrow.uturn.backward") {
-                    if !strokes.isEmpty {
-                        strokes.removeLast()
-                    } else if !clearedStrokes.isEmpty {
-                        // 「全部消す」を取り消して、消す前の線に戻す
-                        strokes = clearedStrokes
-                        clearedStrokes = []
-                    }
+            // 名前が全部入らない幅では、左の 2 つを絵だけ、右の 2 つを名前だけにする
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 10) {
+                    stepButtons
+                    Spacer(minLength: 0)
+                    closeButtons
                 }
-                .disabled(!canStepBack)
-                .opacity(canStepBack ? 1 : 0.4)
-                EditorPillButton(title: String(localized: "全部消す"), systemImage: "trash", tint: VM.Palette.danger) {
-                    // 押し間違えても「1つ戻す」で戻せるように、消す前の線を取っておく
-                    clearedStrokes = strokes
-                    strokes.removeAll()
+                HStack(spacing: 10) {
+                    stepButtons.labelStyle(.iconOnly)
+                    Spacer(minLength: 0)
+                    closeButtons.labelStyle(.titleOnly)
                 }
-                .disabled(strokes.isEmpty)
-                .opacity(strokes.isEmpty ? 0.4 : 1)
-                Spacer()
-                EditorPillButton(title: String(localized: "キャンセル"), systemImage: "xmark") {
-                    onCancel()
-                }
-                EditorPillButton(title: String(localized: "完了"), systemImage: "checkmark", prominent: true) {
-                    onFinish()
-                }
-                .disabled(strokes.isEmpty)
-                .opacity(strokes.isEmpty ? 0.5 : 1)
             }
         }
         .padding(.top, 6)
@@ -1699,6 +1683,38 @@ struct EditorDrawingToolsPanel: View {
                 clearedStrokes = []
             }
         }
+    }
+
+    @ViewBuilder private var stepButtons: some View {
+        EditorPillButton(title: String(localized: "1つ戻す"), systemImage: "arrow.uturn.backward") {
+            if !strokes.isEmpty {
+                strokes.removeLast()
+            } else if !clearedStrokes.isEmpty {
+                // 「全部消す」を取り消して、消す前の線に戻す
+                strokes = clearedStrokes
+                clearedStrokes = []
+            }
+        }
+        .disabled(!canStepBack)
+        .opacity(canStepBack ? 1 : 0.4)
+        EditorPillButton(title: String(localized: "全部消す"), systemImage: "trash", tint: VM.Palette.danger) {
+            // 押し間違えても「1つ戻す」で戻せるように、消す前の線を取っておく
+            clearedStrokes = strokes
+            strokes.removeAll()
+        }
+        .disabled(strokes.isEmpty)
+        .opacity(strokes.isEmpty ? 0.4 : 1)
+    }
+
+    @ViewBuilder private var closeButtons: some View {
+        EditorPillButton(title: String(localized: "キャンセル"), systemImage: "xmark") {
+            onCancel()
+        }
+        EditorPillButton(title: String(localized: "完了"), systemImage: "checkmark", prominent: true) {
+            onFinish()
+        }
+        .disabled(strokes.isEmpty)
+        .opacity(strokes.isEmpty ? 0.5 : 1)
     }
 }
 

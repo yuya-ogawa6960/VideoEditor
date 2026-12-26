@@ -207,8 +207,11 @@ struct BGMLibrarySection: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
-            Spacer()
+            // 右のボタンの名前が途中で切れないよう、ボタンを先に置く(曲名の側にもこの幅は残す)
+            .frame(minWidth: 96, alignment: .leading)
+            Spacer(minLength: 0)
             trailing(track)
+                .layoutPriority(1)
         }
         .contextMenu {
             if store.downloaded.contains(track.id) {
@@ -272,7 +275,12 @@ struct BGMLibrarySection: View {
             Button {
                 download(track)
             } label: {
-                Label("ダウンロード", systemImage: "arrow.down.circle")
+                // 幅の狭い画面では絵だけにする
+                ViewThatFits(in: .horizontal) {
+                    Label("ダウンロード", systemImage: "arrow.down.circle")
+                    Label("ダウンロード", systemImage: "arrow.down.circle")
+                        .labelStyle(.iconOnly)
+                }
                     .font(VM.Font.label(.subheadline))
                     .lineLimit(1)
                     .padding(.horizontal, 12)

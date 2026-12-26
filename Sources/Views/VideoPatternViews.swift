@@ -384,6 +384,7 @@ struct VideoPatternListView: View {
                         systemImage: "square.stack.3d.up",
                         description: Text("仕上げたプロジェクトから、いつもの型を保存できます。")
                     )
+                    .minimumScaleFactor(0.7)
                 }
             } else {
                 Section {

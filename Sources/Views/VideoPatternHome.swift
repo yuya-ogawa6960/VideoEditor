@@ -200,6 +200,7 @@ struct VideoPatternProjectPicker: View {
                         systemImage: "film",
                         description: Text("動画を入れたプロジェクトを保存すると、ここに表示されます。")
                     )
+                    .minimumScaleFactor(0.7)
                 } else {
                     Section {
                         ForEach(projects) { meta in
