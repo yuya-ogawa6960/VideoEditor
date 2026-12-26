@@ -164,6 +164,7 @@ struct AppSettingsView: View {
                 developerSection
             }
         }
+        .vmListBackground()
         .navigationTitle("設定")
         .navigationBarTitleDisplayMode(.inline)
         // 開発者向けなので文字は翻訳しない

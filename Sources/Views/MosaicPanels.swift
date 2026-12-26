@@ -298,7 +298,7 @@ struct EditorPacingPanel: View {
                             Text("・" + reason).font(.caption)
                         }
                         ForEach(segment.suggestions, id: \.self) { tip in
-                            Text("→ " + tip).font(.caption).foregroundStyle(BrandStyle.coral)
+                            Text("→ " + tip).font(.caption).foregroundStyle(VM.Palette.accentInk)
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -337,7 +337,7 @@ struct EditorPacingPanel: View {
         } label: {
             Image(systemName: "gearshape")
                 .font(.body)
-                .foregroundStyle(.white)
+                .foregroundStyle(VM.Palette.ink)
                 .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
         }
@@ -354,7 +354,7 @@ struct EditorPacingPanel: View {
                 if let fix = check.fix, let title = check.fixTitle {
                     Button(title) { onFix(fix) }
                         .font(.caption.weight(.semibold))
-                        .foregroundStyle(BrandStyle.coral)
+                        .foregroundStyle(VM.Palette.accentInk)
                         .frame(minHeight: 32)
                 }
             }

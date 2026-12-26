@@ -212,6 +212,7 @@ struct ClientPresetRows: View {
                     Text("押すと、この作品の約束に入れます。横にスワイプすると削除できます。")
                 }
             }
+            .vmListBackground()
             .navigationTitle("企業の設定")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -230,7 +231,7 @@ struct ClientPresetRows: View {
                 Text("長さ・入れる言葉・使わない言葉などが、保存した設定に変わります。修正依頼の記録は残ります。")
             }
         }
-        .preferredColorScheme(.dark)
+        .vmScheme()
     }
 
     private func save() {

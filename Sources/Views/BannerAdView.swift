@@ -59,7 +59,7 @@ struct BannerAdSlot: View {
         // 有料プランでは出さない(PlanStore)
         if BannerAds.isAvailable, PlanStore.shared.terms.showsAds {
             ZStack {
-                Color.black
+                VM.Palette.base
                 if let width {
                     BannerAdRepresentable(width: width, started: started) { received in
                         if received {

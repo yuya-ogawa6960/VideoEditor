@@ -12,10 +12,10 @@ struct VM3SeriesButton: View {
             } label: {
                 Label("シリーズをまとめて作る", systemImage: "square.stack.3d.up")
                     .font(VM.Font.heading)
-                    .foregroundStyle(VM.Palette.textPrimary)
+                    .foregroundStyle(VM.Palette.onQuietGlass)
                     .frame(maxWidth: .infinity, minHeight: 44)
                     .background(FacetedBrandBackground(dark: true))
-                    .overlay(RoundedRectangle(cornerRadius: VM.Radius.button, style: .continuous).strokeBorder(VM.Palette.hairline))
+                    .overlay(VM.skin.buttonShape.strokeBorder(VM.Palette.hairline))
             }
             .sheet(item: $pattern) { VM3Series(pattern: $0) }
         }

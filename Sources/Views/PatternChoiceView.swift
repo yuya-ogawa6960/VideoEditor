@@ -75,6 +75,7 @@ struct PatternChoiceView: View {
                 }
             }
         }
+        .vmListBackground()
             .navigationTitle("私の編集の好み")
             .onAppear { refresh() }
             .confirmationDialog("採用した設定とこの型の記録を消しますか？",isPresented:$confirmReset,titleVisibility:.visible) {

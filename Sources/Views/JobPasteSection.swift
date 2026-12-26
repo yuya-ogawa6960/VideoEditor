@@ -84,6 +84,7 @@ struct JobPasteSection: View {
                         review(base)
                     }
                 }
+                .vmListBackground()
                     .navigationTitle(revision ? "修正依頼" : "約束の貼り付け")
                     .navigationBarTitleDisplayMode(.inline)
                     .toolbar {

@@ -104,7 +104,7 @@ struct VideoPatternBookendsRow: View {
             }
             .padding(14)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color(white: 0.12), in: RoundedRectangle(cornerRadius: 14))
+            .background(VM.skin == .standard ? Color(white: 0.12) : VM.Palette.surface, in: RoundedRectangle(cornerRadius: 14))
             .onAppear { load(pattern.id) }
             .onChange(of: pattern.id) { _, id in load(id) }
         }

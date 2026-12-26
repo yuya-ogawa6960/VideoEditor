@@ -106,7 +106,7 @@ struct FilterPickerView: View {
                 } label: {
                     Label("全クリップに適用", systemImage: "square.stack.3d.down.right")
                         .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(Color.white)
+                        .foregroundStyle(VM.Palette.ink)
                         .padding(.horizontal, 12)
                         .padding(.vertical, 7)
                         .background(BrandStyle.surfaceStrong,
@@ -171,7 +171,7 @@ struct FilterPickerView: View {
             } label: {
                 Text("LUT を外す")
                     .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(Color.white)
+                    .foregroundStyle(VM.Palette.ink)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 6)
                     .background(BrandStyle.surfaceStrong,
@@ -231,7 +231,7 @@ struct FilterPickerView: View {
             .brandSelected(isSelected)
             Text(preset.displayName)
                 .font(.system(size: 11, weight: isSelected ? .bold : .regular))
-                .foregroundStyle(isSelected ? Color.white : Color.white.opacity(0.7))
+                .foregroundStyle(isSelected ? VM.Palette.ink : VM.Palette.ink.opacity(0.7))
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
         }

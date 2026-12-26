@@ -1276,6 +1276,7 @@ struct OsmoMediaBrowserView: View {
                 }
             }
         }
+        .vmListBackground()
         .navigationTitle(Text("カメラの動画"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {

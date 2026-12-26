@@ -1,9 +1,8 @@
 import SwiftUI
 
 // =====================================================================
-// 大事なボタン(新しいプロジェクト・書き出し・動画を追加)の色: 緑 → 青のステンドグラス。
-// オレンジ / ピンクはアイコンの網点の色(ロボットの飾りなどに残している)。
-// アプリ全体の差し色(AccentColor)はコーラルのまま。
+// 大事なボタン(新しいプロジェクト・書き出し・動画を追加)のステンドグラスと、アイコンの網点の色。
+// アプリの見た目(AppSkin)で変わる色は VM.Palette から取る。
 // =====================================================================
 
 enum BrandStyle {
@@ -15,12 +14,18 @@ enum BrandStyle {
     static let blue = Color(red: blueRGB.0, green: blueRGB.1, blue: blueRGB.2)
     static let orange = Color(red: 0.86, green: 0.47, blue: 0.13)
     static let pink = Color(red: 0.76, green: 0.19, blue: 0.33)
-    static let coral = Color(red: 0.85, green: 0.33, blue: 0.27)
     /// 紺(アイコンの背景)
     static let navy = Color(red: 0.063, green: 0.102, blue: 0.2)
 
+    /// 白い文字をのせる帯(テレプロンプターの選んでいるボタンなど)
     static var gradient: LinearGradient {
-        LinearGradient(colors: [green, blue], startPoint: .leading, endPoint: .trailing)
+        let colors: [Color]
+        switch VM.skin {
+        case .standard: colors = [green, blue]
+        case .cool: colors = [Color(red: 0.06, green: 0.36, blue: 0.80), Color(red: 0.36, green: 0.28, blue: 0.86)]
+        case .cute: colors = [Color(red: 0.82, green: 0.20, blue: 0.46), Color(red: 0.58, green: 0.32, blue: 0.80)]
+        }
+        return LinearGradient(colors: colors, startPoint: .leading, endPoint: .trailing)
     }
 }
 
@@ -29,21 +34,21 @@ enum BrandStyle {
 extension BrandStyle {
     enum Radius {
         /// チップ・小さいボタン
-        static let chip: CGFloat = VM.Radius.small
+        static var chip: CGFloat { VM.Radius.small }
         /// カード・見本タイル・パネル内の箱
-        static let card: CGFloat = VM.Radius.card
+        static var card: CGFloat { VM.Radius.card }
         /// 大きい面
-        static let sheet: CGFloat = VM.Radius.sheet
+        static var sheet: CGFloat { VM.Radius.sheet }
     }
 
-    /// カードやチップの面(暗い背景の上)
-    static let surface = VM.Palette.surface
+    /// カードやチップの面
+    static var surface: Color { VM.Palette.surface }
     /// 押せる面・強めの面
-    static let surfaceStrong = VM.Palette.surfaceRaised
+    static var surfaceStrong: Color { VM.Palette.surfaceRaised }
 }
 
 extension View {
-    /// 選んでいるものの印をアプリ全体でそろえる(白い 2pt の枠)
+    /// 選んでいるものの印をアプリ全体でそろえる(差し色の 2pt の枠)
     func brandSelected(_ isSelected: Bool, cornerRadius: CGFloat = BrandStyle.Radius.card) -> some View {
         overlay {
             RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
@@ -56,13 +61,15 @@ extension View {
     }
 }
 
-/// 緑 → 青のステンドグラス塗りのボタン(書き出しなど)
+/// ステンドグラス塗りのボタン(書き出しなど)
 struct BrandProminentButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
+    /// 見た目を変えたときに描き直す
+    @Environment(\.appSkin) private var skin
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .foregroundStyle(VM.Palette.onAccent)
+            .foregroundStyle(VM.Palette.onGlass)
             .padding(.vertical, 6)
             .background(FacetedBrandBackground())
             .opacity(isEnabled ? (configuration.isPressed ? 0.8 : 1) : 0.4)
@@ -174,12 +181,12 @@ struct PolygonOutlineShape: Shape {
 
 /// ステンドグラス風の角丸四角のボタン背景(書き出し・新しいプロジェクトなど)。
 /// 四角の中を、3 つの中心から放射状に伸びる線で三角形のガラスに分け、ガラスごとに明るさを変える
-/// (メルボルンのトラムの側面のような模様)。色は左の緑から右の青へ
+/// (メルボルンのトラムの側面のような模様)。色と形はアプリの見た目(AppSkin)で変わる
 struct FacetedBrandBackground: View {
-    /// 角の丸み
-    static let cornerRadius: CGFloat = 14
-    /// true: 2 番目のボタン用の落ち着いたグレーのガラス(文字は白)
+    /// true: 2 番目のボタン用の落ち着いたガラス
     var dark = false
+    /// nil なら、いま選んでいる見た目
+    var skin: AppSkin?
 
     /// 放射の中心(正規化座標、左から右)
     private static let hubs: [CGPoint] = [CGPoint(x: 0.22, y: 0.76), CGPoint(x: 0.5, y: 0.22), CGPoint(x: 0.78, y: 0.8)]
@@ -188,6 +195,8 @@ struct FacetedBrandBackground: View {
 
     //     // オーナー希望(2026-12-23): ステンドグラス模様は残し、色だけコーラル系に
     var body: some View {
+        let current = skin ?? VM.skin
+        let glass = current.glass
         Canvas { context, size in
             let rect = CGRect(origin: .zero, size: size)
             let corners = [CGPoint(x: rect.minX, y: rect.minY), CGPoint(x: rect.maxX, y: rect.minY),
@@ -234,10 +243,10 @@ struct FacetedBrandBackground: View {
             for (index, face) in faces.enumerated() {
                 let path = Self.triangle(face)
                 let cx = Double((face[0].x + face[1].x + face[2].x) / 3 / max(size.width, 1))
-                context.fill(path, with: .color(Self.color(x: cx, light: Self.shades[index % Self.shades.count], dark: dark)))
+                context.fill(path, with: .color(Self.color(x: cx, shade: Self.shades[index % Self.shades.count], glass: glass, quiet: dark)))
             }
         }
-        .clipShape(RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous))
+        .clipShape(current.buttonShape)
     }
 
     private static func triangle(_ points: [CGPoint]) -> Path {
@@ -249,14 +258,15 @@ struct FacetedBrandBackground: View {
         return path
     }
 
-    private static func color(x: Double, light: Double, dark: Bool = false) -> Color {
-        // 左の明るいオレンジ → 右のコーラルピンク(ガラスごとの明暗は shades で付ける)
-        let a: (Double, Double, Double) = dark ? (0.17, 0.17, 0.19) : (1.0, 0.62, 0.42)
-        let b: (Double, Double, Double) = dark ? (0.21, 0.19, 0.20) : (0.98, 0.45, 0.47)
+    /// 左から右へ色を変え、ガラスごとの明暗(shades)を見た目に合わせた強さで付ける
+    private static func color(x: Double, shade: Double, glass: SkinGlass, quiet: Bool) -> Color {
+        let a = quiet ? glass.quietFrom : glass.from
+        let b = quiet ? glass.quietTo : glass.to
+        let light = 1 + (shade - 1) * (quiet ? glass.quietDepth : glass.depth)
         let t = min(max(x, 0), 1)
         func channel(_ from: Double, _ to: Double) -> Double {
             min(max((from + (to - from) * t) * light, 0), 1)
         }
-        return Color(red: channel(a.0, b.0), green: channel(a.1, b.1), blue: channel(a.2, b.2))
+        return Color(red: channel(a.red, b.red), green: channel(a.green, b.green), blue: channel(a.blue, b.blue))
     }
 }

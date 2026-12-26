@@ -201,7 +201,7 @@ enum PlanPaywall {
     static func present(for feature: PlanFeature? = nil) {
         guard let presenter = AdsManager.presentingViewController() else { return }
         let view = PlanPaywallView(feature: feature, entry: .length)
-        presenter.present(UIHostingController(rootView: view), animated: true)
+        presenter.present(UIHostingController(rootView: view.vmSkinRoot()), animated: true)
     }
 }
 
@@ -443,7 +443,7 @@ private struct PlanMarketingHeader: View {
         HStack(alignment: .top, spacing: 12) {
             Image(systemName: icon)
                 .font(.body.weight(.semibold))
-                .foregroundStyle(BrandStyle.coral)
+                .foregroundStyle(VM.Palette.accentInk)
                 .frame(width: 26)
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)

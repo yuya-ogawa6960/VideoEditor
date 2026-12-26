@@ -127,7 +127,7 @@ struct CoverMakerView: View {
                 Text(alertMessage ?? "")
             }
         }
-        .preferredColorScheme(.dark)
+        .vmScheme()
     }
 
     // MARK: - プレビュー
@@ -435,7 +435,7 @@ struct CoverMakerView: View {
                                 .background(BrandStyle.surface,
                                             in: RoundedRectangle(cornerRadius: BrandStyle.Radius.chip, style: .continuous))
                                 .brandSelected(selected, cornerRadius: BrandStyle.Radius.chip)
-                                .foregroundStyle(Color.white)
+                                .foregroundStyle(VM.Palette.ink)
                             }
                             .buttonStyle(.plain)
                             .accessibilityAddTraits(selected ? .isSelected : [])

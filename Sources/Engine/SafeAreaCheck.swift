@@ -281,6 +281,7 @@ struct SafeAreaCheckView: View {
                 Text(footer)
             }
         }
+        .vmListBackground()
         .navigationTitle("SNS の安全エリア")
         .navigationBarTitleDisplayMode(.inline)
         .task(id: run) {

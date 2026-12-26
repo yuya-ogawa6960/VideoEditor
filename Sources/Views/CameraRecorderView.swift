@@ -75,7 +75,9 @@ struct CameraRecorderView: View {
                 reviewView(url)
             }
         }
+        // 映像を見る画面なので、どの見た目でも黒いまま
         .preferredColorScheme(.dark)
+        .vmOnVideo()
         .task {
             await startCamera()
         }

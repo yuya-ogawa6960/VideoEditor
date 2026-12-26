@@ -223,6 +223,7 @@ struct VideoPatternSaveSheet: View {
                     }
                 }
             }
+            .vmListBackground()
                 .navigationTitle("いつもの型に保存")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
@@ -393,6 +394,7 @@ struct VideoPatternListView: View {
                 }
             }
         }
+        .vmListBackground()
             .navigationTitle("いつもの型")
             .navigationBarTitleDisplayMode(.inline)
             .alert(

@@ -61,6 +61,7 @@ struct AudioSettingsView: View {
                     pick(url: url, name: name)
                 })
             }
+            .vmListBackground()
                 .disabled(pendingExtra != nil)
                 .safeAreaInset(edge: .bottom) {
                 if let song = pendingExtra {
@@ -264,7 +265,7 @@ struct AudioSettingsView: View {
                     }
                     .foregroundStyle(.white)
                     .frame(maxWidth: .infinity, minHeight: 52)
-                    .background(BrandStyle.coral, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .background(VM.Palette.accentDeep, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)

@@ -22,7 +22,7 @@ struct SponsorSummaryRow: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text("案件チェック")
                     .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(VM.Palette.ink)
                 Text(summary(total: items.count, failed: failed, unknown: unknown))
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -76,7 +76,7 @@ struct SponsorCheckView: View {
                         }
                     }
             }
-            .preferredColorScheme(.dark)
+            .vmScheme()
         }
     }
 
@@ -156,6 +156,7 @@ struct SponsorCheckView: View {
                 }
             }
         }
+        .vmListBackground()
         .navigationTitle("案件チェック")
         .navigationBarTitleDisplayMode(.inline)
         .scrollDismissesKeyboard(.interactively)

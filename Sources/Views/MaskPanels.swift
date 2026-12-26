@@ -762,7 +762,7 @@ struct EditorParallaxControls: View {
                 HStack(spacing: 8) {
                     ProgressView()
                         .controlSize(.small)
-                        .tint(.white)
+                        .tint(VM.Palette.control)
                     Text("奥行きの情報を確認中…")
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -1188,7 +1188,7 @@ struct EditorTrackingPanel: View {
                 HStack(spacing: 8) {
                     ProgressView()
                         .controlSize(.small)
-                        .tint(.white)
+                        .tint(VM.Palette.control)
                     Text("追跡中…")
                         .font(.caption)
                         .foregroundStyle(.secondary)

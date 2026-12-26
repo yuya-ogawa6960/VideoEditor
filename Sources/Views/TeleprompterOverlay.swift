@@ -102,7 +102,7 @@ struct TeleprompterOverlay: View {
             .overlay(alignment: .top) {
                 // 読む位置の目印
                 Rectangle()
-                    .fill(BrandStyle.coral.opacity(0.8))
+                    .fill(VM.Palette.accentDeep.opacity(0.8))
                     .frame(height: 2)
                     .padding(.horizontal, 8)
                     .padding(.top, guideY)
@@ -285,7 +285,7 @@ struct TeleprompterScriptSheet: View {
                 }
             }
             .padding(16)
-            .background(Color.black.ignoresSafeArea())
+            .background(VM.Palette.base.ignoresSafeArea())
             .navigationTitle("台本")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -299,6 +299,6 @@ struct TeleprompterScriptSheet: View {
         }
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
-        .preferredColorScheme(.dark)
+        .vmScheme()
     }
 }

@@ -44,6 +44,7 @@ struct AccountPointsView: View {
                 errorSection
             }
         }
+        .vmListBackground()
             .navigationTitle("アカウントとポイント")
             .modifier(PointsPageMeasure())
         .navigationBarTitleDisplayMode(.inline)
@@ -97,7 +98,7 @@ struct AccountPointsView: View {
         Section {
             HStack {
                 Label(plans.tier.displayName, systemImage: plans.isPaid ? "crown.fill" : "person.crop.circle")
-                    .foregroundStyle(plans.isPaid ? BrandStyle.coral : Color.primary)
+                    .foregroundStyle(plans.isPaid ? VM.Palette.accentInk : Color.primary)
                 Spacer()
                 if plans.isPaid, let date = plans.expiresAt {
                     // 自動更新をオフにした(解約した)ときは、更新しないことがわかるように「○月○日まで」と出す
@@ -145,7 +146,7 @@ struct AccountPointsView: View {
             VStack(alignment: .leading, spacing: 10) {
                 Image(systemName: "star.circle.fill")
                     .font(.system(size: 40))
-                    .foregroundStyle(BrandStyle.coral)
+                    .foregroundStyle(VM.Palette.accentInk)
                 Text("ポイントで字幕や音声を作る")
                     .font(.title3.weight(.bold))
                 Text("初回のサインインで\(AccountPrices.signup)ポイントもらえます。")
@@ -158,7 +159,7 @@ struct AccountPointsView: View {
             } onCompletion: { result in
                 Task { await account.handleAppleSignIn(result) }
             }
-            .signInWithAppleButtonStyle(.white)
+            .signInWithAppleButtonStyle(VM.skin.colorScheme == .light ? .black : .white)
             .frame(height: 50)
             .disabled(account.isWorking)
             .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 12, trailing: 16))
@@ -216,7 +217,7 @@ struct AccountPointsView: View {
                     } else if account.dailyAvailable {
                         Text(verbatim: "+\(account.dailyPoints)")
                             .font(.subheadline.weight(.bold))
-                            .foregroundStyle(BrandStyle.coral)
+                            .foregroundStyle(VM.Palette.accentInk)
                     } else {
                         Label("受け取り済み", systemImage: "checkmark")
                             .labelStyle(.titleAndIcon)
@@ -386,7 +387,7 @@ struct AccountPointsSheet: View {
                     }
                 }
         }
-        .preferredColorScheme(.dark)
+        .vmScheme()
     }
 }
 
@@ -419,7 +420,7 @@ enum AccountPointsPresenter {
                     onSignedIn()
                 }
             }
-        presenter.present(UIHostingController(rootView: sheet), animated: true)
+        presenter.present(UIHostingController(rootView: sheet.vmSkinRoot()), animated: true)
     }
 }
 
@@ -466,14 +467,14 @@ struct AccountPointsSummaryLabel: View {
                 .monospacedDigit()
             } icon: {
                 Image(systemName: "star.circle.fill")
-                    .foregroundStyle(BrandStyle.coral)
+                    .foregroundStyle(VM.Palette.accentInk)
             }
         } else if account.isSignedIn {
             Label("ポイント", systemImage: "star.circle.fill")
         } else if iconOnlyWhenSignedOut {
             Image(systemName: "star.circle")
                 .font(.title3)
-                .foregroundStyle(BrandStyle.coral)
+                .foregroundStyle(VM.Palette.accentInk)
                 .accessibilityLabel("サインイン")
         } else {
             Label("サインイン", systemImage: "person.crop.circle")

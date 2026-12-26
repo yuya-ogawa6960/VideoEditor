@@ -44,7 +44,7 @@ struct EditorColorScreenPanel: View {
                     .frame(width: 96, height: 54)
                     .overlay(
                         RoundedRectangle(cornerRadius: BrandStyle.Radius.chip, style: .continuous)
-                            .stroke(Color.white.opacity(0.35), lineWidth: 1)
+                            .stroke(VM.Palette.ink.opacity(0.35), lineWidth: 1)
                     )
                 VStack(alignment: .leading, spacing: 4) {
                     Text(verbatim: hex)
@@ -71,10 +71,10 @@ struct EditorColorScreenPanel: View {
                                 Circle()
                                     .fill(EditorColorHex.color(preset.hex))
                                     .frame(width: 30, height: 30)
-                                    .overlay(Circle().stroke(Color.white, lineWidth: selected ? 2.5 : 0.5))
+                                    .overlay(Circle().stroke(VM.Palette.ink, lineWidth: selected ? 2.5 : 0.5))
                                 Text(preset.name)
                                     .font(.system(size: 10))
-                                    .foregroundStyle(selected ? Color.white : VM.Palette.textSecondary)
+                                    .foregroundStyle(selected ? VM.Palette.ink : VM.Palette.textSecondary)
                             }
                             .padding(.horizontal, 2)
                             .contentShape(Rectangle())

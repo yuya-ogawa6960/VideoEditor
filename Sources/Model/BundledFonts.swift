@@ -74,6 +74,15 @@ enum BundledFonts {
     private static let lock = NSLock()
     private static var registered = false
 
+    /// 名前のファイルだけを先に登録する(アプリの画面の文字に使うもの。最初の画面を描く前に要る)
+    static func register(files: [String]) {
+        for file in files {
+            guard let url = Bundle.main.url(forResource: file, withExtension: "ttf")
+                ?? Bundle.main.url(forResource: file, withExtension: "ttf", subdirectory: "Fonts") else { continue }
+            CTFontManagerRegisterFontsForURL(url as CFURL, .process, nil)
+        }
+    }
+
     /// 同梱フォントをこのアプリ内に登録する(何度呼んでも 1 回だけ)
     static func registerAll() {
         lock.lock()

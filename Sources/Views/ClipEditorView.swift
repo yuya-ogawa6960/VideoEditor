@@ -20,6 +20,7 @@ struct ClipEditorView: View {
                         LabeledContent("長さ", value: MediaTimeText.precise(clip.outputDuration))
                     }
                 }
+                .vmListBackground()
             } else {
                 ContentUnavailableView("クリップが見つかりません", systemImage: "film")
             }

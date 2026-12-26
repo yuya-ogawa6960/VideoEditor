@@ -38,7 +38,7 @@ struct VideoEditorApp: App {
     var body: some Scene {
         WindowGroup {
             RootView()
-                .preferredColorScheme(.dark)
+                .vmSkinRoot()
                 .modifier(OrientationRefresher())
         }
     }

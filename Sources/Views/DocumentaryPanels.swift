@@ -55,21 +55,21 @@ private struct DocumentaryListRow: View {
                 Text(EditorTimeFormat.short(time))
                     .font(.caption)
                     .monospacedDigit()
-                    .foregroundStyle(isSelected ? Color.black.opacity(0.7) : Color.white.opacity(0.7))
+                    .foregroundStyle(isSelected ? VM.Palette.onInk.opacity(0.7) : VM.Palette.ink.opacity(0.7))
                 Text(text.isEmpty ? String(localized: "(空)") : text)
                     .font(.subheadline)
                     .lineLimit(1)
-                    .foregroundStyle(isSelected ? Color.black : Color.white)
+                    .foregroundStyle(isSelected ? VM.Palette.onInk : VM.Palette.ink)
                 Spacer(minLength: 0)
                 if isSelected {
                     Image(systemName: "pencil")
                         .font(.caption)
-                        .foregroundStyle(Color.black.opacity(0.7))
+                        .foregroundStyle(VM.Palette.onInk.opacity(0.7))
                 }
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 8)
-            .background(isSelected ? Color.white : BrandStyle.surface,
+            .background(isSelected ? VM.Palette.ink : BrandStyle.surface,
                         in: RoundedRectangle(cornerRadius: BrandStyle.Radius.chip))
             .contentShape(Rectangle())
         }
@@ -90,7 +90,7 @@ private struct DocumentaryActionRow: View {
             } label: {
                 Label("再生位置から始める", systemImage: "arrow.right.to.line")
                     .font(.footnote.weight(.semibold))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(VM.Palette.ink)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 8)
                     .background(BrandStyle.surfaceStrong, in: Capsule())
@@ -752,7 +752,7 @@ struct EditorLowerThirdPanel: View {
                 .frame(width: 28, height: 28)
                 .overlay(
                     Circle()
-                        .stroke(Color.white.opacity(isSelected ? 1 : 0.3), lineWidth: isSelected ? 3 : 1)
+                        .stroke(VM.Palette.ink.opacity(isSelected ? 1 : 0.3), lineWidth: isSelected ? 3 : 1)
                 )
                 .frame(width: 44, height: 44)
                 .contentShape(Rectangle())

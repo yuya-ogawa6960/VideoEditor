@@ -28,7 +28,7 @@ struct AudioFadeSliderRow: View {
                     .foregroundStyle(VM.Palette.textSecondary)
             }
             Slider(value: $value, in: range, step: 0.1)
-                .tint(compact ? Color.white : nil)
+                .tint(compact ? VM.Palette.control : nil)
         }
     }
 }

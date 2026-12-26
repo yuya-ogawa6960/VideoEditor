@@ -216,6 +216,7 @@ struct EditorToolSearchSheet: View {
                     }
                 }
             }
+            .vmListBackground()
             .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always),
                         prompt: String(localized: "機能の名前・やりたいこと"))
             .navigationTitle("機能を探す")
@@ -235,7 +236,7 @@ struct EditorToolSearchSheet: View {
                 }
             }
         }
-        .preferredColorScheme(.dark)
+        .vmScheme()
     }
 
     private func row(_ entry: EditorToolSearchEntry) -> some View {
@@ -248,7 +249,7 @@ struct EditorToolSearchSheet: View {
             HStack(spacing: 12) {
                 Image(systemName: entry.item.systemImage.isEmpty ? "square" : entry.item.systemImage)
                     .frame(width: 28)
-                    .foregroundStyle(entry.item.isDestructive ? Color.red : Color.accentColor)
+                    .foregroundStyle(entry.item.isDestructive ? Color.red : VM.Palette.accent)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(entry.item.title)
                         .foregroundStyle(entry.item.isEnabled ? Color.primary : Color.secondary)

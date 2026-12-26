@@ -142,7 +142,7 @@ struct PresetChipView: View {
                         .fill(BrandStyle.surface)
                 )
                 .brandSelected(isSelected, cornerRadius: BrandStyle.Radius.chip)
-                .foregroundStyle(isSelected ? Color.white : Color.primary)
+                .foregroundStyle(isSelected ? VM.Palette.ink : Color.primary)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(preset.name)

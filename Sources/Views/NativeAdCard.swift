@@ -132,7 +132,7 @@ struct NativeAdCard: View {
             Color.clear
             if ad != nil || (reservesSpace && !timedOut) {
                 RoundedRectangle(cornerRadius: 10)
-                    .fill(Color.white.opacity(0.08))
+                    .fill(VM.Palette.ink.opacity(0.08))
             }
             if let ad {
                 NativeAdRepresentable(ad: ad)
@@ -159,7 +159,7 @@ private struct NativeAdRepresentable: UIViewRepresentable {
 
     func makeUIView(context: Context) -> NativeAdView {
         let view = NativeAdView()
-        view.backgroundColor = UIColor(white: 1, alpha: 0.08)
+        view.backgroundColor = UIColor(VM.Palette.ink).withAlphaComponent(0.08)
         view.layer.cornerRadius = 10
         view.clipsToBounds = true
 
@@ -179,12 +179,12 @@ private struct NativeAdRepresentable: UIViewRepresentable {
 
         let headline = UILabel()
         headline.font = .systemFont(ofSize: 13, weight: .semibold)
-        headline.textColor = .white
+        headline.textColor = UIColor(VM.Palette.ink)
         headline.numberOfLines = 1
 
         let body = UILabel()
         body.font = .systemFont(ofSize: 11)
-        body.textColor = UIColor(white: 1, alpha: 0.7)
+        body.textColor = UIColor(VM.Palette.ink).withAlphaComponent(0.7)
         body.numberOfLines = 2
 
         let action = UIButton(type: .system)
@@ -320,12 +320,12 @@ private struct NativeAdPanelRepresentable: UIViewRepresentable {
 
         let headline = UILabel()
         headline.font = .systemFont(ofSize: 13, weight: .semibold)
-        headline.textColor = .white
+        headline.textColor = UIColor(VM.Palette.ink)
         headline.numberOfLines = 1
 
         let body = UILabel()
         body.font = .systemFont(ofSize: 11)
-        body.textColor = UIColor(white: 1, alpha: 0.7)
+        body.textColor = UIColor(VM.Palette.ink).withAlphaComponent(0.7)
         body.numberOfLines = 1
 
         let action = UIButton(type: .system)

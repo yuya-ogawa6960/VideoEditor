@@ -253,6 +253,7 @@ struct EditProposalCard: View {
                                 Image(systemName: "play.circle.fill")
                                     .font(VM.Font.title)
                                     .foregroundStyle(VM.Palette.textPrimary, VM.Palette.preview.opacity(0.6))
+                                    .vmOnVideo()
                             }
                         }
                         .clipShape(RoundedRectangle(cornerRadius: VM.Radius.button, style: .continuous))
@@ -347,7 +348,7 @@ private struct ProposalScenePreview: View {
         .padding(VM.Space.l)
         .vmScreenBackground()
         .presentationDetents([.medium, .large])
-        .preferredColorScheme(.dark)
+        .vmScheme()
         .onAppear {
             let item = AVPlayerItem(url: clip.url)
             item.forwardPlaybackEndTime = CMTime(seconds: hint.end, preferredTimescale: 600)

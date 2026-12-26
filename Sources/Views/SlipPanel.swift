@@ -62,7 +62,7 @@ struct EditorSlipPanel: View {
                 } label: {
                     Label("この部分を再生", systemImage: "play.fill")
                         .font(.caption.weight(.semibold))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(VM.Palette.ink)
                         .padding(.horizontal, 10)
                         .padding(.vertical, 7)
                         .background(BrandStyle.surfaceStrong, in: Capsule())
@@ -114,7 +114,7 @@ struct EditorSlipPanel: View {
                         .resizable()
                         .scaledToFit()
                 } else {
-                    ProgressView().tint(.white)
+                    ProgressView().tint(VM.Palette.control)
                 }
             }
             .frame(width: geo.size.width, height: geo.size.height)
@@ -203,7 +203,7 @@ struct EditorSlipPanel: View {
                     .offset(x: x + windowWidth)
                 // 使う部分の窓
                 RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    .stroke(BrandStyle.coral, lineWidth: 4)
+                    .stroke(VM.Palette.accentInk, lineWidth: 4)
                     .overlay(
                         RoundedRectangle(cornerRadius: 6, style: .continuous)
                             .stroke(Color.white, lineWidth: 1.5)
@@ -258,7 +258,7 @@ struct EditorSlipPanel: View {
             Text(title)
                 .font(.caption.weight(.semibold))
                 .monospacedDigit()
-                .foregroundStyle(.white)
+                .foregroundStyle(VM.Palette.ink)
                 .padding(.horizontal, 8)
                 .padding(.vertical, 7)
                 .background(BrandStyle.surfaceStrong, in: Capsule())

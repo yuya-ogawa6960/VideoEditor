@@ -22,7 +22,7 @@ struct VideoPatternHomeButton: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("いつもの型で作る")
                         .font(.headline)
-                        .foregroundStyle(.white)
+                        .foregroundStyle(VM.Palette.ink)
 
                     Text("前のプロジェクトの字幕・色・音楽の設定を使えます")
                         .font(.caption)
@@ -231,6 +231,7 @@ struct VideoPatternProjectPicker: View {
                     }
                 }
             }
+            .vmListBackground()
                 .navigationTitle("お手本のプロジェクト")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
@@ -246,7 +247,7 @@ struct VideoPatternProjectPicker: View {
                     ProgressView("編集の設定を読み込んでいます")
                         .padding(24)
                         .background(
-                            .regularMaterial,
+                            VM.Palette.floating,
                         in: RoundedRectangle(cornerRadius: 16)
                     )
                 }

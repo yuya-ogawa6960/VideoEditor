@@ -40,16 +40,16 @@ struct AudioToolProgressOverlay: View {
                 } label: {
                     Text("キャンセル")
                         .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(VM.Palette.ink)
                         .padding(.horizontal, 18)
                         .padding(.vertical, 8)
-                        .background(Color.white.opacity(0.15), in: Capsule())
+                        .background(VM.Palette.ink.opacity(0.15), in: Capsule())
                 }
                 .buttonStyle(.plain)
             }
             .padding(20)
             .frame(width: 280)
-            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14))
+            .background(VM.Palette.floating, in: RoundedRectangle(cornerRadius: 14))
         }
     }
 }
@@ -107,7 +107,7 @@ struct EditorNarrationRecordPanel: View {
                 Text(MediaTimeText.precise(recorder.isRecording ? recorder.elapsed : 0))
                     .font(.subheadline)
                     .monospacedDigit()
-                    .foregroundStyle(recorder.isRecording ? Color.white : VM.Palette.textSecondary)
+                    .foregroundStyle(recorder.isRecording ? VM.Palette.ink : VM.Palette.textSecondary)
             }
 
             levelMeter
@@ -185,7 +185,7 @@ struct EditorNarrationRecordPanel: View {
         GeometryReader { geo in
             ZStack(alignment: .leading) {
                 Capsule()
-                    .fill(Color.white.opacity(0.12))
+                    .fill(VM.Palette.ink.opacity(0.12))
                 Capsule()
                     .fill(recorder.level > 0.85 ? VM.Palette.danger : VM.Palette.success)
                     .frame(width: max(0, geo.size.width * CGFloat(min(max(recorder.level, 0), 1))))
@@ -204,7 +204,7 @@ struct EditorNarrationRecordPanel: View {
         } label: {
             ZStack {
                 Circle()
-                    .stroke(Color.white.opacity(0.6), lineWidth: 3)
+                    .stroke(VM.Palette.ink.opacity(0.6), lineWidth: 3)
                     .frame(width: 72, height: 72)
                 if recorder.isRecording {
                     RoundedRectangle(cornerRadius: 6)

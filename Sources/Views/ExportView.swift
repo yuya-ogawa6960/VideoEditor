@@ -60,8 +60,8 @@ fileprivate enum ExportViewPreset: String, CaseIterable, Identifiable {
 }
 
 /// 表の行の色(編集画面の暗いパネルとそろえる)
-fileprivate let exportFormBackground = VM.Palette.background
-fileprivate let exportRowBackground = VM.Palette.surface
+fileprivate var exportFormBackground: Color { VM.Palette.background }
+fileprivate var exportRowBackground: Color { VM.Palette.surface }
 
 /// 秒 → "h:mm:ss" / "m:ss"
 fileprivate func exportDurationString(_ seconds: Double) -> String {
@@ -429,7 +429,7 @@ struct ExportView: View {
                 // 押し間違えのクリックで AdMob の制限を受けるおそれがあるため)
                 bottomBar
                     // ボタンの下(ホームバーの所)に、後ろの表がすけて見えないように塗る
-                    .background(Color.black.ignoresSafeArea(edges: .bottom))
+                    .background(VM.Palette.base.ignoresSafeArea(edges: .bottom))
             }
             .navigationTitle("書き出し")
             .navigationBarTitleDisplayMode(.inline)
@@ -452,7 +452,7 @@ struct ExportView: View {
                             }
                         }
                 }
-                .preferredColorScheme(.dark)
+                .vmScheme()
             }
             .sheet(item: $compareTarget) { record in
                 CompareView(project: project,
@@ -625,19 +625,19 @@ struct ExportView: View {
             VStack(spacing: 8) {
                 Image(systemName: preset.systemImage)
                     .font(.title2)
-                    .foregroundStyle(selected ? Color.white : Color.secondary)
+                    .foregroundStyle(selected ? VM.Palette.ink : Color.secondary)
                     .overlay(alignment: .topTrailing) {
                         if locked {
                             Image(systemName: "crown.fill")
                                 .font(.caption2)
-                                .foregroundStyle(BrandStyle.coral)
+                                .foregroundStyle(VM.Palette.accentInk)
                                 .offset(x: 12, y: -6)
                                 .accessibilityLabel(Text("有料プラン"))
                         }
                     }
                 Text(preset.title)
                     .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(selected ? Color.white : Color.primary)
+                    .foregroundStyle(selected ? VM.Palette.ink : Color.primary)
                 // 実際に書き出す解像度(プランの上限で下がっていることが分かるように)
                 Text(locked ? preset.resolution.displayName : preset.resolution.capped(at: cap).displayName)
                     .font(.caption2.monospacedDigit())

@@ -88,12 +88,12 @@ struct CaptionTimingBar: View {
                     }
                     // このキャプション(真ん中のドラッグで前後へ動かす)
                     RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .fill(Color.accentColor.opacity(0.85))
+                        .fill(VM.Palette.accent.opacity(0.85))
                         .frame(width: max(12, endX - startX), height: Self.barHeight)
                         .overlay {
                             Text(cue.text.isEmpty ? " " : cue.text)
                                 .font(.caption.weight(.semibold))
-                                .foregroundStyle(.white)
+                                .foregroundStyle(VM.Palette.onAccentLabel)
                                 .lineLimit(2)
                                 .padding(.horizontal, 6)
                         }
@@ -112,7 +112,7 @@ struct CaptionTimingBar: View {
                     // 再生位置
                     if w.contains(playheadTime) {
                         Rectangle()
-                            .fill(Color.white)
+                            .fill(VM.Palette.ink)
                             .frame(width: 2, height: Self.barHeight + 8)
                             .offset(x: x(playheadTime) - 1, y: -4)
                             .allowsHitTesting(false)
@@ -156,7 +156,7 @@ struct CaptionTimingBar: View {
             .overlay {
                 Image(systemName: edge == .leading ? "chevron.compact.left" : "chevron.compact.right")
                     .font(.system(size: 18, weight: .bold))
-                    .foregroundStyle(Color.accentColor)
+                    .foregroundStyle(VM.Palette.accent)
             }
             .shadow(color: .black.opacity(0.3), radius: 2)
             .contentShape(Rectangle().inset(by: -8))

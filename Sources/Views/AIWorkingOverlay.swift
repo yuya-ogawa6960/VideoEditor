@@ -383,6 +383,7 @@ struct AIScanningFrame: View {
                 }
             }
             .clipShape(RoundedRectangle(cornerRadius: VM.Radius.button, style: .continuous))
+            .vmOnVideo()
         }
     }
 }

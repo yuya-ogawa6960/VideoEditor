@@ -1,0 +1,558 @@
+import SwiftUI
+import UIKit
+
+// =====================================================================
+// アプリの見た目(着せかえ)。設定の「アプリの見た目」で選ぶ。
+// - スタンダード: 夜のコーラル(2026-12 のデザイン。何も選んでいない人はこれ)
+// - かっこいい: 黒と青のガラス。角を斜めに落としたボタン
+// - かわいい: うすいピンクの明るい画面。丸い文字と丸いボタン
+// 変わるのはアプリの操作画面だけ。動画の中の字幕・テロップ・書き出し結果は変わらない。
+//
+// 画面を書くときは、これまでどおり VM(DesignTokens.swift)の色・文字・角丸を使う。選んでいる見た目のものが返る。
+// VM の値を body の中で読めば、見た目を変えたときにその画面も描き直される(AppSkinStore が @Observable なので)。
+// 色を static let や init で取っておくと変わらなくなるので、使うときに読む。
+// 映像の上や黒い画面の中身には .vmOnVideo() を付ける(明るい見た目でも、文字が白のまま読める)。
+// =====================================================================
+
+enum AppSkin: String, CaseIterable, Identifiable, Sendable {
+    case standard, cool, cute
+
+    var id: String { rawValue }
+
+    var name: String {
+        switch self {
+        case .standard: return String(localized: "スタンダード")
+        case .cool: return String(localized: "かっこいい")
+        case .cute: return String(localized: "かわいい")
+        }
+    }
+
+    /// 画面の明るさ
+    var colorScheme: ColorScheme { self == .cute ? .light : .dark }
+
+    /// 文字の形(英数字)。nil は iPhone の標準
+    var fontDesign: Font.Design? { self == .cute ? .rounded : nil }
+
+    /// スイッチ・チェックなど、iPhone の部品の色。スタンダードは AccentColor(コーラル)のまま
+    var tint: Color? { self == .standard ? nil : colors.accent }
+
+    var colors: SkinColors {
+        switch self {
+        case .standard: return .standard
+        case .cool: return .cool
+        case .cute: return .cute
+        }
+    }
+
+    var tracks: SkinTracks {
+        switch self {
+        case .standard: return .standard
+        case .cool: return .cool
+        case .cute: return .cute
+        }
+    }
+
+    var glass: SkinGlass {
+        switch self {
+        case .standard: return .standard
+        case .cool: return .cool
+        case .cute: return .cute
+        }
+    }
+
+    var fonts: SkinFonts {
+        switch self {
+        case .standard: return .standard
+        case .cool: return .cool
+        case .cute: return .cute
+        }
+    }
+
+    var radius: SkinRadius {
+        switch self {
+        case .standard: return SkinRadius(small: 8, button: 14, card: 18, sheet: 24)
+        case .cool: return SkinRadius(small: 3, button: 4, card: 6, sheet: 10)
+        case .cute: return SkinRadius(small: 12, button: 22, card: 24, sheet: 32)
+        }
+    }
+
+    /// 主なボタンの形
+    var buttonShape: SkinButtonShape {
+        switch self {
+        case .standard: return SkinButtonShape(kind: .rounded(14))
+        case .cool: return SkinButtonShape(kind: .cut)
+        case .cute: return SkinButtonShape(kind: .capsule)
+        }
+    }
+
+    /// 画面の文字に使う、同梱のフォント(使う前に登録が要る)
+    var fontFiles: [String] { self == .cute ? [SkinFonts.puffy, SkinFonts.round] : [] }
+}
+
+// MARK: - 選んでいる見た目
+
+@Observable
+final class AppSkinStore {
+    static let shared = AppSkinStore()
+    private static let key = "app.skin"
+
+    private(set) var skin: AppSkin
+    @ObservationIgnored private let defaults: UserDefaults
+
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        let saved = AppSkin(rawValue: defaults.string(forKey: Self.key) ?? "") ?? .standard
+        // 文字のフォントは、最初の画面を描く前に登録しておく(ほかのフォントは起動のあとでまとめて登録する)
+        BundledFonts.register(files: saved.fontFiles)
+        skin = saved
+    }
+
+    /// 見た目を変えて覚えておく
+    func choose(_ new: AppSkin) {
+        guard new != skin else { return }
+        BundledFonts.register(files: new.fontFiles)
+        defaults.set(new.rawValue, forKey: Self.key)
+        skin = new
+    }
+}
+
+extension EnvironmentValues {
+    /// 選んでいる見た目(ボタンの形など、描き直しのきっかけに使う。色は VM から取る)
+    @Entry var appSkin: AppSkin = .standard
+}
+
+// MARK: - 色
+
+/// 見た目 1 つ分の色
+struct SkinColors: Sendable {
+    let background: Color
+    let surface: Color
+    let surfaceRaised: Color
+    let hairline: Color
+    let accent: Color
+    let accentSoft: Color
+    let onAccent: Color
+    /// 白い文字をのせる、濃いめの差し色
+    let accentDeep: Color
+    /// 文字・アイコンに使う濃いめの差し色
+    let accentInk: Color
+    let onGlass: Color
+    let onQuietGlass: Color
+    let robot: Color
+    let robotSoft: Color
+    let textPrimary: Color
+    let textSecondary: Color
+    let textDisabled: Color
+    /// 地の上でいちばん強い色(暗い見た目では白)。文字・アイコン・選んでいる輪。うすくすれば(0.06〜0.16)押せる所の面
+    let ink: Color
+    /// ink で塗った面の上の文字
+    let onInk: Color
+    /// スライダー・くるくるの色
+    let control: Color
+    /// パネルやツールバーの下に敷く、いちばん奥の色
+    let base: Color
+    /// サムネイルがまだ無い所
+    let placeholder: Color
+    /// 差し色の帯・札の上の小さな文字
+    let onAccentLabel: Color
+    let success: Color
+    let warning: Color
+    let danger: Color
+
+    static let standard = SkinColors(
+        background: .rgb(0x141416), surface: .rgb(0x222225), surfaceRaised: .rgb(0x2C2C30), hairline: .white.opacity(0.09),
+        accent: .rgb(0xFF806B), accentSoft: .rgb(0xFF806B).opacity(0.16), onAccent: .rgb(0x141416),
+        accentDeep: Color(red: 0.85, green: 0.33, blue: 0.27), accentInk: Color(red: 0.85, green: 0.33, blue: 0.27),
+        onGlass: .rgb(0x141416), onQuietGlass: .rgb(0xF5F5F7),
+        robot: .rgb(0x75E5BD), robotSoft: .rgb(0x75E5BD).opacity(0.16),
+        textPrimary: .rgb(0xF5F5F7), textSecondary: .rgb(0xA1A1AA), textDisabled: .white.opacity(0.32),
+        ink: .white, onInk: .black, control: .white, base: .black, placeholder: Color(white: 0.2), onAccentLabel: .white,
+        success: .rgb(0x4AD38A), warning: .rgb(0xF5C24B), danger: .rgb(0xFF5C5C))
+
+    static let cool = SkinColors(
+        background: .rgb(0x06090E), surface: .rgb(0x10161F), surfaceRaised: .rgb(0x1B2431), hairline: .rgb(0x78BEFF).opacity(0.20),
+        accent: .rgb(0x45CBFF), accentSoft: .rgb(0x45CBFF).opacity(0.16), onAccent: .rgb(0x04070C),
+        accentDeep: .rgb(0x1573D1), accentInk: .rgb(0x45CBFF),
+        onGlass: .rgb(0x04070C), onQuietGlass: .rgb(0xE3EEFA),
+        robot: .rgb(0x75E5BD), robotSoft: .rgb(0x75E5BD).opacity(0.16),
+        textPrimary: .rgb(0xF2F7FC), textSecondary: .rgb(0x93A5BA), textDisabled: .white.opacity(0.32),
+        ink: .white, onInk: .black, control: .rgb(0x45CBFF), base: .rgb(0x06090E), placeholder: .rgb(0x232C39),
+        onAccentLabel: .rgb(0x04070C),
+        success: .rgb(0x4AD38A), warning: .rgb(0xF5C24B), danger: .rgb(0xFF5F6B))
+
+    /// 明るい画面の色と、映像の上など黒い所(.vmOnVideo())の色の組
+    static let cute = SkinColors(
+        background: .pair(0xFFF2F7, 0x1C1218), surface: .pair(0xFFFFFF, 0x2A1C24), surfaceRaised: .pair(0xFFE6F0, 0x3A2832),
+        hairline: .pair(0xF4C6D9, 0xFFFFFF, darkAlpha: 0.12),
+        accent: .pair(0xC9306C, 0xFF8FB8), accentSoft: .pair(0xC9306C, 0xFF8FB8, lightAlpha: 0.11, darkAlpha: 0.20),
+        onAccent: .pair(0xFFFFFF, 0x3A0F26),
+        accentDeep: .rgb(0xD23A78), accentInk: .pair(0xC9306C, 0xFF8FB8),
+        onGlass: .rgb(0x5A1C3E), onQuietGlass: .rgb(0x8A2F5C),
+        robot: .pair(0x137A5B, 0x75E5BD), robotSoft: .pair(0x2FBF93, 0x75E5BD, lightAlpha: 0.16, darkAlpha: 0.16),
+        textPrimary: .pair(0x4A2337, 0xFDF5F8), textSecondary: .pair(0x7F566A, 0xCDB6C1),
+        textDisabled: .pair(0x4A2337, 0xFFFFFF, lightAlpha: 0.36, darkAlpha: 0.32),
+        ink: .pair(0x4A2337, 0xFFFFFF), onInk: .pair(0xFFFFFF, 0x000000), control: .pair(0xC9306C, 0xFF8FB8),
+        base: .pair(0xFFF2F7, 0x1C1218), placeholder: .rgb(0xFBD5E3), onAccentLabel: .pair(0xFFFFFF, 0x3A0F26),
+        success: .pair(0x1B7F4C, 0x4AD38A), warning: .pair(0x955A00, 0xF5C24B), danger: .pair(0xC62828, 0xFF6B6B))
+}
+
+/// タイムラインの段の色
+struct SkinTracks: Sendable {
+    let video: Color
+    let audio: Color
+    let caption: Color
+    let text: Color
+    let overlay: Color
+    let narration: Color
+    let splitAudio: Color
+    let linkedAudio: Color
+    let drawing: Color
+    let effect: Color
+    /// 濃い段(音声・重ね・ナレーション・手書き)の上の文字と波形
+    let onStrong: Color
+    /// うすい段(字幕・テキスト)の上の文字
+    let onSoft: Color
+    /// 選んでいる要素のふちと、両端のつまみ
+    let selectedEdge: Color
+    let playhead: Color
+    /// 段の左端に浮かべる小さな札(V1・A1 など。上の文字は白)
+    let chip: Color
+    /// ドラッグ中に吸い付いた所の線
+    let snapGuide: Color
+    /// 段の文字の影の強さ(1 で今の濃さ。色の淡い見た目では付けない)
+    let labelShade: Double
+
+    static let standard = SkinTracks(
+        video: .rgb(0x3A3A40), audio: .rgb(0x5B7FB8), caption: .rgb(0xB49CF0), text: .rgb(0xE8B86B),
+        overlay: Color(red: 0.55, green: 0.36, blue: 0.86), narration: Color(red: 0.93, green: 0.40, blue: 0.26),
+        splitAudio: Color(red: 0.30, green: 0.86, blue: 0.46), linkedAudio: Color(red: 0.13, green: 0.55, blue: 0.50),
+        drawing: Color(red: 0.86, green: 0.34, blue: 0.56), effect: Color(red: 0.42, green: 0.36, blue: 0.95),
+        onStrong: .white, onSoft: .black.opacity(0.85), selectedEdge: .white, playhead: .white,
+        chip: .black.opacity(0.75), snapGuide: .yellow, labelShade: 1)
+
+    static let cool = SkinTracks(
+        video: .rgb(0x232C39), audio: .rgb(0x2B65BD), caption: .rgb(0x93A2FF), text: .rgb(0x1A978E),
+        overlay: .rgb(0x6A50E2), narration: .rgb(0xB046C4), splitAudio: .rgb(0x58E08A), linkedAudio: .rgb(0x3A6F94),
+        drawing: .rgb(0xCB3F86), effect: .rgb(0x4C5BF0),
+        onStrong: .white, onSoft: .black.opacity(0.85), selectedEdge: .white, playhead: .white,
+        chip: .black.opacity(0.75), snapGuide: .rgb(0xFFE14D), labelShade: 1)
+
+    static let cute = SkinTracks(
+        video: .rgb(0xFBD5E3), audio: .rgb(0xAFD9F8), caption: .rgb(0xDACBFF), text: .rgb(0xFFDA9E),
+        overlay: .rgb(0xE6BEF3), narration: .rgb(0xFFC4AC), splitAudio: .rgb(0x8FDDB0), linkedAudio: .rgb(0xA6E3DA),
+        drawing: .rgb(0xFFB8D4), effect: .rgb(0xC6CAFF),
+        onStrong: .rgb(0x4A2337), onSoft: .rgb(0x4A2337), selectedEdge: .rgb(0xC9306C), playhead: .rgb(0xC9306C),
+        chip: .rgb(0x4A2337).opacity(0.72), snapGuide: .rgb(0x7A3FD0), labelShade: 0)
+}
+
+/// ステンドグラスのボタンの色(左から右へ変わる)
+struct SkinGlass: Sendable {
+    typealias Tone = (red: Double, green: Double, blue: Double)
+    let from: Tone
+    let to: Tone
+    /// 2 番目のボタン用の、落ち着いたガラス
+    let quietFrom: Tone
+    let quietTo: Tone
+    /// ガラスごとの明暗の強さ(1 でスタンダードと同じ)
+    var depth: Double = 1
+    var quietDepth: Double = 1
+
+    static let standard = SkinGlass(from: (1.0, 0.62, 0.42), to: (0.98, 0.45, 0.47),
+                                    quietFrom: (0.17, 0.17, 0.19), quietTo: (0.21, 0.19, 0.20))
+    static let cool = SkinGlass(from: (0.25, 0.86, 1.0), to: (0.45, 0.58, 1.0),
+                                quietFrom: (0.10, 0.14, 0.21), quietTo: (0.15, 0.18, 0.30), depth: 1.1, quietDepth: 1.4)
+    static let cute = SkinGlass(from: (1.0, 0.70, 0.83), to: (0.86, 0.78, 1.0),
+                                quietFrom: (1.0, 0.94, 0.97), quietTo: (0.97, 0.94, 1.0), depth: 0.24, quietDepth: 0.16)
+}
+
+extension Color {
+    fileprivate static func rgb(_ hex: UInt32) -> Color {
+        Color(red: Double(hex >> 16 & 0xFF) / 255, green: Double(hex >> 8 & 0xFF) / 255, blue: Double(hex & 0xFF) / 255)
+    }
+
+    /// 明るい画面の色と、黒い所の色
+    fileprivate static func pair(_ light: UInt32, _ dark: UInt32, lightAlpha: CGFloat = 1, darkAlpha: CGFloat = 1) -> Color {
+        func color(_ hex: UInt32, _ alpha: CGFloat) -> UIColor {
+            UIColor(red: CGFloat(hex >> 16 & 0xFF) / 255, green: CGFloat(hex >> 8 & 0xFF) / 255,
+                    blue: CGFloat(hex & 0xFF) / 255, alpha: alpha)
+        }
+        let lightColor = color(light, lightAlpha)
+        let darkColor = color(dark, darkAlpha)
+        return Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? darkColor : lightColor })
+    }
+}
+
+// MARK: - 文字・角丸
+
+/// 画面の文字。どれも「文字サイズ」の設定に合わせて大きさが変わる
+struct SkinFonts: Sendable {
+    let largeTitle: Font
+    let title: Font
+    let heading: Font
+    let body: Font
+    let caption: Font
+    /// ツールバーのボタン名(小さくても読める太さ)
+    let toolLabel: Font
+    /// 時刻・長さ(桁がずれないよう等幅数字)
+    let time: Font
+
+    /// 自作の「ぷにまるポップ」と、丸いゴシック(どちらも同梱。BundledFonts)
+    static let puffy = "VMPunimaru-Regular"
+    static let round = "ZenMaruGothic-Bold"
+
+    static let standard = SkinFonts(
+        largeTitle: .largeTitle.weight(.bold), title: .title2.weight(.bold), heading: .headline, body: .body,
+        caption: .footnote, toolLabel: .caption2.weight(.semibold), time: .footnote.monospacedDigit())
+
+    static let cool = SkinFonts(
+        largeTitle: .largeTitle.weight(.black).width(.expanded), title: .title2.weight(.heavy), heading: .headline.weight(.heavy),
+        body: .body, caption: .footnote, toolLabel: .caption2.weight(.bold), time: .system(.footnote, design: .monospaced))
+
+    static let cute = SkinFonts(
+        largeTitle: .custom(puffy, size: 32, relativeTo: .largeTitle), title: .custom(puffy, size: 21, relativeTo: .title2),
+        heading: .custom(round, size: 17, relativeTo: .headline), body: .body, caption: .footnote,
+        toolLabel: .caption2.weight(.semibold), time: .footnote.monospacedDigit())
+}
+
+struct SkinRadius: Sendable {
+    let small: CGFloat
+    let button: CGFloat
+    let card: CGFloat
+    let sheet: CGFloat
+}
+
+// MARK: - 形
+
+/// 主なボタンの形: 角丸・まる・左上と右下を斜めに落とした形
+struct SkinButtonShape: InsettableShape {
+    enum Kind: Sendable, Equatable {
+        case rounded(CGFloat)
+        case capsule
+        case cut
+    }
+
+    var kind: Kind
+    var insetAmount: CGFloat = 0
+
+    func path(in rect: CGRect) -> Path {
+        let r = rect.insetBy(dx: insetAmount, dy: insetAmount)
+        guard r.width > 0, r.height > 0 else { return Path() }
+        switch kind {
+        case .rounded(let radius):
+            return RoundedRectangle(cornerRadius: max(radius - insetAmount, 0), style: .continuous).path(in: r)
+        case .capsule:
+            return Capsule(style: .continuous).path(in: r)
+        case .cut:
+            // 高さの 3 割(大きいボタンでも 14pt まで)を斜めに落とす
+            let c = min(r.height * 0.3, r.width / 3, 14)
+            var p = Path()
+            p.move(to: CGPoint(x: r.minX + c, y: r.minY))
+            p.addLine(to: CGPoint(x: r.maxX, y: r.minY))
+            p.addLine(to: CGPoint(x: r.maxX, y: r.maxY - c))
+            p.addLine(to: CGPoint(x: r.maxX - c, y: r.maxY))
+            p.addLine(to: CGPoint(x: r.minX, y: r.maxY))
+            p.addLine(to: CGPoint(x: r.minX, y: r.minY + c))
+            p.closeSubpath()
+            return p
+        }
+    }
+
+    func inset(by amount: CGFloat) -> SkinButtonShape {
+        var shape = self
+        shape.insetAmount += amount
+        return shape
+    }
+}
+
+// MARK: - 画面の地
+
+/// 画面全体の地。かっこいいは右上の光の筋、かわいいはうすいハートの柄
+struct SkinBackdrop: View {
+    /// nil なら、いま選んでいる見た目
+    var skin: AppSkin?
+
+    var body: some View {
+        let current = skin ?? AppSkinStore.shared.skin
+        ZStack {
+            current.colors.background
+            switch current {
+            case .standard: EmptyView()
+            case .cool: Self.streaks(accent: current.colors.accent)
+            case .cute: Self.hearts
+            }
+        }
+        .accessibilityHidden(true)
+        .allowsHitTesting(false)
+    }
+
+    private static func streaks(accent: Color) -> some View {
+        Canvas { context, size in
+            let glow = CGRect(x: 0, y: 0, width: size.width, height: min(size.height, 300))
+            context.fill(Path(glow), with: .linearGradient(
+                Gradient(colors: [Color(red: 0.05, green: 0.12, blue: 0.20), Color(red: 0.05, green: 0.12, blue: 0.20).opacity(0)]),
+                startPoint: .zero, endPoint: CGPoint(x: 0, y: glow.maxY)))
+            // 右上から左下へ、だんだん消える筋
+            var lines = Path()
+            for index in 0..<9 {
+                let x = size.width - CGFloat(index) * 26 + 40
+                lines.move(to: CGPoint(x: x, y: 0))
+                lines.addLine(to: CGPoint(x: x - 230, y: 230))
+            }
+            context.stroke(lines, with: .linearGradient(
+                Gradient(colors: [accent.opacity(0.34), accent.opacity(0)]),
+                startPoint: CGPoint(x: size.width, y: 0), endPoint: CGPoint(x: size.width - 210, y: 190)), lineWidth: 1)
+        }
+    }
+
+    private static var hearts: some View {
+        Canvas { context, size in
+            let step: CGFloat = 68
+            let color = GraphicsContext.Shading.color(Color(uiColor: UIColor {
+                $0.userInterfaceStyle == .dark ? UIColor(white: 1, alpha: 0.04) : UIColor(red: 1, green: 0.873, blue: 0.918, alpha: 1)
+            }))
+            var y: CGFloat = 0
+            while y < size.height {
+                var x: CGFloat = 0
+                while x < size.width {
+                    context.fill(heart(center: CGPoint(x: x + 14, y: y + 14), width: 12), with: color)
+                    context.fill(heart(center: CGPoint(x: x + 48, y: y + 48), width: 12), with: color)
+                    for dot in [CGPoint(x: x + 48, y: y + 14), CGPoint(x: x + 14, y: y + 48)] {
+                        context.fill(Path(ellipseIn: CGRect(x: dot.x - 2.4, y: dot.y - 2.4, width: 4.8, height: 4.8)), with: color)
+                    }
+                    x += step
+                }
+                y += step
+            }
+        }
+    }
+
+    static func heart(center: CGPoint, width: CGFloat) -> Path {
+        let w = width
+        let h = width * 0.9
+        let top = CGPoint(x: center.x, y: center.y - h * 0.22)
+        let bottom = CGPoint(x: center.x, y: center.y + h * 0.5)
+        var p = Path()
+        p.move(to: bottom)
+        p.addCurve(to: top, control1: CGPoint(x: center.x - w * 0.95, y: center.y - h * 0.02),
+                   control2: CGPoint(x: center.x - w * 0.42, y: center.y - h * 0.86))
+        p.addCurve(to: bottom, control1: CGPoint(x: center.x + w * 0.42, y: center.y - h * 0.86),
+                   control2: CGPoint(x: center.x + w * 0.95, y: center.y - h * 0.02))
+        p.closeSubpath()
+        return p
+    }
+}
+
+// MARK: - 画面に付けるもの
+
+private struct SkinRootModifier: ViewModifier {
+    func body(content: Content) -> some View {
+        let skin = AppSkinStore.shared.skin
+        content
+            .preferredColorScheme(skin.colorScheme)
+            .tint(skin.tint)
+            .fontDesign(skin.fontDesign)
+            .environment(\.appSkin, skin)
+    }
+}
+
+private struct SkinSchemeModifier: ViewModifier {
+    func body(content: Content) -> some View {
+        content.preferredColorScheme(AppSkinStore.shared.skin.colorScheme)
+    }
+}
+
+private struct SkinListModifier: ViewModifier {
+    func body(content: Content) -> some View {
+        let isStandard = AppSkinStore.shared.skin == .standard
+        content
+            .scrollContentBackground(isStandard ? .automatic : .hidden)
+            .background {
+                if !isStandard { SkinBackdrop().ignoresSafeArea() }
+            }
+    }
+}
+
+extension View {
+    /// いちばん外側の画面(と、UIKit から直接出す画面)に付ける。明るさ・部品の色・文字の形を見た目に合わせる
+    func vmSkinRoot() -> some View { modifier(SkinRootModifier()) }
+
+    /// シートなど、外側と別に出る画面の明るさを見た目に合わせる
+    func vmScheme() -> some View { modifier(SkinSchemeModifier()) }
+
+    /// iPhone の標準の地の色で出している一覧(Form・List)に付ける。スタンダードでは標準の色のまま
+    func vmListBackground() -> some View { modifier(SkinListModifier()) }
+
+    /// 映像の上や黒い画面の中身に付ける。明るい見た目でも、文字・アイコンが黒の上で読める色になる
+    func vmOnVideo() -> some View { environment(\.colorScheme, .dark) }
+}
+
+// MARK: - 切り替え
+
+/// SwiftUI の外にある部品(画面の上の題名・お知らせのボタン)を見た目に合わせる
+@MainActor
+enum SkinChrome {
+    /// アプリの起動時と、見た目を変えたときに呼ぶ
+    static func apply(_ skin: AppSkin) {
+        let title = titleAttributes(skin, large: false)
+        let largeTitle = titleAttributes(skin, large: true)
+        UINavigationBar.appearance().titleTextAttributes = title
+        UINavigationBar.appearance().largeTitleTextAttributes = largeTitle
+        for window in windows {
+            window.tintColor = skin.tint.map { UIColor($0) }
+            // すでに出ている画面の題名
+            for bar in navigationBars(in: window) {
+                bar.titleTextAttributes = title
+                bar.largeTitleTextAttributes = largeTitle
+                bar.setNeedsLayout()
+            }
+        }
+    }
+
+    /// 見た目を変える。今の画面の写しを上に重ねて、ふわっと入れ替える
+    static func change(to skin: AppSkin) {
+        guard skin != AppSkinStore.shared.skin else { return }
+        let covers = UIAccessibility.isReduceMotionEnabled ? [] : windows.compactMap { window -> UIView? in
+            guard let cover = window.snapshotView(afterScreenUpdates: false) else { return nil }
+            cover.isUserInteractionEnabled = false
+            window.addSubview(cover)
+            return cover
+        }
+        AppSkinStore.shared.choose(skin)
+        apply(skin)
+        UIView.animate(withDuration: 0.35, delay: 0.08, options: [.curveEaseOut, .allowUserInteraction]) {
+            covers.forEach { $0.alpha = 0 }
+        } completion: { _ in
+            covers.forEach { $0.removeFromSuperview() }
+        }
+    }
+
+    private static var windows: [UIWindow] {
+        UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows)
+    }
+
+    private static func navigationBars(in view: UIView) -> [UINavigationBar] {
+        if let bar = view as? UINavigationBar { return [bar] }
+        return view.subviews.flatMap { navigationBars(in: $0) }
+    }
+
+    /// 画面の上の題名。スタンダードは iPhone の標準
+    private static func titleAttributes(_ skin: AppSkin, large: Bool) -> [NSAttributedString.Key: Any]? {
+        let font: UIFont
+        switch skin {
+        case .standard:
+            return nil
+        case .cool:
+            // 少し斜めに倒した太い文字
+            let base = UIFont.systemFont(ofSize: large ? 32 : 17, weight: large ? .black : .heavy)
+            let slant = CGAffineTransform(a: 1, b: 0, c: large ? 0.16 : 0.1, d: 1, tx: 0, ty: 0)
+            font = UIFont(descriptor: base.fontDescriptor.withMatrix(slant), size: base.pointSize)
+        case .cute:
+            let name = large ? SkinFonts.puffy : SkinFonts.round
+            guard let custom = UIFont(name: name, size: large ? 32 : 17) else { return nil }
+            font = custom
+        }
+        let scaled = UIFontMetrics(forTextStyle: large ? .largeTitle : .headline)
+            .scaledFont(for: font, maximumPointSize: large ? 44 : 24)
+        return [.font: scaled, .foregroundColor: UIColor(skin.colors.textPrimary)]
+    }
+}

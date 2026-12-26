@@ -387,6 +387,7 @@ struct AutoEditTalkView: View {
                         .padding(.horizontal, 6)
                         .padding(.vertical, 2)
                         .background(VM.Palette.preview.opacity(0.78), in: Capsule())
+                        .vmOnVideo()
                         .padding(6)
                 }
         }

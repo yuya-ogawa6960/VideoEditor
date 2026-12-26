@@ -99,7 +99,7 @@ struct EditorClipKeyframePanel: View {
                 } label: {
                     Image(systemName: atPlayhead == nil ? "plus.diamond" : "diamond.fill")
                         .font(.system(size: 24, weight: .semibold))
-                        .foregroundStyle(atPlayhead == nil ? Color.white : BrandStyle.coral)
+                        .foregroundStyle(atPlayhead == nil ? VM.Palette.ink : VM.Palette.accentInk)
                         .frame(width: 52, height: 44)
                         .contentShape(Rectangle())
                 }
@@ -221,7 +221,7 @@ struct EditorClipKeyframePanel: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .foregroundStyle(target == nil ? Color.white.opacity(0.25) : Color.white)
+        .foregroundStyle(target == nil ? VM.Palette.ink.opacity(0.25) : VM.Palette.ink)
         .disabled(target == nil)
         .accessibilityLabel(label)
     }
@@ -242,10 +242,10 @@ struct EditorClipKeyframePanel: View {
                     .font(.caption)
                     .monospacedDigit()
             }
-            .foregroundStyle(isSelected ? Color.black : Color.white)
+            .foregroundStyle(isSelected ? VM.Palette.onInk : VM.Palette.ink)
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
-            .background(isSelected ? Color.white : Color.white.opacity(0.1), in: Capsule())
+            .background(isSelected ? VM.Palette.ink : VM.Palette.ink.opacity(0.1), in: Capsule())
             .frame(minHeight: 44)
             .contentShape(Rectangle())
         }

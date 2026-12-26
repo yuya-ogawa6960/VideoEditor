@@ -489,13 +489,13 @@ struct EditorPanelContainer<Content: View>: View {
             .scrollIndicators(.visible)
             .scrollIndicatorsFlash(onAppear: true)
         }
-        .foregroundStyle(.white)
+        .foregroundStyle(VM.Palette.ink)
         .frame(maxWidth: .infinity)
         .frame(height: height)
         .background(BrandStyle.surfaceStrong,
                     in: UnevenRoundedRectangle(topLeadingRadius: BrandStyle.Radius.sheet,
                                                topTrailingRadius: BrandStyle.Radius.sheet))
-        .background(Color.black,
+        .background(VM.Palette.base,
                     in: UnevenRoundedRectangle(topLeadingRadius: BrandStyle.Radius.sheet,
                                                topTrailingRadius: BrandStyle.Radius.sheet))
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
@@ -590,7 +590,7 @@ struct EditorTextFieldRow: View {
 struct EditorPillButton: View {
     let title: String
     let systemImage: String
-    var tint: Color = .white
+    var tint: Color = VM.Palette.ink
     var prominent: Bool = false
     let action: () -> Void
 
@@ -660,7 +660,7 @@ struct EditorSliderRow<Value: BinaryFloatingPoint>: View where Value.Stride: Bin
                     .foregroundStyle(.secondary)
             }
             Slider(value: $value, in: range, onEditingChanged: onEditingChanged)
-                .tint(.white)
+                .tint(VM.Palette.control)
                 // VoiceOver: スライダー自身に名前と、画面に出ている値(「-3 dB」など)を読ませる
                 .accessibilityLabel(Text(title))
                 .accessibilityValue(Text(display))
@@ -846,7 +846,7 @@ struct EditorSpeedPanel: View {
                         .foregroundStyle(.secondary)
                 }
                 Slider(value: logSpeed, in: -2...Self.logSpeedUpper)
-                    .tint(.white)
+                    .tint(VM.Palette.control)
                 // 目盛りは両端だけ(対数なので 1x は真ん中ではない。細かい値は上のボタンで選べる)
                 HStack {
                     Text(verbatim: "0.25x")
@@ -1336,7 +1336,7 @@ struct EditorTextEditPanel: View {
                         .font(.system(size: 11, weight: .bold))
                 }
             }
-            .foregroundStyle(Color.white)
+            .foregroundStyle(VM.Palette.ink)
             .padding(.horizontal, 8)
             .padding(.vertical, 5)
             .background(VM.Palette.surfaceRaised, in: Capsule())
@@ -1547,7 +1547,7 @@ struct EditorSubtitleStylePanel: View {
                             .frame(minHeight: 44)
                     }
                     .buttonStyle(.plain)
-                    .foregroundStyle(BrandStyle.coral)
+                    .foregroundStyle(VM.Palette.accentInk)
                 }
                 Divider()
             } else if let alignedCount {
@@ -1621,7 +1621,7 @@ struct EditorSubtitleStylePanel: View {
                             .frame(minHeight: 44)
                     }
                         .buttonStyle(.plain)
-                        .foregroundStyle(BrandStyle.coral)
+                        .foregroundStyle(VM.Palette.accentInk)
                 } else {
                     Text("現在は字幕全体と同じ見た目です")
                         .font(.caption)
@@ -1675,11 +1675,11 @@ struct EditorSubtitleStylePanel: View {
                             Circle()
                                 .fill(color.color)
                                 .frame(width: 28, height: 28)
-                                .overlay(Circle().stroke(Color.white.opacity(0.5), lineWidth: 1))
+                                .overlay(Circle().stroke(VM.Palette.ink.opacity(0.5), lineWidth: 1))
                                 // 選んでいる印はアプリ共通(白い 2pt の輪)
                                 .overlay(
                                     Circle()
-                                        .strokeBorder(Color.white, lineWidth: 2)
+                                        .strokeBorder(VM.Palette.ink, lineWidth: 2)
                                         .padding(-4)
                                         .opacity(isSelected ? 1 : 0)
                                 )
@@ -1717,7 +1717,7 @@ struct EditorSubtitleStylePanel: View {
             row(String(localized: "位置")) {
                 VStack(alignment: .leading, spacing: 6) {
                     CaptionPositionPicker(selection: positionBinding)
-                    CaptionShiftSlider(style: design, tint: .white)
+                    CaptionShiftSlider(style: design, tint: VM.Palette.control)
                 }
             }
 
@@ -1841,9 +1841,9 @@ struct EditorAspectPanel: View {
                         .strokeBorder(style: aspect == .original
                                       ? StrokeStyle(lineWidth: 1.5, dash: [3, 2])
                                       : StrokeStyle(lineWidth: 1.5))
-                        .foregroundStyle(selected ? VM.Palette.accent : Color.white.opacity(0.55))
+                        .foregroundStyle(selected ? VM.Palette.accent : VM.Palette.ink.opacity(0.55))
                         .background(RoundedRectangle(cornerRadius: 5, style: .continuous)
-                            .fill(selected ? VM.Palette.accentSoft : Color.white.opacity(0.06)))
+                            .fill(selected ? VM.Palette.accentSoft : VM.Palette.ink.opacity(0.06)))
                         .frame(width: boxWidth, height: height)
                     VStack(spacing: 1) {
                         if let icon = Self.useIcon(aspect) {
@@ -1856,12 +1856,12 @@ struct EditorAspectPanel: View {
                                 .monospacedDigit()
                         }
                     }
-                    .foregroundStyle(selected ? Color.white : Color.white.opacity(0.7))
+                    .foregroundStyle(selected ? VM.Palette.ink : VM.Palette.ink.opacity(0.7))
                 }
                 .frame(height: 44)
                 Text(Self.useName(aspect))
                     .font(.system(size: 11, weight: selected ? .bold : .regular))
-                    .foregroundStyle(selected ? Color.white : Color.white.opacity(0.75))
+                    .foregroundStyle(selected ? VM.Palette.ink : VM.Palette.ink.opacity(0.75))
                     .lineLimit(1)
                     .fixedSize()
             }
@@ -1974,6 +1974,6 @@ struct EditorNumbersDisclosure<Content: View>: View {
             Text("数値で直す")
                 .font(.subheadline)
         }
-        .tint(.white)
+        .tint(VM.Palette.ink)
     }
 }

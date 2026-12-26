@@ -36,7 +36,7 @@ struct TimelineEffectBar: View {
                         .lineLimit(1)
                 }
             }
-            .foregroundStyle(Color.white)
+            .foregroundStyle(VM.Track.onStrong)
             .padding(.horizontal, 5)
             .frame(maxWidth: max(0, visibleWidth - labelX), alignment: .leading)
             .offset(x: labelX)
@@ -46,7 +46,7 @@ struct TimelineEffectBar: View {
         .overlay {
             if isSelected {
                 RoundedRectangle(cornerRadius: 5, style: .continuous)
-                    .stroke(Color.white, lineWidth: 2)
+                    .stroke(VM.Track.selectedEdge, lineWidth: 2)
             }
         }
         .contentShape(Rectangle())

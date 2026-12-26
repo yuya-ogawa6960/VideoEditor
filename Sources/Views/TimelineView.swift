@@ -668,10 +668,10 @@ struct TimelineView: View {
             .lineLimit(2)
             .multilineTextAlignment(.center)
             .minimumScaleFactor(0.7)
-            .foregroundStyle(Color.black)
+            .foregroundStyle(VM.Palette.onInk)
             .padding(.horizontal, 10)
             .padding(.vertical, 5)
-            .background(Color.white.opacity(0.92), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .background(VM.Palette.ink.opacity(0.92), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             .shadow(color: Color.black.opacity(0.4), radius: 3, x: 0, y: 1)
             .onTapGesture {
                 hintShown = true
@@ -3466,10 +3466,10 @@ struct TimelineView: View {
                     }
                 } else {
                     RoundedRectangle(cornerRadius: 6)
-                        .fill(Color.white.opacity(0.12))
+                        .fill(VM.Palette.ink.opacity(0.12))
                 }
                 RoundedRectangle(cornerRadius: 6)
-                    .strokeBorder(Color.white.opacity(0.9), style: StrokeStyle(lineWidth: 1.5, dash: [5, 3]))
+                    .strokeBorder(VM.Palette.ink.opacity(0.9), style: StrokeStyle(lineWidth: 1.5, dash: [5, 3]))
                 if !slot.label.isEmpty {
                     Text(slot.label)
                         .font(.system(size: 11, weight: .bold))

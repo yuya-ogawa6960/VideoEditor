@@ -58,6 +58,7 @@ struct ReadingListView: View {
                 Text("読み上げるときだけ置き換えます。画面の文章や字幕は変わりません。")
             }
         }
+        .vmListBackground()
         .navigationTitle("読み方の登録")
         .navigationBarTitleDisplayMode(.inline)
     }

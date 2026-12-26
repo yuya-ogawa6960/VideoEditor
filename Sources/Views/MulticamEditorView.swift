@@ -156,10 +156,11 @@ struct MulticamEditorView: View {
                                       unreadableAngles: unreadableAngleNumbers(clip: clip),
                                       availableHeight: geo.size.height,
                                       onCut: { insertSwitch(angle: $0) })
-                    .background(Color(uiColor: .systemGroupedBackground))
+                    .background(VM.skin == .standard ? Color(uiColor: .systemGroupedBackground) : VM.Palette.background)
                 Divider()
                 angleAndSwitchList(clip: clip)
             }
+            .vmListBackground()
         }
     }
 

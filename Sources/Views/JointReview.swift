@@ -91,6 +91,7 @@ struct JointReview: View {
                     }
                 }
             }
+            .vmListBackground()
             .navigationTitle("つなぎ目を確認")
             .toolbar { Button("閉じる") { dismiss() } }
             .task {

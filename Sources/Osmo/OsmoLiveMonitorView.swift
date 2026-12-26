@@ -110,6 +110,7 @@ struct OsmoLiveMonitorView: View {
                 Text(verbatim: "実験中の機能です。DJI の公式な方法ではなく、カメラのファームウェアの更新で動かなくなることがあります。")
             }
         }
+        .vmListBackground()
         .navigationTitle(Text(verbatim: "Osmo ライブビュー(実験)"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {

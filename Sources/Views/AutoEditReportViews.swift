@@ -148,7 +148,7 @@ struct AutoEditKeepPickerView: View {
             }
         }
         .tint(VM.Palette.accent)
-        .preferredColorScheme(.dark)
+        .vmScheme()
         .onAppear {
             if scenes.isEmpty { scenes = AutoEditScenes.scenes(in: snapshot) }
         }
@@ -210,6 +210,7 @@ struct AutoEditKeepPickerView: View {
                             .padding(5)
                     }
                     .clipShape(RoundedRectangle(cornerRadius: VM.Radius.button, style: .continuous))
+                    .vmOnVideo()
                     .overlay(
                         RoundedRectangle(cornerRadius: VM.Radius.button, style: .continuous)
                             .strokeBorder(selected ? VM.Palette.accent : VM.Palette.hairline, lineWidth: selected ? 3 : 1)
@@ -350,7 +351,7 @@ struct AutoEditReportView: View {
             }
         }
         .tint(VM.Palette.accent)
-        .preferredColorScheme(.dark)
+        .vmScheme()
         .onAppear { refresh() }
             .onDisappear {
             stopListening()
@@ -462,6 +463,7 @@ struct AutoEditReportView: View {
                         .scaledToFit()
                         .frame(width: 54, height: 54)
                         .foregroundStyle(VM.Palette.textPrimary, VM.Palette.preview.opacity(0.55))
+                        .vmOnVideo()
                 }
             }
             .clipShape(RoundedRectangle(cornerRadius: VM.Radius.card, style: .continuous))

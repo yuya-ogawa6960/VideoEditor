@@ -384,7 +384,7 @@ struct EditorToolbar: View {
                                 .fixedSize()
                         }
                     }
-                    .foregroundStyle(.white)
+                    .foregroundStyle(VM.Palette.ink)
                     .frame(minWidth: 44, minHeight: 56)
                     .padding(.horizontal, 2)
                     .contentShape(Rectangle())
@@ -467,7 +467,7 @@ struct EditorToolbar: View {
         // 下の動画が透けないよう、黒の上に面の色を重ねる
         .background {
             ZStack {
-                Color.black
+                VM.Palette.base
                 BrandStyle.surface
             }
         }
@@ -534,7 +534,7 @@ struct EditorToolbar: View {
                                 .minimumScaleFactor(0.8)
                         }
                     }
-                    .foregroundStyle(.white)
+                    .foregroundStyle(VM.Palette.ink)
                     .frame(maxWidth: .infinity, minHeight: 56)
                     .padding(.horizontal, 2)
                     .contentShape(Rectangle())
@@ -562,7 +562,7 @@ struct EditorToolbar: View {
         // 下の動画が透けないよう、黒の上に面の色を重ねる
         .background {
             ZStack {
-                Color.black
+                VM.Palette.base
                 BrandStyle.surface
             }
         }
@@ -570,14 +570,14 @@ struct EditorToolbar: View {
 
     /// 横の列の端に重ねる「続きがある」印: 黒のグラデーションの上に小さな矢印。タップは下の項目に通す
     private func scrollHint(pointsRight: Bool) -> some View {
-        LinearGradient(colors: [Color.black.opacity(0), Color.black.opacity(0.9)],
+        LinearGradient(colors: [VM.Palette.base.opacity(0), VM.Palette.base.opacity(0.9)],
                        startPoint: pointsRight ? .leading : .trailing,
                        endPoint: pointsRight ? .trailing : .leading)
             .frame(width: 30)
             .overlay(alignment: pointsRight ? .trailing : .leading) {
                 Image(systemName: pointsRight ? "chevron.compact.right" : "chevron.compact.left")
                     .font(.system(size: 22, weight: .semibold))
-                    .foregroundStyle(Color.white.opacity(0.9))
+                    .foregroundStyle(VM.Palette.ink.opacity(0.9))
                     .padding(.horizontal, 3)
             }
             .allowsHitTesting(false)
@@ -786,7 +786,7 @@ struct EditorToolbar: View {
         if let plan = item.lockedPlan {
             Image(systemName: "crown.fill")
                 .font(.system(size: 9, weight: .bold))
-                .foregroundStyle(BrandStyle.coral)
+                .foregroundStyle(VM.Palette.accentInk)
                 .offset(x: 9, y: -3)
                 .accessibilityLabel(Text("\(plan.displayName) の機能"))
         }
@@ -903,7 +903,7 @@ struct EditorToastView: View {
         switch toast.style {
         case .success: return VM.Palette.success
         case .warning: return VM.Palette.warning
-        case .info: return Color.white
+        case .info: return VM.Palette.ink
         }
     }
 
@@ -913,7 +913,7 @@ struct EditorToastView: View {
                 .foregroundStyle(iconColor)
             Text(toast.message)
                 .font(.subheadline)
-                .foregroundStyle(.white)
+                .foregroundStyle(VM.Palette.ink)
                 // 長い文言・エラーの理由が「…」で切れないよう 4 行まで出す
                 .lineLimit(toast.message.contains("\n") ? nil : 4)
                 .fixedSize(horizontal: false, vertical: true)
@@ -940,7 +940,7 @@ struct EditorToastView: View {
             // 動画の上に出るので、黒で下地を作ってから面の色を重ねる
             // 1 行のときはカプセルと同じ形、3〜4 行になっても角が丸くなりすぎない
             RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .fill(Color.black.opacity(0.92))
+                .fill(VM.Palette.base.opacity(0.92))
                 .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(BrandStyle.surfaceStrong))
         }
         .shadow(color: Color.black.opacity(0.4), radius: 8, y: 2)
@@ -991,7 +991,7 @@ struct EditorModeBadge: View {
     var body: some View {
         Text(shownTitle)
             .font(.system(size: 11, weight: .semibold))
-            .foregroundStyle(Color.white)
+            .foregroundStyle(VM.Palette.ink)
             .padding(.horizontal, 8)
             .padding(.vertical, 3)
             .background(Capsule().fill(BrandStyle.surfaceStrong))

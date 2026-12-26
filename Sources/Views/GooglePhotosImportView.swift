@@ -59,7 +59,7 @@ struct GooglePhotosImportView: View {
                 }
             }
         }
-        .preferredColorScheme(.dark)
+        .vmScheme()
         // ダウンロード中に下へのスワイプで閉じてしまわないように
         .interactiveDismissDisabled(model.phase == .downloading)
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
@@ -268,7 +268,7 @@ struct GooglePhotosImportView: View {
         VStack(spacing: 16) {
             Image(systemName: "exclamationmark.triangle")
                 .font(.title)
-                .foregroundStyle(BrandStyle.coral)
+                .foregroundStyle(VM.Palette.accentInk)
             Text(model.errorMessage ?? String(localized: "うまくいきませんでした。"))
                 .font(.subheadline)
                 .multilineTextAlignment(.center)

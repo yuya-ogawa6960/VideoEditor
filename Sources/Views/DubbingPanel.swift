@@ -246,10 +246,10 @@ struct EditorDubbingPanel: View {
                         Image(systemName: "chevron.up.chevron.down")
                             .font(.caption2)
                     }
-                    .foregroundStyle(.white)
+                    .foregroundStyle(VM.Palette.ink)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 7)
-                    .background(Color.white.opacity(0.12), in: Capsule())
+                    .background(VM.Palette.ink.opacity(0.12), in: Capsule())
                     .frame(minWidth: 44, minHeight: 44)
                     .contentShape(Rectangle())
                 }
@@ -301,7 +301,7 @@ struct EditorDubbingPanel: View {
                 .font(.system(size: 16, weight: .semibold))
                 .foregroundStyle(.white)
                 .frame(maxWidth: .infinity, minHeight: 48)
-                .background(BrandStyle.coral, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .background(VM.Palette.accentDeep, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)

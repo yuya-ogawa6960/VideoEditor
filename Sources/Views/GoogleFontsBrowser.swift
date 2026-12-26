@@ -79,6 +79,7 @@ struct GoogleFontsBrowser: View {
                     .listStyle(.plain)
                 }
             }
+            .vmListBackground()
             .searchable(text: $query, prompt: String(localized: "フォント名で探す"))
             .navigationTitle("フォントを探す")
             .navigationBarTitleDisplayMode(.inline)
@@ -108,7 +109,7 @@ struct GoogleFontsBrowser: View {
                 Text(installErrorText ?? "")
             }
         }
-        .preferredColorScheme(.dark)
+        .vmScheme()
     }
 
     private func install(_ family: GoogleFontFamily) {

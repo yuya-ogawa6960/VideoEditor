@@ -242,6 +242,7 @@ struct ScriptWriterSheetView: View {
                         subtitleSection
                     }
                 }
+                .vmListBackground()
                 if let progress = analysis.progress {
                     ClipFXProgressOverlay(progress: progress) {
                         analysis.cancel()
@@ -321,7 +322,7 @@ struct ScriptWriterSheetView: View {
                 AccountPointsSheet()
             }
         }
-        .preferredColorScheme(.dark)
+        .vmScheme()
         .onAppear {
             if !didLoadDraft {
                 didLoadDraft = true

@@ -556,7 +556,7 @@ struct EditorOverlaySpeedPanel: View {
                             .foregroundStyle(.secondary)
                     }
                     Slider(value: logSpeed, in: -2...2)
-                        .tint(.white)
+                        .tint(VM.Palette.control)
                     HStack {
                         Text("ゆっくり 0.25x")
                         Spacer()

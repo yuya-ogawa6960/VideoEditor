@@ -393,7 +393,7 @@ struct AutoEditSheetView: View {
             }
             .task(id: trend.style == nil) { await loadFirstVideos() }
         }
-        .preferredColorScheme(.dark)
+        .vmScheme()
         .onAppear {
             // 閉じて開き直した・「元に戻す」で作る前に戻したときは、選んだ場面とオーダーを残しておく
             if let followUp, !talk.isStarted {
@@ -3310,7 +3310,7 @@ private struct AutoEditBGMPickerSheet: View {
                 dismiss()
             }
         }
-        .preferredColorScheme(.dark)
+        .vmScheme()
     }
 }
 
@@ -3946,7 +3946,7 @@ struct SlideshowSheetView: View {
             }
         }
         .tint(VM.Palette.accent)
-        .preferredColorScheme(.dark)
+        .vmScheme()
         .task {
             // クリップがあるプロジェクトでは、消さずに後ろへ足すのを既定にする
             if !project.isEmpty {

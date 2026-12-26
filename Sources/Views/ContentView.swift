@@ -383,7 +383,7 @@ struct ContentView: View {
                 toastLayer(current)
             }
         }
-        .preferredColorScheme(.dark)
+        .vmScheme()
         )
     }
 
@@ -988,7 +988,7 @@ struct ContentView: View {
                     Text("一覧")
                         .font(.system(size: 15))
                 }
-                .foregroundStyle(.white)
+                .foregroundStyle(VM.Palette.ink)
                 .frame(minWidth: 44, minHeight: 44)
                 .contentShape(Rectangle())
             }
@@ -1013,7 +1013,7 @@ struct ContentView: View {
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(VM.Palette.textSecondary)
                 }
-                .foregroundStyle(.white)
+                .foregroundStyle(VM.Palette.ink)
                 .frame(maxWidth: 170, minHeight: 44, alignment: .leading)
                 .contentShape(Rectangle())
             }
@@ -1036,7 +1036,7 @@ struct ContentView: View {
             } label: {
                 Image(systemName: "magnifyingglass")
                     .font(.system(size: 17, weight: .semibold))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(VM.Palette.ink)
                     .opacity(project.isEmpty ? 0.3 : 1)
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
@@ -1052,7 +1052,7 @@ struct ContentView: View {
             } label: {
                 Text("書き出し")
                     .font(.subheadline.weight(.bold))
-                    .foregroundStyle(VM.Palette.onAccent)
+                    .foregroundStyle(VM.Palette.onGlass)
                     // 幅の狭い画面(iPhone Duo を開いたたて持ちなど)でも 2 行に折り返さない
                     .lineLimit(1)
                     .fixedSize()
@@ -1102,7 +1102,7 @@ struct ContentView: View {
             } label: {
                 Label("動画・写真を追加", systemImage: "plus.circle.fill")
                     .font(.title2.bold())
-                    .foregroundStyle(VM.Palette.onAccent)
+                    .foregroundStyle(VM.Palette.onGlass)
                     .padding(.horizontal, 32)
                     .padding(.vertical, 16)
                     .background(FacetedBrandBackground())
@@ -1314,11 +1314,11 @@ struct ContentView: View {
             if photoLoadTotal > 0 {
                 ProgressView(value: photoLoadProgressValue)
                     .progressViewStyle(.linear)
-                    .tint(.white)
+                    .tint(VM.Palette.control)
                     .frame(maxWidth: 260)
                 Text(String(localized: "写真ライブラリから動画を読み込んでいます…"))
                     .font(.headline)
-                    .foregroundStyle(.white)
+                    .foregroundStyle(VM.Palette.ink)
                     .multilineTextAlignment(.center)
                 Text(String(localized: "\(min(photoLoadDone + 1, photoLoadTotal)) / \(photoLoadTotal) 本"))
                     .font(.subheadline.monospacedDigit())
@@ -1331,10 +1331,10 @@ struct ContentView: View {
             } else {
                 // 保存ファイルを読み込んでいる間(写真ライブラリの動画が無いプロジェクトは、これだけで終わる)
                 ProgressView()
-                    .tint(.white)
+                    .tint(VM.Palette.control)
                 Text(String(localized: "プロジェクトを開いています…"))
                     .font(.headline)
-                    .foregroundStyle(.white)
+                    .foregroundStyle(VM.Palette.ink)
                     .multilineTextAlignment(.center)
             }
             Button {
@@ -1368,7 +1368,7 @@ struct ContentView: View {
                 .foregroundStyle(VM.Palette.warning)
             Text(String(localized: "保存できませんでした。iPhone の空き容量を確保してください"))
                 .font(.footnote.weight(.medium))
-                .foregroundStyle(.white)
+                .foregroundStyle(VM.Palette.ink)
                 .lineLimit(2)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 4)
@@ -1378,7 +1378,7 @@ struct ContentView: View {
             } label: {
                 Text(String(localized: "もう一度保存"))
                     .font(.footnote.weight(.bold))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(VM.Palette.ink)
                     .padding(.horizontal, 10)
                     .frame(minHeight: 44)
                     .contentShape(Rectangle())
@@ -1447,7 +1447,7 @@ struct ContentView: View {
                 .foregroundStyle(VM.Palette.warning)
             Text(String(localized: "このプロジェクトを読み込めませんでした"))
                 .font(.title3.bold())
-                .foregroundStyle(.white)
+                .foregroundStyle(VM.Palette.ink)
                 .multilineTextAlignment(.center)
             Text(unreadableProjectMessage)
                 .font(.subheadline)
@@ -1461,7 +1461,7 @@ struct ContentView: View {
                 } label: {
                     Text(String(localized: "前回の状態に戻す"))
                         .font(.headline)
-                        .foregroundStyle(VM.Palette.onAccent)
+                        .foregroundStyle(VM.Palette.onGlass)
                         .padding(.horizontal, 28)
                         .padding(.vertical, 14)
                         .background(FacetedBrandBackground())
@@ -1849,7 +1849,7 @@ struct ContentView: View {
                             .frame(width: sideWidth, height: geo.size.height, alignment: .top)
                             .background {
                                 ZStack {
-                                    Color.black
+                                    VM.Palette.base
                                     BrandStyle.surface
                                 }
                             }
@@ -2131,7 +2131,7 @@ struct ContentView: View {
                                 onDisabledTap: { reason in showToast(reason, style: .warning) })
             .background {
                 ZStack {
-                    Color.black
+                    VM.Palette.base
                     BrandStyle.surface
                 }
             }
@@ -5777,7 +5777,7 @@ struct ContentView: View {
                 } label: {
                     Text("キャンセル")
                         .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(VM.Palette.ink)
                         .padding(.horizontal, 18)
                         .padding(.vertical, 8)
                         .background(VM.Palette.surfaceRaised, in: Capsule())
@@ -5788,7 +5788,7 @@ struct ContentView: View {
             }
             .padding(20)
             .frame(width: 260)
-            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14))
+            .background(VM.Palette.floating, in: RoundedRectangle(cornerRadius: 14))
         }
     }
 
@@ -9155,7 +9155,7 @@ struct EditorTransportRow: View {
             } label: {
                 Image(systemName: playing ? "pause.fill" : "play.fill")
                     .font(.system(size: 26))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(VM.Palette.ink)
                     .frame(width: 52, height: 44)
                     .contentShape(Rectangle())
             }
@@ -9217,7 +9217,7 @@ struct EditorTransportRow: View {
         } label: {
             Image(systemName: "arrow.up.left.and.arrow.down.right")
                 .font(.system(size: 17, weight: .semibold))
-                .foregroundStyle(.white)
+                .foregroundStyle(VM.Palette.ink)
                 .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
         }
@@ -9283,7 +9283,7 @@ private struct EditorHistoryButton: View {
         } label: {
             Image(systemName: systemImage)
                 .font(.system(size: 17, weight: .semibold))
-                .foregroundStyle(.white)
+                .foregroundStyle(VM.Palette.ink)
                 .opacity(isEnabled ? 1 : 0.3)
                 .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
@@ -9361,7 +9361,7 @@ struct EditorScrubBar: View {
             } label: {
                 Image(systemName: playing ? "pause.fill" : "play.fill")
                     .font(.system(size: 18))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(VM.Palette.ink)
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
             }
@@ -9385,7 +9385,7 @@ struct EditorScrubBar: View {
                            player.endScrub(at: finalValue)
                        }
                    })
-                .tint(.white)
+                .tint(VM.Palette.control)
                 .disabled(player.duration <= 0)
                 .background {
                     if let highlight {

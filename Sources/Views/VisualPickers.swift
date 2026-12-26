@@ -38,12 +38,12 @@ struct EditorVisualTile<Preview: View>: View {
                     .clipShape(RoundedRectangle(cornerRadius: BrandStyle.Radius.card, style: .continuous))
                     .overlay(
                         RoundedRectangle(cornerRadius: BrandStyle.Radius.card, style: .continuous)
-                            .strokeBorder(Color.white.opacity(0.12), lineWidth: 1)
+                            .strokeBorder(VM.Palette.ink.opacity(0.12), lineWidth: 1)
                     )
                     .brandSelected(isSelected)
                 Text(title)
                     .font(.system(size: 11, weight: isSelected ? .bold : .regular))
-                    .foregroundStyle(isSelected ? Color.white : Color.white.opacity(0.7))
+                    .foregroundStyle(isSelected ? VM.Palette.ink : VM.Palette.ink.opacity(0.7))
                     // 「タイプライター」の「ー」だけが 2 行目に落ちないように
                     .lineLimit(title.last == "ー" && title.count <= 8 ? 1 : 2)
                     .minimumScaleFactor(0.7)

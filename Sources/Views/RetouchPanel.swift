@@ -122,7 +122,7 @@ struct EditorRetouchPanel: View {
                     Circle()
                         .fill(EditorColorHex.color(hex))
                         .frame(width: 24, height: 24)
-                        .overlay(Circle().stroke(Color.white, lineWidth: selected ? 2 : 0))
+                        .overlay(Circle().stroke(VM.Palette.ink, lineWidth: selected ? 2 : 0))
                         .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
                 }

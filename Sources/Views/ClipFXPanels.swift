@@ -687,7 +687,7 @@ struct SpeedCurveGraphView: View {
                     line.addLine(to: CGPoint(x: inset + w, y: y))
                     let isUnit = guide == 1.0
                     context.stroke(line,
-                                   with: .color(Color.white.opacity(isUnit ? 0.35 : 0.12)),
+                                   with: .color(VM.Palette.ink.opacity(isUnit ? 0.35 : 0.12)),
                                    style: StrokeStyle(lineWidth: 1, dash: isUnit ? [] : [3, 3]))
                     let label = Text(String(format: guide < 1 ? "%.2gx" : "%.0fx", guide))
                         .font(.system(size: 9))
@@ -701,18 +701,18 @@ struct SpeedCurveGraphView: View {
                     let loc = location(of: point, in: size)
                     if i == 0 { path.move(to: loc) } else { path.addLine(to: loc) }
                 }
-                context.stroke(path, with: .color(isEnabled ? Color.white : Color.gray), lineWidth: 2)
+                context.stroke(path, with: .color(isEnabled ? VM.Palette.ink : Color.gray), lineWidth: 2)
 
                 // 点
                 for (i, point) in points.enumerated() {
                     let loc = location(of: point, in: size)
                     let r: CGFloat = dragIndex == i ? 9 : 7
                     let circle = Path(ellipseIn: CGRect(x: loc.x - r, y: loc.y - r, width: r * 2, height: r * 2))
-                    context.fill(circle, with: .color(dragIndex == i ? VM.Palette.accent : Color.white))
-                    context.stroke(circle, with: .color(Color.black.opacity(0.6)), lineWidth: 1)
+                    context.fill(circle, with: .color(dragIndex == i ? VM.Palette.accent : VM.Palette.ink))
+                    context.stroke(circle, with: .color(VM.Palette.onInk.opacity(0.6)), lineWidth: 1)
                     let speedLabel = Text(String(format: "%.2gx", point.speed))
                         .font(.system(size: 9, weight: .semibold))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(VM.Palette.ink)
                     context.draw(speedLabel, at: CGPoint(x: loc.x, y: loc.y - 14), anchor: .center)
                 }
             }
@@ -837,7 +837,7 @@ struct EditorAudioEffectsPanel: View {
                 } label: {
                     HStack(alignment: .top, spacing: 6) {
                         Image(systemName: "crown.fill")
-                            .foregroundStyle(BrandStyle.coral)
+                            .foregroundStyle(VM.Palette.accentInk)
                         Text("声の変化・低音/中音/高音・ピッチは Standard で使えます")
                             .font(.caption)
                             .foregroundStyle(VM.Palette.textSecondary)
@@ -853,7 +853,7 @@ struct EditorAudioEffectsPanel: View {
                 if isProcessing {
                     ProgressView()
                         .controlSize(.small)
-                        .tint(.white)
+                        .tint(VM.Palette.control)
                     Text("処理中… 終わるとプレビューに反映されます")
                         .font(.caption)
                         .foregroundStyle(VM.Palette.textSecondary)
@@ -1015,7 +1015,7 @@ struct EditorBeatDetectPanel: View {
                 if isRunning {
                     ProgressView()
                         .controlSize(.small)
-                        .tint(.white)
+                        .tint(VM.Palette.control)
                     Button {
                         task?.cancel()
                     } label: {
@@ -1321,20 +1321,20 @@ struct EditorHSLPanel: View {
                                         .frame(width: 26, height: 26)
                                         .overlay(
                                             Circle()
-                                                .stroke(band == index ? Color.white : Color.clear, lineWidth: 3)
+                                                .stroke(band == index ? VM.Palette.ink : Color.clear, lineWidth: 3)
                                                 .padding(-3)
                                         )
                                         .overlay(alignment: .topTrailing) {
                                             if !isBandIdentity(index) {
                                                 Circle()
-                                                    .fill(Color.white)
+                                                    .fill(VM.Palette.ink)
                                                     .frame(width: 7, height: 7)
                                                     .offset(x: 2, y: -2)
                                             }
                                         }
                                     Text(name)
                                         .font(.caption2)
-                                        .foregroundStyle(band == index ? Color.white : VM.Palette.textSecondary)
+                                        .foregroundStyle(band == index ? VM.Palette.ink : VM.Palette.textSecondary)
                                 }
                                 .frame(width: 44)
                                 .frame(minHeight: 44)
@@ -1437,7 +1437,7 @@ struct EditorLUTPanel: View {
                 if importToken != nil {
                     ProgressView()
                         .controlSize(.small)
-                        .tint(.white)
+                        .tint(VM.Palette.control)
                     Text("読み込んでいます…")
                         .font(.caption)
                         .foregroundStyle(VM.Palette.textSecondary)
@@ -1563,7 +1563,7 @@ struct EditorColorMatchPanel: View {
                                     Text(candidate.name)
                                         .font(.caption2)
                                         .lineLimit(1)
-                                        .foregroundStyle(selectedReference == candidate.id ? Color.white : Color.white.opacity(0.7))
+                                        .foregroundStyle(selectedReference == candidate.id ? VM.Palette.ink : VM.Palette.ink.opacity(0.7))
                                 }
                                 .frame(width: 78)
                                 // はみ出した横長のサムネイルで、隣の候補のタップを横取りしない
@@ -1581,7 +1581,7 @@ struct EditorColorMatchPanel: View {
                 if isWorking {
                     ProgressView()
                         .controlSize(.small)
-                        .tint(.white)
+                        .tint(VM.Palette.control)
                     Text("色を合わせています…")
                         .font(.caption)
                         .foregroundStyle(VM.Palette.textSecondary)
@@ -1709,7 +1709,7 @@ struct ScopeSheetView: View {
                 }
                 .padding()
             }
-            .background(Color.black)
+            .background(VM.Palette.base)
             .navigationTitle("カラースコープ")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -1729,7 +1729,7 @@ struct ScopeSheetView: View {
                 await capture()
             }
         }
-        .preferredColorScheme(.dark)
+        .vmScheme()
     }
 
     // MARK: 表示
@@ -1744,11 +1744,11 @@ struct ScopeSheetView: View {
                 if isLoading {
                     ProgressView()
                         .controlSize(.small)
-                        .tint(.white)
+                        .tint(VM.Palette.control)
                 }
             }
             ZStack {
-                Color.white.opacity(0.06)
+                VM.Palette.ink.opacity(0.06)
                 if let frameImage {
                     Image(uiImage: frameImage)
                         .resizable()
@@ -1776,11 +1776,11 @@ struct ScopeSheetView: View {
                 for (i, v) in values.enumerated() {
                     let h = CGFloat(v / maxValue) * (size.height - 4)
                     let rect = CGRect(x: CGFloat(i) * barWidth, y: size.height - h, width: max(barWidth - 1, 1), height: h)
-                    context.fill(Path(rect), with: .color(Color.white.opacity(0.85)))
+                    context.fill(Path(rect), with: .color(VM.Palette.ink.opacity(0.85)))
                 }
             }
             .frame(height: 120)
-            .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 10))
+            .background(VM.Palette.ink.opacity(0.06), in: RoundedRectangle(cornerRadius: 10))
             // 軸の目盛り: 左が暗い、右が明るい
             HStack {
                 Image(systemName: "moon.fill")
@@ -1822,7 +1822,7 @@ struct ScopeSheetView: View {
                 }
             }
             .frame(height: 140)
-            .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 10))
+            .background(VM.Palette.ink.opacity(0.06), in: RoundedRectangle(cornerRadius: 10))
             // 軸の目盛り: 上が明るい、下が暗い
             .overlay(alignment: .leading) {
                 VStack {

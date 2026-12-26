@@ -2409,14 +2409,14 @@ struct EditorTextToSpeechPanel: View {
                         if isRendering {
                             ProgressView()
                                 .controlSize(.small)
-                                .tint(VM.Palette.onAccent)
+                                .tint(VM.Palette.onGlass)
                         } else {
                             Image(systemName: "waveform.badge.plus")
                         }
                         Text(renderTitle)
                     }
                     .font(VM.Font.heading)
-                    .foregroundStyle(VM.Palette.onAccent)
+                    .foregroundStyle(VM.Palette.onGlass)
                     .frame(maxWidth: .infinity, minHeight: 48)
                     .background(FacetedBrandBackground())
                     .contentShape(Rectangle())
@@ -2467,7 +2467,7 @@ struct EditorTextToSpeechPanel: View {
                         }
                     }
             }
-            .preferredColorScheme(.dark)
+            .vmScheme()
         }
     }
 

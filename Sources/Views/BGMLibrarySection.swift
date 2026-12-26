@@ -169,7 +169,7 @@ struct BGMLibrarySection: View {
                 .labelStyle(.titleAndIcon)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 7)
-                .background(selected ? BrandStyle.coral : Color(uiColor: .secondarySystemFill),
+                .background(selected ? VM.Palette.accentDeep : Color(uiColor: .secondarySystemFill),
                             in: Capsule())
                 .foregroundStyle(selected ? Color.white : Color.primary)
         }
@@ -185,14 +185,14 @@ struct BGMLibrarySection: View {
             } label: {
                 ZStack {
                     Circle()
-                        .fill(Color.accentColor.opacity(0.15))
+                        .fill(VM.Palette.accent.opacity(0.15))
                         .frame(width: 36, height: 36)
                     if player.loadingID == track.id {
                         ProgressView()
                             .controlSize(.small)
                     } else {
                         Image(systemName: player.playingID == track.id ? "stop.fill" : "play.fill")
-                            .foregroundStyle(Color.accentColor)
+                            .foregroundStyle(VM.Palette.accent)
                     }
                 }
             }
@@ -248,7 +248,7 @@ struct BGMLibrarySection: View {
             if project.audio.bgmName == track.name {
                 Label("使用中", systemImage: "checkmark")
                     .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(BrandStyle.coral)
+                    .foregroundStyle(VM.Palette.accentInk)
             } else {
                 if project.narration.contains(where: { $0.isMusic && $0.name == track.name }) {
                     Text("追加済み")
@@ -262,7 +262,7 @@ struct BGMLibrarySection: View {
                         .font(.subheadline.weight(.semibold))
                         .padding(.horizontal, 14)
                         .padding(.vertical, 6)
-                        .background(BrandStyle.coral, in: Capsule())
+                        .background(VM.Palette.accentDeep, in: Capsule())
                         .foregroundStyle(.white)
                 }
                 .buttonStyle(.borderless)
@@ -276,8 +276,8 @@ struct BGMLibrarySection: View {
                     .lineLimit(1)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 6)
-                    .overlay(Capsule().stroke(BrandStyle.coral, lineWidth: 1.5))
-                    .foregroundStyle(BrandStyle.coral)
+                    .overlay(Capsule().stroke(VM.Palette.accentInk, lineWidth: 1.5))
+                    .foregroundStyle(VM.Palette.accentInk)
             }
             .buttonStyle(.borderless)
         }

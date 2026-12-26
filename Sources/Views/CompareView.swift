@@ -361,6 +361,7 @@ struct CompareView: View {
                     returnSection
                 }
             }
+            .vmListBackground()
             .navigationTitle("前回と比較")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

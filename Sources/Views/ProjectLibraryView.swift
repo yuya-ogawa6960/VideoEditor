@@ -390,6 +390,7 @@ struct ProjectLibraryView: View {
                         ProgressView()
                             .controlSize(.large)
                             .tint(VM.Palette.robot)
+                            .vmOnVideo()
                     }
                 }
             }
@@ -420,7 +421,7 @@ struct ProjectLibraryView: View {
                     .frame(maxWidth: .infinity)
             }
             .toolbarBackground(VM.Palette.background, for: .navigationBar)
-            .toolbarColorScheme(.dark, for: .navigationBar)
+            .toolbarColorScheme(VM.skin.colorScheme, for: .navigationBar)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     // ポイントのサーバーが無いビルド(準備中)では出さない
@@ -522,7 +523,7 @@ struct ProjectLibraryView: View {
                 }
             }
         }
-        .preferredColorScheme(.dark)
+        .vmScheme()
         .alert("名前を変更", isPresented: $isRenaming) {
             TextField("プロジェクト名", text: $renameText)
             Button("キャンセル", role: .cancel) {
@@ -641,7 +642,7 @@ struct ProjectLibraryView: View {
                 Text("新しいプロジェクトを作る")
                     .font(VM.Font.heading)
             }
-            .foregroundStyle(VM.Palette.onAccent)
+            .foregroundStyle(VM.Palette.onGlass)
             .frame(maxWidth: .infinity, minHeight: 40)
         }
         .buttonStyle(VMPrimaryButtonStyle(fullWidth: true))
@@ -1099,7 +1100,7 @@ private struct NewProjectAspectSheet: View {
         .presentationDragIndicator(.visible)
         .presentationBackground(VM.Palette.background)
         .presentationCornerRadius(VM.Radius.sheet)
-        .preferredColorScheme(.dark)
+        .vmScheme()
     }
 
     /// 動画の置き場所(タップで変えられる)。保存方法に応じて説明を表示する
@@ -1309,6 +1310,7 @@ private struct ProjectCardView: View {
             .padding(.horizontal, VM.Space.s)
             .padding(.vertical, VM.Space.xs)
             .background(VM.Palette.preview.opacity(0.72), in: Capsule())
+            .vmOnVideo()
             .padding(VM.Space.s)
             .accessibilityLabel(Text("写真ライブラリから参照"))
     }
@@ -1320,6 +1322,7 @@ private struct ProjectCardView: View {
             .padding(.horizontal, VM.Space.s)
             .padding(.vertical, VM.Space.xs)
             .background(VM.Palette.preview.opacity(0.72), in: Capsule())
+            .vmOnVideo()
             .padding(VM.Space.s)
     }
 

@@ -162,6 +162,7 @@ struct JobDeliverySheet: View {
                 if !note.isEmpty { Text(note) }
                 NavigationLink("保存した初稿・修正版") { JobArchiveView(id:id) }
             }
+            .vmListBackground()
                 .navigationTitle("納品前の確認")
                 .toolbar {
                 ToolbarItem(placement:.confirmationAction) { Button("閉じる") { dismiss() } }
@@ -237,6 +238,7 @@ struct JobArchiveView: View {
                 }
             }
         }
+        .vmListBackground()
             .navigationTitle("保存した初稿・修正版")
             .onAppear {
             do { rows = Array(try JobArchive.read(id).reversed()) }

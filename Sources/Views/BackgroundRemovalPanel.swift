@@ -39,7 +39,7 @@ struct EditorBackgroundRemovalControls: View {
                         if locked {
                             Image(systemName: "crown.fill")
                                 .font(.system(size: 9, weight: .bold))
-                                .foregroundStyle(BrandStyle.coral)
+                                .foregroundStyle(VM.Palette.accentInk)
                                 .offset(x: 3, y: -3)
                                 .accessibilityLabel(Text(verbatim: "Standard"))
                         }
@@ -115,7 +115,7 @@ struct EditorBackgroundRemovalControls: View {
                 Circle()
                     .fill(swatch(settings.keyColor))
                     .frame(width: 22, height: 22)
-                    .overlay(Circle().stroke(Color.white.opacity(0.7), lineWidth: 1))
+                    .overlay(Circle().stroke(VM.Palette.ink.opacity(0.7), lineWidth: 1))
             }
         }
 
@@ -179,7 +179,7 @@ struct EditorBackgroundRemovalControls: View {
                     .aspectRatio(frameImage.size.width / max(frameImage.size.height, 1), contentMode: .fit)
                 } else if isLoadingFrame {
                     ProgressView()
-                        .tint(.white)
+                        .tint(VM.Palette.control)
                         .frame(maxWidth: .infinity, minHeight: 100)
                 } else {
                     Text("画面を読み取れませんでした")

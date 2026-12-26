@@ -87,7 +87,7 @@ enum TimelineMetrics {
     static let maxVisibleRows: Int = 5
     /// 最後のクリップの後ろの「+」タイルの幅
     static let addTileWidth: CGFloat = 44
-    static let snapGuideColor = Color.yellow
+    static var snapGuideColor: Color { VM.Track.snapGuide }
 
     /// 映像トラック(J/L カットのレーン込み)の高さ
     static var videoRowHeight: CGFloat { videoHeight + splitAudioLaneHeight }
@@ -167,7 +167,7 @@ enum TimelineMetrics {
     }
 
     /// 映像とリンク中の音声のバー
-    static let linkedAudioColor = Color(red: 0.13, green: 0.55, blue: 0.50)
+    static var linkedAudioColor: Color { VM.Track.linkedAudio }
 
     /// カメラのトラックの段数(V1 のクリップの中で実際に区間のあるアングルの番号のいちばん大きいもの。
     /// 使っていないアングルの空の段は作らない。逆再生中のクリップは合成で使わないので数えない)
@@ -216,24 +216,24 @@ enum TimelineMetrics {
         return top + rowsViewportHeight(rows, maxHeight: maxHeight) + bottomPadding
     }
 
-    static let background = VM.Palette.background
-    static let subtitleColor = VM.Track.caption
-    static let audioColor = VM.Track.audio
-    static let overlayColor = Color(red: 0.55, green: 0.36, blue: 0.86)
-    static let narrationColor = Color(red: 0.93, green: 0.40, blue: 0.26)
-    static let splitAudioColor = Color(red: 0.30, green: 0.86, blue: 0.46)
+    static var background: Color { VM.Palette.background }
+    static var subtitleColor: Color { VM.Track.caption }
+    static var audioColor: Color { VM.Track.audio }
+    static var overlayColor: Color { VM.Track.overlay }
+    static var narrationColor: Color { VM.Track.narration }
+    static var splitAudioColor: Color { VM.Track.splitAudio }
     /// テキスト・ステッカー(ティール)
-    static let textColor = VM.Track.text
+    static var textColor: Color { VM.Track.text }
     /// 手書き
-    static let drawingColor = Color(red: 0.86, green: 0.34, blue: 0.56)
+    static var drawingColor: Color { VM.Track.drawing }
     /// マーカー
     static let markerChapterColor = Color(red: 1.0, green: 0.58, blue: 0.16)
     static let markerNoteColor = Color(red: 1.0, green: 0.86, blue: 0.25)
-    static let markerBeatColor = Color.white.opacity(0.45)
+    static var markerBeatColor: Color { VM.Palette.ink.opacity(0.45) }
     /// クリップ内の波形(控えめ)
     static let clipWaveformColor = Color.white.opacity(0.42)
     /// 音声バー(BGM・ナレーション)内の波形
-    static let barWaveformColor = Color.white.opacity(0.55)
+    static var barWaveformColor: Color { VM.Track.onStrong.opacity(0.55) }
 
     static func markerColor(for kind: MarkerKind) -> Color {
         switch kind {
@@ -368,7 +368,7 @@ enum TimelineMetrics {
     /// 映像エフェクトの 1 段の高さ
     static let effectHeight: CGFloat = 28
     /// 映像エフェクト(すみれ色)
-    static let effectColor = Color(red: 0.42, green: 0.36, blue: 0.95)
+    static var effectColor: Color { VM.Track.effect }
 
     /// 業務用ソフトと同じ呼び方の段の名前(V1 = メイン映像、上に重なるほど番号が大きい。A = 音声、ST = 字幕)。
     /// キーは TimelineTrackKind.key、値は段ごとの名前(上の段から)
@@ -573,12 +573,12 @@ struct TimelineCameraBar: View {
             RoundedRectangle(cornerRadius: 4, style: .continuous)
                 .fill(MulticamSwitcherPanel.color(angle).opacity(hasFootage ? 0.85 : 0.3))
             RoundedRectangle(cornerRadius: 4, style: .continuous)
-                .strokeBorder(Color.white.opacity(hasFootage ? 0.25 : 0.5),
+                .strokeBorder(VM.Palette.ink.opacity(hasFootage ? 0.25 : 0.5),
                               style: StrokeStyle(lineWidth: 1, dash: hasFootage ? [] : [3, 3]))
             if width >= 44 {
                 Text(hasFootage ? String(localized: "アングル\(angle)") : String(localized: "映像なし"))
                     .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(hasFootage ? Color.white : VM.Palette.ink)
                     .lineLimit(1)
                     .padding(.horizontal, 6)
             }
@@ -1114,7 +1114,7 @@ struct TimelineClipView: View {
         let hasGeometry = !clip.geometry.isIdentity
 
         ZStack(alignment: .topLeading) {
-            Color(white: 0.2)
+            VM.Palette.placeholder
 
             ForEach(tiles, id: \.self) { j in
                 let gridCenter = Double((CGFloat(j) * tileW + tileW / 2) / pps) * speed
@@ -1243,7 +1243,7 @@ struct TimelineTransitionBadge: View {
         .frame(width: TimelineMetrics.transitionBadgeSize, height: TimelineMetrics.transitionBadgeSize)
         .overlay {
             Circle()
-                .stroke(isSelected ? Color.accentColor : Color.black.opacity(0.6), lineWidth: 1.5)
+                .stroke(isSelected ? VM.Palette.accent : Color.black.opacity(0.6), lineWidth: 1.5)
         }
         .shadow(color: Color.black.opacity(0.5), radius: 2, x: 0, y: 1)
         .contentShape(Circle())
@@ -1275,7 +1275,7 @@ struct TimelineTransitionRange: View {
     let isSelected: Bool
 
     var body: some View {
-        let tint = isSelected ? Color.accentColor : Color.white
+        let tint = isSelected ? VM.Palette.accent : Color.white
         GeometryReader { geo in
             ZStack(alignment: .bottom) {
                 // 斜線の帯(前のクリップと次のクリップが混ざる区間)
@@ -1348,10 +1348,10 @@ struct TimelineTrimHandle: View {
                                    bottomTrailingRadius: leading ? 0 : radius,
                                    topTrailingRadius: leading ? 0 : radius,
                                    style: .continuous)
-                .fill(Color.white)
+                .fill(VM.Track.selectedEdge)
             Image(systemName: leading ? "chevron.compact.left" : "chevron.compact.right")
                 .font(.system(size: 13, weight: .heavy))
-                .foregroundStyle(Color.black.opacity(0.6))
+                .foregroundStyle(VM.Palette.onInk.opacity(0.6))
         }
         .shadow(color: Color.black.opacity(0.35), radius: 1.5)
         .contentShape(Rectangle())
@@ -1391,11 +1391,11 @@ struct TimelineSelectionFrame: View {
         ZStack(alignment: .topLeading) {
             // 上下の帯(左右のつまみと同じ白で、すき間なくつなぐ)
             Rectangle()
-                .fill(Color.white)
+                .fill(VM.Track.selectedEdge)
                 .frame(width: max(0, visibleWidth), height: bar)
                 .shadow(color: Color.black.opacity(0.35), radius: 1)
             Rectangle()
-                .fill(Color.white)
+                .fill(VM.Track.selectedEdge)
                 .frame(width: max(0, visibleWidth), height: bar)
                 .shadow(color: Color.black.opacity(0.35), radius: 1)
                 .offset(y: max(0, height - bar))
@@ -1429,11 +1429,11 @@ struct TimelineTrackLabelChip: View {
         let h = min(TimelineMetrics.trackChipSize, max(12, rowHeight - 2))
         Text(label)
             .font(.system(size: max(9, h * 0.46), weight: .bold, design: .rounded))
-            .foregroundStyle(Color.white)
+            .foregroundStyle(isSelected ? VM.Palette.onAccentLabel : Color.white)
             .lineLimit(1)
             .padding(.horizontal, 4)
             .frame(minWidth: h, minHeight: h, maxHeight: h)
-            .background(isSelected ? Color.accentColor : Color.black.opacity(0.75),
+            .background(isSelected ? VM.Palette.accent : VM.Track.chip,
                         in: RoundedRectangle(cornerRadius: 5, style: .continuous))
             .opacity(isSelected ? 1 : (tappable ? 0.8 : 0.6))
             // 小さいので、押せる範囲は周りに広げる
@@ -1455,7 +1455,7 @@ struct TimelineTrackChip: View {
             .font(.system(size: max(8, size * 0.45), weight: .semibold))
             .foregroundStyle(Color.white)
             .frame(width: size, height: size)
-            .background(Color.black.opacity(0.75), in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+            .background(VM.Track.chip, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
             .opacity(0.5)
             .allowsHitTesting(false)
     }
@@ -1468,10 +1468,10 @@ struct TimelineTimeBubble: View {
     var body: some View {
         Text(TimelineFormat.precise(time))
             .font(.system(size: 11, weight: .semibold, design: .monospaced))
-            .foregroundStyle(Color.black)
+            .foregroundStyle(VM.Palette.onInk)
             .padding(.horizontal, 7)
             .padding(.vertical, 2)
-            .background(Color.white, in: Capsule())
+            .background(VM.Track.playhead, in: Capsule())
             .shadow(color: Color.black.opacity(0.4), radius: 2, x: 0, y: 1)
             .fixedSize()
             .allowsHitTesting(false)
@@ -1493,7 +1493,7 @@ struct TimelineScrollIndicator: View {
         let thumbY: CGFloat = travel * progress
         ZStack(alignment: .top) {
             Capsule()
-                .fill(Color.white.opacity(0.45))
+                .fill(VM.Palette.ink.opacity(0.45))
                 .frame(height: thumbHeight)
                 .offset(y: thumbY)
         }
@@ -1509,12 +1509,12 @@ struct TimelineAddTile: View {
     var body: some View {
         ZStack {
             RoundedRectangle(cornerRadius: 6, style: .continuous)
-                .fill(Color.white.opacity(0.12))
+                .fill(VM.Palette.ink.opacity(0.12))
             RoundedRectangle(cornerRadius: 6, style: .continuous)
-                .strokeBorder(Color.white.opacity(0.35), style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
+                .strokeBorder(VM.Palette.ink.opacity(0.35), style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
             Image(systemName: "plus")
                 .font(.system(size: 18, weight: .bold))
-                .foregroundStyle(Color.white.opacity(0.85))
+                .foregroundStyle(VM.Palette.ink.opacity(0.85))
         }
         .frame(width: TimelineMetrics.addTileWidth, height: height)
         .contentShape(Rectangle())
@@ -1597,7 +1597,7 @@ struct TimelineOverlayBar: View {
                         .font(.system(size: 9, weight: .bold))
                 }
             }
-            .foregroundStyle(Color.white)
+            .foregroundStyle(VM.Track.onStrong)
             .padding(.trailing, 6)
             .frame(maxWidth: max(0, visibleWidth - labelX), alignment: .leading)
             .offset(x: labelX)
@@ -1607,7 +1607,7 @@ struct TimelineOverlayBar: View {
         .overlay {
             if isSelected {
                 RoundedRectangle(cornerRadius: 5, style: .continuous)
-                    .stroke(Color.white, lineWidth: 2)
+                    .stroke(VM.Track.selectedEdge, lineWidth: 2)
             }
         }
         .contentShape(Rectangle())
@@ -1656,8 +1656,8 @@ struct TimelineNarrationBar: View {
                     .font(.system(size: 10, weight: .semibold))
                     .lineLimit(1)
             }
-            .foregroundStyle(Color.white)
-            .shadow(color: Color.black.opacity(0.5), radius: 1)
+            .foregroundStyle(VM.Track.onStrong)
+            .shadow(color: VM.Track.labelShadow(0.5), radius: 1)
             .padding(.horizontal, 6)
             .frame(maxWidth: max(0, visibleWidth - labelX), alignment: .leading)
             .offset(x: labelX)
@@ -1667,7 +1667,7 @@ struct TimelineNarrationBar: View {
         .overlay {
             if isSelected {
                 RoundedRectangle(cornerRadius: 5, style: .continuous)
-                    .stroke(Color.white, lineWidth: 2)
+                    .stroke(VM.Track.selectedEdge, lineWidth: 2)
             }
         }
         .contentShape(Rectangle())
@@ -1698,7 +1698,7 @@ struct TimelineSubtitleCapsule: View {
                     .font(.system(size: 10, weight: .semibold))
                     .lineLimit(1)
             }
-            .foregroundStyle(isFlagged ? Color.white : Color.black.opacity(0.85))
+            .foregroundStyle(isFlagged ? Color.white : VM.Track.onSoft)
             .padding(.horizontal, 5)
             .frame(maxWidth: max(0, visibleWidth - labelX), alignment: .leading)
             .offset(x: labelX)
@@ -1708,7 +1708,7 @@ struct TimelineSubtitleCapsule: View {
         .overlay {
             if isSelected {
                 RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    .stroke(Color.white, lineWidth: 2)
+                    .stroke(VM.Track.selectedEdge, lineWidth: 2)
             }
         }
         .contentShape(Rectangle())
@@ -1783,8 +1783,8 @@ struct TimelineTextBar: View {
                         }
                     }
                 }
-                .foregroundStyle(Color.white)
-                .shadow(color: Color.black.opacity(0.35), radius: 1)
+                .foregroundStyle(VM.Track.onStrong)
+                .shadow(color: VM.Track.labelShadow(0.35), radius: 1)
                 .padding(.horizontal, 5)
                 .frame(maxWidth: max(0, visibleWidth - labelX), alignment: .leading)
                 .offset(x: labelX)
@@ -1832,8 +1832,8 @@ struct TimelineTextBar: View {
                         .opacity(0.9)
                 }
             }
-            .foregroundStyle(Color.white)
-            .shadow(color: Color.black.opacity(0.35), radius: 1)
+            .foregroundStyle(VM.Track.onStrong)
+            .shadow(color: VM.Track.labelShadow(0.35), radius: 1)
             .padding(.horizontal, 5)
             .frame(maxWidth: max(0, visibleWidth - labelX), alignment: .leading)
             .offset(x: labelX)
@@ -1844,7 +1844,7 @@ struct TimelineTextBar: View {
         .overlay {
             if isSelected {
                 RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    .stroke(Color.white, lineWidth: 2)
+                    .stroke(VM.Track.selectedEdge, lineWidth: 2)
             }
         }
         .contentShape(Rectangle())
@@ -1875,7 +1875,7 @@ struct TimelineDrawingBar: View {
                         .lineLimit(1)
                 }
             }
-            .foregroundStyle(Color.white)
+            .foregroundStyle(VM.Track.onStrong)
             .padding(.horizontal, 5)
             .frame(maxWidth: max(0, visibleWidth - labelX), alignment: .leading)
             .offset(x: labelX)
@@ -1885,7 +1885,7 @@ struct TimelineDrawingBar: View {
         .overlay {
             if isSelected {
                 RoundedRectangle(cornerRadius: 5, style: .continuous)
-                    .stroke(Color.white, lineWidth: 2)
+                    .stroke(VM.Track.selectedEdge, lineWidth: 2)
             }
         }
         .contentShape(Rectangle())
@@ -1926,8 +1926,8 @@ struct TimelineAudioBar: View {
                     .font(.system(size: 10, weight: .semibold))
                     .lineLimit(1)
             }
-            .foregroundStyle(Color.white)
-            .shadow(color: Color.black.opacity(0.5), radius: 1)
+            .foregroundStyle(VM.Track.onStrong)
+            .shadow(color: VM.Track.labelShadow(0.5), radius: 1)
             .padding(.horizontal, 6)
             .frame(maxWidth: max(0, visibleWidth - labelX), alignment: .leading)
             .offset(x: labelX)
@@ -1937,7 +1937,7 @@ struct TimelineAudioBar: View {
         .overlay {
             if isSelected {
                 RoundedRectangle(cornerRadius: 5, style: .continuous)
-                    .stroke(Color.white, lineWidth: 2)
+                    .stroke(VM.Track.selectedEdge, lineWidth: 2)
             }
         }
         .contentShape(Rectangle())
@@ -1999,7 +1999,7 @@ struct TimelineMarkerFlag: View {
         .overlay(alignment: .topLeading) {
             if isSelected {
                 RoundedRectangle(cornerRadius: 4, style: .continuous)
-                    .stroke(Color.white, lineWidth: 1.5)
+                    .stroke(VM.Track.selectedEdge, lineWidth: 1.5)
                     .frame(width: totalW, height: flagH)
             }
         }
@@ -2026,7 +2026,7 @@ struct TimelineBeatTicks: View {
             context.fill(path, with: .color(TimelineMetrics.markerBeatColor))
             if let hx = highlighted, hx.isFinite {
                 let rect = CGRect(x: hx - 1.5, y: size.height - 11, width: 3, height: 11)
-                context.fill(Path(roundedRect: rect, cornerRadius: 1), with: .color(Color.white))
+                context.fill(Path(roundedRect: rect, cornerRadius: 1), with: .color(VM.Palette.ink))
             }
         }
         .allowsHitTesting(false)
@@ -2089,11 +2089,11 @@ struct TimelineRulerView: View {
                     if i % divisions == 0 {
                         let label = Text(TimelineFormat.label(t))
                             .font(.system(size: 9, weight: .medium))
-                            .foregroundStyle(Color.white.opacity(0.6))
+                            .foregroundStyle(VM.Palette.ink.opacity(0.6))
                         context.draw(label, at: CGPoint(x: x, y: labelY), anchor: .center)
                     } else {
                         let dot = CGRect(x: x - 1, y: labelY - 1, width: 2, height: 2)
-                        context.fill(Path(ellipseIn: dot), with: .color(Color.white.opacity(0.3)))
+                        context.fill(Path(ellipseIn: dot), with: .color(VM.Palette.ink.opacity(0.3)))
                     }
                 }
                 i += 1
@@ -2108,10 +2108,10 @@ struct TimelinePlayheadView: View {
     var body: some View {
         VStack(spacing: 0) {
             Capsule()
-                .fill(Color.white)
+                .fill(VM.Track.playhead)
                 .frame(width: 8, height: 4)
             Rectangle()
-                .fill(Color.white)
+                .fill(VM.Track.playhead)
                 .frame(width: 2)
         }
         .shadow(color: Color.black.opacity(0.5), radius: 1.5)

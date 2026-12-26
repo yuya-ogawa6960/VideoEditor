@@ -92,11 +92,11 @@ struct PuffyToneRow: View {
                         Circle()
                             .fill(EditorColorHex.color(tone.hex))
                             .frame(width: 28, height: 28)
-                            .overlay(Circle().stroke(Color.white.opacity(0.5), lineWidth: 1))
+                            .overlay(Circle().stroke(VM.Palette.ink.opacity(0.5), lineWidth: 1))
                             // 選んでいる印はアプリ共通(白い 2pt の輪)
                             .overlay(
                                 Circle()
-                                    .strokeBorder(Color.white, lineWidth: 2)
+                                    .strokeBorder(VM.Palette.ink, lineWidth: 2)
                                     .padding(-4)
                                     .opacity(isSelected ? 1 : 0)
                             )

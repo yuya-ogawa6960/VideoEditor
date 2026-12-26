@@ -63,6 +63,7 @@ struct ExportFilesView: View {
                 Text("ここにある動画は「ファイル」アプリの「このiPhone内 › Video Mania › Exports」にも出ます。消すと元に戻せません")
             }
         }
+        .vmListBackground()
         .environment(\.editMode, $editMode)
         .navigationTitle("書き出した動画の整理")
         .navigationBarTitleDisplayMode(.inline)
@@ -248,7 +249,7 @@ private struct ExportFileRow: View {
                 .scaledToFill()
         } else {
             ZStack {
-                Rectangle().fill(Color(white: 0.2))
+                Rectangle().fill(VM.Palette.placeholder)
                 Image(systemName: file.isVideo ? "film" : "waveform")
                     .foregroundStyle(VM.Palette.textSecondary)
             }

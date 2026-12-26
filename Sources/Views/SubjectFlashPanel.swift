@@ -140,7 +140,7 @@ struct EditorSubjectFlashPanel: View {
                     .aspectRatio(frameImage.size.width / max(frameImage.size.height, 1), contentMode: .fit)
                 } else if isLoadingFrame {
                     ProgressView()
-                        .tint(.white)
+                        .tint(VM.Palette.control)
                         .frame(maxWidth: .infinity, minHeight: 120)
                 } else {
                     Text("画面を読み取れませんでした")
