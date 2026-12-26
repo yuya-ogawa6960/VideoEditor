@@ -238,7 +238,7 @@ struct SafeAreaCheckView: View {
     var body: some View {
         let zones = platform.zones
         let rows = items.map { SafeAreaCheck.rows($0, zones: zones) }
-        Form {
+        VMForm {
             Section {
                 Picker("投稿先", selection: $platformName) {
                     ForEach(SafeAreaCheck.Platform.allCases) { p in
@@ -254,10 +254,10 @@ struct SafeAreaCheckView: View {
                     if rows.isEmpty {
                         if SafeAreaCheck.isPartial(snapshot) {
                             Label("確かめた範囲では見つかりませんでした。動く文字や回した文字は目で確認してください", systemImage: "eye")
-                                .foregroundStyle(.yellow)
+                                .foregroundStyle(VM.skin == .standard ? Color.yellow : VM.Palette.warning)
                         } else {
                             Label("重なりそうな字幕や文字は見つかりませんでした", systemImage: "checkmark.circle.fill")
-                                .foregroundStyle(.green)
+                                .foregroundStyle(VM.skin == .standard ? Color.green : VM.Palette.success)
                         }
                     }
                     ForEach(rows) { row in
@@ -267,7 +267,7 @@ struct SafeAreaCheckView: View {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(verbatim: "\(SponsorCheck.clock(row.time))  \(row.title)")
                                     .font(.subheadline.weight(.semibold))
-                                Text(row.note).font(.caption).foregroundStyle(.orange)
+                                Text(row.note).font(.caption).foregroundStyle(VM.skin == .standard ? Color.orange : VM.Palette.warning)
                             }
                         }
                     }
@@ -281,7 +281,6 @@ struct SafeAreaCheckView: View {
                 Text(footer)
             }
         }
-        .vmListBackground()
         .navigationTitle("SNS の安全エリア")
         .navigationBarTitleDisplayMode(.inline)
         .task(id: run) {

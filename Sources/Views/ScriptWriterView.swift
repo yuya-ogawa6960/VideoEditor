@@ -233,7 +233,7 @@ struct ScriptWriterSheetView: View {
     var body: some View {
         NavigationStack {
             ZStack {
-                Form {
+                VMForm {
                     inputSection
                     actionSection
                     linesSection
@@ -242,7 +242,6 @@ struct ScriptWriterSheetView: View {
                         subtitleSection
                     }
                 }
-                .vmListBackground()
                 if let progress = analysis.progress {
                     ClipFXProgressOverlay(progress: progress) {
                         analysis.cancel()

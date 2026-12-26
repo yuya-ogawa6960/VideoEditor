@@ -293,7 +293,7 @@ struct CoverMakerView: View {
                 HStack(spacing: 0) {
                     ForEach(0..<stripCount, id: \.self) { i in
                         ZStack {
-                            Color(white: 0.2)
+                            VM.Palette.placeholder
                             if i < stripThumbnails.count, let image = stripThumbnails[i] {
                                 Image(uiImage: image)
                                     .resizable()

@@ -47,7 +47,7 @@ struct AudioSettingsView: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            VMForm {
                 bgmSection
                 // 2 曲目以降(タイムラインに並ぶ。動かす・長さを変えるのはタイムラインで)
                 if !musicClips.isEmpty {
@@ -61,7 +61,6 @@ struct AudioSettingsView: View {
                     pick(url: url, name: name)
                 })
             }
-            .vmListBackground()
                 .disabled(pendingExtra != nil)
                 .safeAreaInset(edge: .bottom) {
                 if let song = pendingExtra {

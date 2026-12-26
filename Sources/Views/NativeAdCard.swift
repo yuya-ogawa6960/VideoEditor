@@ -14,7 +14,7 @@ import GoogleMobileAds
 /// 広告が届かないとき、枠を透明にするまでの時間
 private let nativeAdPlaceholderTimeout: Duration = .seconds(10)
 /// 広告の行動ボタンの色(アプリのブランド色は使わない)
-private let nativeAdActionColor = UIColor(white: 1, alpha: 0.15)
+private var nativeAdActionColor: UIColor { UIColor(VM.Palette.ink).withAlphaComponent(0.15) }
 
 /// ネイティブ広告を 1 件ずつ先読みして配る
 @MainActor
@@ -189,7 +189,7 @@ private struct NativeAdRepresentable: UIViewRepresentable {
 
         let action = UIButton(type: .system)
         action.titleLabel?.font = .systemFont(ofSize: 12, weight: .bold)
-        action.setTitleColor(.white, for: .normal)
+        action.setTitleColor(UIColor(VM.Palette.ink), for: .normal)
         action.backgroundColor = nativeAdActionColor
         action.layer.cornerRadius = 12
         action.contentEdgeInsets = UIEdgeInsets(top: 4, left: 10, bottom: 4, right: 10)
@@ -330,7 +330,7 @@ private struct NativeAdPanelRepresentable: UIViewRepresentable {
 
         let action = UIButton(type: .system)
         action.titleLabel?.font = .systemFont(ofSize: 12, weight: .bold)
-        action.setTitleColor(.white, for: .normal)
+        action.setTitleColor(UIColor(VM.Palette.ink), for: .normal)
         action.backgroundColor = nativeAdActionColor
         action.layer.cornerRadius = 12
         action.contentEdgeInsets = UIEdgeInsets(top: 4, left: 10, bottom: 4, right: 10)

@@ -482,11 +482,35 @@ extension View {
     /// シートなど、外側と別に出る画面の明るさを見た目に合わせる
     func vmScheme() -> some View { modifier(SkinSchemeModifier()) }
 
-    /// iPhone の標準の地の色で出している一覧(Form・List)に付ける。スタンダードでは標準の色のまま
+    /// iPhone の標準の地の色で出している一覧(Form・List)に付ける。スタンダードでは標準の色のまま。
+    /// ふつうは、行の色もまとめて合わせる VMForm・VMList を使う
     func vmListBackground() -> some View { modifier(SkinListModifier()) }
+
+    /// 一覧の行の面の色。スタンダードでは iPhone の標準の色のまま
+    func vmRowSurface(_ color: Color = VM.Palette.surface) -> some View {
+        listRowBackground(VM.skin == .standard ? nil : color)
+    }
 
     /// 映像の上や黒い画面の中身に付ける。明るい見た目でも、文字・アイコンが黒の上で読める色になる
     func vmOnVideo() -> some View { environment(\.colorScheme, .dark) }
+}
+
+/// 設定などの一覧(Form)。地と行の色を見た目に合わせる
+struct VMForm<Content: View>: View {
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        Form { content().vmRowSurface() }.vmListBackground()
+    }
+}
+
+/// 一覧(List)。地と行の色を見た目に合わせる
+struct VMList<Content: View>: View {
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        List { content().vmRowSurface() }.vmListBackground()
+    }
 }
 
 // MARK: - 切り替え

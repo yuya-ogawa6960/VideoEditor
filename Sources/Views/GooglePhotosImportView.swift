@@ -157,7 +157,7 @@ struct GooglePhotosImportView: View {
                 Group {
                     if model.phase == .signingIn {
                         ProgressView()
-                            .tint(Color.white)
+                            .tint(VM.skin == .standard ? Color.white : VM.Palette.onGlass)
                     } else {
                         Label("Google でログイン", systemImage: "person.crop.circle.badge.checkmark")
                             .font(.headline)
@@ -220,7 +220,7 @@ struct GooglePhotosImportView: View {
             Text("ダウンロード中 \(model.displayIndex) / \(model.downloadTotal)")
                 .font(.headline.monospacedDigit())
             ProgressView(value: model.overallFraction)
-                .tint(BrandStyle.blue)
+                .tint(BrandStyle.progress)
             if !model.currentFilename.isEmpty {
                 Text(model.currentFilename)
                     .font(.caption)
@@ -341,7 +341,7 @@ struct GooglePhotosImportView: View {
                 .font(.footnote.weight(.bold))
                 .foregroundStyle(Color.white)
                 .frame(width: 22, height: 22)
-                .background(Circle().fill(BrandStyle.blue))
+                .background(Circle().fill(BrandStyle.progress))
             Text(text)
                 .font(.subheadline)
                 .fixedSize(horizontal: false, vertical: true)

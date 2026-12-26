@@ -183,7 +183,7 @@ struct ClientPresetRows: View {
 
     private var list: some View {
         NavigationStack {
-            List {
+            VMList {
                 Section {
                     ForEach(presets) { preset in
                         Button {
@@ -212,7 +212,6 @@ struct ClientPresetRows: View {
                     Text("押すと、この作品の約束に入れます。横にスワイプすると削除できます。")
                 }
             }
-            .vmListBackground()
             .navigationTitle("企業の設定")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

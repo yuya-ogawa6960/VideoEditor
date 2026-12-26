@@ -200,6 +200,7 @@ struct MulticamEditorView: View {
             } footer: {
                 Text("追加すると、音声で自動的に同期します。手で直すときは、+ にするとアングルの映像が先に進みます。")
             }
+            .vmRowSurface()
 
             // 切替一覧
             Section {
@@ -227,6 +228,7 @@ struct MulticamEditorView: View {
             } header: {
                 Text("切替点")
             }
+            .vmRowSurface()
         }
     }
 

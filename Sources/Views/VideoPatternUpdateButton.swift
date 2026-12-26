@@ -72,7 +72,7 @@ struct VideoPatternUpdateSheet: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            VMForm {
                 Section {
                     ForEach(items) { item in
                         Toggle(isOn: Binding(
@@ -101,7 +101,6 @@ struct VideoPatternUpdateSheet: View {
                     Text("オンにした項目だけ、次に「\(pattern.name)」で作る動画から使います。これまでに作った動画は変わりません。")
                 }
             }
-            .vmListBackground()
                 .navigationTitle("型を更新")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {

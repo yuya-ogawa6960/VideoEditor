@@ -23,7 +23,7 @@ struct AccountPointsView: View {
     @State private var showManageSubscriptions = false
 
     var body: some View {
-        Form {
+        VMForm {
             planSection
             if !account.isAvailable {
                 Section {
@@ -44,7 +44,6 @@ struct AccountPointsView: View {
                 errorSection
             }
         }
-        .vmListBackground()
             .navigationTitle("アカウントとポイント")
             .modifier(PointsPageMeasure())
         .navigationBarTitleDisplayMode(.inline)

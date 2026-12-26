@@ -125,7 +125,7 @@ struct JobDeliverySheet: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            VMForm {
                 if number > 0 {
                     Section {
                         TextEditor(text:$report).frame(minHeight:200).disabled(saved)
@@ -162,7 +162,6 @@ struct JobDeliverySheet: View {
                 if !note.isEmpty { Text(note) }
                 NavigationLink("保存した初稿・修正版") { JobArchiveView(id:id) }
             }
-            .vmListBackground()
                 .navigationTitle("納品前の確認")
                 .toolbar {
                 ToolbarItem(placement:.confirmationAction) { Button("閉じる") { dismiss() } }
@@ -219,7 +218,7 @@ struct JobArchiveView: View {
     @State private var rows = [JobEdition]()
     @State private var failed = false
     var body: some View {
-        List {
+        VMList {
             if failed {
                 Text("履歴を読み込めませんでした")
             } else if rows.isEmpty {
@@ -238,7 +237,6 @@ struct JobArchiveView: View {
                 }
             }
         }
-        .vmListBackground()
             .navigationTitle("保存した初稿・修正版")
             .onAppear {
             do { rows = Array(try JobArchive.read(id).reversed()) }

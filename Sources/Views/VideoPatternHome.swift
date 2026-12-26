@@ -190,7 +190,7 @@ struct VideoPatternProjectPicker: View {
 
     var body: some View {
         NavigationStack {
-            List {
+            VMList {
                 if projects.isEmpty {
                     ContentUnavailableView(
                         "選べるプロジェクトがありません",
@@ -231,7 +231,6 @@ struct VideoPatternProjectPicker: View {
                     }
                 }
             }
-            .vmListBackground()
                 .navigationTitle("お手本のプロジェクト")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {

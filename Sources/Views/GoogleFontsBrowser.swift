@@ -75,6 +75,7 @@ struct GoogleFontsBrowser: View {
                                       isInstalling: installing == family.family) {
                             install(family)
                         }
+                        .vmRowSurface(.clear)
                     }
                     .listStyle(.plain)
                 }

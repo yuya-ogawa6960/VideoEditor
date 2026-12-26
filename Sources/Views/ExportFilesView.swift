@@ -62,6 +62,7 @@ struct ExportFilesView: View {
             } footer: {
                 Text("ここにある動画は「ファイル」アプリの「このiPhone内 › Video Mania › Exports」にも出ます。消すと元に戻せません")
             }
+            .vmRowSurface()
         }
         .vmListBackground()
         .environment(\.editMode, $editMode)

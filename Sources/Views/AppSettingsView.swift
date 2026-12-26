@@ -68,7 +68,7 @@ struct AppSettingsView: View {
     init() {}
 
     var body: some View {
-        Form {
+        VMForm {
             AppSkinSection()
             // ポイントのサーバーが無いビルド(準備中)では出さない
             if AccountService.shared.isAvailable {
@@ -166,7 +166,6 @@ struct AppSettingsView: View {
                 developerSection
             }
         }
-        .vmListBackground()
         .navigationTitle("設定")
         .navigationBarTitleDisplayMode(.inline)
         // 開発者向けなので文字は翻訳しない

@@ -13,14 +13,13 @@ struct ClipEditorView: View {
     var body: some View {
         Group {
             if let clip = project.clips.first(where: { $0.id == clipID }) {
-                Form {
+                VMForm {
                     Section("情報") {
                         LabeledContent("名前", value: clip.name)
                         LabeledContent("元の長さ", value: MediaTimeText.precise(clip.duration))
                         LabeledContent("長さ", value: MediaTimeText.precise(clip.outputDuration))
                     }
                 }
-                .vmListBackground()
             } else {
                 ContentUnavailableView("クリップが見つかりません", systemImage: "film")
             }

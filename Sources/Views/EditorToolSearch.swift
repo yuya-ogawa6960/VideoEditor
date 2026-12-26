@@ -193,7 +193,7 @@ struct EditorToolSearchSheet: View {
 
     var body: some View {
         NavigationStack {
-            List {
+            VMList {
                 let context = contextEntries.filter { EditorToolSearchIndex.matches($0, query: query) }
                 let root = rootEntries.filter { EditorToolSearchIndex.matches($0, query: query) }
                 if context.isEmpty && root.isEmpty {
@@ -216,7 +216,6 @@ struct EditorToolSearchSheet: View {
                     }
                 }
             }
-            .vmListBackground()
             .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always),
                         prompt: String(localized: "機能の名前・やりたいこと"))
             .navigationTitle("機能を探す")

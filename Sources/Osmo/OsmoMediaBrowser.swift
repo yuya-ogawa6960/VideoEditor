@@ -1257,7 +1257,7 @@ struct OsmoMediaBrowserView: View {
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        List {
+        VMList {
             statusSection
             downloadSection
             if library.listState == .loaded {
@@ -1276,7 +1276,6 @@ struct OsmoMediaBrowserView: View {
                 }
             }
         }
-        .vmListBackground()
         .navigationTitle(Text("カメラの動画"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {

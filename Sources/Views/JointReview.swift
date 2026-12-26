@@ -64,7 +64,7 @@ struct JointReview: View {
 
     var body: some View {
         NavigationStack {
-            List {
+            VMList {
 
                 Text("字幕の単語時刻と素材の音量から候補を探します。自動で修正はしません。")
                 if loading {
@@ -91,7 +91,6 @@ struct JointReview: View {
                     }
                 }
             }
-            .vmListBackground()
             .navigationTitle("つなぎ目を確認")
             .toolbar { Button("閉じる") { dismiss() } }
             .task {

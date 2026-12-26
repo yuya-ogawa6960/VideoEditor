@@ -109,7 +109,7 @@ struct VideoPatternSaveSheet: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            VMForm {
                 if isFull {
                     fullNotice
                 }
@@ -223,7 +223,6 @@ struct VideoPatternSaveSheet: View {
                     }
                 }
             }
-            .vmListBackground()
                 .navigationTitle("いつもの型に保存")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
@@ -366,7 +365,7 @@ struct VideoPatternListView: View {
     }
 
     var body: some View {
-        List {
+        VMList {
             if store.unavailable {
                 Section {
                     Text("保存した型を読み込めませんでした。元のファイルは変更していません。")
@@ -394,7 +393,6 @@ struct VideoPatternListView: View {
                 }
             }
         }
-        .vmListBackground()
             .navigationTitle("いつもの型")
             .navigationBarTitleDisplayMode(.inline)
             .alert(

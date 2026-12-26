@@ -355,10 +355,13 @@ struct CompareView: View {
                 compareArea
                 transportBar
                 Form {
-                    recordSection
-                    displaySection
-                    loudnessSection
-                    returnSection
+                    Group {
+                        recordSection
+                        displaySection
+                        loudnessSection
+                        returnSection
+                    }
+                    .vmRowSurface()
                 }
             }
             .vmListBackground()

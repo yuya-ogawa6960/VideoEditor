@@ -16,6 +16,8 @@ enum BrandStyle {
     static let pink = Color(red: 0.76, green: 0.19, blue: 0.33)
     /// 紺(アイコンの背景)
     static let navy = Color(red: 0.063, green: 0.102, blue: 0.2)
+    /// 進み具合の棒・番号の丸(白い数字をのせる)
+    static var progress: Color { VM.skin == .standard ? blue : VM.Palette.accentDeep }
 
     /// 白い文字をのせる帯(テレプロンプターの選んでいるボタンなど)
     static var gradient: LinearGradient {

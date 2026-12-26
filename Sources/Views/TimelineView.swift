@@ -1544,7 +1544,7 @@ struct TimelineView: View {
                 .font(.system(size: 10, weight: .semibold))
                 .lineLimit(1)
         }
-        .foregroundStyle(VM.Palette.onAccent)
+        .foregroundStyle(VM.skin == .cute ? VM.Track.onSoft : VM.Palette.onAccent)
         .padding(.horizontal, 5)
         .frame(width: width, height: height, alignment: .leading)
         .background(VM.Track.text.opacity(0.85), in: RoundedRectangle(cornerRadius: 4))

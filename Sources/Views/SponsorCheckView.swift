@@ -81,7 +81,7 @@ struct SponsorCheckView: View {
     }
 
     private var form: some View {
-        Form {
+        VMForm {
             JobPasteSection(project:project,history:history,onJump:onJump) { b in
                 mustText = b.mustSay.joined(separator:"\n")
                 avoidText = b.avoid.joined(separator:"\n")
@@ -156,7 +156,6 @@ struct SponsorCheckView: View {
                 }
             }
         }
-        .vmListBackground()
         .navigationTitle("案件チェック")
         .navigationBarTitleDisplayMode(.inline)
         .scrollDismissesKeyboard(.interactively)

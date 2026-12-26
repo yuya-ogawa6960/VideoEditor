@@ -12,7 +12,7 @@ struct PatternChoiceView: View {
     @State private var hasRecords = false
 
     var body: some View {
-        Form {
+        VMForm {
             Section {
                 Toggle("好みを覚える",isOn:Binding(
                         get:{ state.enabled },
@@ -75,7 +75,6 @@ struct PatternChoiceView: View {
                 }
             }
         }
-        .vmListBackground()
             .navigationTitle("私の編集の好み")
             .onAppear { refresh() }
             .confirmationDialog("採用した設定とこの型の記録を消しますか？",isPresented:$confirmReset,titleVisibility:.visible) {

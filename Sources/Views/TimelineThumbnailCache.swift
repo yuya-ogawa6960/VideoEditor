@@ -117,7 +117,7 @@ struct TimelineThumbnailTile: View {
                     .resizable()
                     .scaledToFill()
             } else {
-                Color(white: 0.22)
+                VM.skin == .standard ? Color(white: 0.22) : VM.Palette.placeholder
             }
         }
         .task(id: key) {

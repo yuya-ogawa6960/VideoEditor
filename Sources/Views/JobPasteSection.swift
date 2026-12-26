@@ -48,7 +48,7 @@ struct JobPasteSection: View {
         }
             .sheet(isPresented:$open) {
             NavigationStack {
-                Form {
+                VMForm {
                     Section {
                         if !["ja", "en"].contains(Locale.current.language.languageCode?.identifier ?? "") {
                             Text("日本語か英語で書かれた依頼文を自動で読み取れます。")
@@ -84,7 +84,6 @@ struct JobPasteSection: View {
                         review(base)
                     }
                 }
-                .vmListBackground()
                     .navigationTitle(revision ? "修正依頼" : "約束の貼り付け")
                     .navigationBarTitleDisplayMode(.inline)
                     .toolbar {

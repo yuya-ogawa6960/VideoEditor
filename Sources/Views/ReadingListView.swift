@@ -16,7 +16,7 @@ struct ReadingListView: View {
     }
 
     var body: some View {
-        Form {
+        VMForm {
             Section {
                 HStack(spacing: 8) {
                     TextField("家系ラーメン", text: $newWord)
@@ -58,7 +58,6 @@ struct ReadingListView: View {
                 Text("読み上げるときだけ置き換えます。画面の文章や字幕は変わりません。")
             }
         }
-        .vmListBackground()
         .navigationTitle("読み方の登録")
         .navigationBarTitleDisplayMode(.inline)
     }
