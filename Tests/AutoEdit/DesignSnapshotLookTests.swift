@@ -6,8 +6,11 @@ import XCTest
 @testable import VideoEditor
 
 /// アプリの見た目(AppSkin)の見本画像。画面の部品をまとめて描き、読めない文字や、合わない色が残っていないかを目で見る。
-/// 環境変数 AUTO_EDIT_LOOK で見た目を選ぶ(無ければ標準の見た目)。testLooks だけは、いつも全部の見た目を描く
+/// 環境変数 AUTO_EDIT_LOOK で見た目を選ぶ(無ければ標準の見た目)。testLooks と testFullScreenLooks は、標準の回に全部の見た目を描く
 extension DesignSnapshotTests {
+    /// 主な画面を描く見た目。標準の回だけ全部(ほかの回でも全部描くと、同じ絵を何度も作ることになる)
+    private static var drawnLooks: [AppSkin] { look == .standard ? AppSkin.allCases : [look] }
+
     // MARK: 見た目ごとの主な画面
 
     @MainActor
@@ -27,8 +30,8 @@ extension DesignSnapshotTests {
             ("5-scrolled", "9-switched-scrolled", 1.5, 90, true, home),
             ("3-settings", "7-switched-settings", 1, 0, true, settings),
             ("10-settings-end", "11-switched-settings-end", 1, .infinity, true, settings),
-            // 一覧の「その他」から開くシート
-            ("12-sheet", "13-switched-sheet", 2, 0, true, { AnyView(LookSheetSample().vmSkinRoot()) }),
+            // 一覧の「その他」から開くシート(起動して最初のシートは、止まるまでに時間がかかる)
+            ("12-sheet", "13-switched-sheet", 3.5, 0, true, { AnyView(LookSheetSample().vmSkinRoot()) }),
             ("2-editor", "8-switched-editor", 2.5, 0, false,
              { AnyView(ContentView(projectID: meta.id, onClose: { _ in }).vmSkinRoot()) }),
         ]
@@ -37,8 +40,8 @@ extension DesignSnapshotTests {
         let ways: [(from: AppSkin, through: [AppSkin])] = Self.look != .standard ? [] :
             [(.standard, [.cute]), (.cute, [.cool]), (.cool, [.standard]), (.standard, [.cute, .standard]), (.cute, [.standard, .cute])]
         for screen in screens {
-            var opened: [AppSkin: UIImage] = [:]
-            for look in AppSkin.allCases {
+            var opened: [AppSkin: SmallPicture] = [:]
+            for look in Self.drawnLooks {
                 opened[look] = try render(name: "look-\(look.rawValue)-\(screen.first).png", wait: screen.wait, scrolled: screen.scrolled,
                                           look: look, view: screen.make)
             }
@@ -49,14 +52,15 @@ extension DesignSnapshotTests {
                 let picture = try render(name: "look-\(look.rawValue)-\(screen.switched)\(isBack ? "-back" : "").png", wait: screen.wait,
                                          scrolled: screen.scrolled, look: way.from, switchedTo: way.through, view: screen.make)
                 guard screen.same, let first = opened[look] else { continue }
-                XCTAssertLessThan(Self.difference(picture, first), Self.sameLimit,
+                let gap = Self.difference(screen.scrolled == .infinity ? picture.nudged : [picture], first)
+                XCTAssertLessThan(gap, Self.sameLimit,
                                   "\(screen.switched): \(way.from.rawValue) から \(look.rawValue) に変えた画面が、初めからの絵と違う")
             }
         }
         // 素材をまだ入れていない編集画面(ロボットと大きなボタン)
         let empty = ProjectLibrary.shared.create(mediaMode: .appCopy)
         defer { ProjectLibrary.shared.delete(id: empty.id) }
-        for look in AppSkin.allCases {
+        for look in Self.drawnLooks {
             try render(name: "look-\(look.rawValue)-4-empty.png", wait: 1.5, look: look) {
                 AnyView(ContentView(projectID: empty.id, onClose: { _ in }).vmSkinRoot())
             }
@@ -66,29 +70,31 @@ extension DesignSnapshotTests {
     /// 同じはずの 2 枚の絵で、違ってよい割合(題名の 1 文字が違う色でも、これより大きい)
     private static var sameLimit: Double { 0.0002 }
 
-    /// 一覧 → 設定 → 見た目を変える → 一覧に戻る、の流れ。初めからその見た目で開いた絵と同じになるはず
+    /// 一覧 → 設定(または「その他」のシート) → 見た目を変える → 一覧に戻る、の流れ。初めからその見た目で開いた絵と同じになるはず
     @MainActor
     func testLookChangedInSettings() throws {
         try XCTSkipUnless(Self.look == .standard, "標準の回だけで確かめる")
         func run(_ seconds: TimeInterval) { RunLoop.main.run(until: Date().addingTimeInterval(seconds)) }
         for (from, to) in [(AppSkin.standard, AppSkin.cute), (.cute, .standard), (.standard, .cool)] {
-            /// change: 設定の画面で to に変える。back: 一覧に戻る
-            func picture(_ name: String, look: AppSkin, change: Bool, back: Bool) throws -> UIImage {
+            /// change: 開いた画面で to に変える。back: 一覧に戻る。sheet: 設定ではなく、シートで変える
+            func picture(_ name: String, look: AppSkin, change: Bool, back: Bool, sheet: Bool) throws -> SmallPicture {
                 let route = LookRoute()
                 return try render(name: "route-\(from.rawValue)-\(to.rawValue)-\(name).png", wait: 1.5, look: look, act: {
-                    route.path = [1]
+                    if sheet { route.showsSheet = true } else { route.path = [1] }
                     run(1)
                     if change { SkinChrome.change(to: to) }
                     run(1)
-                    if back { route.path = [] }
+                    if back {
+                        route.path = []
+                        route.showsSheet = false
+                    }
                     run(1.2)
                 }) { AnyView(LookRouteSample(route: route).vmSkinRoot()) }
             }
-            for back in [false, true] {
-                let screen = back ? "home" : "settings"
-                let share = Self.difference(try picture(screen + "-first", look: to, change: false, back: back),
-                                            try picture(screen + "-changed", look: from, change: true, back: back))
-                XCTAssertLessThan(share, Self.sameLimit, "\(screen): 設定で \(from.rawValue) から \(to.rawValue) に変えた画面が、初めからの絵と違う")
+            for (screen, back, sheet) in [("settings", false, false), ("home", true, false), ("sheet-closed", true, true)] {
+                let share = Self.difference(try picture(screen + "-first", look: to, change: false, back: back, sheet: sheet),
+                                            try picture(screen + "-changed", look: from, change: true, back: back, sheet: sheet))
+                XCTAssertLessThan(share, Self.sameLimit, "\(screen): \(from.rawValue) から \(to.rawValue) に変えた画面が、初めからの絵と違う")
             }
         }
     }
@@ -122,7 +128,7 @@ extension DesignSnapshotTests {
         let sample = try XCTUnwrap(made.last)
 
         let isDuo = (ProcessInfo.processInfo.environment["SIMULATOR_DEVICE_NAME"] ?? "").contains("Duo")
-        for look in AppSkin.allCases {
+        for look in Self.drawnLooks {
             try render(name: "full-\(look.rawValue)-1-home.png", wait: 2, size: screen, look: look) {
                 AnyView(ProjectLibraryView(openedPackageURL: .constant(nil), onOpen: { _, _, _ in }).vmSkinRoot())
             }
@@ -539,24 +545,23 @@ private struct TimelineSample: View {
     }
 }
 
-/// 一覧から設定へ進む道
+/// 一覧から設定へ進む道と、見た目を選ぶシートの開閉
 @MainActor @Observable
 private final class LookRoute {
     var path: [Int] = []
+    var showsSheet = false
 }
 
 /// 見た目を選ぶシートを、一覧の上に開いたもの
 private struct LookSheetSample: View {
-    @State private var showsSheet = true
     @State private var route = LookRoute()
 
     var body: some View {
-        LookRouteSample(route: route)
-            .sheet(isPresented: $showsSheet) { AppSkinSheet() }
+        LookRouteSample(route: route).onAppear { route.showsSheet = true }
     }
 }
 
-/// プロジェクト一覧と同じ題名・同じ上のバーの画面から、設定へ進めるようにしたもの
+/// プロジェクト一覧と同じ題名・同じ上のバーの画面から、設定へ進んだり、シートを開いたりできるようにしたもの
 private struct LookRouteSample: View {
     @Bindable var route: LookRoute
 
@@ -573,6 +578,7 @@ private struct LookRouteSample: View {
                 }
                 .padding(VM.Space.l)
             }
+            .vmHomeBarEdge()
             .vmScreenBackground()
             .navigationTitle("プロジェクト")
             .vmHomeBarBackground()
@@ -582,6 +588,7 @@ private struct LookRouteSample: View {
                 }
             }
             .navigationDestination(for: Int.self) { _ in AppSettingsView() }
+            .sheet(isPresented: $route.showsSheet) { AppSkinSheet() }
         }
     }
 }

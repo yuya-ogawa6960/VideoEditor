@@ -583,19 +583,40 @@ private struct SkinBarModifier: ViewModifier {
     }
 }
 
-/// 見た目を選ぶときに開いている画面(プロジェクト一覧)のバーの地。SkinBarModifier と同じく標準の見た目だけ塗る。
-/// 塗る指定は後ろに置いた空の View に付けて、見た目を変えても画面の中身が作り直されないようにする
+/// プロジェクト一覧のバーの地。バーの後ろに、画面の地と同じ絵の帯を置いて、下を通る中身を隠す。
+/// この画面は見た目を選ぶときに開いている。SkinBarModifier のように塗ると、変えたあとも題名が前の見た目の文字で残る
 private struct SkinHomeBarModifier: ViewModifier {
+    let isDimmed: Bool
+
     func body(content: Content) -> some View {
-        content.background {
-            if AppSkinStore.shared.skin == .standard {
-                Color.clear
-                    .toolbarBackground(VM.Palette.background, for: .navigationBar)
-                    .toolbarColorScheme(.dark, for: .navigationBar)
+        content.overlay(alignment: .top) {
+            GeometryReader { space in
+                let insets = space.safeAreaInsets
+                ZStack {
+                    SkinBackdrop()
+                    VM.Palette.preview.opacity(isDimmed ? 0.5 : 0)
+                }
+                // 画面全体の大きさで描いてからバーの高さに切ると、柄が後ろの地とつながる
+                .frame(width: space.size.width + insets.leading + insets.trailing,
+                       height: space.size.height + insets.top + insets.bottom)
+                .frame(height: insets.top, alignment: .top)
+                .clipped()
+                .offset(x: -insets.leading, y: -insets.top)
             }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
         }
-        // 設定で見た目を変えて戻ってきたとき
-        .onAppear { SkinChrome.settleTitles() }
+    }
+}
+
+/// 一覧がバーの下を通るときの、iPhone のぼかし(iOS 26 から)を止める。SkinHomeBarModifier の帯で隠すので要らない
+private struct SkinHomeEdgeModifier: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *) {
+            content.scrollEdgeEffectHidden(true, for: .top)
+        } else {
+            content
+        }
     }
 }
 
@@ -614,8 +635,12 @@ extension View {
     /// 画面の上のバーの地(標準の見た目は画面の地と同じ色。ほかの見た目は塗らず、後ろの地を見せる)
     func vmBarBackground() -> some View { modifier(SkinBarModifier()) }
 
-    /// プロジェクト一覧のバーの地(見た目は vmBarBackground と同じ。見た目を変えても中身が作り直されない)
-    func vmHomeBarBackground() -> some View { modifier(SkinHomeBarModifier()) }
+    /// プロジェクト一覧のバーの地(画面の地と同じ絵。開いたまま見た目を変えても、中身も題名も崩れない)
+    /// isDimmed: 画面を半分暗くして触れないようにしている間は true(バーの後ろも同じ暗さにする)
+    func vmHomeBarBackground(isDimmed: Bool = false) -> some View { modifier(SkinHomeBarModifier(isDimmed: isDimmed)) }
+
+    /// vmHomeBarBackground と組で、プロジェクト一覧の ScrollView そのものに付ける(外側に付けると、そこから開くシートにも効く)
+    func vmHomeBarEdge() -> some View { modifier(SkinHomeEdgeModifier()) }
 
     /// 上のバーに並ぶアイコンの色を、星のアイコンとそろえる(標準の見た目では iPhone の標準のまま)。
     /// 決めずにおくと、ガラスの上のアイコンだけ iPhone が明るい別の色にすることがある
@@ -699,66 +724,11 @@ enum SkinChrome {
         }
         AppSkinStore.shared.choose(skin)
         apply(skin)
-        hasChanged = true
-        settleTitles()
         UIView.animate(withDuration: 0.35, delay: 0.08, options: [.curveEaseOut, .allowUserInteraction]) {
             covers.forEach { $0.alpha = 0 }
         } completion: { _ in
             covers.forEach { $0.removeFromSuperview() }
         }
-    }
-
-    /// 起動してから見た目を変えたか(変えていなければ、題名は初めから正しい文字で出る)
-    private static var hasChanged = false
-
-    /// 標準の見た目のプロジェクト一覧は、上のバーを塗っている。塗りを外したあとも、塗っていたときの設定が残ると、
-    /// 題名が iPhone の標準の文字で出る。塗りが変わるのは画面が描き直されたあとなので、少し待ってから題名の文字を入れ直す。
-    /// 見た目を変えたときと、変えたあとに一覧へ戻ったときに呼ぶ
-    static func settleTitles() {
-        guard hasChanged else { return }
-        let skin = AppSkinStore.shared.skin
-        Task {
-            for wait in [0, 60, 500] {
-                try? await Task.sleep(for: .milliseconds(wait))
-                guard AppSkinStore.shared.skin == skin else { return }
-                for bar in windows.flatMap({ navigationBars(in: $0) }) { dress(bar, skin) }
-            }
-        }
-    }
-
-    /// 上のバーに残っている設定にも、題名の文字を入れる
-    private static func dress(_ bar: UINavigationBar, _ skin: AppSkin) {
-        let title = titleAttributes(skin, large: false) ?? [:]
-        let largeTitle = titleAttributes(skin, large: true) ?? [:]
-        func dressed(_ old: UINavigationBarAppearance?) -> UINavigationBarAppearance? {
-            guard let new = old?.copy() as? UINavigationBarAppearance else { return nil }
-            new.titleTextAttributes = title
-            new.largeTitleTextAttributes = largeTitle
-            return new
-        }
-        // 画面ごとの設定
-        for item in bar.items ?? [] {
-            item.standardAppearance = dressed(item.standardAppearance)
-            item.compactAppearance = dressed(item.compactAppearance)
-            item.scrollEdgeAppearance = dressed(item.scrollEdgeAppearance)
-            item.compactScrollEdgeAppearance = dressed(item.compactScrollEdgeAppearance)
-        }
-        // 画面ごとの設定が無いのに違う文字で出ているなら、バーそのものに残っている
-        guard bar.topItem?.standardAppearance == nil, showsOtherLetters(in: bar, than: skin),
-              let own = dressed(bar.standardAppearance) else { return }
-        bar.standardAppearance = own
-        bar.compactAppearance = dressed(bar.compactAppearance)
-        bar.scrollEdgeAppearance = dressed(bar.scrollEdgeAppearance)
-        bar.compactScrollEdgeAppearance = dressed(bar.compactScrollEdgeAppearance)
-    }
-
-    /// 題名が、この見た目とは違う文字で出ているか
-    private static func showsOtherLetters(in bar: UINavigationBar, than skin: AppSkin) -> Bool {
-        guard let title = bar.topItem?.title, !title.isEmpty else { return false }
-        let wanted = [false, true].map { large in
-            (titleAttributes(skin, large: large)?[.font] as? UIFont ?? .systemFont(ofSize: 17, weight: large ? .bold : .semibold)).fontName
-        }
-        return labels(in: bar).contains { $0.text == title && !wanted.contains($0.font.fontName) }
     }
 
     private static var windows: [UIWindow] {
@@ -768,11 +738,6 @@ enum SkinChrome {
     private static func navigationBars(in view: UIView) -> [UINavigationBar] {
         if let bar = view as? UINavigationBar { return [bar] }
         return view.subviews.flatMap { navigationBars(in: $0) }
-    }
-
-    private static func labels(in view: UIView) -> [UILabel] {
-        if let label = view as? UILabel { return [label] }
-        return view.subviews.flatMap { labels(in: $0) }
     }
 
     /// 大きな題名の大きさ。英語などは題名が長く、日本語と同じ大きさだと途中で切れるので小さめにする

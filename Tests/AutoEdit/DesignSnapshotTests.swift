@@ -415,7 +415,17 @@ final class DesignSnapshotTests: XCTestCase {
     @MainActor @discardableResult
     func render(name: String, wait: TimeInterval = 1.0, size: CGSize = DesignSnapshotTests.size, scale: CGFloat = 3,
                 ignoresSafeArea: Bool = false, scrolled: CGFloat = 0, look: AppSkin = DesignSnapshotTests.look,
-                switchedTo: [AppSkin] = [], opened: Bool = false, act: (() -> Void)? = nil, view make: () -> AnyView) throws -> UIImage {
+                switchedTo: [AppSkin] = [], opened: Bool = false, act: (() -> Void)? = nil, view make: () -> AnyView) throws -> SmallPicture {
+        // 何十枚も続けて描くので、1 枚ごとに絵のメモリを空ける(ためると Mac のメモリが足りなくなって止まる)
+        try autoreleasepool {
+            try SmallPicture(draw(name: name, wait: wait, size: size, scale: scale, ignoresSafeArea: ignoresSafeArea, scrolled: scrolled,
+                                  look: look, switchedTo: switchedTo, opened: opened, act: act, view: make))
+        }
+    }
+
+    @MainActor
+    private func draw(name: String, wait: TimeInterval, size: CGSize, scale: CGFloat, ignoresSafeArea: Bool, scrolled: CGFloat, look: AppSkin,
+                      switchedTo: [AppSkin], opened: Bool, act: (() -> Void)?, view make: () -> AnyView) throws -> UIImage {
         guard let directory = outputDirectory else {
             throw XCTSkip("AUTO_EDIT_OUTPUT_DIR が無いので書き出さない")
         }
@@ -498,28 +508,20 @@ final class DesignSnapshotTests: XCTestCase {
         return image
     }
 
-    /// 2 枚の絵で、色の違う所の割合(0…1)。縦横 1/4 に縮めて比べる
-    static func difference(_ a: UIImage, _ b: UIImage) -> Double {
-        func pixels(_ image: UIImage) -> [UInt8] {
-            guard let picture = image.cgImage else { return [] }
-            let width = picture.width / 4, height = picture.height / 4
-            var data = [UInt8](repeating: 0, count: width * height * 4)
-            data.withUnsafeMutableBytes { raw in
-                let context = CGContext(data: raw.baseAddress, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
-                                        space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
-                context?.interpolationQuality = .medium
-                context?.draw(picture, in: CGRect(x: 0, y: 0, width: width, height: height))
-            }
-            return data
-        }
-        let x = pixels(a), y = pixels(b)
-        guard !x.isEmpty, x.count == y.count else { return 1 }
-        var different = 0
-        for i in stride(from: 0, to: x.count, by: 4) {
+    /// 2 枚の絵で、色の違う所の割合(0…1)
+    static func difference(_ a: SmallPicture, _ b: SmallPicture) -> Double { difference([a], b) }
+
+    /// 同じ画面の絵が何枚かあるとき(1 画素ずらした絵など)は、どの絵とも色の違う所だけを数える
+    static func difference(_ pictures: [SmallPicture], _ b: SmallPicture) -> Double {
+        let y = b.pixels, all = pictures.map(\.pixels)
+        guard !y.isEmpty, !all.isEmpty, all.allSatisfy({ $0.count == y.count }) else { return 1 }
+        func differs(_ x: [UInt8], _ i: Int) -> Bool {
             let red = abs(Int(x[i]) - Int(y[i])), green = abs(Int(x[i + 1]) - Int(y[i + 1])), blue = abs(Int(x[i + 2]) - Int(y[i + 2]))
-            if max(red, green, blue) > 24 { different += 1 }
+            return max(red, green, blue) > 24
         }
-        return Double(different) / Double(x.count / 4)
+        var different = 0
+        for i in stride(from: 0, to: y.count, by: 4) where all.allSatisfy({ differs($0, i) }) { different += 1 }
+        return Double(different) / Double(y.count / 4)
     }
 
     /// 画面の上のバーの設定と、題名の文字(見た目を変えたあとに題名が違うときの手がかり)
@@ -554,6 +556,35 @@ final class DesignSnapshotTests: XCTestCase {
         let inner = view.subviews.flatMap { scrollViews(in: $0) }
         guard let list = view as? UIScrollView else { return inner }
         return [list] + inner
+    }
+}
+
+/// 描いた絵を、縦横 1/4 に縮めた色だけにして持っておくもの(2 枚を比べるため)
+struct SmallPicture {
+    let pixels: [UInt8]
+    private let image: UIImage
+
+    /// 上下に 1 画素ずらした絵も入れた 3 枚。一覧の終わりまで送った画面は、行の高さの端数の丸めで 1 画素だけずれることがある
+    var nudged: [SmallPicture] { [self, SmallPicture(image, down: 1), SmallPicture(image, down: -1)] }
+
+    init(_ image: UIImage, down: Int = 0) {
+        self.image = image
+        guard let picture = image.cgImage else {
+            pixels = []
+            return
+        }
+        let width = picture.width / 4, height = picture.height / 4
+        var data = [UInt8](repeating: 0, count: width * height * 4)
+        data.withUnsafeMutableBytes { raw in
+            let context = CGContext(data: raw.baseAddress, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+                                    space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+            context?.interpolationQuality = .medium
+            // ずらして空いた端が透明にならないように、先にそのままの絵を敷く
+            for y in Set([0, -CGFloat(down) / 4]).sorted(by: { abs($0) < abs($1) }) {
+                context?.draw(picture, in: CGRect(x: 0, y: y, width: CGFloat(width), height: CGFloat(height)))
+            }
+        }
+        pixels = data
     }
 }
 

@@ -184,8 +184,17 @@ struct AppSkinSheet: View {
             .padding(.bottom, VM.Space.l)
         }
         .scrollBounceBehavior(.basedOnSize)
+        // シートのつまみ。iPhone のつまみは、開いたまま見た目を変えると前の明るさの色で残る
+        .overlay(alignment: .top) {
+            Capsule()
+                .fill(VM.Palette.ink.opacity(0.3))
+                .frame(width: 36, height: 5)
+                .padding(.top, 5)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
         .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.height(400)])
-        .presentationDragIndicator(.visible)
+        .presentationDragIndicator(.hidden)
         .presentationBackground(VM.Palette.background)
         .presentationCornerRadius(VM.Radius.sheet)
         .vmScheme()
