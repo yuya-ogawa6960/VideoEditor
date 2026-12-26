@@ -70,6 +70,10 @@ final class CaptionSpokenWordsTests: XCTestCase {
         check("これ|で|いい|ですか？|_0.6_|そう|なん|です|よ", ["これでいいですか？", "そうなんですよ"])
         check("これ|で|いい|ですか？|_0.6_|ええ|よ", ["これでいいですか？", "ええよ"])
         check("ここ|入る？|_0.6_|いや|だ", ["ここ入る？", "いやだ"])
+        // 続けて言った短い言葉・ごく短い問いかけは、これまでどおりつなぐ
+        check("これ|何？|_0.1_|ねえ", ["これ何？ねえ"])
+        check("何？|_0.4_|ねえ", ["何？ねえ"])
+        check("これ|何？|_0.6_|いやだ", ["これ何？", "いやだ"])
         XCTAssertTrue(SpokenWordRules.takesMark("うん", next: "じゃあ", gap: 0))
         XCTAssertTrue(SpokenWordRules.takesMark("いいえ", next: "違い", gap: 0))
         XCTAssertTrue(SpokenWordRules.takesMark("いや", next: "今日", gap: 0.5))

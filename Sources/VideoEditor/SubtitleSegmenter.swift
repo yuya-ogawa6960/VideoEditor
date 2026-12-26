@@ -1328,8 +1328,9 @@ struct SubtitleSegmenter {
                 if !isJapanese {
                     // 英語などは認識結果に句読点が付くので、これまでどおり短い断片だけつなぐ
                     shouldMerge = (isShort(last.range, layout) || isShort(current, layout)) && gap < mergeGap
-                } else if SpokenWordRules.asks(layout.text(of: last.range)), Self.startsWithAnswer(layout.text(of: current)) {
-                    // 問いかけと返事は、別の人のことが多いので分ける
+                } else if SpokenWordRules.asks(layout.text(of: last.range)),
+                          Self.startsWithAnswer(layout.text(of: current)) || (gap >= 0.3 && characterCount(last.range, layout) >= 3) {
+                    // 問いかけと返事は、別の人のことが多いので分ける(「いやだ」のような短い返事も、間があれば分ける)
                     shouldMerge = false
                 } else if last.endsSentence {
                     // 訳しやすいよう 1 字幕 1 文。文と文は「はい」などのごく短いものだけつなぐ
