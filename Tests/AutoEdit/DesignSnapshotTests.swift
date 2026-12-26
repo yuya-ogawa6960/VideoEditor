@@ -407,8 +407,8 @@ final class DesignSnapshotTests: XCTestCase {
 
     // MARK: 描いて書き出す
 
-    @MainActor
     /// ignoresSafeArea: 部品を並べた絵では、端末の右の列や下の余白のぶん中身がずれて左が切れるので true にする
+    @MainActor
     func render(name: String, wait: TimeInterval = 1.0, size: CGSize = DesignSnapshotTests.size, scale: CGFloat = 3,
                 ignoresSafeArea: Bool = false, look: AppSkin = DesignSnapshotTests.look, view make: () -> AnyView) throws {
         guard let directory = outputDirectory else {
