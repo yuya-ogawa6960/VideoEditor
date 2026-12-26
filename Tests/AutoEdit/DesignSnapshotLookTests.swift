@@ -211,7 +211,7 @@ extension DesignSnapshotTests {
         let views = makeViews()
         let rows = (views.count + columns - 1) / columns
         let size = CGSize(width: CGFloat(columns) * (cell.width + 12) + 12, height: CGFloat(rows) * (cell.height + 12) + 12)
-        try render(name: name, wait: 2, size: size, scale: 2) {
+        try render(name: name, wait: 2, size: size, scale: 2, ignoresSafeArea: true) {
             AnyView(VStack(spacing: 12) {
                 ForEach(0..<rows, id: \.self) { row in
                     HStack(spacing: 12) {

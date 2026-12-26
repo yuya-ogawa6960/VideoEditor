@@ -408,8 +408,9 @@ final class DesignSnapshotTests: XCTestCase {
     // MARK: 描いて書き出す
 
     @MainActor
+    /// ignoresSafeArea: 部品を並べた絵では、端末の右の列や下の余白のぶん中身がずれて左が切れるので true にする
     func render(name: String, wait: TimeInterval = 1.0, size: CGSize = DesignSnapshotTests.size, scale: CGFloat = 3,
-                look: AppSkin = DesignSnapshotTests.look, view make: () -> AnyView) throws {
+                ignoresSafeArea: Bool = false, look: AppSkin = DesignSnapshotTests.look, view make: () -> AnyView) throws {
         guard let directory = outputDirectory else {
             throw XCTSkip("AUTO_EDIT_OUTPUT_DIR が無いので書き出さない")
         }
@@ -425,6 +426,7 @@ final class DesignSnapshotTests: XCTestCase {
         }
 
         let host = UIHostingController(rootView: make())
+        if ignoresSafeArea { host.safeAreaRegions = [] }
         let window = UIWindow(windowScene: scene)
         window.frame = CGRect(origin: .zero, size: size)
         window.overrideUserInterfaceStyle = look.colorScheme == .light ? .light : .dark
