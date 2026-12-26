@@ -451,8 +451,13 @@ final class DesignSnapshotTests: XCTestCase {
         if let switchedTo {
             // 明るさは画面のほうで固定していると変わらないので、選ぶ見た目に任せる
             window.overrideUserInterfaceStyle = .unspecified
+            let lists = Self.scrollViews(in: host.view)
             SkinChrome.change(to: switchedTo)
             RunLoop.main.run(until: Date().addingTimeInterval(1.5))
+            // 画面が作り直されると、スクロールした所や開いているシートが失われる
+            let lost = lists.filter { $0.window == nil }
+            XCTAssertFalse(lists.isEmpty, "\(name): 一覧が見つからない")
+            XCTAssertTrue(lost.isEmpty, "\(name): 見た目を変えたら作り直された一覧 \(lost.map { "\(type(of: $0)) \($0.frame)" })")
         }
 
         let format = UIGraphicsImageRendererFormat()
@@ -475,11 +480,15 @@ final class DesignSnapshotTests: XCTestCase {
     /// 縦に動く、いちばん外側の一覧
     @MainActor
     private static func firstScrollView(in view: UIView) -> UIScrollView? {
-        if let found = view as? UIScrollView, found.bounds.height > 300 { return found }
-        for child in view.subviews {
-            if let found = firstScrollView(in: child) { return found }
-        }
-        return nil
+        scrollViews(in: view).first { $0.bounds.height > 300 }
+    }
+
+    /// 画面の中の一覧(外側から順に)
+    @MainActor
+    private static func scrollViews(in view: UIView) -> [UIScrollView] {
+        let inner = view.subviews.flatMap { scrollViews(in: $0) }
+        guard let list = view as? UIScrollView else { return inner }
+        return [list] + inner
     }
 }
 

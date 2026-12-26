@@ -231,9 +231,10 @@ struct SkinTracks: Sendable {
     /// 選んでいる要素のふちと、両端のつまみ
     let selectedEdge: Color
     let playhead: Color
-    /// 段の左端に浮かべる小さな札(V1・A1 など。上の文字は白)
+    /// 段の左端に浮かべる小さな札(V1・A1 など)と、その文字
     let chip: Color
-    /// 札をうすく透かすか(明るい見た目では、透かすと白い文字が読めない)
+    let chipInk: Color
+    /// 札をうすく透かすか(明るい見た目では、透かすと下のクリップと混ざって読みにくい)
     let chipFades: Bool
     /// ドラッグ中に吸い付いた所の線
     let snapGuide: Color
@@ -246,21 +247,21 @@ struct SkinTracks: Sendable {
         splitAudio: Color(red: 0.30, green: 0.86, blue: 0.46), linkedAudio: Color(red: 0.13, green: 0.55, blue: 0.50),
         drawing: Color(red: 0.86, green: 0.34, blue: 0.56), effect: Color(red: 0.42, green: 0.36, blue: 0.95),
         onStrong: .white, onSoft: .black.opacity(0.85), selectedEdge: .white, playhead: .white,
-        chip: .black.opacity(0.75), chipFades: true, snapGuide: .yellow, labelShade: 1)
+        chip: .black.opacity(0.75), chipInk: .white, chipFades: true, snapGuide: .yellow, labelShade: 1)
 
     static let cool = SkinTracks(
         video: .rgb(0x232C39), audio: .rgb(0x2B65BD), caption: .rgb(0x93A2FF), text: .rgb(0x1A978E),
         overlay: .rgb(0x6A50E2), narration: .rgb(0xB046C4), splitAudio: .rgb(0x58E08A), linkedAudio: .rgb(0x3A6F94),
         drawing: .rgb(0xCB3F86), effect: .rgb(0x4C5BF0),
         onStrong: .white, onSoft: .black.opacity(0.85), selectedEdge: .white, playhead: .rgb(0x45CBFF),
-        chip: .black.opacity(0.75), chipFades: true, snapGuide: .rgb(0xFFE14D), labelShade: 1)
+        chip: .black.opacity(0.75), chipInk: .white, chipFades: true, snapGuide: .rgb(0xFFE14D), labelShade: 1)
 
     static let cute = SkinTracks(
         video: .rgb(0xFBD5E3), audio: .rgb(0xAFD9F8), caption: .rgb(0xDACBFF), text: .rgb(0xFFDA9E),
         overlay: .rgb(0xE6BEF3), narration: .rgb(0xFFC4AC), splitAudio: .rgb(0x8FDDB0), linkedAudio: .rgb(0xA6E3DA),
         drawing: .rgb(0xFFB8D4), effect: .rgb(0xC6CAFF),
         onStrong: .rgb(0x4A2337), onSoft: .rgb(0x4A2337), selectedEdge: .rgb(0xC42766), playhead: .rgb(0xC42766),
-        chip: .rgb(0x4A2337).opacity(0.72), chipFades: false, snapGuide: .rgb(0x7A3FD0), labelShade: 0)
+        chip: .rgb(0xFFD8E6), chipInk: .rgb(0x4A2337), chipFades: false, snapGuide: .rgb(0x7A3FD0), labelShade: 0)
 }
 
 /// ステンドグラスのボタンの色

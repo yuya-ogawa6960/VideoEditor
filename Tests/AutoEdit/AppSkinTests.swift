@@ -86,7 +86,7 @@ final class AppSkinTests: XCTestCase {
             }
             check(skin, "字幕", t.onSoft, on: t.caption, atLeast: 7)
             check(skin, "再生位置の時刻", skin.colors.onInk, on: t.playhead, atLeast: 4.5)
-            check(skin, "段の札", .white, on: t.chip, atLeast: 4.5)
+            check(skin, "段の札", t.chipInk, on: t.chip, atLeast: 4.5)
         }
     }
 

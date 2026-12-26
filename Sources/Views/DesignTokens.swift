@@ -108,6 +108,7 @@ enum VM {
         static var playhead: Color { values.tracks.playhead }
         /// 段の左端に浮かべる小さな札
         static var chip: Color { values.tracks.chip }
+        static var chipInk: Color { values.tracks.chipInk }
         /// 札の濃さ。opacity は標準の見た目の濃さ(透かすと読めない見た目では、透かさない)
         static func chipOpacity(_ opacity: Double) -> Double { values.tracks.chipFades ? opacity : 1 }
         /// ドラッグ中に吸い付いた所の線
