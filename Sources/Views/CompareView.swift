@@ -457,7 +457,7 @@ struct CompareView: View {
         }
         .frame(maxWidth: .infinity)
         .frame(height: 340)
-        // スタンダード以外では黒を上のバーまで延ばさない(明るい見た目で題名が読めなくなる)
+        // 標準の見た目以外では黒を上のバーまで延ばさない(明るい見た目で題名が読めなくなる)
         .background(Color.black, ignoresSafeAreaEdges: VM.skin == .standard ? .all : [])
     }
 

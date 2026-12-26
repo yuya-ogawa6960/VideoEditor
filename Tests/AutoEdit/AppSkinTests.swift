@@ -3,7 +3,7 @@ import UIKit
 import XCTest
 @testable import VideoEditor
 
-/// 設定の「アプリの見た目」(スタンダード・かっこいい・かわいい)
+/// 設定の「アプリの見た目」(標準・かっこいい・かわいい)
 final class AppSkinTests: XCTestCase {
     // MARK: 覚えておく
 
@@ -76,7 +76,7 @@ final class AppSkinTests: XCTestCase {
         }
     }
 
-    /// タイムラインの段の上の文字(スタンダードは、文字に影を付けて読ませている今の作りのまま)
+    /// タイムラインの段の上の文字(標準の見た目は、文字に影を付けて読ませている今の作りのまま)
     func testTimelineLabelsAreReadable() {
         for skin in [AppSkin.cool, .cute] {
             let t = skin.tracks

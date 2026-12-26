@@ -6,7 +6,7 @@ import XCTest
 @testable import VideoEditor
 
 /// アプリの見た目(AppSkin)の見本画像。画面の部品をまとめて描き、読めない文字や、合わない色が残っていないかを目で見る。
-/// 環境変数 AUTO_EDIT_LOOK で見た目を選ぶ(無ければスタンダード)。testLooks だけは、いつも全部の見た目を描く
+/// 環境変数 AUTO_EDIT_LOOK で見た目を選ぶ(無ければ標準の見た目)。testLooks だけは、いつも全部の見た目を描く
 extension DesignSnapshotTests {
     // MARK: 見た目ごとの主な画面
 

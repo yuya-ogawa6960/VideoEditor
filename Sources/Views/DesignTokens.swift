@@ -29,7 +29,7 @@ enum VM {
         /// カードの細い境界線
         static var hairline: Color { values.colors.hairline }
 
-        /// 差し色(スタンダードはコーラル)。主な操作・選んでいる印に 1 色だけ使う
+        /// 差し色(標準の見た目はコーラル)。主な操作・選んでいる印に 1 色だけ使う
         static var accent: Color { values.colors.accent }
         /// 差し色の淡い面(選んでいるツールの背景など)
         static var accentSoft: Color { values.colors.accentSoft }
@@ -66,14 +66,14 @@ enum VM {
         static var placeholder: Color { values.colors.placeholder }
         /// 差し色の帯・札の上の小さな文字
         static var onAccentLabel: Color { values.colors.onAccentLabel }
-        /// 浮いているもの(お知らせ・持ち上げたクリップなど)の影。strength はスタンダードの濃さ
+        /// 浮いているもの(お知らせ・持ち上げたクリップなど)の影。strength は標準の見た目の濃さ
         static func shadow(_ strength: Double) -> Color { values.colors.shadow.opacity(strength) }
-        /// 画面の上に重ねて出す小さなカードの面(スタンダードはすりガラス)
+        /// 画面の上に重ねて出す小さなカードの面(標準の見た目はすりガラス)
         static var floating: AnyShapeStyle {
             VM.skin == .standard ? AnyShapeStyle(.ultraThinMaterial) : AnyShapeStyle(values.colors.surface)
         }
 
-        /// 画面の下に固定した帯(スタンダードは iPhone のバーと同じすりガラス)
+        /// 画面の下に固定した帯(標準の見た目は iPhone のバーと同じすりガラス)
         static var bar: AnyShapeStyle {
             VM.skin == .standard ? AnyShapeStyle(.bar) : AnyShapeStyle(values.colors.background)
         }
@@ -108,7 +108,7 @@ enum VM {
         static var playhead: Color { values.tracks.playhead }
         /// 段の左端に浮かべる小さな札
         static var chip: Color { values.tracks.chip }
-        /// 札の濃さ。opacity はスタンダードの濃さ(透かすと読めない見た目では、透かさない)
+        /// 札の濃さ。opacity は標準の見た目の濃さ(透かすと読めない見た目では、透かさない)
         static func chipOpacity(_ opacity: Double) -> Double { values.tracks.chipFades ? opacity : 1 }
         /// ドラッグ中に吸い付いた所の線
         static var snapGuide: Color { values.tracks.snapGuide }
@@ -156,7 +156,7 @@ enum VM {
         static var card: CGFloat { VM.skin.radius.card }
         static var sheet: CGFloat { VM.skin.radius.sheet }
 
-        /// 決まりの 4 つに当てはまらない角丸。スタンダードでは value のまま、ほかの見た目では形に合わせて寄せる
+        /// 決まりの 4 つに当てはまらない角丸。標準の見た目では value のまま、ほかの見た目では形に合わせて寄せる
         static func adjusted(_ value: CGFloat) -> CGFloat {
             switch VM.skin {
             case .standard: return value

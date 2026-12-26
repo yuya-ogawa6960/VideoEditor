@@ -3,7 +3,7 @@ import UIKit
 
 // =====================================================================
 // アプリの見た目(着せかえ)。設定の「アプリの見た目」で選ぶ。
-// - スタンダード: 夜のコーラル(2026-12 のデザイン。何も選んでいない人はこれ)
+// - 標準: 夜のコーラル(2026-12 のデザイン。何も選んでいない人はこれ)
 // - かっこいい: 黒と青のガラス。角を斜めに落としたボタン
 // - かわいい: うすいピンクの明るい画面。丸い文字と丸いボタン
 // 変わるのはアプリの操作画面だけ。動画の中の字幕・テロップ・書き出し結果は変わらない。
@@ -31,7 +31,7 @@ enum AppSkin: String, CaseIterable, Identifiable, Sendable {
     /// 画面の明るさ
     var colorScheme: ColorScheme { self == .cute ? .light : .dark }
 
-    /// スイッチ・チェックなど、iPhone の部品の色。スタンダードは AccentColor(コーラル)のまま
+    /// スイッチ・チェックなど、iPhone の部品の色。標準の見た目は AccentColor(コーラル)のまま
     var tint: Color? { self == .standard ? nil : colors.accent }
 
     /// 色・段の色・ガラス・文字・角丸
@@ -131,7 +131,7 @@ struct SkinColors: Sendable {
     let background: Color
     let surface: Color
     let surfaceRaised: Color
-    /// 編集画面の下から出るパネルの地と、その中のカード。スタンダードは「浮いた面」の上に「カードの面」。
+    /// 編集画面の下から出るパネルの地と、その中のカード。標準の見た目は「浮いた面」の上に「カードの面」。
     /// ほかの見た目では逆にして、パネルの中の押せる所(浮いた面の色)が地に埋もれないようにする
     let panel: Color
     let panelCard: Color
@@ -271,7 +271,7 @@ struct SkinGlass: Sendable {
     struct Pane: Sendable {
         let from: Tone
         let to: Tone
-        /// 明暗の強さ(1 でスタンダードと同じ)
+        /// 明暗の強さ(1 で標準の見た目と同じ)
         var depth: Double = 1
         /// 明るい見た目用。暗いガラスに混ぜる濃い色(左端・右端)で、明るいガラスには白を混ぜる。
         /// 淡い色は、ただ暗くすると灰色に濁るため
@@ -564,7 +564,7 @@ private struct SkinListModifier: ViewModifier {
     }
 }
 
-/// 画面の上のバーの地。色で塗るとバーの題名が iPhone の標準の文字になるので、スタンダードだけ塗る。
+/// 画面の上のバーの地。色で塗るとバーの題名が iPhone の標準の文字になるので、標準の見た目だけ塗る。
 /// (見た目を選ぶときに開いている画面には使わない。中身が作り直されるため)
 private struct SkinBarModifier: ViewModifier {
     func body(content: Content) -> some View {
@@ -585,13 +585,13 @@ private struct SkinSlant: GeometryEffect {
     }
 }
 
-/// 一覧の画面のいちばん上の大きな題名(スタンダード以外の見た目で、iPhone の題名の代わりに置く)。
+/// 一覧の画面のいちばん上の大きな題名(標準以外の見た目で、iPhone の題名の代わりに置く)。
 /// iPhone の大きな題名は、バーの地を色で塗った画面では文字の形を変えられないので、自分で描く
 struct SkinLargeTitle: View {
     let title: LocalizedStringKey
 
     /// iPhone の「大きな題名の場所」に、自分で描いた題名を置けるか(iOS 26 から)。
-    /// 置けるときは、題名の位置も、スクロールで小さくなる動きもスタンダードと同じになる。
+    /// 置けるときは、題名の位置も、スクロールで小さくなる動きも標準の見た目と同じになる。
     /// 置けない iPhone では、一覧のいちばん上に並べる
     static var fitsInBar: Bool {
         if #available(iOS 26.0, *) { return true }
@@ -617,15 +617,15 @@ extension View {
     /// シートなど、外側と別に出る画面の明るさを見た目に合わせる
     func vmScheme() -> some View { modifier(SkinSchemeModifier()) }
 
-    /// iPhone の標準の地の色で出している一覧(Form・List)に付ける。スタンダードでは標準の色のまま。
+    /// iPhone の標準の地の色で出している一覧(Form・List)に付ける。標準の見た目では標準の色のまま。
     /// ふつうは、行の色もまとめて合わせる VMForm・VMList を使う
     /// drawsGround: false なら地を描かない(外側の画面が、もう地を描いているとき)
     func vmListBackground(drawsGround: Bool = true) -> some View { modifier(SkinListModifier(drawsGround: drawsGround)) }
 
-    /// 画面の上のバーの地(スタンダードは画面の地と同じ色。ほかの見た目は塗らず、後ろの地を見せる)
+    /// 画面の上のバーの地(標準の見た目は画面の地と同じ色。ほかの見た目は塗らず、後ろの地を見せる)
     func vmBarBackground() -> some View { modifier(SkinBarModifier()) }
 
-    /// 一覧の行の面の色。スタンダードでは iPhone の標準の色のまま
+    /// 一覧の行の面の色。標準の見た目では iPhone の標準の色のまま
     func vmRowSurface(_ color: Color = VM.Palette.surface) -> some View {
         listRowBackground(VM.skin == .standard ? nil : color)
     }
@@ -708,7 +708,7 @@ enum SkinChrome {
         return view.subviews.flatMap { navigationBars(in: $0) }
     }
 
-    /// 画面の上の題名。スタンダードは iPhone の標準
+    /// 画面の上の題名。標準の見た目は iPhone の標準
     private static func titleAttributes(_ skin: AppSkin, large: Bool) -> [NSAttributedString.Key: Any]? {
         let font: UIFont
         switch skin {

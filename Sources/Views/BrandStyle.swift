@@ -76,7 +76,7 @@ struct BrandProminentButtonStyle: ButtonStyle {
             .foregroundStyle(VM.Palette.onGlass)
             .padding(.vertical, 6)
             .background(FacetedBrandBackground())
-            // 文字の形を決めずに使っている所も、見た目の文字にそろえる(スタンダードでは iPhone の標準のまま)
+            // 文字の形を決めずに使っている所も、見た目の文字にそろえる(標準の見た目では iPhone の標準のまま)
             .transformEnvironment(\.font) { font in
                 if skin != .standard { font = VM.Font.heading }
             }

@@ -421,7 +421,7 @@ struct ProjectLibraryView: View {
                 }
             }
             .navigationTitle("プロジェクト")
-            // スタンダード以外では、大きな題名を SkinLargeTitle で描く(下の .toolbar。iOS 25 までは一覧のいちばん上に並べ、
+            // 標準の見た目以外では、大きな題名を SkinLargeTitle で描く(下の .toolbar。iOS 25 までは一覧のいちばん上に並べ、
             // バーの小さな題名は、それが隠れたら出す)
             .navigationBarTitleDisplayMode(VM.skin == .standard || SkinLargeTitle.fitsInBar ? .automatic : .inline)
             // 画面の下にバナー広告(広告が届く前から同じ高さで場所を取り、届かなければ閉じる。BannerAdView.swift)
