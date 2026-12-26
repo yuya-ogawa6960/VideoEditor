@@ -1,7 +1,7 @@
 import Foundation
 
 // =====================================================================
-// 文字起こしで、一度に聞く範囲の決め方(純粋関数。Foundation だけに依存)。
+// 文字起こしで、一度に聞く範囲の決め方と、聞いた言葉の分け方(純粋関数。言葉の切れ目だけ、単語分けの道具を借りる)。
 //
 // 1.12.139 までは、細かく切った動画を、切れ端 1 つずつ、切った所ちょうどで音にして聞かせていた。数秒の切れ端では、
 // 始まりと終わりの言葉が途中で切れ、前後に何を話しているかも分からないので、聞き間違いや抜けが増えていた。
@@ -107,8 +107,8 @@ enum ListeningPlan {
         if usual.isEmpty {
             // 外した所に、ほかの言葉もあるとき(言い直しを切った所など)は、残した所から話し始めた言葉だけを入れる
             // (切った言葉が、縁まで伸びて戻ってこないように)
-            let lower = pieces.map(\.end).filter { $0 <= middle }.max() ?? -.infinity
-            let upper = pieces.map(\.start).filter { $0 > middle }.min() ?? .infinity
+            let lower = pieces.map { $0.end }.filter { $0 <= middle }.max() ?? -.infinity
+            let upper = pieces.map { $0.start }.filter { $0 > middle }.min() ?? .infinity
             let hasOthers = words.indices.contains { $0 != index && center(words[$0]) >= lower && center(words[$0]) < upper }
             if hasOthers { roomy = roomy.filter { word.start >= pieces[$0].start - 0.05 } }
         }
