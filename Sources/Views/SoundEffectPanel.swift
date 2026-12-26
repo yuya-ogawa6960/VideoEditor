@@ -366,7 +366,7 @@ struct EditorSoundEffectsPanel: View {
         }
         .padding(.horizontal, VM.Space.s)
         .frame(minHeight: 48)
-        .background(isPlaying ? VM.Palette.accentSoft : VM.Palette.surface,
+        .background(isPlaying ? VM.Palette.accentSoft : VM.Palette.panelCard,
                     in: RoundedRectangle(cornerRadius: VM.Radius.button, style: .continuous))
     }
 

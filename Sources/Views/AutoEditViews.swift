@@ -3418,7 +3418,7 @@ private struct AutoEditStyleCard: View {
             }
             .frame(width: Self.width, alignment: .leading)
             .scaleEffect(isSelected ? 1 : 0.94)
-            .opacity(isSelected ? 1 : 0.8)
+            .opacity(isSelected ? 1 : VM.unselectedCardOpacity)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -3470,7 +3470,7 @@ struct AutoEditAutoStyleCard: View {
             }
             .frame(width: Self.width, alignment: .leading)
             .scaleEffect(isSelected ? 1 : 0.94)
-            .opacity(isSelected ? 1 : 0.8)
+            .opacity(isSelected ? 1 : VM.unselectedCardOpacity)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

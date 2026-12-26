@@ -39,7 +39,8 @@ final class AppSkinTests: XCTestCase {
         for skin in AppSkin.allCases {
             let c = skin.colors
             let glass = skin.glass
-            for (place, ground) in [("画面", c.background), ("カード", c.surface), ("浮いた面", c.surfaceRaised)] {
+            for (place, ground) in [("画面", c.background), ("カード", c.surface), ("浮いた面", c.surfaceRaised),
+                                    ("パネル", c.panel), ("パネルの中のカード", c.panelCard)] {
                 check(skin, "文字 / " + place, c.textPrimary, on: ground, atLeast: 7)
                 check(skin, "いちばん強い色 / " + place, c.ink, on: ground, atLeast: 7)
                 check(skin, "説明の文字 / " + place, c.textSecondary, on: ground, atLeast: 4.5)
@@ -51,14 +52,13 @@ final class AppSkinTests: XCTestCase {
             check(skin, "差し色のボタン", c.onAccent, on: c.accent, atLeast: 4.5)
             check(skin, "選んでいるチップ", c.onInk, on: c.ink, atLeast: 7)
             check(skin, "濃い差し色の上の白", .white, on: c.accentDeep, atLeast: skin == .standard ? 3 : 4)
+            check(skin, "差し色 / うすい差し色の面", c.accent, on: c.accentSoft, atLeast: 4)
+            check(skin, "ロボット / うすい面", c.robot, on: c.robotSoft, atLeast: 4)
             // ガラスは場所ごとに明るさが違う。いちばん暗い所と明るい所の両方で見る
-            for (from, to, depth, text, name) in [(glass.from, glass.to, glass.depth, c.onGlass, "主なボタン"),
-                                                  (glass.quietFrom, glass.quietTo, glass.quietDepth, c.onQuietGlass, "2 番目のボタン")] {
-                for tone in [from, to] {
+            for (pane, text, name) in [(glass.main, c.onGlass, "主なボタン"), (glass.quiet, c.onQuietGlass, "2 番目のボタン")] {
+                for x in [0, 0.5, 1] {
                     for shade in [0.78, 1.22] {
-                        let light = 1 + (shade - 1) * depth
-                        let color = Color(red: min(tone.red * light, 1), green: min(tone.green * light, 1), blue: min(tone.blue * light, 1))
-                        check(skin, name, text, on: color, atLeast: 4)
+                        check(skin, name, text, on: pane.color(x: x, shade: shade), atLeast: 4)
                     }
                 }
             }

@@ -204,7 +204,7 @@ private struct TrendStyleCard: View {
             }
             .frame(width: Self.width, alignment: .leading)
             .scaleEffect(isSelected ? 1 : 0.94)
-            .opacity(isSelected ? 1 : 0.8)
+            .opacity(isSelected ? 1 : VM.unselectedCardOpacity)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

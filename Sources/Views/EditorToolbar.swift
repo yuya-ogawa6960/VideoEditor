@@ -301,7 +301,7 @@ struct EditorToolbar: View {
                     Text("BGM・効果音")
                     Text("字幕・おまかせ")
                 }
-                    .font(.system(size: 10, weight: .semibold))
+                    .font(VM.Font.fixed(10, weight: .semibold))
                     .foregroundStyle(VM.Palette.textPrimary)
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
@@ -371,13 +371,13 @@ struct EditorToolbar: View {
                             .font(.system(size: 18, weight: .semibold))
                         if let title = state.groupTitle {
                             Text(title)
-                                .font(.system(size: 10))
+                                .font(VM.Font.fixed(10))
                                 .lineLimit(1)
                                 .fixedSize()
                         } else if groupPath.isEmpty {
                             // 何かを選んでいるときの「‹」は選択を外す。印だけだと「戻る」と見分けがつかないので名前を出す
                             Text(EditorToolLabel.wrapped(String(localized: "選択を解除")))
-                                .font(.system(size: 10))
+                                .font(VM.Font.fixed(10))
                                 .multilineTextAlignment(.center)
                                 .lineLimit(2)
                                 .lineSpacing(-1)
@@ -521,14 +521,14 @@ struct EditorToolbar: View {
                             .font(.system(size: 18, weight: .semibold))
                         if let title = state.groupTitle {
                             Text(title)
-                                .font(.system(size: 10))
+                                .font(VM.Font.fixed(10))
                                 .lineLimit(2)
                                 .multilineTextAlignment(.center)
                                 .minimumScaleFactor(0.8)
                         } else if groupPath.isEmpty {
                             // 横の列と同じ: 選択を外す「‹」には名前を出す
                             Text(String(localized: "選択を解除"))
-                                .font(.system(size: 10))
+                                .font(VM.Font.fixed(10))
                                 .lineLimit(2)
                                 .multilineTextAlignment(.center)
                                 .minimumScaleFactor(0.8)
@@ -760,7 +760,7 @@ struct EditorToolbar: View {
                 .overlay(alignment: .topTrailing) { planBadge(item) }
                 .overlay(alignment: .trailing) { moreMark(item) }
             Text(EditorToolLabel.wrapped(item.title))
-                .font(.system(size: 11))
+                .font(VM.Font.fixed(11))
                 .multilineTextAlignment(.center)
                 .lineLimit(2)
                 // 縦の列では行間を詰めない(日本語の 2 行が次の項目に食い込んで見えた)
@@ -802,7 +802,7 @@ struct EditorToolbar: View {
                 .overlay(alignment: .trailing) { moreMark(item) }
             // 長い名前は区切りのよいところで 2 行にする
             Text(EditorToolLabel.wrapped(item.title))
-                .font(.system(size: 11))
+                .font(VM.Font.fixed(11))
                 .multilineTextAlignment(.center)
                 .lineLimit(2)
                 .lineSpacing(-1)
@@ -833,7 +833,7 @@ struct EditorToolbar: View {
                 verticalDivider
                 if !item.title.isEmpty {
                     Text(item.title)
-                        .font(.system(size: 11, weight: .semibold))
+                        .font(VM.Font.fixed(11, weight: .semibold))
                         .foregroundStyle(VM.Palette.textSecondary)
                         .lineLimit(1)
                         .minimumScaleFactor(0.8)
@@ -854,7 +854,7 @@ struct EditorToolbar: View {
                     .fill(VM.Palette.hairline)
                     .frame(width: 1, height: 32)
                 Text(item.title)
-                    .font(.system(size: 11, weight: .semibold))
+                    .font(VM.Font.fixed(11, weight: .semibold))
                     .foregroundStyle(VM.Palette.textSecondary)
                     .fixedSize()
             }
@@ -990,7 +990,7 @@ struct EditorModeBadge: View {
 
     var body: some View {
         Text(shownTitle)
-            .font(.system(size: 11, weight: .semibold))
+            .font(VM.Font.fixed(11, weight: .semibold))
             .foregroundStyle(VM.Palette.ink)
             .padding(.horizontal, 8)
             .padding(.vertical, 3)

@@ -35,14 +35,14 @@ struct EditorVisualTile<Preview: View>: View {
                 preview()
                     .environment(\.visualTileAnimating, isSelected && !reduceMotion)
                     .frame(width: 42, height: 70)
-                    .clipShape(RoundedRectangle(cornerRadius: BrandStyle.Radius.card, style: .continuous))
+                    .clipShape(RoundedRectangle(cornerRadius: BrandStyle.Radius.tile, style: .continuous))
                     .overlay(
-                        RoundedRectangle(cornerRadius: BrandStyle.Radius.card, style: .continuous)
+                        RoundedRectangle(cornerRadius: BrandStyle.Radius.tile, style: .continuous)
                             .strokeBorder(VM.Palette.ink.opacity(0.12), lineWidth: 1)
                     )
-                    .brandSelected(isSelected)
+                    .brandSelected(isSelected, cornerRadius: BrandStyle.Radius.tile)
                 Text(title)
-                    .font(.system(size: 11, weight: isSelected ? .bold : .regular))
+                    .font(VM.Font.fixed(11, weight: isSelected ? .bold : .regular))
                     .foregroundStyle(isSelected ? VM.Palette.ink : VM.Palette.ink.opacity(0.7))
                     // 「タイプライター」の「ー」だけが 2 行目に落ちないように
                     .lineLimit(title.last == "ー" && title.count <= 8 ? 1 : 2)

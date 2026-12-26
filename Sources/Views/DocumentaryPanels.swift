@@ -69,7 +69,7 @@ private struct DocumentaryListRow: View {
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 8)
-            .background(isSelected ? VM.Palette.ink : BrandStyle.surface,
+            .background(isSelected ? VM.Palette.ink : VM.Palette.panelCard,
                         in: RoundedRectangle(cornerRadius: BrandStyle.Radius.chip))
             .contentShape(Rectangle())
         }

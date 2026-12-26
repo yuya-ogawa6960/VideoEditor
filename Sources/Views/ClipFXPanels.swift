@@ -1748,7 +1748,7 @@ struct ScopeSheetView: View {
                 }
             }
             ZStack {
-                VM.Palette.ink.opacity(0.06)
+                VM.Palette.wash.opacity(0.06)
                 if let frameImage {
                     Image(uiImage: frameImage)
                         .resizable()
@@ -1780,7 +1780,7 @@ struct ScopeSheetView: View {
                 }
             }
             .frame(height: 120)
-            .background(VM.Palette.ink.opacity(0.06), in: RoundedRectangle(cornerRadius: VM.Radius.adjusted(10)))
+            .background(VM.Palette.wash.opacity(0.06), in: RoundedRectangle(cornerRadius: VM.Radius.adjusted(10)))
             // 軸の目盛り: 左が暗い、右が明るい
             HStack {
                 Image(systemName: "moon.fill")
@@ -1822,7 +1822,7 @@ struct ScopeSheetView: View {
                 }
             }
             .frame(height: 140)
-            .background(VM.Palette.ink.opacity(0.06), in: RoundedRectangle(cornerRadius: VM.Radius.adjusted(10)))
+            .background(VM.Palette.wash.opacity(0.06), in: RoundedRectangle(cornerRadius: VM.Radius.adjusted(10)))
             // 軸の目盛り: 上が明るい、下が暗い
             .overlay(alignment: .leading) {
                 VStack {

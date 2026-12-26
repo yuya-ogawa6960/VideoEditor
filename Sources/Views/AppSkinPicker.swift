@@ -62,7 +62,7 @@ private struct AppSkinCard: View {
                 }
             VStack(spacing: VM.Space.xs) {
                 Text(skin.name)
-                    .font(.subheadline.weight(.semibold))
+                    .font(VM.Font.panelTitle)
                     .foregroundStyle(VM.Palette.textPrimary)
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)

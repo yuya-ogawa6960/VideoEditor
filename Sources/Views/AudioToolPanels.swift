@@ -43,7 +43,7 @@ struct AudioToolProgressOverlay: View {
                         .foregroundStyle(VM.Palette.ink)
                         .padding(.horizontal, 18)
                         .padding(.vertical, 8)
-                        .background(VM.Palette.ink.opacity(0.15), in: VM.pill)
+                        .background(VM.Palette.wash.opacity(0.15), in: VM.pill)
                 }
                 .buttonStyle(.plain)
             }
@@ -185,7 +185,7 @@ struct EditorNarrationRecordPanel: View {
         GeometryReader { geo in
             ZStack(alignment: .leading) {
                 Capsule()
-                    .fill(VM.Palette.ink.opacity(0.12))
+                    .fill(VM.Palette.wash.opacity(0.12))
                 Capsule()
                     .fill(recorder.level > 0.85 ? VM.Palette.danger : VM.Palette.success)
                     .frame(width: max(0, geo.size.width * CGFloat(min(max(recorder.level, 0), 1))))

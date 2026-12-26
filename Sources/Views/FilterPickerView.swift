@@ -105,7 +105,7 @@ struct FilterPickerView: View {
                     showApplyAllConfirm = true
                 } label: {
                     Label("全クリップに適用", systemImage: "square.stack.3d.down.right")
-                        .font(.system(size: 13, weight: .semibold))
+                        .font(VM.Font.fixed(13, weight: .semibold))
                         .foregroundStyle(VM.Palette.ink)
                         .padding(.horizontal, 12)
                         .padding(.vertical, 7)
@@ -170,7 +170,7 @@ struct FilterPickerView: View {
                 filter.lutFileName = nil
             } label: {
                 Text("LUT を外す")
-                    .font(.system(size: 12, weight: .semibold))
+                    .font(VM.Font.fixed(12, weight: .semibold))
                     .foregroundStyle(VM.Palette.ink)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 6)
@@ -180,7 +180,7 @@ struct FilterPickerView: View {
             .buttonStyle(.plain)
         }
         .padding(10)
-        .background(BrandStyle.surface,
+        .background(VM.Palette.panelCard,
                     in: RoundedRectangle(cornerRadius: BrandStyle.Radius.card, style: .continuous))
     }
 
@@ -227,10 +227,10 @@ struct FilterPickerView: View {
                 }
             }
             .frame(width: 52, height: 80)
-            .clipShape(RoundedRectangle(cornerRadius: BrandStyle.Radius.card, style: .continuous))
-            .brandSelected(isSelected)
+            .clipShape(RoundedRectangle(cornerRadius: BrandStyle.Radius.tile, style: .continuous))
+            .brandSelected(isSelected, cornerRadius: BrandStyle.Radius.tile)
             Text(preset.displayName)
-                .font(.system(size: 11, weight: isSelected ? .bold : .regular))
+                .font(VM.Font.fixed(11, weight: isSelected ? .bold : .regular))
                 .foregroundStyle(isSelected ? VM.Palette.ink : VM.Palette.ink.opacity(0.7))
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)

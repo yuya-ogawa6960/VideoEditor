@@ -1435,7 +1435,7 @@ struct TimelineTrackLabelChip: View {
             .frame(minWidth: h, minHeight: h, maxHeight: h)
             .background(isSelected ? VM.Palette.accent : VM.Track.chip,
                         in: RoundedRectangle(cornerRadius: 5, style: .continuous))
-            .opacity(isSelected ? 1 : (tappable ? 0.8 : 0.6))
+            .opacity(isSelected ? 1 : VM.Track.chipOpacity(tappable ? 0.8 : 0.6))
             // 小さいので、押せる範囲は周りに広げる
             .padding(4)
             .contentShape(Rectangle())
@@ -1456,7 +1456,7 @@ struct TimelineTrackChip: View {
             .foregroundStyle(Color.white)
             .frame(width: size, height: size)
             .background(VM.Track.chip, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
-            .opacity(0.5)
+            .opacity(VM.Track.chipOpacity(0.5))
             .allowsHitTesting(false)
     }
 }
@@ -1509,7 +1509,7 @@ struct TimelineAddTile: View {
     var body: some View {
         ZStack {
             RoundedRectangle(cornerRadius: 6, style: .continuous)
-                .fill(VM.Palette.ink.opacity(0.12))
+                .fill(VM.Palette.wash.opacity(0.12))
             RoundedRectangle(cornerRadius: 6, style: .continuous)
                 .strokeBorder(VM.Palette.ink.opacity(0.35), style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
             Image(systemName: "plus")

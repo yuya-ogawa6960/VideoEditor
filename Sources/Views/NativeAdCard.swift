@@ -132,7 +132,7 @@ struct NativeAdCard: View {
             Color.clear
             if ad != nil || (reservesSpace && !timedOut) {
                 RoundedRectangle(cornerRadius: VM.Radius.adjusted(10))
-                    .fill(VM.Palette.ink.opacity(0.08))
+                    .fill(VM.Palette.wash.opacity(0.08))
             }
             if let ad {
                 NativeAdRepresentable(ad: ad)

@@ -39,6 +39,8 @@ extension BrandStyle {
         static var chip: CGFloat { VM.Radius.small }
         /// カード・見本タイル・パネル内の箱
         static var card: CGFloat { VM.Radius.card }
+        /// 小さな見本タイル(幅 42〜52pt)。これより丸くすると中身の端が切れる
+        static var tile: CGFloat { min(VM.Radius.card, 18) }
         /// 大きい面
         static var sheet: CGFloat { VM.Radius.sheet }
     }
@@ -198,7 +200,7 @@ struct FacetedBrandBackground: View {
     //     // オーナー希望(2026-12-23): ステンドグラス模様は残し、色だけコーラル系に
     var body: some View {
         let current = skin ?? VM.skin
-        let glass = current.glass
+        let pane = dark ? current.glass.quiet : current.glass.main
         Canvas { context, size in
             let rect = CGRect(origin: .zero, size: size)
             let corners = [CGPoint(x: rect.minX, y: rect.minY), CGPoint(x: rect.maxX, y: rect.minY),
@@ -245,7 +247,7 @@ struct FacetedBrandBackground: View {
             for (index, face) in faces.enumerated() {
                 let path = Self.triangle(face)
                 let cx = Double((face[0].x + face[1].x + face[2].x) / 3 / max(size.width, 1))
-                context.fill(path, with: .color(Self.color(x: cx, shade: Self.shades[index % Self.shades.count], glass: glass, quiet: dark)))
+                context.fill(path, with: .color(pane.color(x: cx, shade: Self.shades[index % Self.shades.count])))
             }
         }
         .clipShape(current.buttonShape)
@@ -258,17 +260,5 @@ struct FacetedBrandBackground: View {
         path.addLine(to: points[2])
         path.closeSubpath()
         return path
-    }
-
-    /// 左から右へ色を変え、ガラスごとの明暗(shades)を見た目に合わせた強さで付ける
-    private static func color(x: Double, shade: Double, glass: SkinGlass, quiet: Bool) -> Color {
-        let a = quiet ? glass.quietFrom : glass.from
-        let b = quiet ? glass.quietTo : glass.to
-        let light = 1 + (shade - 1) * (quiet ? glass.quietDepth : glass.depth)
-        let t = min(max(x, 0), 1)
-        func channel(_ from: Double, _ to: Double) -> Double {
-            min(max((from + (to - from) * t) * light, 0), 1)
-        }
-        return Color(red: channel(a.red, b.red), green: channel(a.green, b.green), blue: channel(a.blue, b.blue))
     }
 }

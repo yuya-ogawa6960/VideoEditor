@@ -431,7 +431,7 @@ struct EditorPanelContainer<Content: View>: View {
                             Image(systemName: "xmark")
                                 .font(.system(size: 14, weight: .bold))
                             Text("キャンセル")
-                                .font(.system(size: 12))
+                                .font(VM.Font.fixed(12))
                         }
                         .foregroundStyle(VM.Palette.textSecondary)
                         .frame(minWidth: 44, minHeight: 44)
@@ -492,7 +492,7 @@ struct EditorPanelContainer<Content: View>: View {
         .foregroundStyle(VM.Palette.ink)
         .frame(maxWidth: .infinity)
         .frame(height: height)
-        .background(BrandStyle.surfaceStrong,
+        .background(VM.Palette.panel,
                     in: UnevenRoundedRectangle(topLeadingRadius: BrandStyle.Radius.sheet,
                                                topTrailingRadius: BrandStyle.Radius.sheet))
         .background(VM.Palette.base,
@@ -519,7 +519,7 @@ struct EditorChip: View {
             action()
         } label: {
             Text(title)
-                .font(.system(size: 13, weight: isSelected ? .semibold : .regular))
+                .font(VM.Font.fixed(13, weight: isSelected ? .semibold : .regular))
                 .lineLimit(1)
                 .fixedSize()
                 .foregroundStyle(isSelected ? VM.Palette.onAccent : VM.Palette.textPrimary)
@@ -590,7 +590,8 @@ struct EditorTextFieldRow: View {
 struct EditorPillButton: View {
     let title: String
     let systemImage: String
-    var tint: Color = VM.Palette.ink
+    /// nil なら、いつもの文字の色
+    var tint: Color?
     var prominent: Bool = false
     let action: () -> Void
 
@@ -600,12 +601,12 @@ struct EditorPillButton: View {
             action()
         } label: {
             Label(title, systemImage: systemImage)
-                .font(.footnote.weight(.semibold))
+                .font(VM.Font.pill)
                 .lineLimit(1)
-                .foregroundStyle(prominent ? VM.Palette.onAccent : tint)
+                .foregroundStyle(prominent ? VM.Palette.onAccent : tint ?? VM.Palette.ink)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 8)
-                .background(prominent ? VM.Palette.accent : tint.opacity(0.15), in: VM.pill)
+                .background(prominent ? VM.Palette.accent : (tint ?? VM.Palette.wash).opacity(0.15), in: VM.pill)
                 // 見た目はそのままで、押せる範囲だけ上下に広げる(高さ 44pt 相当)
                 .padding(.vertical, 5)
                 .contentShape(Rectangle())
@@ -1036,7 +1037,7 @@ struct ProjectLookStrengthRow: View {
                 .fixedSize(horizontal: false, vertical: true)
         }
         .padding(10)
-        .background(BrandStyle.surface,
+        .background(VM.Palette.panelCard,
                     in: RoundedRectangle(cornerRadius: BrandStyle.Radius.card, style: .continuous))
     }
 }
@@ -1843,7 +1844,7 @@ struct EditorAspectPanel: View {
                                       : StrokeStyle(lineWidth: 1.5))
                         .foregroundStyle(selected ? VM.Palette.accent : VM.Palette.ink.opacity(0.55))
                         .background(RoundedRectangle(cornerRadius: 5, style: .continuous)
-                            .fill(selected ? VM.Palette.accentSoft : VM.Palette.ink.opacity(0.06)))
+                            .fill(selected ? VM.Palette.accentSoft : VM.Palette.wash.opacity(0.06)))
                         .frame(width: boxWidth, height: height)
                     VStack(spacing: 1) {
                         if let icon = Self.useIcon(aspect) {
@@ -1860,7 +1861,7 @@ struct EditorAspectPanel: View {
                 }
                 .frame(height: 44)
                 Text(Self.useName(aspect))
-                    .font(.system(size: 11, weight: selected ? .bold : .regular))
+                    .font(VM.Font.fixed(11, weight: selected ? .bold : .regular))
                     .foregroundStyle(selected ? VM.Palette.ink : VM.Palette.ink.opacity(0.75))
                     .lineLimit(1)
                     .fixedSize()
@@ -1868,9 +1869,9 @@ struct EditorAspectPanel: View {
             .padding(.horizontal, 8)
             .padding(.vertical, 6)
             .frame(minWidth: 64, minHeight: 80)
-            .background(selected ? BrandStyle.surface : Color.clear,
-                        in: RoundedRectangle(cornerRadius: BrandStyle.Radius.card, style: .continuous))
-            .brandSelected(selected)
+            .background(selected ? VM.Palette.panelCard : Color.clear,
+                        in: RoundedRectangle(cornerRadius: BrandStyle.Radius.tile, style: .continuous))
+            .brandSelected(selected, cornerRadius: BrandStyle.Radius.tile)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

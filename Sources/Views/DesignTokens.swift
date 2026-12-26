@@ -21,6 +21,9 @@ enum VM {
         static var surface: Color { values.colors.surface }
         /// 浮き上がった面(シート・メニュー・選んでいる行)
         static var surfaceRaised: Color { values.colors.surfaceRaised }
+        /// 編集画面の下から出るパネルの地と、その中のカードの面
+        static var panel: Color { values.colors.panel }
+        static var panelCard: Color { values.colors.panelCard }
         /// プレビューのまわり(映像の色を正しく見るため、色味のない黒。どの見た目でも同じ)
         static let preview = Color.black
         /// カードの細い境界線
@@ -49,9 +52,10 @@ enum VM {
         static var textSecondary: Color { values.colors.textSecondary }
         static var textDisabled: Color { values.colors.textDisabled }
 
-        /// 地の上でいちばん強い色(暗い見た目では白)。文字・アイコン・選んでいる輪に使う。
-        /// うすくすれば(opacity 0.06〜0.16)、押せる所の面になる
+        /// 地の上でいちばん強い色(暗い見た目では白)。文字・アイコン・選んでいる輪に使う
         static var ink: Color { values.colors.ink }
+        /// うすくして(opacity 0.06〜0.16)、押せる所の面に使う色
+        static var wash: Color { values.colors.wash }
         /// ink で塗った面(選んでいるチップなど)の上の文字
         static var onInk: Color { values.colors.onInk }
         /// スライダー・くるくるの色
@@ -102,6 +106,8 @@ enum VM {
         static var playhead: Color { values.tracks.playhead }
         /// 段の左端に浮かべる小さな札
         static var chip: Color { values.tracks.chip }
+        /// 札の濃さ。opacity はスタンダードの濃さ(透かすと読めない見た目では、透かさない)
+        static func chipOpacity(_ opacity: Double) -> Double { values.tracks.chipFades ? opacity : 1 }
         /// ドラッグ中に吸い付いた所の線
         static var snapGuide: Color { values.tracks.snapGuide }
         /// 段の文字の影
@@ -128,6 +134,12 @@ enum VM {
         static var toolLabel: SwiftUI.Font { values.fonts.toolLabel }
         /// 時刻・長さ(桁がずれないよう等幅数字)
         static var time: SwiftUI.Font { values.fonts.time }
+        /// 編集画面の小さなボタン
+        static var pill: SwiftUI.Font { values.fonts.pill }
+        /// 編集画面の、大きさを決めてある小さな文字(ツールの名前・チップなど)
+        static func fixed(_ size: CGFloat, weight: SwiftUI.Font.Weight = .regular) -> SwiftUI.Font {
+            values.fonts.fixed(size, weight: weight)
+        }
     }
 
     // MARK: 角丸・余白
@@ -147,6 +159,9 @@ enum VM {
             }
         }
     }
+
+    /// 選んでいないカードの濃さ。地に柄のある見た目では、柄が透けないようにうすくしない
+    static var unselectedCardOpacity: Double { VM.skin == .cute ? 1 : 0.8 }
 
     /// 小さなボタン・札の形(かっこいいは角ばった形、ほかは両端が丸い形)
     static var pill: SkinButtonShape { VM.skin.pillShape }
@@ -197,7 +212,7 @@ struct VMSecondaryButtonStyle: ButtonStyle {
             .padding(.vertical, VM.Space.m)
             .frame(maxWidth: fullWidth ? .infinity : nil, minHeight: 44)
             .background(FacetedBrandBackground(dark: true))
-            .overlay(VM.skin.buttonShape.strokeBorder(VM.Palette.hairline))
+            .overlay(VM.skin.buttonShape.strokeBorder(VM.skin.glass.quietLine))
             .opacity(isEnabled ? (configuration.isPressed ? 0.75 : 1) : 0.4)
     }
 }

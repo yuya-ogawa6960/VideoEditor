@@ -3466,7 +3466,7 @@ struct TimelineView: View {
                     }
                 } else {
                     RoundedRectangle(cornerRadius: 6)
-                        .fill(VM.Palette.ink.opacity(0.12))
+                        .fill(VM.Palette.wash.opacity(0.12))
                 }
                 RoundedRectangle(cornerRadius: 6)
                     .strokeBorder(VM.Palette.ink.opacity(0.9), style: StrokeStyle(lineWidth: 1.5, dash: [5, 3]))

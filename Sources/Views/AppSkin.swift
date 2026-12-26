@@ -130,6 +130,10 @@ struct SkinColors: Sendable {
     let background: Color
     let surface: Color
     let surfaceRaised: Color
+    /// 編集画面の下から出るパネルの地と、その中のカード。スタンダードは「浮いた面」の上に「カードの面」。
+    /// ほかの見た目では逆にして、パネルの中の押せる所(浮いた面の色)が地に埋もれないようにする
+    let panel: Color
+    let panelCard: Color
     let hairline: Color
     let accent: Color
     let accentSoft: Color
@@ -145,8 +149,10 @@ struct SkinColors: Sendable {
     let textPrimary: Color
     let textSecondary: Color
     let textDisabled: Color
-    /// 地の上でいちばん強い色(暗い見た目では白)。文字・アイコン・選んでいる輪。うすくすれば(0.06〜0.16)押せる所の面
+    /// 地の上でいちばん強い色(暗い見た目では白)。文字・アイコン・選んでいる輪
     let ink: Color
+    /// 押せる所の面に、うすくして(0.06〜0.16)使う色
+    let wash: Color
     /// ink で塗った面の上の文字
     let onInk: Color
     /// スライダー・くるくるの色
@@ -162,38 +168,41 @@ struct SkinColors: Sendable {
     let danger: Color
 
     static let standard = SkinColors(
-        background: .rgb(0x141416), surface: .rgb(0x222225), surfaceRaised: .rgb(0x2C2C30), hairline: .white.opacity(0.09),
+        background: .rgb(0x141416), surface: .rgb(0x222225), surfaceRaised: .rgb(0x2C2C30),
+        panel: .rgb(0x2C2C30), panelCard: .rgb(0x222225), hairline: .white.opacity(0.09),
         accent: .rgb(0xFF806B), accentSoft: .rgb(0xFF806B).opacity(0.16), onAccent: .rgb(0x141416),
         accentDeep: Color(red: 0.85, green: 0.33, blue: 0.27), accentInk: Color(red: 0.85, green: 0.33, blue: 0.27),
         onGlass: .rgb(0x141416), onQuietGlass: .rgb(0xF5F5F7),
         robot: .rgb(0x75E5BD), robotSoft: .rgb(0x75E5BD).opacity(0.16),
         textPrimary: .rgb(0xF5F5F7), textSecondary: .rgb(0xA1A1AA), textDisabled: .white.opacity(0.32),
-        ink: .white, onInk: .black, control: .white, base: .black, placeholder: Color(white: 0.2), onAccentLabel: .white,
+        ink: .white, wash: .white, onInk: .black, control: .white, base: .black, placeholder: Color(white: 0.2), onAccentLabel: .white,
         success: .rgb(0x4AD38A), warning: .rgb(0xF5C24B), danger: .rgb(0xFF5C5C))
 
     static let cool = SkinColors(
-        background: .rgb(0x06090E), surface: .rgb(0x10161F), surfaceRaised: .rgb(0x1B2431), hairline: .rgb(0x78BEFF).opacity(0.20),
+        background: .rgb(0x06090E), surface: .rgb(0x10161F), surfaceRaised: .rgb(0x1B2431),
+        panel: .rgb(0x10161F), panelCard: .rgb(0x1B2431), hairline: .rgb(0x78BEFF).opacity(0.20),
         accent: .rgb(0x45CBFF), accentSoft: .rgb(0x45CBFF).opacity(0.16), onAccent: .rgb(0x04070C),
         accentDeep: .rgb(0x1573D1), accentInk: .rgb(0x45CBFF),
         onGlass: .rgb(0x04070C), onQuietGlass: .rgb(0xE3EEFA),
         robot: .rgb(0x75E5BD), robotSoft: .rgb(0x75E5BD).opacity(0.16),
         textPrimary: .rgb(0xF2F7FC), textSecondary: .rgb(0x93A5BA), textDisabled: .white.opacity(0.32),
-        ink: .white, onInk: .black, control: .rgb(0x45CBFF), base: .rgb(0x06090E), placeholder: .rgb(0x232C39),
+        ink: .white, wash: .rgb(0xA8D0FF), onInk: .black, control: .rgb(0x45CBFF), base: .rgb(0x06090E), placeholder: .rgb(0x232C39),
         onAccentLabel: .rgb(0x04070C),
         success: .rgb(0x4AD38A), warning: .rgb(0xF5C24B), danger: .rgb(0xFF5F6B))
 
     /// 明るい画面の色と、映像の上など黒い所(.vmOnVideo())の色の組
     static let cute = SkinColors(
         background: .pair(0xFFF2F7, 0x1C1218), surface: .pair(0xFFFFFF, 0x2A1C24), surfaceRaised: .pair(0xFFE6F0, 0x3A2832),
-        hairline: .pair(0xF4C6D9, 0xFFFFFF, darkAlpha: 0.12),
-        accent: .pair(0xC9306C, 0xFF8FB8), accentSoft: .pair(0xC9306C, 0xFF8FB8, lightAlpha: 0.11, darkAlpha: 0.20),
+        panel: .pair(0xFFFFFF, 0x2A1C24), panelCard: .pair(0xFFE6F0, 0x3A2832), hairline: .pair(0xF4C6D9, 0xFFFFFF, darkAlpha: 0.12),
+        // 明るい画面のうすい面は、透かさずに塗る(うしろのハートの柄が透けて見えるため)
+        accent: .pair(0xC42766, 0xFF8FB8), accentSoft: .pair(0xFFD8E6, 0xFF8FB8, darkAlpha: 0.20),
         onAccent: .pair(0xFFFFFF, 0x3A0F26),
-        accentDeep: .rgb(0xD23A78), accentInk: .pair(0xC9306C, 0xFF8FB8),
+        accentDeep: .rgb(0xD23A78), accentInk: .pair(0xC42766, 0xFF8FB8),
         onGlass: .rgb(0x5A1C3E), onQuietGlass: .rgb(0x8A2F5C),
-        robot: .pair(0x137A5B, 0x75E5BD), robotSoft: .pair(0x2FBF93, 0x75E5BD, lightAlpha: 0.16, darkAlpha: 0.16),
+        robot: .pair(0x137A5B, 0x75E5BD), robotSoft: .pair(0xDDF3EA, 0x75E5BD, darkAlpha: 0.16),
         textPrimary: .pair(0x4A2337, 0xFDF5F8), textSecondary: .pair(0x7F566A, 0xCDB6C1),
         textDisabled: .pair(0x4A2337, 0xFFFFFF, lightAlpha: 0.36, darkAlpha: 0.32),
-        ink: .pair(0x4A2337, 0xFFFFFF), onInk: .pair(0xFFFFFF, 0x000000), control: .pair(0xC9306C, 0xFF8FB8),
+        ink: .pair(0x4A2337, 0xFFFFFF), wash: .pair(0xD9548C, 0xFFFFFF), onInk: .pair(0xFFFFFF, 0x000000), control: .pair(0xC42766, 0xFF8FB8),
         base: .pair(0xFFF2F7, 0x1C1218), placeholder: .rgb(0xFBD5E3), onAccentLabel: .pair(0xFFFFFF, 0x3A0F26),
         success: .pair(0x1B7F4C, 0x4AD38A), warning: .pair(0x955A00, 0xF5C24B), danger: .pair(0xC62828, 0xFF6B6B))
 }
@@ -219,6 +228,8 @@ struct SkinTracks: Sendable {
     let playhead: Color
     /// 段の左端に浮かべる小さな札(V1・A1 など。上の文字は白)
     let chip: Color
+    /// 札をうすく透かすか(明るい見た目では、透かすと白い文字が読めない)
+    let chipFades: Bool
     /// ドラッグ中に吸い付いた所の線
     let snapGuide: Color
     /// 段の文字の影の強さ(1 で今の濃さ。色の淡い見た目では付けない)
@@ -230,41 +241,74 @@ struct SkinTracks: Sendable {
         splitAudio: Color(red: 0.30, green: 0.86, blue: 0.46), linkedAudio: Color(red: 0.13, green: 0.55, blue: 0.50),
         drawing: Color(red: 0.86, green: 0.34, blue: 0.56), effect: Color(red: 0.42, green: 0.36, blue: 0.95),
         onStrong: .white, onSoft: .black.opacity(0.85), selectedEdge: .white, playhead: .white,
-        chip: .black.opacity(0.75), snapGuide: .yellow, labelShade: 1)
+        chip: .black.opacity(0.75), chipFades: true, snapGuide: .yellow, labelShade: 1)
 
     static let cool = SkinTracks(
         video: .rgb(0x232C39), audio: .rgb(0x2B65BD), caption: .rgb(0x93A2FF), text: .rgb(0x1A978E),
         overlay: .rgb(0x6A50E2), narration: .rgb(0xB046C4), splitAudio: .rgb(0x58E08A), linkedAudio: .rgb(0x3A6F94),
         drawing: .rgb(0xCB3F86), effect: .rgb(0x4C5BF0),
         onStrong: .white, onSoft: .black.opacity(0.85), selectedEdge: .white, playhead: .white,
-        chip: .black.opacity(0.75), snapGuide: .rgb(0xFFE14D), labelShade: 1)
+        chip: .black.opacity(0.75), chipFades: true, snapGuide: .rgb(0xFFE14D), labelShade: 1)
 
     static let cute = SkinTracks(
         video: .rgb(0xFBD5E3), audio: .rgb(0xAFD9F8), caption: .rgb(0xDACBFF), text: .rgb(0xFFDA9E),
         overlay: .rgb(0xE6BEF3), narration: .rgb(0xFFC4AC), splitAudio: .rgb(0x8FDDB0), linkedAudio: .rgb(0xA6E3DA),
         drawing: .rgb(0xFFB8D4), effect: .rgb(0xC6CAFF),
-        onStrong: .rgb(0x4A2337), onSoft: .rgb(0x4A2337), selectedEdge: .rgb(0xC9306C), playhead: .rgb(0xC9306C),
-        chip: .rgb(0x4A2337).opacity(0.72), snapGuide: .rgb(0x7A3FD0), labelShade: 0)
+        onStrong: .rgb(0x4A2337), onSoft: .rgb(0x4A2337), selectedEdge: .rgb(0xC42766), playhead: .rgb(0xC42766),
+        chip: .rgb(0x4A2337).opacity(0.72), chipFades: false, snapGuide: .rgb(0x7A3FD0), labelShade: 0)
 }
 
-/// ステンドグラスのボタンの色(左から右へ変わる)
+/// ステンドグラスのボタンの色
 struct SkinGlass: Sendable {
     typealias Tone = (red: Double, green: Double, blue: Double)
-    let from: Tone
-    let to: Tone
-    /// 2 番目のボタン用の、落ち着いたガラス
-    let quietFrom: Tone
-    let quietTo: Tone
-    /// ガラスごとの明暗の強さ(1 でスタンダードと同じ)
-    var depth: Double = 1
-    var quietDepth: Double = 1
 
-    static let standard = SkinGlass(from: (1.0, 0.62, 0.42), to: (0.98, 0.45, 0.47),
-                                    quietFrom: (0.17, 0.17, 0.19), quietTo: (0.21, 0.19, 0.20))
-    static let cool = SkinGlass(from: (0.25, 0.86, 1.0), to: (0.45, 0.58, 1.0),
-                                quietFrom: (0.10, 0.14, 0.21), quietTo: (0.15, 0.18, 0.30), depth: 1.1, quietDepth: 1.4)
-    static let cute = SkinGlass(from: (1.0, 0.70, 0.83), to: (0.86, 0.78, 1.0),
-                                quietFrom: (1.0, 0.94, 0.97), quietTo: (0.97, 0.94, 1.0), depth: 0.24, quietDepth: 0.16)
+    /// ボタン 1 種類分。左端(from)から右端(to)へ色が変わり、ガラスごとに明暗が付く
+    struct Pane: Sendable {
+        let from: Tone
+        let to: Tone
+        /// 明暗の強さ(1 でスタンダードと同じ)
+        var depth: Double = 1
+        /// 明るい見た目用。暗いガラスに混ぜる濃い色(左端・右端)で、明るいガラスには白を混ぜる。
+        /// 淡い色は、ただ暗くすると灰色に濁るため
+        var rich: (from: Tone, to: Tone)?
+
+        /// x は左端 0〜右端 1。shade はガラスの明るさ(1 が真ん中。0.78〜1.22)
+        func color(x: Double, shade: Double) -> Color {
+            let t = min(max(x, 0), 1)
+            let base = Self.mix(from, to, t)
+            let tone: Tone
+            if let rich, shade < 1 {
+                tone = Self.mix(base, Self.mix(rich.from, rich.to, t), min((1 - shade) * 2, 1))
+            } else if rich != nil {
+                tone = Self.mix(base, (1, 1, 1), min((shade - 1) * 2.2, 1))
+            } else {
+                let light = 1 + (shade - 1) * depth
+                tone = (base.red * light, base.green * light, base.blue * light)
+            }
+            return Color(red: min(max(tone.red, 0), 1), green: min(max(tone.green, 0), 1), blue: min(max(tone.blue, 0), 1))
+        }
+
+        private static func mix(_ a: Tone, _ b: Tone, _ t: Double) -> Tone {
+            (a.red + (b.red - a.red) * t, a.green + (b.green - a.green) * t, a.blue + (b.blue - a.blue) * t)
+        }
+    }
+
+    /// 主なボタン
+    let main: Pane
+    /// 2 番目のボタン用の、落ち着いたガラスと、その細い枠
+    let quiet: Pane
+    let quietLine: Color
+
+    static let standard = SkinGlass(
+        main: Pane(from: (1.0, 0.62, 0.42), to: (0.98, 0.45, 0.47)),
+        quiet: Pane(from: (0.17, 0.17, 0.19), to: (0.21, 0.19, 0.20)), quietLine: .white.opacity(0.09))
+    static let cool = SkinGlass(
+        main: Pane(from: (0.25, 0.86, 1.0), to: (0.45, 0.58, 1.0), depth: 1.1),
+        quiet: Pane(from: (0.10, 0.14, 0.21), to: (0.15, 0.18, 0.30), depth: 1.4), quietLine: .rgb(0x78BEFF).opacity(0.20))
+    static let cute = SkinGlass(
+        main: Pane(from: (1.0, 0.69, 0.82), to: (0.92, 0.75, 1.0), rich: (from: (1.0, 0.45, 0.68), to: (0.80, 0.55, 1.0))),
+        quiet: Pane(from: (1.0, 0.925, 0.96), to: (0.965, 0.925, 1.0), rich: (from: (1.0, 0.80, 0.89), to: (0.89, 0.81, 1.0))),
+        quietLine: .rgb(0xF4A9C8))
 }
 
 extension Color {
@@ -303,6 +347,15 @@ struct SkinFonts: Sendable {
     let toolLabel: Font
     /// 時刻・長さ(桁がずれないよう等幅数字)
     let time: Font
+    /// 編集画面の小さなボタン
+    let pill: Font
+    /// 編集画面の、大きさを決めてある小さな文字(ツールの名前・チップなど)に使うフォント。nil なら iPhone の標準
+    var fixedName: String?
+
+    /// 「文字サイズ」の設定で大きさが変わらない文字
+    func fixed(_ size: CGFloat, weight: Font.Weight) -> Font {
+        fixedName.map { Font.custom($0, fixedSize: size) } ?? .system(size: size, weight: weight)
+    }
 
     // 自作の文字(.custom)は、外側に .fontDesign を付けると iPhone の標準の文字に戻ってしまう。英数字を丸くするのは、ここで 1 つずつ指定する
 
@@ -313,19 +366,20 @@ struct SkinFonts: Sendable {
     static let standard = SkinFonts(
         largeTitle: .largeTitle.weight(.bold), title: .title2.weight(.bold), heading: .headline, body: .body,
         caption: .footnote, subtitle: .title3.weight(.bold), panelTitle: .subheadline.weight(.semibold), smallButton: .subheadline.weight(.bold),
-        toolLabel: .caption2.weight(.semibold), time: .footnote.monospacedDigit())
+        toolLabel: .caption2.weight(.semibold), time: .footnote.monospacedDigit(), pill: .footnote.weight(.semibold))
 
     static let cool = SkinFonts(
         largeTitle: .largeTitle.weight(.black).width(.expanded), title: .title2.weight(.heavy), heading: .headline.weight(.heavy),
         body: .body, caption: .footnote, subtitle: .title3.weight(.heavy), panelTitle: .subheadline.weight(.heavy), smallButton: .subheadline.weight(.heavy),
-        toolLabel: .caption2.weight(.bold), time: .system(.footnote, design: .monospaced))
+        toolLabel: .caption2.weight(.bold), time: .system(.footnote, design: .monospaced), pill: .footnote.weight(.bold))
 
     static let cute = SkinFonts(
         largeTitle: .custom(puffy, size: 32, relativeTo: .largeTitle), title: .custom(puffy, size: 21, relativeTo: .title2),
         heading: .custom(round, size: 17, relativeTo: .headline), body: .system(.body, design: .rounded),
         caption: .system(.footnote, design: .rounded), subtitle: .custom(puffy, size: 19, relativeTo: .title3),
         panelTitle: .custom(round, size: 16, relativeTo: .subheadline), smallButton: .custom(round, size: 15, relativeTo: .subheadline),
-        toolLabel: .system(.caption2, design: .rounded).weight(.semibold), time: .system(.footnote, design: .rounded).monospacedDigit())
+        toolLabel: .custom(round, size: 11, relativeTo: .caption2), time: .system(.footnote, design: .rounded).monospacedDigit(),
+        pill: .custom(round, size: 13, relativeTo: .footnote), fixedName: round)
 }
 
 struct SkinRadius: Sendable {
