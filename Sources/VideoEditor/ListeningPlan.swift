@@ -63,6 +63,8 @@ enum ListeningPlan {
         }
         return result.map { group in
             var wide = group
+            // 動画に出てくる順(divided が、同じ所の 1 回目と 2 回目を見分けるのに使う)
+            wide.members.sort()
             let length = group.members.compactMap { pieces[$0].sourceLength }.max()
             wide.start = max(0, min(group.start, group.start - margin))
             wide.end = max(group.end, min(group.end + margin, length ?? .infinity))
@@ -70,17 +72,45 @@ enum ListeningPlan {
         }
     }
 
-    /// 広く聞いた言葉を、動画に残した切れ端(元素材の秒)ごとに分ける(答えは pieces と同じ順)。
-    /// 言葉は、真ん中が入っている切れ端のものとし(homes)、はみ出した時刻は縁にそろえる
+    /// 広く聞いた言葉を、動画に残した切れ端(元素材の秒。動画に出てくる順)ごとに分ける(答えは pieces と同じ順)。
+    /// 言葉は、話している所が残っている切れ端のものとし(homes)、はみ出した時刻は縁にそろえる
     static func divided(_ tokens: [TimedToken], among pieces: [(start: Double, end: Double)]) -> [[TimedToken]] {
-        let words = tokens.flatMap { wordsOnEdge($0, pieces) }
         var result = [[TimedToken]](repeating: [], count: pieces.count)
-        for index in words.indices {
-            for k in homes(of: index, in: words, among: pieces) {
-                var kept = words[index]
-                kept.start = min(max(kept.start, pieces[k].start), pieces[k].end)
-                kept.end = min(max(kept.end, kept.start), pieces[k].end)
-                result[k].append(kept)
+        for use in uses(of: pieces) {
+            let own = use.map { pieces[$0] }
+            let words = tokens.flatMap { wordsOnEdge($0, own) }
+            for (word, home) in zip(words, homes(of: words, among: own)) {
+                guard let home else { continue }
+                var kept = word
+                kept.start = min(max(kept.start, own[home].start), own[home].end)
+                kept.end = min(max(kept.end, kept.start), own[home].end)
+                result[use[home]].append(kept)
+            }
+        }
+        return result
+    }
+
+    /// 同じ所を 2 回使った動画(冒頭の見せ場と本編など)を、1 回目と 2 回目に分ける(pieces の番号)。
+    /// まとめて分けると、2 つのうち片方にしか言葉が入らないことがあった。並べ替えただけの切れ端は、1 つにまとめる
+    private static func uses(of pieces: [(start: Double, end: Double)]) -> [[Int]] {
+        // 元の動画の順に進んでいる間は、ひと続き
+        var runs: [[Int]] = []
+        for index in pieces.indices {
+            if let last = runs.last?.last, pieces[index].start >= pieces[last].end - 0.001 {
+                runs[runs.count - 1].append(index)
+            } else {
+                runs.append([index])
+            }
+        }
+        func overlap(_ a: Int, _ b: Int) -> Bool {
+            pieces[a].start < pieces[b].end - 0.001 && pieces[a].end > pieces[b].start + 0.001
+        }
+        var result: [[Int]] = []
+        for run in runs {
+            if let k = result.firstIndex(where: { use in !run.contains { a in use.contains { overlap(a, $0) } } }) {
+                result[k] += run
+            } else {
+                result.append(run)
             }
         }
         return result
@@ -91,54 +121,145 @@ enum ListeningPlan {
         divided(tokens, among: [(start: start, end: end)])[0]
     }
 
-    /// 言葉をどの切れ端に入れるか(pieces の番号。どこにも残っていなければ空)。
+    /// 言葉をどの切れ端に入れるか(答えは words と同じ順で、pieces の番号。どこにも残っていなければ nil)。
     ///
     /// 音声認識の言葉の時刻は、前後の間まで伸びていることがある。間を詰めた動画では、伸びた言葉の真ん中が、外した間に入り、
-    /// 話しているのに字幕から消えていた。そういう言葉は、話すのにかかる長さだけ重なっている切れ端に入れる
-    private static func homes(of index: Int, in words: [TimedToken], among pieces: [(start: Double, end: Double)]) -> [Int] {
-        let word = words[index]
-        let middle = center(word)
-        let usual = pieces.indices.filter { middle >= pieces[$0].start && middle < pieces[$0].end }
-        guard isStretched(word) else { return usual }
-        func from(_ k: Int) -> Double { max(word.start, pieces[k].start) }
-        func to(_ k: Int) -> Double { min(word.end, pieces[k].end) }
-        let need = max(0.16, spokenSeconds(word.text) * 0.6)
-        var roomy = pieces.indices.filter { to($0) - from($0) >= need }
-        if usual.isEmpty {
+    /// 話しているのに字幕から消えたり、切ったはずの言葉が戻ってきたりしていた。伸びた言葉は、どちらの端で話しているかを
+    /// 前後の言葉から考えて(side)、そこが残っている切れ端に入れる
+    private static func homes(of words: [TimedToken], among pieces: [(start: Double, end: Double)]) -> [Int?] {
+        func shared(_ k: Int, _ start: Double, _ end: Double) -> Double { min(end, pieces[k].end) - max(start, pieces[k].start) }
+        func pieceAt(_ time: Double) -> Int? { pieces.indices.first { time >= pieces[$0].start && time < pieces[$0].end } }
+        /// 話すのにかかる長さの、だいたい半分
+        func need(_ word: TimedToken) -> Double { max(0.16, spokenSeconds(word.text) * 0.6) }
+        /// 言葉の頭(終わり)の、話している所が半分以上残っている切れ端
+        func keptPiece(_ word: TimedToken, on side: Side) -> Int? {
+            let length = min(word.end - word.start, max(0.16, spokenSeconds(word.text) * 1.2))
+            let start = side == .start ? word.start : word.end - length
+            guard let k = pieces.indices.max(by: { shared($0, start, start + length) < shared($1, start, start + length) }),
+                  shared(k, start, start + length) >= length * 0.5 else { return nil }
+            return k
+        }
+
+        var result = [Int?](repeating: nil, count: words.count)
+        var unsure: [Int] = []
+        for index in words.indices {
+            let word = words[index]
+            if !isStretched(word) {
+                result[index] = pieceAt(center(word))
+            } else if let side = side(of: index, in: words) {
+                result[index] = keptPiece(word, on: side)
+            } else {
+                unsure.append(index)
+            }
+        }
+        // どちらの端か分からないもの
+        let isUnsure = Set(unsure)
+        for index in unsure {
+            let word = words[index]
+            let middle = center(word)
+            if let usual = pieceAt(middle) {
+                result[index] = usual
+                continue
+            }
+            // 文の頭の言葉は、たいてい間の後ろで話している
+            if opensTalk(index, in: words), !endsWithMark(word.text), let k = keptPiece(word, on: .end) {
+                result[index] = k
+                continue
+            }
+            var roomy = pieces.indices.filter { shared($0, word.start, word.end) >= need(word) }
             // 外した所に、ほかの言葉もあるとき(言い直しを切った所など)は、残した所から話し始めた言葉だけを入れる
             // (切った言葉が、縁まで伸びて戻ってこないように)
             let lower = pieces.map { $0.end }.filter { $0 <= middle }.max() ?? -.infinity
             let upper = pieces.map { $0.start }.filter { $0 > middle }.min() ?? .infinity
-            let hasOthers = words.indices.contains { $0 != index && center(words[$0]) >= lower && center(words[$0]) < upper }
-            if hasOthers { roomy = roomy.filter { word.start >= pieces[$0].start - 0.05 } }
+            let hasCutWords = words.indices.contains {
+                result[$0] == nil && !isUnsure.contains($0) && center(words[$0]) >= lower && center(words[$0]) < upper
+            }
+            if hasCutWords { roomy = roomy.filter { word.start >= pieces[$0].start - 0.05 } }
+            result[index] = index == 0 && !endsWithMark(word.text)
+                ? roomy.max { min(word.end, pieces[$0].end) < min(word.end, pieces[$1].end) }
+                : roomy.max { shared($0, word.start, word.end) < shared($1, word.start, word.end) }
         }
-        let endsTalk = endsWithMark(word.text)
-        let opensTalk = index == 0 || endsWithMark(words[index - 1].text)
-        var best: Int?
-        if endsTalk, !opensTalk {
-            // 「〜です。」は、間の前で話している
-            best = roomy.min { from($0) < from($1) }
-        } else if usual.isEmpty {
-            // 文の頭の言葉は、間の後ろで話している。ほかは、長く重なる方
-            best = opensTalk && !endsTalk ? roomy.max { to($0) < to($1) } : roomy.max { to($0) - from($0) < to($1) - from($1) }
+        // 言葉が 1 つも入らない短い切れ端に、伸びた言葉がかかっていれば、そこがその言葉を話している所
+        // (間の途中で一言だけ話した「です」など。長い切れ端は、景色だけの所かもしれないので入れない)
+        var used = Set(result.compactMap { $0 })
+        for index in words.indices where result[index] == nil && isStretched(words[index]) {
+            let word = words[index]
+            guard let k = pieces.indices.first(where: {
+                !used.contains($0) && pieces[$0].end - pieces[$0].start <= spokenSeconds(word.text) * 1.5 + 0.6
+                    && shared($0, word.start, word.end) >= need(word)
+            }) else { continue }
+            result[index] = k
+            used.insert(k)
         }
-        guard let best else { return usual }
-        // 同じ所を 2 回使った動画では、両方に入れる
-        return roomy.filter { abs(from($0) - from(best)) < 0.05 && abs(to($0) - to(best)) < 0.05 }
+        return result
+    }
+
+    /// 伸びた言葉の、どちらの端で話しているか
+    private enum Side { case start, end }
+
+    /// 伸びた言葉(isStretched)の、どちらの端で話しているか(分からなければ nil)。
+    /// 「〜です。」や助詞は、前の言葉に続けて話すので、頭。「。」のすぐ後ろの言葉や、助詞の前の言葉は、後ろの言葉に続けて話すので、終わり
+    private static func side(of index: Int, in words: [TimedToken]) -> Side? {
+        let word = words[index]
+        let isLast = index + 1 >= words.count
+        let opens = opensTalk(index, in: words)
+        // 「で、」「と、」は、文の頭の「で、明日は」のこともある
+        let leads = !isLast && followsOn(words[index + 1].text) && !endsWithComma(words[index + 1].text) && !endsWithMark(word.text)
+        // この言葉の前(後ろ)に、まだ間が残っている。残っている側には伸びていない
+        let pauseBefore = index > 0 && word.start - words[index - 1].end > 0.25
+        let pauseAfter = !isLast && words[index + 1].start - word.end > 0.25
+        switch (endsWithMark(word.text) || followsOn(word.text), opens || leads) {
+        case (true, false):
+            return pauseAfter && !pauseBefore ? nil : .start
+        case (false, true):
+            if pauseBefore { return pauseAfter ? .end : .start }
+            // 前の言葉も伸びていると、間を 2 つの言葉で分けていて、どこまでが前の言葉か分からない
+            return opens && !leads && isStretched(words[index - 1]) ? nil : .end
+        default:
+            return pauseBefore && !pauseAfter ? .start : nil
+        }
+    }
+
+    /// 文の頭の言葉か(前の言葉が、句読点か「です」「ますね」などで終わっている)
+    private static func opensTalk(_ index: Int, in words: [TimedToken]) -> Bool {
+        guard index > 0 else { return false }
+        let before = words[index - 1].text
+        return endsWithMark(before) || (endings.contains(bare(before)) && !followsOn(words[index].text))
+    }
+
+    /// 文の終わりになることの多い言葉(音声認識が「。」を付けないとき)
+    private static let endings: Set<String> = [
+        "です", "ます", "ました", "ません", "でした", "でしょう", "ましょう", "ください", "よ", "ね", "よね", "だよ", "だね", "かな",
+        "ですね", "ますね", "ですよ", "ますよ", "ましたね", "ましたよ",
+    ]
+    private static let endingsThatFollow: Set<String> = ["よね", "だよ", "だね", "かな", "ですね", "ますね", "ですよ", "ますよ", "ましたね", "ましたよ"]
+
+    /// すぐ前の言葉に続けて話す言葉か(助詞・「です」「ました」「よね」)
+    private static func followsOn(_ text: String) -> Bool {
+        let word = bare(text)
+        return SubtitleSegmenter.japaneseAttached.contains(word) || endingsThatFollow.contains(word)
+    }
+
+    private static func bare(_ text: String) -> String { text.trimmingCharacters(in: marksAndSpaces) }
+    private static let marksAndSpaces = CharacterSet.punctuationCharacters.union(.whitespacesAndNewlines)
+
+    private static func endsWithComma(_ text: String) -> Bool {
+        text.trimmingCharacters(in: .whitespacesAndNewlines).last.map { "、,，".contains($0) } ?? false
     }
 
     /// 長いひとかたまり(文)で届いた言葉が切れ端の縁にかかるときは、単語ごとに分ける(時刻は、話すのにかかる長さの割合で割り振る)。
-    /// 1 つの単語と、動画に残した所にまるごと入るものは、そのまま
+    /// 1 つの単語・「1800円」のような数と、動画に残した所にまるごと入るものは、そのまま
     private static func wordsOnEdge(_ token: TimedToken, _ pieces: [(start: Double, end: Double)]) -> [TimedToken] {
-        guard token.text.count >= 4, token.end > token.start,
+        guard bare(token.text).count >= 4, token.end > token.start,
               pieces.contains(where: { token.start < $0.end && token.end > $0.start }),
               !pieces.contains(where: { token.start >= $0.start - 0.05 && token.end <= $0.end + 0.05 }) else { return [token] }
         let isJapanese = token.text.unicodeScalars.contains { (0x3041...0x9FFF).contains($0.value) }
         var parts: [String] = []
         for piece in TranscriptionTokenUtilities.wordPieces(token.text, language: isJapanese ? "ja" : "en") {
-            // 「行き」「まし」「た」は分けない
-            if isJapanese, let last = parts.last, !endsWithMark(last),
-               SubtitleSegmenter.attaches(piece.trimmingCharacters(in: .punctuationCharacters), to: last) {
+            // 「行き」「まし」「た」や、「1800」「円」、「twenty-」「five」は分けない
+            if let last = parts.last,
+               (isJapanese && !endsWithMark(last) && SubtitleSegmenter.attaches(bare(piece), to: last))
+                || isSameNumber(last, piece, isJapanese: isJapanese) {
                 parts[parts.count - 1] = last + piece
             } else {
                 parts.append(piece)
@@ -156,6 +277,15 @@ enum ListeningPlan {
             word.end = time
             return word
         }
+    }
+
+    /// 続けて 1 つに読む数か(「1800」と「円」、「12:」と「30」、「twenty-」と「five」)
+    private static func isSameNumber(_ last: String, _ next: String, isJapanese: Bool) -> Bool {
+        func isDigit(_ c: Character?) -> Bool { c.map { $0.isNumber || "一二三四五六七八九十百千万億".contains($0) } ?? false }
+        guard let end = last.last else { return false }
+        if "-‐–".contains(end) { return true }
+        if isDigit(end) { return isJapanese }
+        return ":：.．,，/".contains(end) && isDigit(last.dropLast().last) && isDigit(next.first)
     }
 
     /// 話すのにかかる長さの目安(秒)。かな 1 文字 0.13 秒、漢字・数字 0.25 秒、英字 0.07 秒

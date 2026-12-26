@@ -152,6 +152,12 @@ struct CaptionCleanupTests {
         expectEqual(CaptionCleanup.mergeDuplicates([cue(50.0, 50.8, "おいしい！"), cue(50.4, 51.2, "おいしい！")]).removed, 1, "重なっている声")
         expectEqual(CaptionCleanup.mergeDuplicates([cue(50.0, 50.8, "おいしい"), cue(50.8, 51.6, "おいしい！")]).removed, 1, "片方だけの印")
         expectEqual(CaptionCleanup.mergeDuplicates([cue(50.0, 52.0, "今日は本当に楽しかった！"), cue(52.0, 54.0, "今日は本当に楽しかった！")]).removed, 1, "長い文")
+        expectEqual(CaptionCleanup.mergeDuplicates([cue(29.0, 29.9, "本当ですか？"), cue(30.0, 30.9, "本当ですか？")]).removed, 1, "窓の継ぎ目の、長めの問いかけ")
+        // 言い終わる前に同じことをもう一度言った「声」は、2 度書き出したもの(字幕にした後では、重なりが見えない)
+        let seam = [TimedToken(text: "行きます！", start: 29.0, end: 29.8), TimedToken(text: "行きます！", start: 29.6, end: 30.4)]
+        expectEqual(CaptionCleanup.removeDuplicateTokens(seam).count, 1, "少し重なった同じ言葉")
+        let twice = [TimedToken(text: "行きます！", start: 29.0, end: 29.8), TimedToken(text: "行きます！", start: 29.75, end: 30.5)]
+        expectEqual(CaptionCleanup.removeDuplicateTokens(twice).count, 2, "続けて言った同じ言葉")
 
         let (cleaned, report) = CaptionCleanup.clean(input)
         expectEqual(cleaned.count, 4, "clean() でも残る")

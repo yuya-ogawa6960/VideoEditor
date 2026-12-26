@@ -82,6 +82,23 @@ final class CaptionSpokenWordsTests: XCTestCase {
         XCTAssertFalse(SpokenWordRules.takesMark("はい", next: "って", gap: 0))
     }
 
+    /// 間をおいた短い返事は、次の文とつながらない(「いやでもおいしそう」になったり、返事ごと消えたりしない)
+    func testAShortAnswerIsNotJoinedToTheNextSentence() {
+        for (answer, rest) in [("いや", "でも|おいしそう"), ("そう", "じゃあ|行こう"), ("いや", "いっぱい|食べた"), ("そう", "なんで|かな")] {
+            let shown = captions("これ|食べる？|_0.8_|\(answer)|_1.0_|\(rest)")
+            XCTAssertEqual(shown.count, 3, "\(shown)")
+            XCTAssertEqual(shown.dropFirst().first?.trimmingCharacters(in: .punctuationCharacters), answer, "\(shown)")
+        }
+        XCTAssertTrue(captions("一人|で|作った|ん|ですか？|_0.6_|ええ|_0.6_|なるほど").joined().contains("ええ"))
+        // 間があっても 1 つの言い方
+        check("これ|食べる？|_0.6_|そう|_0.35_|だね", ["これ食べる？", "そうだね"])
+        check("これ|食べる？|_0.6_|そう|する", ["これ食べる？", "そうする"])
+        XCTAssertFalse(SpokenWordRules.takesMark("そう", next: "なんです", gap: 0.5))
+        XCTAssertFalse(SpokenWordRules.takesMark("いや", next: "だ", gap: 0.5))
+        XCTAssertTrue(SpokenWordRules.takesMark("いや", next: "だって", gap: 0.5))
+        XCTAssertTrue(SpokenWordRules.takesMark("ええ", next: "いい", gap: 0.5))
+    }
+
     /// 問いかけと返事の間で動画を切っても、返事は残る(切れ端ごとに字幕を作るので、前の切れ端の終わりを渡している)
     func testAnAnswerAfterACutStays() {
         var second = SubtitleSegmenter(language: .japanese)
@@ -124,6 +141,16 @@ final class CaptionSpokenWordsTests: XCTestCase {
         // わざと繰り返した言葉と、文法どおりの「had had」は残す
         XCTAssertEqual(captions("an|old,|old|house", .english).joined(separator: " "), "an old, old house")
         XCTAssertEqual(captions("she|had|had|lunch", .english).joined(separator: " "), "she had had lunch")
+    }
+
+    /// 前の文の終わりの言葉と、次の文の頭の言葉が同じだけのもの
+    func testTheEndOfAClauseIsNotAStumble() {
+        for text in ["I|got|it,|it|works", "look|at|that,|that|is|huge", "thank|you,|you|guys|are|great", "I|got|it,|it's|great",
+                     "we'll|try|plan|B,|but|later", "I'd|love|to,|to|be|honest"] {
+            XCTAssertEqual(captions(text, .english).joined(separator: " "), text.replacingOccurrences(of: "|", with: " "))
+        }
+        XCTAssertEqual(captions("we,|we're|late", .english).joined(separator: " "), "we're late")
+        XCTAssertEqual(captions("it's,|it's|fine", .english).joined(separator: " "), "it's fine")
     }
 
     // MARK: 間と長さ
