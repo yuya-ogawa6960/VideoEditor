@@ -497,9 +497,40 @@ extension SpokenReader {
         return status == .denied || status == .restricted
     }
 
-    /// 場面の配列の添字 → 依頼に合う発言。画面に出すだけで、字幕・場面・依頼の文には書き込まない(どこにも送らない)
+    /// 依頼に合う発言を探した結果
+    struct Excerpts {
+        /// 場面の配列の添字 → 依頼に合う発言
+        var quotes: [Int: String] = [:]
+        /// 最後まで探せなかった理由
+        var trouble: Trouble? = nil
+
+        /// もう一度押すと、続きを探せるか
+        var canRetry: Bool { trouble == .permission || trouble == .preparing || trouble == .failed }
+
+        /// 画面に出す一言(伝えることが無ければ nil)
+        var notice: String? {
+            switch trouble {
+            case .permission:
+                return String(localized: "設定アプリの Video Mania で「音声認識」をオンにすると、話した言葉から探せます。")
+            case .preparing:
+                return String(localized: "声を文字にするデータをダウンロードしています。少し待ってから、もう一度押してください。")
+            case .failed:
+                return String(localized: "声を文字にできない所があり、探しきれませんでした。もう一度探せます。")
+            case .partial:
+                return String(localized: "時間内に読み終わらなかったため、途中までの言葉から探しました。")
+            case .unsupported:
+                return String(localized: "この端末では話した言葉を文字にできないため、探せませんでした。残したい場面は、下の「必ず残す場面を選ぶ」から選べます。")
+            case nil:
+                return quotes.isEmpty
+                    ? String(localized: "依頼に合う言葉は見つかりませんでした。残したい場面は、下の「必ず残す場面を選ぶ」から選べます。") : nil
+            }
+        }
+    }
+
+    /// 場面(scenes)の中から、依頼に合う発言を探す。画面に出すだけで、字幕・場面・依頼の文には書き込まない(どこにも送らない)。
+    /// downloads: 声を文字にするデータが無ければダウンロードする(利用者が押して始めたときだけ)
     @MainActor
-    static func proposalExcerpts(clips: [Clip], scenes: [AutoEditScene], request: String) async throws -> [Int: String] {
+    static func proposalExcerpts(clips: [Clip], scenes: [AutoEditScene], request: String, downloads: Bool) async throws -> Excerpts {
         try Task.checkCancellation()
         let indices = Set(scenes.compactMap { scene -> Int? in
             let i = scene.clipIndex
@@ -510,21 +541,21 @@ extension SpokenReader {
             return i
         })
         // 探す言葉が無い依頼(「いい感じにまとめて」など)では、読まない
-        guard !indices.isEmpty, !searchTerms(request).isEmpty else { return [:] }
+        guard !indices.isEmpty, !searchTerms(request).isEmpty else { return Excerpts() }
         let reader = SpokenReader(originals: clips, captions: [], options: .init())
-        guard indices.contains(where: { reader.spokenLanguage(of: clips[$0]) != nil }),
-              try await reader.askPermission() else { return [:] }
+        guard indices.contains(where: { reader.spokenLanguage(of: clips[$0]) != nil }) else { return Excerpts(trouble: .unsupported) }
+        guard try await reader.askPermission() else { return Excerpts(trouble: .permission) }
         try Task.checkCancellation()
         reader.stage = .allowed
 
-        // 既存の Apple の記録を優先。新規に読むときも、提案のためのモデル導入は始めない。
+        // 既存の Apple の記録を優先。押されていないのにデータのダウンロードは始めない。
         var unread: [Clip] = []
         for index in indices.sorted() {
             try Task.checkCancellation()
             let clip = clips[index]
             guard reader.reading(for: clip) == nil, let language = reader.spokenLanguage(of: clip) else { continue }
             #if compiler(>=6.2)
-            if #available(iOS 26.0, *) {
+            if #available(iOS 26.0, *), !downloads {
                 if reader.ready[language] == nil {
                     // 読み取りに使う属性も含めて確認。インストール待ちには進まない。
                     let answer = Box<Bool>()
@@ -541,7 +572,10 @@ extension SpokenReader {
                     _ = try await reader.wait(upTo: 5, until: { answer.value != nil })
                     reader.ready[language] = answer.value == true
                 }
-                guard reader.ready[language] == true else { continue }
+                guard reader.ready[language] == true else {
+                    reader.note(.preparing)
+                    continue
+                }
             }
             #endif
             unread.append(clip)
@@ -566,13 +600,13 @@ extension SpokenReader {
             let end = min(scene.end, clip.endTime)
             if end > start { ranges.append((i, scene.clipIndex, start, end)) }
         }
-        guard !ranges.isEmpty else { return [:] }
+        guard !ranges.isEmpty else { return Excerpts(trouble: reader.trouble) }
         let job = Task.detached(priority: .userInitiated) { [wordsByClip, ranges, count = scenes.count] in
             try Self.rankExcerpts(wordsByClip, ranges: ranges, count: count, request: request)
         }
         let result = try await withTaskCancellationHandler(operation: { try await job.value }, onCancel: { job.cancel() })
         try Task.checkCancellation()
-        return result
+        return Excerpts(quotes: result, trouble: reader.trouble)
     }
 
     private typealias ProposalRange = (index: Int, clip: Int, start: Double, end: Double)

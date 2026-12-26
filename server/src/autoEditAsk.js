@@ -126,35 +126,71 @@ Questions: default to questions: []. Never ask about settings. Never ask anythin
   "questions":[{"choices":[{"shots":["id"],"label":"literal 2-30 character speech excerpt","effect":"keep"}, ...]}].
   Use 2 to 4 distinct takes. Do not also suggest keeping or shortening those takes. No other questions.`;
 
-/** カットの担当ではないこと(別の設定で決める)。AI カットに渡すと「できなかった希望」に数えられてしまう */
+/** カットの担当ではないこと(別の設定で決める)。AI カットに渡すと「できなかった希望」に数えられてしまう。
+ *  撮ったものの話(演奏の曲を切らない・コーヒーのフィルター・スロープ・本のタイトル)は、カットの頼みなので落とさない */
 const NOT_CUTTING = new RegExp([
-  "テロップ", "字幕", "BGM", "ＢＧＭ", "効果音", "エフェクト", "トランジション", "切り替え効果", "倍速", "早送り", "スロー", "ズーム",
-  "色味", "色合い", "フィルター", "明るさ", "サムネ", "タイトル", "音楽を", "曲を",
-  "\\bcaptions?\\b", "\\bsubtitles?\\b", "\\bmusic\\b", "\\bsongs?\\b", "\\bsound effects?\\b", "\\btransitions?\\b", "\\bslow[ -]?mo", "\\bzoom",
-  "\\bfilters?\\b", "\\bcolou?rs?\\b", "\\btitles?\\b", "\\bthumbnails?\\b", "\\bplayback speed\\b",
-  "subt[ií]tulos?", "legendas?", "m[uú]sica", "transici", "transi[cç]", "filtros?",
-].join("|"), "i");
+  "テロップ", "字幕", "BGM", "ＢＧＭ", "効果音", "エフェクト", "トランジション", "切り替え効果", "倍速", "早送り", "ズーム", "サムネ", "音量",
+  "スロー(?!ライフ|プ|ガン)",
+  "(?:色味|色合い|明るさ|彩度|コントラスト)(?:は|を(?!見せ|残|楽し))",
+  "フィルターを(?:かけ|付け|つけ|使)",
+  "タイトル(?:カード|画面|文字|は|を(?:入れ|付け|つけ|出|表示|載せ|のせ))",
+  "(?:音楽|曲)を(?:つけ|付け|入れ|流|かけ|選|変え|替え|合わせ|足|重ね|消|下げ|小さ|大き|控え|やさし|使)",
+  "(?:音楽|曲)[はも](?:静か|控え|小さ|大き|やさし|明る|ゆったり|なし|無し|不要|入れ|つけ|付け)",
+  "\\bcaptions?\\b", "\\bsubtitles?\\b", "\\bsound effects?\\b", "\\b(?:add|use|apply|put|insert|fade)\\b[^.]{0,30}\\btransitions?\\b", "\\btransition (?:effect|style)", "\\bslow[ \\-]?mo", "\\bzoom", "\\bthumbnails?\\b", "\\bplayback speed\\b",
+  "\\bbackground (?:music|songs?|tracks?)\\b", "\\bsoundtracks?\\b",
+  "\\b(?:add|use|pick|choose|change|mute|lower|raise|remove|drop|match|fade)\\b[^.]{0,30}\\b(?:music|songs?)\\b",
+  "\\b(?:add|apply|use|put)\\b[^.]{0,20}\\bfilters?\\b",
+  "\\bcolou?r[ \\-]?(?:grad|correct|tone|look|filter|balance)", "(?:^|\\b(?:and|then|please) )(?:adjust|change|boost|warm|match|fix)\\b[^.]{0,20}\\bcolou?rs?\\b",
+  "\\btitle (?:card|screen|text)", "\\b(?:add|show|use|put|insert)\\b[^.]{0,20}\\btitles?\\b",
+  "subt[ií]tulos?", "legendas?", "transici", "transi[cç]", "m[uú]sica de f(?:on|un)do",
+  "(?:añad|agreg|pon|elig|escog|usa|cambi|quit|coloc|adicion|escolh|troc|tir)\\p{L}*[^.]{0,30}m[uú]sica",
+  "(?:añad|aplic|pon|usa|coloc|adicion)\\p{L}*[^.]{0,20}filtros?",
+].join("|"), "iu");
 /** 映っている・起きたと言い切る文(動画は見ていない) */
 const CLAIMS = /(?:て(?:い)?(?:ます|ました|る|た)|ました|でした|があります|がいます|が見えます|が映ります)[。！!]*$|(?<!\bif )\bthere (?:is|are|was|were)\b|\b(?:video|footage|clip) (?:shows|has|contains)\b|\b(?:you|we) can see\b/iu;
 /** 名前ではない「〜さん」「〜ちゃん」 */
-const COMMON_PEOPLE = new Set(["客", "皆", "父", "母", "兄", "姉", "子", "娘", "息子", "奥", "旦那", "店員", "赤", "猫", "犬", "婆", "爺", "祖父", "祖母",
-  "みな", "わん", "にゃん", "ねこ", "いぬ", "とう", "かあ", "にい", "ねえ", "じい", "ばあ", "じ", "ば", "ワン", "ニャン", "ネコ", "イヌ"]);
+const COMMON_PEOPLE = new Set(["客", "皆", "父", "母", "兄", "姉", "弟", "妹", "子", "孫", "娘", "息子", "奥", "旦那", "嫁", "婿", "赤", "猫", "犬", "鳥", "馬", "牛",
+  "象", "熊", "亀", "兎", "婆", "爺", "祖父", "祖母", "叔父", "叔母", "伯父", "伯母", "義父", "義母", "双子", "親子", "小鳥", "花嫁", "花婿", "新郎", "新婦",
+  "隣", "嬢", "友達", "仲間", "先輩", "近所", "常連", "職人", "主人", "芸人", "店主", "店長", "社長", "園長", "校長", "船長", "駅長", "会長",
+  "料理長", "大将", "女将", "選手", "運転手", "大工", "農家", "作家", "画家", "大家", "板前", "舞妓", "巫女", "歌手", "監督", "先生",
+  "花屋", "本屋", "肉屋", "魚屋", "薬屋", "酒屋", "床屋", "服屋", "靴屋",
+  "わん", "にゃん", "ねこ", "いぬ", "うさぎ", "くま", "ぞう", "とり", "かめ", "ひよこ", "とう", "かあ", "にい", "ねえ", "じい", "ばあ", "おじ", "おば", "まご",
+  "ワン", "ニャン", "ネコ", "イヌ", "ウサギ", "クマ", "ゾウ", "トリ", "カメ", "ヒヨコ", "パンダ", "ペンギン"]);
+/** 「〜さん」「〜くん」「〜ちゃん」に見えるが、人を呼ぶ言葉ではないもの(「みなさん」は、名前の「みなちゃん」と分けてここで外す) */
+const NOT_TITLES = /みなさん|たくさん|だくさん|沢山|さんざん|さんさん|さんぽ|さんま(?!で)|くんくん|[ごびどばぱぴこがぷぶぽ]くん|くんせい|ちゃんちゃん|ちゃんぽん/gu;
+/** 「ちゃんと残す」の前に来る、助詞だけのひと続き */
+const PARTICLES = /^(?:[をはがもにでとへ]|まで|から|だけ|には|では|でも|とも|ので|のに)?$/u;
+
+/** 「〜をちゃんと」「ちゃんと残して」の「ちゃんと」を外す。「ゆいちゃんと遊ぶ」は、名前として調べるので残す */
+function withoutProperly(sentence) {
+  return sentence.replace(/([ぁ-ん]*?)ちゃんと(残|見|入|映|写|つな|分か|わか|伝|最後|終|聞|切|守|し[てた])?/gu, (all, before, verb = "") =>
+    verb || PARTICLES.test(before) || (before.length >= 4 && /(?:[をはがもにで]|から)$/u.test(before)) ? before + " " + verb : all);
+}
 
 /** 手がかり(依頼と字幕)に無い人の名前があるか。前の助詞がくっつくので、うしろから短くして比べる */
 function hasUnknownName(sentence, evidence) {
-  for (const [, run, title] of sentence.matchAll(/(\p{Script=Han}{1,5}|[ァ-ヴー]{1,8}|[ぁ-ん]{1,6})(さん|くん|ちゃん)/gu)) {
+  const text = withoutProperly(sentence).replace(NOT_TITLES, " ");
+  for (const [, run, title] of text.matchAll(/(\p{Script=Han}{1,5}|[ァ-ヴー]{1,8}|[ぁ-ん]{1,6})(さん|くん|ちゃん)/gu)) {
     const letters = [...run];
+    // 店員さん・患者さん・美容師さん・パン屋さん・洋菓子屋さん(「土屋さん」のような 2 文字は名前かもしれない)
+    if (/[員者師]$/u.test(run) || (run.endsWith("屋") && letters.length !== 2)) continue;
     const known = letters.some((_, i) => {
       const name = letters.slice(i).join("");
-      return COMMON_PEOPLE.has(name) || (name.length > 1 || /\p{Script=Han}/u.test(name)) && evidence.includes(name + title);
+      // 漢字 1 文字の呼び方は、それだけのとき(「お子さん」はよいが「花子さん」は名前)。子猫ちゃん・愛犬ちゃんは動物
+      const isCommon = i === 0 || name.length > 1 || /[猫犬]/u.test(name);
+      return (isCommon && COMMON_PEOPLE.has(name)) || (name.length > 1 ? evidence.includes(name) : /\p{Script=Han}/u.test(name) && evidence.includes(name + title));
     });
     if (!known) return true;
   }
   return false;
 }
 
+/** 数に見えるが、数えているのではない言葉 */
+const NOT_COUNTS = /[十充]分(?!間|ほど|くらい|ぐらい|以|前|後|かけ|経|待)|三つ編み|四つ葉|二つ折り|三枚(?:おろし|下ろし)|二人三脚/gu;
+
 function hasUnknownNumber(sentence, evidence) {
-  const counts = sentence.normalize("NFKC").match(/\d+|[二三四五六七八九十百千]+(?=人|回|口|個|つ|匹|杯|皿|枚|本|分|秒|日)/gu) || [];
+  const text = sentence.normalize("NFKC").replace(NOT_COUNTS, " ").replace(/(?<!\d)1(?=[つ人回口個匹杯皿枚本度])/gu, " ");
+  const counts = text.match(/\d+|[二三四五六七八九十百千]+(?=人|回|口|個|つ|匹|杯|皿|枚|本|分|秒|日)/gu) || [];
   return counts.some((n) => !evidence.includes(n));
 }
 

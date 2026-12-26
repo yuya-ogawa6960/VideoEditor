@@ -493,7 +493,7 @@ enum AICutEditor {
                                       "seconds": wishes.automaticLength ? 0 : max(0, targetSeconds),
                                       "mode": input.mode]
         if wishes.automaticLength { payload["length"] = "auto" }
-        let order = wishes.order.trimmingCharacters(in: .whitespacesAndNewlines)
+        let order = Self.order(wishes.order, for: input.clips).trimmingCharacters(in: .whitespacesAndNewlines)
         if !order.isEmpty { payload["order"] = String(order.prefix(AutoEditTalk.maxOrderCharacters)) }
         if !wishes.must.isEmpty { payload["must"] = wishes.must }
         if !wishes.avoid.isEmpty { payload["avoid"] = wishes.avoid }
@@ -564,6 +564,23 @@ enum AICutEditor {
             throw ScriptWriterError.invalidResponse
         }
         return plan
+    }
+
+    /// 注文の文にある場面の印(「clip 0: 12.0-20.0s」。元素材の秒)を、AI に見せるものの秒に直す。
+    /// 動画で見せるクリップは、使う範囲だけを切り出したファイルの頭が 0 秒。写真で見せるクリップは元素材の秒のまま
+    /// (サーバーの cutPayload と同じ)。長さをそろえるために途中で切れた印は、違う時刻に読めるので消す
+    static func order(_ text: String, for clips: [[String: Any]]) -> String {
+        var result = text.replacingOccurrences(of: #"(?m)\s*\[(?:remove )?clip \d[^\[\]\n]*$"#, with: "", options: .regularExpression)
+        guard let mark = try? NSRegularExpression(pattern: #"\bclip (\d+): (\d+\.\d)-(\d+\.\d)s"#) else { return result }
+        for match in mark.matches(in: result, range: NSRange(result.startIndex..., in: result)).reversed() {
+            let parts = (0...3).compactMap { Range(match.range(at: $0), in: result) }
+            guard parts.count == 4, let index = Int(result[parts[1]]), clips.indices.contains(index),
+                  clips[index]["video"] is String, let base = clips[index]["start"] as? Double,
+                  let start = Double(result[parts[2]]), let end = Double(result[parts[3]]) else { continue }
+            result.replaceSubrange(parts[0], with: String(format: "clip %d: %.1f-%.1fs", locale: Locale(identifier: "en_US_POSIX"),
+                                                          index, max(0, start - base), max(0, end - base)))
+        }
+        return result
     }
 
     /// クリップの一覧に、必ず残す場面を「keep: [[始まり, 終わり]]」として付ける

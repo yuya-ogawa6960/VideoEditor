@@ -860,6 +860,8 @@ enum AutoEditor {
                 return QuietAction.settles(after: gap.lowerBound, by: min(last, gap.lowerBound + glimpse.longest + 2.5),
                                            moving: HighlightAnalyzer.movingParts(for: clip.id, from: gap.lowerBound, to: last))
             }
+            track.briefScenes = TalkPlanner.quietScenes(after: runs, upper: clip.endTime,
+                                                        shortest: glimpse.shortest, longest: glimpse.longest)
             track.confirmed = HighlightAnalyzer.voiceRuns(for: clip.id)
             track.scores = highlights.filter { $0.clipID == clip.id }.map { (start: $0.start, end: $0.end, score: $0.score) }
             track.keeps = (hints?.keeps ?? []).filter { $0.clipID == clip.id && $0.end > $0.start }.map { $0.start...$0.end }

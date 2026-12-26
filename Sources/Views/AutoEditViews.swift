@@ -116,6 +116,9 @@ struct AutoEditSheetView: View {
     /// 探し終えたか(と、伝えること)
     @State private var voiceIsDone = false
     @State private var voiceNotice: String?
+    /// 提案の「この設定にする」「この長さにする」を押す前の様子(元に戻すとき・作り方の選び直しに使う)
+    @State private var beforeAdvice: AutoEditSettings?
+    @State private var beforeProposedLength: Checkpoint?
     /// できあがりを作品に入れて閉じるところ(クリップが変わっても、提案を作り直さない)
     @State private var isFinishing = false
     /// 依頼の前と、答える前ごとの設定(戻ったときに、取り消した答えが残らないように)
@@ -541,6 +544,27 @@ struct AutoEditSheetView: View {
         proposal = nil
         proposalText = ""
         choices = [:]
+        beforeAdvice = nil
+        beforeProposedLength = nil
+    }
+
+    /// 提案から入れた設定と長さを、入れる前に戻す(そのあと自分で変えた項目は、そのまま)
+    private func undoAdvice() {
+        guard let proposal else { return }
+        if let before = beforeAdvice {
+            for item in proposal.advice(allowsMusic: true) where item.isApplied(settings) {
+                item.restore(from: before, in: &settings)
+            }
+        }
+        if let before = beforeProposedLength, !settings.automaticLength,
+           settings.targetDuration == proposal.seconds.map(Double.init) {
+            settings.targetDuration = before.settings.targetDuration
+            settings.automaticLength = before.settings.automaticLength
+            lengthIsExplicit = before.lengthIsExplicit
+            lengthPickedByHand = before.lengthPickedByHand
+        }
+        beforeAdvice = nil
+        beforeProposedLength = nil
     }
 
     private var activeProposal: AutoEditTalk.Proposal? {
@@ -560,8 +584,7 @@ struct AutoEditSheetView: View {
         let input = source
         var copy = talk
         copy.proposalNote = plan.note(text: proposalText, choices: choices, protected: userKeeps + requiredKeeps,
-                                      clips: input.clips, video: aiCutSource == .video && AICutEditor.canUseVideo(input),
-                                      forDisplay: forDisplay)
+                                      clips: input.clips, forDisplay: forDisplay)
         return copy
     }
 
@@ -572,10 +595,10 @@ struct AutoEditSheetView: View {
     }
 
     /// 字幕の無い素材で、依頼に合う発言を iPhone の中で探して候補に足す。
-    /// isAutomatic: 押されていないのに始めたとき(見つからなくても何も言わない)
+    /// isAutomatic: 押されていないのに始めたとき(見つからなくても何も言わず、データのダウンロードもしない)
     private func findVoices(isAutomatic: Bool = false) {
         let input = source
-        guard voiceTask == nil, activeProposal != nil, input.subtitles.isEmpty,
+        guard voiceTask == nil, !voiceIsDone, activeProposal != nil, input.subtitles.isEmpty,
               !analysis.isRunning, !isConfirming else { return }
         let generation = UUID()
         voiceGeneration = generation
@@ -583,31 +606,30 @@ struct AutoEditSheetView: View {
         let request = talk.request
         voiceTask = Task { @MainActor in
             let scenes = AutoEditScenes.scenes(in: input, maxCount: 60)
-            let found = (try? await SpokenReader.proposalExcerpts(clips: input.clips, scenes: scenes, request: request)) ?? [:]
+            let found = (try? await SpokenReader.proposalExcerpts(clips: input.clips, scenes: scenes, request: request,
+                                                                  downloads: !isAutomatic)) ?? .init(trouble: .failed)
             guard !Task.isCancelled, generation == voiceGeneration else { return }
             voiceTask = nil
-            voiceIsDone = true
-            let moments = found.sorted { $0.key < $1.key }.compactMap { index, quote -> AutoEditTalk.Proposal.Moment? in
+            // 探しきれなかったときは、もう一度押せるようにしておく
+            voiceIsDone = !found.canRetry
+            if !isAutomatic { voiceNotice = found.notice }
+            let moments = found.quotes.sorted { $0.key < $1.key }.compactMap { index, quote -> AutoEditTalk.Proposal.Moment? in
                 guard scenes.indices.contains(index), !quote.isEmpty else { return nil }
                 let scene = scenes[index]
                 return AutoEditTalk.Proposal.Moment(
                     id: "local\(index)", hint: AutoEditShotHint(clipID: scene.clipID, start: scene.start, end: scene.end),
                     clipIndex: scene.clipIndex, quote: quote, shorten: false, local: true)
             }
-            if let plan = activeProposal, !moments.isEmpty {
-                proposal = plan.adding(moments)
-            } else if !isAutomatic {
-                voiceNotice = SpokenReader.isRefused
-                    ? String(localized: "設定アプリの Video Mania で「音声認識」をオンにすると、話した言葉から探せます。")
-                    : String(localized: "依頼に合う言葉は見つかりませんでした。残したい場面は、下の「必ず残す場面を選ぶ」から選べます。")
-            }
+            if let plan = activeProposal, !moments.isEmpty { proposal = plan.adding(moments) }
         }
     }
 
     private func voiceState(_ input: ProjectSnapshot) -> EditProposalCard.Voice {
         guard input.subtitles.isEmpty, input.clips.contains(where: { $0.hasAudio && !$0.isMuted && !$0.isStill }) else { return .hidden }
         if voiceTask != nil { return .searching }
-        return voiceIsDone ? (voiceNotice == nil ? .hidden : .finished(voiceNotice)) : .offered
+        guard voiceIsDone else { return .offered(voiceNotice) }
+        guard let voiceNotice else { return .hidden }
+        return .finished(voiceNotice)
     }
 
     private func proposalCard(_ input: ProjectSnapshot) -> EditProposalCard? {
@@ -620,10 +642,14 @@ struct AutoEditSheetView: View {
             allowsMusic: !removesMusic && !EditMusic.hasMusic(input),
             voice: voiceState(input),
             orderPreview: AutoEditTalk.withoutClipMarks(proposedTalk(forDisplay: true).completeOrderText(clipIDs: input.clips.map(\.id))),
-            onLength: { setLength($0) },
+            onLength: { seconds in
+                if beforeProposedLength == nil { beforeProposedLength = checkpoint }
+                setLength(seconds)
+            },
             onVoice: { findVoices() },
             onCancelVoice: stopVoices,
-            onPreview: { player.pause() }
+            onPreview: { player.pause() },
+            before: $beforeAdvice
         )
     }
 
@@ -725,8 +751,7 @@ struct AutoEditSheetView: View {
             },
             onAnswer: { answerFreely($0) },
             onBack: goBack,
-            // 考えている途中の質問は止めない(ポイントを使っているので、「答え直す」で出す)
-            onSkip: { talk.isSkipped = true },
+            onSkip: skipTalk,
             onRedo: redoTalk,
             onSettings: { showsDetails = true },
             onReport: { showsReport = true },
@@ -1626,9 +1651,13 @@ struct AutoEditSheetView: View {
 
     // MARK: 会話
 
+    private var checkpoint: Checkpoint {
+        Checkpoint(settings: settings, orderSummary: orderSummary, isUnread: isUnread,
+                   lengthIsExplicit: lengthIsExplicit, lengthPickedByHand: lengthPickedByHand)
+    }
+
     private func addCheckpoint() {
-        checkpoints.append(Checkpoint(settings: settings, orderSummary: orderSummary, isUnread: isUnread,
-                                      lengthIsExplicit: lengthIsExplicit, lengthPickedByHand: lengthPickedByHand))
+        checkpoints.append(checkpoint)
     }
 
     /// index 番目の記録まで戻す(それより後の記録は捨てる)
@@ -1808,6 +1837,7 @@ struct AutoEditSheetView: View {
     }
 
     private func returnToMethods() {
+        undoAdvice()
         clearProposal()
         methodGeneration = UUID()
 
@@ -2022,7 +2052,6 @@ struct AutoEditSheetView: View {
         talk.questions = ai ? [] : fallback
         guard ai else { return }
 
-        talk.isReading = true
         talk.isThinking = true
 
         talkTask = Task { @MainActor in
@@ -2081,6 +2110,8 @@ struct AutoEditSheetView: View {
                 if let plan = result.proposal {
                     proposal = activeTrend == nil ? plan : plan.keepingTrend()
                     proposalText = plan.summary
+                    // 探す手がかりになる言葉が無い依頼(「いい感じにまとめて」など)では、声から探すボタンを出さない
+                    voiceIsDone = SpokenReader.searchTerms(talk.request).isEmpty
                     talk.appendAIQuestions(Array(result.questions.prefix(1)))
                     // もう許可されていれば、押されるのを待たずに探し始める(読んだ言葉は、作るときにも使い回す)
                     if SpokenReader.isAllowed { findVoices(isAutomatic: true) }
@@ -2096,8 +2127,20 @@ struct AutoEditSheetView: View {
                 talkNotice = String(localized: "編集の提案を受け取れなかったため、質問で決めます。") + " " + Self.aiCutFailureNote(error)
             }
             talk.isThinking = false
-            talk.isReading = false
         }
+    }
+
+    /// 「あとはおまかせ」
+    private func skipTalk() {
+        if talk.isThinking {
+            // 提案を待つのをやめる。あとから届いた提案で、確かめている画面を変えない
+            // (頼んだ答えは asked に取ってあるので、作り方を選び直すと、もう一度ポイントを使わずに出せる)
+            methodGeneration = UUID()
+            talkTask?.cancel()
+            talkTask = nil
+            talk.isThinking = false
+        }
+        talk.isSkipped = true
     }
 
     /// かんたん自動では読み取れない依頼だったとき
@@ -2220,6 +2263,8 @@ struct AutoEditSheetView: View {
     } else if talk.questions.isEmpty {
         returnToMethods()
         } else {
+            // 答える前まで戻すので、答えたあとに入れた提案の設定も戻す
+            undoAdvice()
             talk.isSkipped = false
             talk.answers = []
             // 1 つも答えずに飛ばしていたら、戻すものは無い
@@ -2849,12 +2894,16 @@ struct AutoEditSheetView: View {
                 if Task.isCancelled { return }
                 let safe = AutoEditScenes.outputRanges(of: untouched, originals: original.clips, in: result)
                 plan.protect(safe)
-                if talkOptions.cutRetakes {
-                    // 詰めたあとの並びで聞き直して、続けて聞こえてしまう言い直しの前の回と、前の回に「外す」を選んだ所を外す
-                    let again = try await reader.retakes(in: result, cuts: plan.cuts.map { (start: $0.start, end: $0.end) })
-                        + AutoEditScenes.outputRanges(of: unwanted, originals: original.clips, in: result)
-                    plan.add(retakes: again.filter { item in !safe.contains { $0.start < item.end && $0.end > item.start } })
+                func isFree(_ item: (start: Double, end: Double)) -> Bool {
+                    !safe.contains { $0.start < item.end && $0.end > item.start }
                 }
+                if talkOptions.cutRetakes {
+                    // 詰めたあとの並びで聞き直して、続けて聞こえてしまう言い直しの前の回を外す
+                    let again = try await reader.retakes(in: result, cuts: plan.cuts.map { (start: $0.start, end: $0.end) })
+                    plan.add(again.filter(isFree), reason: .retake)
+                }
+                // 前の回に「外す」を選んだ所
+                plan.add(AutoEditScenes.outputRanges(of: unwanted, originals: original.clips, in: result).filter(isFree), reason: .chosen)
                 // 整理で、頼んだ長さから大きく縮まないようにする
                 if current.targetDuration > 0 {
                     plan.limit(to: CompositionBuilder.timelineLayout(for: result).last?.end ?? 0)

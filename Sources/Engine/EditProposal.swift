@@ -170,23 +170,21 @@ extension AutoEditTalk.Proposal {
     }
 
     /// AI カットに渡す文。text: 画面で直したあとの指示文。protected: 必ず残す場面(重なる候補には、短く・外すと言わない)。
-    /// video: 動画で見せるか(動画はトリム後のファイルの頭、静止画は元素材の頭が 0 秒。aiCut.js と同じ)。
-    /// forDisplay: 画面で見せるとき(場面の番号の代わりに、候補の行と同じ時刻で書く)
+    /// 場面の時刻は、いつも元素材の秒で書く(この文は保存して、作り直しでも使う)。動画で見せるときの秒には、送るときに直す
+    /// (AICutEditor.order)。forDisplay: 画面で見せるとき(場面の番号の代わりに、候補の行と同じ時刻で書く)
     func note(text: String, choices: [String: ProposalChoice], protected: [AutoEditShotHint],
-              clips: [Clip], video: Bool, forDisplay: Bool = false) -> String {
+              clips: [Clip], forDisplay: Bool = false) -> String {
         func marks(_ wanted: (Moment) -> Bool) -> String? {
             let list = moments.compactMap { moment -> String? in
                 guard wanted(moment), !protected.contains(where: { $0.overlaps(moment.hint) }),
                       clips.indices.contains(moment.clipIndex) else { return nil }
-                let clip = clips[moment.clipIndex]
-                guard clip.id == moment.hint.clipID else { return nil }
+                guard clips[moment.clipIndex].id == moment.hint.clipID else { return nil }
                 if forDisplay {
                     let range = SponsorCheck.clock(moment.hint.start) + "–" + SponsorCheck.clock(moment.hint.end)
                     return clips.count > 1 ? "\(moment.clipIndex + 1). " + range : range
                 }
-                let base = video && !clip.isStill ? clip.startTime : 0
                 return String(format: "[clip %d: %.1f-%.1fs]", locale: Locale(identifier: "en_US_POSIX"),
-                              moment.clipIndex, moment.hint.start - base, moment.hint.end - base)
+                              moment.clipIndex, moment.hint.start, moment.hint.end)
             }
             return list.isEmpty ? nil : list.joined(separator: forDisplay ? " / " : " ")
         }

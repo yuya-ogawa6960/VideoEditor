@@ -103,6 +103,46 @@ test("手元に無い名前・数字・引用、言い切り、担当外、場�
   assert.equal(cleaned("If there is a funny pause, keep it whole.", english, false), "If there is a funny pause, keep it whole.");
 });
 
+test("名前・数・担当外に見えるだけの、ふつうの文は落とさない", () => {
+  const good = "食べる動作は最後まで残してください。";
+  for (const fine of [
+    // 「さん」「くん」「ちゃん」が付くが、名前ではない
+    "笑っている場面をたくさん残してください。", "走り終わる所までちゃんと残してください。", "走り終わる所をちゃんと残してください。",
+    "全部の手順をちゃんと順番どおりに見せてください。", "くんくん匂いをかぐ所は最後まで残してください。", "おさんぽの出発から残してください。",
+    "ごくんと飲み込む所まで残してください。", "長崎ちゃんぽんを食べる所を残してください。", "さんまを焼く所を残してください。",
+    "店員さんとのやり取りを残してください。", "パン屋さんで選ぶ所を残してください。", "職人さんの手元を残してください。", "うさぎさんの動きを残してください。",
+    "お子さんの表情を残してください。", "子猫ちゃんの着地を残してください。", "おじさんとの会話を残してください。", "みなさんの拍手を残してください。",
+    // 数えていない
+    "ひと口目のあとは、表情が落ち着くまで十分に間を残してください。", "反応を十分見せてから次へ進んでください。", "1つずつ順番に残してください。",
+    "三つ編みが仕上がる所を残してください。", "二人三脚は走り終わるまで残してください。",
+    // 撮ったものの話で、別の設定の話ではない
+    "歌い出しからサビの終わりまで、曲を途中で切らずに残してください。", "曲を弾き終わって手を離す所まで残してください。", "フィルターにお湯を注ぐ所は切らないでください。",
+    "スロープを下りる所は最後まで残してください。", "本のタイトルが分かる所を残してください。", "焼き上がりの色合いを見せる所は残してください。",
+  ]) {
+    assert.equal(cleaned(good + fine), good + fine, fine);
+  }
+  for (const bad of [
+    "佐藤さんの笑顔を残してください。", "土屋さんの手元を残してください。", "ゆいちゃんと遊ぶ所を残してください。", "ももちゃんと走る所を残してください。", "けんくんの反応を残してください。",
+    "花子さんの笑顔を残してください。", "けんじくんの話を残してください。", "みなちゃんが走る所を残してください。",
+    "十分間の会話を残してください。", "3つの場面を残してください。",
+    "明るい曲をつけてください。", "曲は静かにしてください。", "音楽を小さくしてください。", "スローで見せてください。", "色味を整えてください。",
+    "最初にタイトルを入れてください。", "フィルターをかけてください。",
+  ]) {
+    assert.equal(cleaned(good + bad), good, bad);
+  }
+  // 依頼に書いてある名前は、呼び方が違っても使ってよい
+  const named = { ...parsed, order: "結衣の運動会" };
+  assert.equal(cleaned("結衣ちゃんが走る所を残してください。", named), "結衣ちゃんが走る所を残してください。");
+  for (const fine of ["Keep each song whole, from the first line to the last note.", "Keep the coffee filter and the first pour whole.",
+    "Keep the moment the leaves change color from start to finish.", "Keep the page that shows the title of the book.",
+    "Keep the transition from day to night whole."]) {
+    assert.ok(cleaned("Keep each bite whole. " + fine, english, false).startsWith("Keep each bite whole. " + fine.slice(0, 30)), fine);
+  }
+  for (const bad of ["Use a warm filter.", "Lower the music a little.", "Adjust the colors.", "Show a title at the start.", "Put background music under it.", "Use smooth transitions."]) {
+    assert.equal(cleaned("Keep each bite whole. " + bad, english, false), "Keep each bite whole.", bad);
+  }
+});
+
 test("使える文が無ければ用意した文。長すぎる所は文の切れ目で止める", () => {
   for (const instruction of [undefined, "", 5, "はい。", "Keep each bite whole from start to finish.", "プリンを食べました。"]) {
     const { summary } = result({ instruction }).proposal;

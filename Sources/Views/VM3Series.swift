@@ -243,7 +243,7 @@ struct VM3Series: View {
         work.restore(built)
         let spoken = try await reader.dropsForCleanup(in: built.clips, share: options.minimumSpeechShare) { _ in }
         var plan = try await TalkCleanup.plan(snapshot: built, subtitles: built.subtitles, options: options, spoken: spoken)
-        plan.add(retakes: try await reader.retakes(in: built, cuts: plan.cuts.map { (start: $0.start, end: $0.end) }))
+        plan.add(try await reader.retakes(in: built, cuts: plan.cuts.map { (start: $0.start, end: $0.end) }), reason: .retake)
         let dropped = AutoEditReport.droppedTalk(reader.planned, originals: source.clips, built: built.clips)
         plan.count(dropped)
         TalkCleanup.mark(dropped, built: built, on: work)

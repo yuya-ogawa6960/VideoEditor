@@ -78,6 +78,22 @@ struct AutoEditReport: Equatable {
         /// アプリが選んで付けた曲のファイル名。別の作り方で作り直すとき、自分で選んだ曲と区別する。
         var pickedSong: String? = nil
 
+        /// クリップの途中を外すと、うしろ側は新しいクリップになる。分ける前に自動で短くしてよかったものは、うしろ側も同じにする。
+        /// before: 外す前にあったクリップの ID
+        mutating func followSplits(in clips: [Clip], before: Set<UUID>) {
+            guard var ids = editableClipIDs else { return }
+            let allowed = Set(ids)
+            var front: Clip? = nil
+            for clip in clips {
+                if before.contains(clip.id) {
+                    front = clip
+                } else if let front, allowed.contains(front.id), ClipOrigin.key(front) == ClipOrigin.key(clip) {
+                    ids.append(clip.id)
+                }
+            }
+            editableClipIDs = ids
+        }
+
         var trendPick: TrendPick {
             get { TrendPick(style: TrendStyle(stored: trend), title: trendTitle ?? "", captions: trendCaptions ?? true) }
             set {
@@ -100,6 +116,8 @@ struct AutoEditReport: Equatable {
         var kind: String
         /// 選んだ答え(true: 外した、false: そのまま)。まだなら nil
         var removed: Bool? = nil
+        /// 人が選んだのではなく、「聞かずに外す」で外したか(作り直すときは、選んだ答えとして引き継がない)
+        var isAutomatic: Bool? = nil
 
         /// 元の作品のクリップでの、この所
         func hint(in originals: [Clip]) -> AutoEditShotHint? {
@@ -108,7 +126,9 @@ struct AutoEditReport: Equatable {
 
         /// 外したときに、「カットした場面」に並べる理由
         var reason: Reason {
-            Reason(clip: clip, start: start, end: end, text: String(localized: "「外す」を選んだ所"), kind: "choice")
+            Reason(clip: clip, start: start, end: end,
+                   text: isAutomatic == true ? String(localized: "切るか迷った所(自動で外しました)") : String(localized: "「外す」を選んだ所"),
+                   kind: "choice")
         }
     }
 
@@ -161,6 +181,7 @@ struct AutoEditReport: Equatable {
             guard let doubt = doubts?[index], doubt.removed == true, doubt.clip == scene.clipIndex,
                   doubt.start < scene.end, doubt.end > scene.start else { continue }
             doubts?[index].removed = false
+            doubts?[index].isAutomatic = nil
         }
         guard var current = recipe else { return }
         let hint = AutoEditShotHint(
@@ -391,6 +412,9 @@ extension AutoEditReport {
                 case .lookup:
                 code = "lookup"
                 text = String(localized: "調べ物をしている所")
+                case .chosen:
+                code = "choice"
+                text = String(localized: "「外す」を選んだ所")
             }
             for (index, clip) in built.clips.enumerated() where index < layout.count {
                 let place = layout[index]
@@ -434,7 +458,7 @@ extension AutoEditReport {
     static func answeredDoubts(_ previous: AutoEditReport?, originals: [Clip]) -> [Doubt] {
         guard let before = previous?.original.first?.clips else { return [] }
         return (previous?.doubts ?? []).compactMap { doubt in
-            guard doubt.removed != nil, before.indices.contains(doubt.clip) else { return nil }
+            guard doubt.removed != nil, doubt.isAutomatic != true, before.indices.contains(doubt.clip) else { return nil }
             let key = ClipOrigin.key(before[doubt.clip])
             if originals.indices.contains(doubt.clip), ClipOrigin.key(originals[doubt.clip]) == key { return doubt }
             guard let index = originals.firstIndex(where: {
@@ -481,8 +505,10 @@ extension EditorProject {
     func removeDoubt(_ doubt: AutoEditReport.Doubt) -> (time: Double, seconds: Double)? {
         guard var report = autoEditReport, let index = report.doubts?.firstIndex(where: { $0.id == doubt.id }),
               let place = report.place(of: doubt, in: snapshot()) else { return nil }
+        let known = Set(clips.map(\.id))
         let seconds = removeOutputRanges([place])
         guard seconds > 0.05 else { return nil }
+        report.recipe?.followSplits(in: clips, before: known)
         report.doubts?[index].removed = true
         report.reasons.append(doubt.reason)
         autoEditReport = report
@@ -496,6 +522,7 @@ extension EditorProject {
             if let place = AutoEditReport.place(of: doubt, originals: originals, in: snapshot()),
                removeOutputRanges([place]) > 0.05 {
                 answered.removed = true
+                answered.isAutomatic = true
             }
             return answered
         }

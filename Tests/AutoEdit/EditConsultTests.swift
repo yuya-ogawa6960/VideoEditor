@@ -107,30 +107,63 @@ final class EditConsultTests: XCTestCase {
             moment("s3", 1, 8, 16, local: true), moment("s4", 1, 16, 24)
         ])
         // 選ばないうちは、AI の候補だけを伝える(短くする候補・端末で見つけた候補は伝えない)
-        let quiet = plan.note(text: " 焼き上がりを大事に ", choices: [:], protected: [], clips: clips, video: true)
+        let quiet = plan.note(text: " 焼き上がりを大事に ", choices: [:], protected: [], clips: clips)
         XCTAssertTrue(quiet.contains("焼き上がりを大事に"))
-        XCTAssertTrue(quiet.contains("[clip 0: 2.0-10.0s] [clip 0: 10.0-20.0s] [clip 1: 16.0-24.0s]"), quiet)
+        XCTAssertTrue(quiet.contains("[clip 0: 12.0-20.0s] [clip 0: 20.0-30.0s] [clip 1: 16.0-24.0s]"), quiet)
         XCTAssertFalse(quiet.contains("0.0-8.0s"))
         XCTAssertFalse(quiet.contains("8.0-16.0s"))
         XCTAssertFalse(quiet.contains("ひみつの言葉"), "端末の中で読んだ言葉を送っている")
         XCTAssertEqual(quiet.split(separator: "\n").count, 2)
         // 画面では、候補の行と同じ時刻(元素材の秒)で見せる
-        let shown = plan.note(text: "", choices: [:], protected: [], clips: clips, video: true, forDisplay: true)
+        let shown = plan.note(text: "", choices: [:], protected: [], clips: clips, forDisplay: true)
         XCTAssertTrue(shown.contains("1. 0:12–0:20 / 1. 0:20–0:30 / 2. 0:16–0:24"), shown)
         XCTAssertFalse(shown.contains("clip"))
 
         // 選んだものは、そのとおりに。「残す」は文ではなく区間で渡す。必ず残す場面と重なる候補は、短く・外すと言わない
         let choices: [String: ProposalChoice] = ["s0": .keep, "s1": .omit, "s2": .shorten, "s3": .omit, "s4": .omit]
         let locked = [AutoEditShotHint(clipID: clips[1].id, start: 20, end: 22)]
-        let note = plan.note(text: "", choices: choices, protected: locked, clips: clips, video: false)
+        let note = plan.note(text: "", choices: choices, protected: locked, clips: clips)
         XCTAssertEqual(plan.keeps(choices), [AutoEditShotHint(clipID: clips[0].id, start: 12, end: 20)])
         XCTAssertFalse(note.contains("12.0-20.0s"))
         XCTAssertTrue(note.contains("[clip 1: 0.0-8.0s]"), note)
-        XCTAssertTrue(note.contains("[clip 0: 20.0-30.0s] [clip 1: 8.0-16.0s]"), "写真で見せるときは元素材の秒: \(note)")
+        XCTAssertTrue(note.contains("[clip 0: 20.0-30.0s] [clip 1: 8.0-16.0s]"), note)
         XCTAssertFalse(note.contains("16.0-24.0s"), "必ず残す場面を外すと言っている")
-        XCTAssertEqual(plan.note(text: "", choices: ["s0": .keep, "s1": .keep, "s4": .keep], protected: [], clips: clips, video: true), "")
+        XCTAssertEqual(plan.note(text: "", choices: ["s0": .keep, "s1": .keep, "s4": .keep], protected: [], clips: clips), "")
         // クリップを入れ替えたあとの古い候補は伝えない
-        XCTAssertEqual(plan.note(text: "", choices: [:], protected: [], clips: [clips[1], clips[0]], video: true), "")
+        XCTAssertEqual(plan.note(text: "", choices: [:], protected: [], clips: [clips[1], clips[0]]), "")
+    }
+
+    /// 文に書いた場面の時刻(元素材の秒)は、送るときの見せ方に合わせる。写真に替えて送り直しても、同じ場面を指す
+    func testSceneTimesFollowWhatIsSent() {
+        let text = "残す候補 [clip 0: 12.0-20.0s] [clip 1: 16.0-24.0s]\n寄り道は? → 切る [remove clip 0: 5.0-14.5s, clip 2: 1.0-2.0s]"
+        let stills: [[String: Any]] = [["start": 10.0, "end": 50.0], ["start": 0.0, "end": 40.0], ["start": 0.5, "end": 9.0]]
+        XCTAssertEqual(AICutEditor.order(text, for: stills), text, "写真で見せるときは元素材の秒のまま")
+        var video = stills
+        video[0]["video"] = "file-a"
+        video[2]["video"] = "file-b"
+        XCTAssertEqual(AICutEditor.order(text, for: video),
+                       "残す候補 [clip 0: 2.0-10.0s] [clip 1: 16.0-24.0s]\n寄り道は? → 切る [remove clip 0: 0.0-4.5s, clip 2: 0.5-1.5s]")
+        // 途中で切れた印は消し、ほかの行は残す。知らない番号・人が書いた似た文では何も起きない
+        XCTAssertEqual(AICutEditor.order("候補 [clip 0: 12.0-20.0s] [clip 0: 30.0-4\n短めに", for: video), "候補 [clip 0: 2.0-10.0s]\n短めに")
+        for odd in ["clip 9: 1.0-2.0s", "clip 99999999999999999999: 1.0-2.0s", "[clip art] を使う", "clip 0: 12-20s", ""] {
+            XCTAssertEqual(AICutEditor.order(odd, for: video), odd)
+        }
+    }
+
+    /// 声から探せなかったとき、見つからなかったのか、読めなかったのかを分けて伝える
+    func testVoiceSearchTellsWhyNothingWasFound() {
+        func result(_ trouble: SpokenReader.Trouble?, _ quotes: [Int: String] = [:]) -> SpokenReader.Excerpts {
+            .init(quotes: quotes, trouble: trouble)
+        }
+        let none = result(nil).notice
+        XCTAssertNotNil(none)
+        XCTAssertNil(result(nil, [0: "いただきます"]).notice)
+        for trouble in [SpokenReader.Trouble.permission, .preparing, .failed, .partial, .unsupported] {
+            XCTAssertNotNil(result(trouble).notice)
+            XCTAssertNotEqual(result(trouble).notice, none, "読めていないのに「見つからなかった」と言っている")
+        }
+        XCTAssertTrue(result(.permission).canRetry && result(.preparing).canRetry && result(.failed).canRetry)
+        XCTAssertFalse(result(nil).canRetry || result(.partial).canRetry || result(.unsupported).canRetry)
     }
 
     // MARK: おすすめの設定
@@ -192,14 +225,28 @@ final class EditConsultTests: XCTestCase {
         var plan = TalkCleanupPlan()
         plan.cuts = [TalkCleanupPlan.Cut(start: 2, end: 3, reason: .nonSpeech), TalkCleanupPlan.Cut(start: 6, end: 8.85, reason: .nonSpeech),
                      TalkCleanupPlan.Cut(start: 20, end: 22, reason: .nonSpeech)]
-        plan.add(retakes: [(start: 3.1, end: 8.85)])
+        plan.add([(start: 3.1, end: 8.85)], reason: .retake)
         XCTAssertEqual(plan.cuts.map { $0.reason }, [.nonSpeech, .retake, .nonSpeech])
         XCTAssertEqual(plan.cuts.map { $0.start }, [2, 3, 20], "0.2 秒も無い切れ端は残さない")
         XCTAssertEqual(plan.cuts.map { $0.end }, [3, 8.85, 22])
         XCTAssertTrue(plan.cuts[1].spoken)
         let before = plan.cuts
-        plan.add(retakes: [])
+        plan.add([], reason: .retake)
         XCTAssertEqual(plan.cuts, before)
+    }
+
+    /// 前の回に「外す」を選んだ所は、言い直しとは数えず、選んだ所として並べる
+    func testChosenPlacesAreNotCalledRetakes() {
+        let (original, built) = editedTalk()
+        var plan = TalkCleanupPlan()
+        plan.add([(start: 12, end: 21)], reason: .chosen)
+        XCTAssertEqual(plan.retakeCount, 0)
+        XCTAssertNil(plan.summaryText)
+        plan.limit(to: CompositionBuilder.totalDuration(for: built))
+        XCTAssertEqual(plan.cuts.count, 1)
+        let reasons = AutoEditReport.reasons(for: plan, built: built, originals: original.clips)
+        XCTAssertEqual(Set(reasons.map(\.kind)), ["choice"])
+        XCTAssertEqual(Set(reasons.map(\.text)), [String(localized: "「外す」を選んだ所")])
     }
 
     // MARK: 声の区間の端
@@ -274,6 +321,7 @@ final class EditConsultTests: XCTestCase {
         project.restore(built)
         var report = AutoEditReport(original: original, reasons: [.init(clip: 0, start: 20, end: 24, text: "話していない所")])
         report.doubts = [.init(clip: 0, start: 17, end: 30, kind: "again"), .init(clip: 0, start: 40, end: 44, kind: "search")]
+        report.recipe = .init(settings: AutoEditSettings(), order: "", keeps: [], editableClipIDs: [built.clips[1].id])
         project.autoEditReport = report
         let open = report.openDoubts(in: project.snapshot())
         XCTAssertEqual(open.count, 2)
@@ -292,6 +340,8 @@ final class EditConsultTests: XCTestCase {
         }
         let after = try XCTUnwrap(project.autoEditReport)
         XCTAssertEqual(after.doubts?.first?.removed, true)
+        XCTAssertNil(after.doubts?.first?.isAutomatic)
+        XCTAssertEqual(after.recipe?.editableClipIDs, [built.clips[1].id], "分かれていないのに、直せるクリップが変わった")
         let rest = after.openDoubts(in: project.snapshot())
         XCTAssertEqual(rest.map(\.doubt.kind), ["search"])
         XCTAssertEqual(rest.first?.start ?? 0, 22, accuracy: 0.02)
@@ -326,6 +376,8 @@ final class EditConsultTests: XCTestCase {
         let done = project.removeDoubts([.init(clip: 0, start: 17, end: 30, kind: "again"), .init(clip: 0, start: 21, end: 23, kind: "search")],
                                         originals: original.clips)
         XCTAssertEqual(done.map(\.removed), [true, nil])
+        XCTAssertEqual(done.map(\.isAutomatic), [true, nil])
+        XCTAssertNotEqual(done[0].reason.text, String(localized: "「外す」を選んだ所"), "選んでいないのに、選んだと書いている")
         XCTAssertEqual(before - CompositionBuilder.totalDuration(for: project.snapshot()), 9, accuracy: 0.02)
         XCTAssertEqual(done[0].reason.kind, "choice")
         XCTAssertEqual(done[0].reason.start, 17)
@@ -349,11 +401,38 @@ final class EditConsultTests: XCTestCase {
                          .init(clip: 0, start: 50, end: 55, kind: "search")]
         XCTAssertTrue(AutoEditReport.answeredDoubts(nil, originals: original.clips).isEmpty)
         XCTAssertEqual(AutoEditReport.answeredDoubts(report, originals: original.clips).map(\.removed), [true, false])
+        // 「聞かずに外す」で外した所は、選んだ答えではない。戻したら、そのまま残すと選んだことになる
+        var automatic = report
+        automatic.doubts?[0].isAutomatic = true
+        XCTAssertEqual(AutoEditReport.answeredDoubts(automatic, originals: original.clips).map(\.removed), [false])
+        automatic.rememberRestoredScene(AutoEditScene(clipIndex: 0, clipID: original.clips[0].id, start: 17, end: 30))
+        XCTAssertEqual(AutoEditReport.answeredDoubts(automatic, originals: original.clips).map(\.removed), [false, false])
         let other = clip("other", seconds: 20)
         let moved = AutoEditReport.answeredDoubts(report, originals: [other, original.clips[0]])
         XCTAssertEqual(moved.map(\.clip), [1, 1])
         XCTAssertEqual(moved.first?.hint(in: [other, original.clips[0]]), AutoEditShotHint(clipID: original.clips[0].id, start: 17, end: 30))
         XCTAssertTrue(AutoEditReport.answeredDoubts(report, originals: [other]).isEmpty)
+    }
+
+    /// 途中を外して 2 つに分かれたクリップは、うしろ側も「もう少し短く」などで直せる
+    func testTheRestOfASplitClipStaysEditable() throws {
+        let whole = clip("talk", seconds: 60)
+        let added = clip("added", seconds: 20)
+        let project = EditorProject()
+        project.restore(snapshot([whole, added]))
+        var report = AutoEditReport(original: snapshot([whole]))
+        report.doubts = [.init(clip: 0, start: 20, end: 30, kind: "again")]
+        report.recipe = .init(settings: AutoEditSettings(), order: "", keeps: [], editableClipIDs: [whole.id])
+        project.autoEditReport = report
+        XCTAssertNotNil(project.removeDoubt(report.doubts![0]))
+        XCTAssertEqual(project.clips.count, 3)
+        XCTAssertEqual(project.autoEditReport?.recipe?.editableClipIDs, [project.clips[0].id, project.clips[1].id],
+                       "分かれたうしろ側が入っていない、または、あとから足したクリップまで入れている")
+        // あとから足したクリップが分かれても、自動で短くしてよいことにはしない
+        var other = try XCTUnwrap(project.autoEditReport?.recipe)
+        let known = Set(project.clips.map(\.id))
+        other.followSplits(in: project.clips + [added.duplicated()], before: known)
+        XCTAssertEqual(other.editableClipIDs, project.autoEditReport?.recipe?.editableClipIDs)
     }
 
     func testDoubtsSurviveSaveAndReopen() throws {

@@ -59,6 +59,8 @@ struct TalkCleanupPlan {
         case thinking
         /// 調べ物の場面
         case lookup
+        /// 前に作ったとき、結果の画面で人が「外す」を選んだ所
+        case chosen
     }
 
     struct Cut: Equatable {
@@ -99,12 +101,12 @@ struct TalkCleanupPlan {
         if totalSeconds > built * 0.25 { cuts.removeAll { !$0.spoken } }
         if totalSeconds > built * 0.7 { cuts = [] }
     }
-    /// できあがりを聞き直して見つけた、言い直しの前の回を足す(SpokenCheck)。その中に入る詰めは、1 つにまとめる
-    mutating func add(retakes found: [(start: Double, end: Double)]) {
+    /// できあがりを聞き直して見つけた言い直しの前の回(SpokenCheck)や、人が選んだ所を足す。その中に入る詰めは、1 つにまとめる
+    mutating func add(_ found: [(start: Double, end: Double)], reason: Reason) {
         guard !found.isEmpty else { return }
         for item in found {
             cuts.removeAll { $0.start >= item.start - 0.001 && $0.end <= item.end + 0.001 }
-            cuts.append(Cut(start: item.start, end: item.end, reason: .retake, spoken: true))
+            cuts.append(Cut(start: item.start, end: item.end, reason: reason, spoken: true))
         }
         closeGaps()
     }

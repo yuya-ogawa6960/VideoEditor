@@ -14,10 +14,11 @@ struct EditProposalCard: View {
     enum Voice: Equatable {
         /// 探せない(字幕がある・声の入った素材が無い)
         case hidden
-        case offered
+        /// 押すと探す(前に探しきれなかったときは、そのわけ)
+        case offered(String?)
         case searching
-        /// 探し終えた(伝えることがあれば一言)
-        case finished(String?)
+        /// 探し終えて、伝えることがある
+        case finished(String)
     }
 
     let plan: AutoEditTalk.Proposal
@@ -38,10 +39,10 @@ struct EditProposalCard: View {
     let onCancelVoice: () -> Void
     /// 場面を見る前に、うしろのプレビューを止める
     let onPreview: () -> Void
+    /// 「この設定にする」を押す前の設定(戻すため。ほかの画面を開いても残るように、呼ぶ側で持つ)
+    @Binding var before: AutoEditSettings?
 
     @State private var preview: Moment?
-    /// 「この設定にする」を押す前の設定(戻すため)
-    @State private var before: AutoEditSettings?
 
     var body: some View {
         VStack(alignment: .leading, spacing: VM.Space.l) {
@@ -121,7 +122,12 @@ struct EditProposalCard: View {
                 if !advice.allSatisfy({ $0.isApplied(settings) }) {
                     Button {
                         EditorHaptics.tap()
-                        before = settings
+                        // 1 つだけ自分で変えてから押し直したときも、はじめの設定まで戻せるようにする
+                        var old = settings
+                        if let before {
+                            for item in advice where item.isApplied(settings) { item.restore(from: before, in: &old) }
+                        }
+                        before = old
                         for item in advice { item.apply(to: &settings) }
                     } label: {
                         Text("この設定にする")
@@ -194,12 +200,12 @@ struct EditProposalCard: View {
             switch voice {
             case .hidden:
                 EmptyView()
-            case .offered:
+            case .offered(let note):
                 Button(action: onVoice) {
                     Label("話した言葉からも探す", systemImage: "waveform.badge.magnifyingglass")
                 }
                 .buttonStyle(VMSecondaryButtonStyle(fullWidth: true))
-                caption(String(localized: "iPhone の中だけで声を文字にします。ポイントは使いません。"))
+                caption(note ?? String(localized: "iPhone の中だけで声を文字にします。ポイントは使いません。初めてのときは、必要なデータをダウンロードします。"))
             case .searching:
                 HStack(spacing: VM.Space.s) {
                     ProgressView().controlSize(.small)
@@ -210,7 +216,7 @@ struct EditProposalCard: View {
                         .buttonStyle(.bordered)
                 }
             case .finished(let note):
-                if let note { caption(note) }
+                caption(note)
             }
         }
     }

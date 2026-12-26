@@ -83,7 +83,7 @@ struct AutoEditTalkView: View {
                 withAnimation(.easeOut(duration: 0.25)) {
                     if talk.phase == .choosingMethod {
                         proxy.scrollTo("methods", anchor: .top)
-                    } else if talk.phase == .asking && notice != nil && old.isReading {
+                    } else if talk.phase == .asking && notice != nil && (old.isReading || old.isThinking) {
                         proxy.scrollTo("requestNote", anchor: .top)
                     } else if talk.phase == .summary && suggestion != nil {
                         proxy.scrollTo("proposal", anchor: .top)

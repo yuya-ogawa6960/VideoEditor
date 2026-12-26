@@ -406,6 +406,7 @@ private struct ProposalSample: View {
     @State var text: String
     @State var choices: [String: ProposalChoice]
     @State private var settings = AutoEditSettings()
+    @State private var before: AutoEditSettings?
 
     init(plan: AutoEditTalk.Proposal, clips: [Clip], text: String, choices: [String: ProposalChoice]) {
         self.plan = plan
@@ -417,8 +418,8 @@ private struct ProposalSample: View {
     var body: some View {
         ScrollView {
             EditProposalCard(plan: plan, clips: clips, locked: [], text: $text, choices: $choices, settings: $settings,
-                             duration: 120, allowsMusic: true, voice: .offered, orderPreview: text,
-                             onLength: { _ in }, onVoice: {}, onCancelVoice: {}, onPreview: {})
+                             duration: 120, allowsMusic: true, voice: .offered(nil), orderPreview: text,
+                             onLength: { _ in }, onVoice: {}, onCancelVoice: {}, onPreview: {}, before: $before)
                 .padding(VM.Space.l)
         }
         .vmScreenBackground()

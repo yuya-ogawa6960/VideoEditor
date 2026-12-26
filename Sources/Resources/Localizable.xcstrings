@@ -141419,29 +141419,6 @@
         }
       }
     },
-    "iPhone の中だけで声を文字にします。ポイントは使いません。": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Speech is turned into text only on your iPhone. No points are used."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "La voz se convierte en texto solo en tu iPhone. No se usan puntos."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "A fala vira texto só no seu iPhone. Nenhum ponto é usado."
-          }
-        }
-      }
-    },
     "話した言葉からも探しています(iPhone の中だけ・無料)。待たずに作れます。": {
       "extractionState": "manual",
       "localizations": {
@@ -144037,6 +144014,144 @@
           "stringUnit": {
             "state": "translated",
             "value": "Que soninho"
+          }
+        }
+      }
+    },
+    "声を文字にするデータをダウンロードしています。少し待ってから、もう一度押してください。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Downloading the data needed to turn speech into text. Wait a moment, then tap again."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se están descargando los datos para convertir la voz en texto. Espera un momento y vuelve a tocar."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Baixando os dados para transformar a fala em texto. Aguarde um momento e toque de novo."
+          }
+        }
+      }
+    },
+    "声を文字にできない所があり、探しきれませんでした。もう一度探せます。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Some speech couldn’t be turned into text, so the search wasn’t completed. You can search again."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo convertir en texto una parte de la voz y la búsqueda quedó incompleta. Puedes volver a buscar."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Parte da fala não pôde virar texto e a busca ficou incompleta. Você pode buscar de novo."
+          }
+        }
+      }
+    },
+    "時間内に読み終わらなかったため、途中までの言葉から探しました。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "There wasn’t enough time to read everything, so only the words read so far were searched."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No hubo tiempo de leer todo, así que solo se buscó en las palabras leídas hasta ese punto."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não houve tempo de ler tudo, então a busca usou só as palavras lidas até ali."
+          }
+        }
+      }
+    },
+    "この端末では話した言葉を文字にできないため、探せませんでした。残したい場面は、下の「必ず残す場面を選ぶ」から選べます。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This device can’t turn the speech into text, so the search wasn’t possible. You can pick scenes below in “Choose scenes to always keep”."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este dispositivo no puede convertir la voz en texto, así que no se pudo buscar. Puedes elegir escenas abajo en «Elegir escenas que conservar siempre»."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este aparelho não consegue transformar a fala em texto, então não foi possível buscar. Você pode escolher cenas abaixo em “Escolher cenas para sempre manter”."
+          }
+        }
+      }
+    },
+    "切るか迷った所(自動で外しました)": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unsure cut (removed automatically)"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corte dudoso (quitado automáticamente)"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corte em dúvida (removido automaticamente)"
+          }
+        }
+      }
+    },
+    "iPhone の中だけで声を文字にします。ポイントは使いません。初めてのときは、必要なデータをダウンロードします。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Speech is turned into text only on your iPhone. No points are used. The first time, the data it needs is downloaded."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La voz se convierte en texto solo en tu iPhone. No se usan puntos. La primera vez se descargan los datos necesarios."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A fala vira texto só no seu iPhone. Nenhum ponto é usado. Na primeira vez, os dados necessários são baixados."
           }
         }
       }
