@@ -78,9 +78,10 @@ enum ListeningPlan {
         var result = [[TimedToken]](repeating: [], count: pieces.count)
         // 伸びた言葉をどちらの端で話しているかは、文を分ける前の並びで考える
         let sides = tokens.indices.map { isStretched(tokens[$0]) ? side(of: $0, in: tokens) : nil }
+        let speed = pace(of: tokens)
         for use in uses(of: pieces) {
             let own = use.map { pieces[$0] }
-            let parts = tokens.indices.map { wordsOnEdge($0, of: tokens, own) }
+            let parts = tokens.indices.map { wordsOnEdge($0, of: tokens, pace: speed, own) }
             var words: [TimedToken] = []
             var known: [Side?] = []
             for (index, part) in parts.enumerated() {
@@ -279,7 +280,8 @@ enum ListeningPlan {
 
     /// 長いひとかたまり(文)で届いた言葉が切れ端の縁にかかるときは、単語ごとに分ける(時刻は、話すのにかかる長さから考える)。
     /// 1 つの単語・「1800円」のような数と、動画に残した所にまるごと入るものは、そのまま
-    private static func wordsOnEdge(_ index: Int, of tokens: [TimedToken], _ pieces: [(start: Double, end: Double)]) -> [TimedToken] {
+    private static func wordsOnEdge(_ index: Int, of tokens: [TimedToken], pace: Double,
+                                    _ pieces: [(start: Double, end: Double)]) -> [TimedToken] {
         let token = tokens[index]
         guard bare(token.text).count >= 4, token.end > token.start,
               pieces.contains(where: { token.start < $0.end && token.end > $0.start }),
@@ -297,7 +299,7 @@ enum ListeningPlan {
             }
         }
         guard parts.count >= 2 else { return [token] }
-        let lengths = parts.map { max(0.05, spokenSeconds($0)) }
+        let lengths = parts.map { max(0.05, spokenSeconds($0) * pace) }
         let spoken = lengths.reduce(0, +)
         /// start から話し始めたとみて、言葉に時刻を付ける
         func laid(from start: Double, scale: Double) -> [TimedToken] {
@@ -335,8 +337,19 @@ enum ListeningPlan {
             let other = laid(from: start, scale: scale)
             if fit(other) > fit(best) + 0.01 { best = other }
         }
-        if let known { return fit(best) >= spoken * 0.9 ? best : known }
+        if let known { return fit(best) >= spoken * 0.8 ? best : known }
         return fit(best) > fit(even) ? best : even
+    }
+
+    /// 話す速さ(spokenSeconds に掛ける)。早口の人は、目安より短くなる。
+    /// 目安より遅いときは、ゆっくり話しているのか、間まで伸びているのかを見分けられないので、目安のまま
+    private static func pace(of tokens: [TimedToken]) -> Double {
+        let ratios = tokens.compactMap { token -> Double? in
+            let usual = spokenSeconds(token.text)
+            return usual >= 0.35 ? (token.end - token.start) / usual : nil
+        }.sorted()
+        guard ratios.count >= 5 else { return 1 }
+        return min(1, max(0.6, ratios[(ratios.count - 1) / 4]))
     }
 
     /// 続けて 1 つに読む数か(「1800」と「円」、「12:」と「30」、「twenty-」と「five」)
