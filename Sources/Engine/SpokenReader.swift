@@ -407,10 +407,18 @@ final class SpokenReader {
     }
 }
 
-// MARK: - 字幕なしのときに、利用者の操作で「残す候補」を探す
+// MARK: - 字幕の無い素材で、依頼に合う発言を探す(編集の提案の候補)
 
 extension SpokenReader {
-    /// 場面の配列の添字 → 認識できた言葉。表示専用。字幕・場面・オーダーには書き込まない。
+    /// 「音声認識」がもう許可されているか(許可されていれば、押さなくても探し始める)
+    nonisolated static var isAllowed: Bool { SFSpeechRecognizer.authorizationStatus() == .authorized }
+    /// 「音声認識」が断られているか
+    nonisolated static var isRefused: Bool {
+        let status = SFSpeechRecognizer.authorizationStatus()
+        return status == .denied || status == .restricted
+    }
+
+    /// 場面の配列の添字 → 依頼に合う発言。画面に出すだけで、字幕・場面・依頼の文には書き込まない(どこにも送らない)
     @MainActor
     static func proposalExcerpts(clips: [Clip], scenes: [AutoEditScene], request: String) async throws -> [Int: String] {
         try Task.checkCancellation()
@@ -422,7 +430,8 @@ extension SpokenReader {
             else { return nil }
             return i
         })
-        guard !indices.isEmpty else { return [:] }
+        // 探す言葉が無い依頼(「いい感じにまとめて」など)では、読まない
+        guard !indices.isEmpty, !searchTerms(request).isEmpty else { return [:] }
         let reader = SpokenReader(originals: clips, captions: [], options: .init())
         guard indices.contains(where: { reader.spokenLanguage(of: clips[$0]) != nil }),
               try await reader.askPermission() else { return [:] }
@@ -492,15 +501,8 @@ extension SpokenReader {
     nonisolated private static func rankExcerpts(_ wordsByClip: [Int: [TimedToken]], ranges: [ProposalRange],
                                                  count: Int, request: String) throws -> [Int: String] {
         try Task.checkCancellation()
-        // 依頼の中の具体的な言葉を優先。見つからなければ、実際の発話を候補として見せるだけ。
-        let tokenizer = NLTokenizer(unit: .word)
-        let order = String(request.prefix(500))
-        tokenizer.string = order
-        let ignored: Set<String> = ["やつ", "ところ", "場面", "動画", "編集", "お願い", "して", "です",
-                                    "ください", "残し", "the", "this", "that", "video", "please", "edit", "keep"]
-        let terms = Set(tokenizer.tokens(for: order.startIndex..<order.endIndex).map {
-            SpokenTidy.normalized(String(order[$0]))
-        }.filter { $0.count >= 2 && !ignored.contains($0) })
+        let terms = searchTerms(request)
+        guard !terms.isEmpty else { return [:] }
 
         var candidates: [(index: Int, quote: String, key: String, hits: Int)] = []
         for (i, clip, start, end) in ranges {
@@ -515,7 +517,7 @@ extension SpokenReader {
                 let key = SpokenTidy.normalized(quote)
                 guard key.count >= 2, !["えー", "えっと", "あのー", "うーん", "um", "uh"].contains(key) else { return }
                 let hits = terms.filter { key.contains($0) }.count
-                candidates.append((i, quote, key, hits))
+                if hits > 0 { candidates.append((i, quote, key, hits)) }
             }
             for word in words {
                 let text = word.text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -532,7 +534,7 @@ extension SpokenReader {
             record()
         }
 
-        // 一致するものを優先し、全体を五つに分けて各区間からまず一つずつ。重複は一度だけ。
+        // よく合うものから。素材全体を 5 つに分けて、まず 1 つずつ。同じ発言は 1 回だけ
         let ranked = candidates.sorted {
             if $0.hits != $1.hits { return $0.hits > $1.hits }
             let left = min(24, $0.key.count), right = min(24, $1.key.count)
@@ -541,19 +543,51 @@ extension SpokenReader {
         var selected: [Int: String] = [:]
         var keys = Set<String>()
         var sections = Set<Int>()
-        for matching in [true, false] {
-            for spread in [true, false] {
-                for item in ranked where (item.hits > 0) == matching {
-                    let section = item.index * 5 / count
-                    guard selected[item.index] == nil, !keys.contains(item.key),
-                          !spread || !sections.contains(section) else { continue }
-                    selected[item.index] = item.quote
-                    keys.insert(item.key)
-                    sections.insert(section)
-                    if selected.count == 5 { return selected }
-                }
+        for spread in [true, false] {
+            for item in ranked {
+                let section = item.index * 5 / count
+                guard selected[item.index] == nil, !keys.contains(item.key),
+                      !spread || !sections.contains(section) else { continue }
+                selected[item.index] = item.quote
+                keys.insert(item.key)
+                sections.insert(section)
+                if selected.count == 5 { return selected }
             }
         }
         return selected
     }
+
+    /// 依頼の文から、発言の中で探す言葉を取り出す。「ケーキ食べるやつ」→「ケーキ」「食」
+    /// (「食べる」「食べて」「食べた」のどれでも見つかるよう、動きを表す言葉は送りがなを外す)
+    nonisolated static func searchTerms(_ request: String) -> Set<String> {
+        let order = String(request.prefix(500))
+        let tokenizer = NLTokenizer(unit: .word)
+        tokenizer.string = order
+        var terms = Set<String>()
+        for range in tokenizer.tokens(for: order.startIndex..<order.endIndex) {
+            let word = SpokenTidy.normalized(String(order[range]))
+            guard !unhelpful.contains(word) else { continue }
+            let stem = String(word.prefix { $0.unicodeScalars.allSatisfy { (0x4E00...0x9FFF).contains($0.value) } })
+            if !stem.isEmpty, stem.count < word.count, !vagueKanji.contains(stem) {
+                terms.insert(stem)
+            } else if word.count >= 2 {
+                terms.insert(word)
+            }
+        }
+        return terms
+    }
+
+    /// 依頼によく出るが、場面を選ぶ手がかりにならない言葉
+    nonisolated private static let unhelpful: Set<String> = [
+        "やつ", "ところ", "とこ", "場面", "シーン", "動画", "映像", "編集", "お願い", "して", "した", "する", "です", "ます", "ください",
+        "残し", "残す", "残して", "切って", "切る", "短く", "長く", "まとめ", "まとめて", "まとめる", "見どころ", "見やすく", "いい", "感じ",
+        "全部", "だけ", "から", "まで", "こと", "もの", "それ", "これ", "あの", "その", "この", "って", "という", "ような", "みたいな", "ほしい",
+        "the", "this", "that", "video", "clip", "please", "edit", "keep", "make", "with", "from", "and", "for", "my", "of", "to", "in", "on", "it",
+        "is", "a", "an", "me", "part", "parts", "scene", "scenes", "short", "best"
+    ]
+    /// 1 文字だけでは何にでも当てはまる漢字
+    nonisolated private static let vagueKanji: Set<String> = [
+        "見", "行", "来", "出", "入", "言", "思", "切", "残", "使", "作", "撮", "良", "大", "小", "多", "少", "長", "短", "早", "速", "明", "暗",
+        "上", "下", "中", "前", "後", "今", "何", "人", "日", "時", "分", "間", "開", "始", "終", "続", "変", "直", "選", "付", "取", "合", "新"
+    ]
 }

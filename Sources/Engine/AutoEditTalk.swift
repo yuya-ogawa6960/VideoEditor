@@ -3,7 +3,7 @@ import Foundation
 // =====================================================================
 // おまかせ編集の会話(依頼 → 選んで答える質問(多くても 3 つ)→ まとめ → 作る)の中身。画面は AutoEditTalkViews。
 //   - かんたん自動(無料): 長さ・テンポ・並べ方の決まった質問。依頼の文から読み取れたものは聞かない
-//   - 中身を見て編集: 提案と必要な質問を一度で受け取る。旧形式なら従来どおり質問で進む。
+//   - 中身を見て編集: 編集の提案(EditProposal)と、必要なときだけ質問を 1 つ受け取る。提案が無ければ決まった質問で進む
 //   - できあがったあとの「もう少し短く」などの直し(followUp)
 // =====================================================================
 
@@ -545,78 +545,6 @@ struct AutoEditTalk: Equatable {
         var questions: [Item]
     }
 
-    struct Consultation {
-        var questions: [Question]
-        var proposal: Proposal?
-    }
-
-    struct Proposal {
-        struct Moment: Identifiable {
-            let id: String
-            let hint: AutoEditShotHint
-            let clipIndex: Int
-            let quote: String
-            let shorten: Bool
-            let local: Bool
-        }
-        var summary: String
-        var moments: [Moment]
-        var seconds: Int?
-        var style: AutoEditStyle?
-        var pace: AutoEditPace?
-        var music: String?
-
-        private struct Response: Decodable {
-            struct Plan: Decodable {
-                struct Item: Decodable {
-                    let action: String
-                    let shots: [String]
-                    let quote: String
-                }
-                let summary: String
-                let scenes: [Item]
-                let seconds: Int?
-                let style: String?
-                let pace: String?
-                let music: String?
-            }
-            let proposal: Plan
-        }
-
-        /// 時刻は手元の素材からのみ引く。根拠を確認できない候補は出さない。
-        static func read(_ data: Data, scenes: [AutoEditScene]) -> Self? {
-            guard let response = try? JSONDecoder().decode(Response.self, from: data) else { return nil }
-            let plan = response.proposal
-            let summary = plan.summary.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !summary.isEmpty, summary.count <= 160 else { return nil }
-            var moments: [Moment] = []
-            for action in ["keep", "shorten"] {
-                for item in plan.scenes.prefix(20) where item.action == action && moments.count < 5 {
-                    guard item.shots.count == 1, let id = item.shots.first,
-                          let index = Int(id.dropFirst()), scenes.indices.contains(index),
-                          AutoEditPlanner.shotID(forIndex: index) == id else { continue }
-                    let scene = scenes[index]
-                    let text = scene.text.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
-                    let quote = item.quote.trimmingCharacters(in: .whitespacesAndNewlines)
-                    guard scene.end > scene.start, (2...60).contains(quote.count),
-                          String(text.prefix(120)).contains(quote),
-                          !moments.contains(where: {
-                              $0.hint.clipID == scene.clipID &&
-                              $0.hint.start < scene.end && $0.hint.end > scene.start
-                          }) else { continue }
-                    let shot = AutoEditShotHint(clipID: scene.clipID, start: scene.start, end: scene.end)
-                    moments.append(Moment(id: id, hint: shot, clipIndex: scene.clipIndex,
-                                          quote: quote, shorten: action == "shorten", local: false))
-                }
-            }
-            return Self(summary: summary, moments: moments,
-                        seconds: plan.seconds.flatMap { (5...3600).contains($0) ? $0 : nil },
-                        style: plan.style.flatMap { AutoEditStyle(rawValue: $0) },
-                        pace: plan.pace.flatMap { AutoEditPace(rawValue: $0) },
-                        music: plan.music.flatMap { ["off", "auto"].contains($0) ? $0 : nil })
-        }
-    }
-
     /// 依頼と場面の一覧(写っているものの言葉・話している言葉)を AI に送り、質問を受け取る。動画・画像は送らない
     static func askAI(order: String, snapshot: ProjectSnapshot) async throws -> [Question] {
         let result = try await consult(order: order, snapshot: snapshot, wantsProposal: false)
@@ -642,7 +570,7 @@ struct AutoEditTalk: Equatable {
             wantsProposal: wantsProposal
         )
         let questions = try Self.questions(from: data, scenes: scenes)
-        let proposal = wantsProposal ? Proposal.read(data, scenes: scenes) : nil
+        let proposal = wantsProposal ? Proposal.read(data, scenes: scenes, labels: shots.map(\.labels)) : nil
         return Consultation(questions: questions, proposal: proposal)
     }
 

@@ -200,13 +200,22 @@ Your job is the cut edit a skilled human editor would do: keep what the story ne
 - Build a clear flow like 起承転結: intro (sets the scene / hook), development, climax (the most interesting or emotional part), ending (a calm, satisfying close).
 - Remove: moments where nothing happens, camera fumbling and pointing at the ground, retakes and false starts (keep only the best/last take),
   repeated explanations of the same point, plain walking/driving with nothing new, many similar shots in a row (keep the best one),
-  dead air before and after talking.
-- Keep: complete sentences (never start or end a range in the middle of a spoken line), key information, reactions, laughter, the best views and actions.
+  silence in which nothing changes.
+- Keep: complete sentences (never start or end a range in the middle of a spoken line, and leave the last short word or particle its full sound),
+  key information, reactions, laughter, the best views and actions.
+- An action is one unit. Keep it whole, from the moment it starts until it settles, even when nobody speaks: lifting the food, the bite, the face and
+  the comment; a throw and its landing; a reveal and the reaction. Never cut away in the middle, and never keep only half of it: keep it or drop it.
+- Silence is not always dead air. Keep the pause before a punchline or an answer, a look, a first bite, a shared laugh.
+- Keep a set-up together with its pay-off (a question and its answer, a plan and its result, a joke and its later call-back). If you drop one, drop both.
+- A retake is the same sentence started again. These are NOT retakes: saying a word twice on purpose, correcting a fact ("tomorrow, no, the day after"),
+  two people saying the same thing. When people laugh at a stumble, it is a moment worth keeping, not a mistake.
+  When you do drop a retake, drop the failed attempt completely, with its "sorry" or "once more", and keep the good one from its first word.
 - Each kept range should be at least 1.5 seconds, except very short punchy reactions. Prefer range edges between spoken lines and where the camera is steady.
 - For video clips: first get an overview of the whole clip (low frame rate, with audio), then look closer only where a cut decision is unclear. Do not re-read parts you already understand.
 - Use only times that exist inside each clip's range, in the time base stated for that clip.
 - Keep the footage order unless a different order clearly tells the story better (then put the ranges in playing order).
 - The user's request, when given, comes before the general rules above. Judge it against what is really in the footage.
+  Ranges marked in it as candidates were guessed without watching: check them yourself and keep them only if they fit.
 - Ranges marked MUST KEEP were chosen by the user by hand: include every one of them completely in "keep".
 - "removed": the main parts you cut and why, so the user can check and bring one back. Merge neighbours, skip gaps under 1 second,
   at most 25 entries, the most important first. Say concretely what is there and why it went (for example: "second explanation of the price, same as 0:40"), under 40 characters.
