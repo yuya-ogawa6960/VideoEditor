@@ -146,8 +146,8 @@ enum ListeningPlan {
             let word = words[index]
             if !isStretched(word) {
                 result[index] = pieceAt(center(word))
-            } else if let side = side(of: index, in: words) {
-                result[index] = keptPiece(word, on: side)
+            } else if let known = side(of: index, in: words) {
+                result[index] = keptPiece(word, on: known)
             } else {
                 unsure.append(index)
             }
@@ -208,7 +208,8 @@ enum ListeningPlan {
         // この言葉の前(後ろ)に、まだ間が残っている。残っている側には伸びていない
         let pauseBefore = index > 0 && word.start - words[index - 1].end > 0.25
         let pauseAfter = !isLast && words[index + 1].start - word.end > 0.25
-        switch (endsWithMark(word.text) || followsOn(word.text), opens || leads) {
+        let closes = endsWithMark(word.text) || followsOn(word.text)
+        switch (closes, opens || leads) {
         case (true, false):
             return pauseAfter && !pauseBefore ? nil : .start
         case (false, true):
@@ -216,7 +217,12 @@ enum ListeningPlan {
             // 前の言葉も伸びていると、間を 2 つの言葉で分けていて、どこまでが前の言葉か分からない
             return opens && !leads && isStretched(words[index - 1]) ? nil : .end
         default:
-            return pauseBefore && !pauseAfter ? .start : nil
+            if pauseBefore != pauseAfter { return pauseBefore ? .start : .end }
+            // 「はい。」のような一言の文。となりの片方だけが伸びていれば、そちら側の間は、となりの言葉が持っている
+            guard closes, !pauseBefore else { return nil }
+            let isBeforeStretched = index > 0 && isStretched(words[index - 1])
+            let isAfterStretched = !isLast && isStretched(words[index + 1])
+            return isBeforeStretched == isAfterStretched ? nil : isBeforeStretched ? .start : .end
         }
     }
 

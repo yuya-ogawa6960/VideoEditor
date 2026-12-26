@@ -155,6 +155,24 @@ final class ListeningPlanTests: XCTestCase {
         XCTAssertEqual(texts((start: 4.3, end: 6.3)), [["海", "です。"], [], ["今日"]])
     }
 
+    /// 「はい。」のような一言の文を切ったら、間まで伸びた分が、残した所に戻ってこない
+    func testAOneWordSentenceThatWasCutStaysOut() {
+        func texts(_ heard: [TimedToken], _ pieces: [(start: Double, end: Double)]) -> [[String]] {
+            ListeningPlan.divided(heard, among: pieces).map { $0.map(\.text) }
+        }
+        // 前の言葉が、前の間を持っている →「はい。」は頭で話した
+        let early = [token("行きます。", 1, 2.9), token("はい。", 2.9, 4.4), token("それで", 4.42, 4.8)]
+        XCTAssertEqual(texts(early, [(start: 0, end: 1.8), (start: 4, end: 6)]), [["行きます。"], ["それで"]])
+        XCTAssertEqual(texts(early, [(start: 0, end: 1.8), (start: 2.8, end: 3.4), (start: 4.3, end: 6)]), [["行きます。"], ["はい。"], ["それで"]])
+        // 後ろの言葉が、後ろの間を持っている →「はい。」は終わりで話した
+        let late = [token("行きます。", 1, 1.7), token("はい。", 1.72, 3.4), token("明日", 3.4, 5)]
+        XCTAssertEqual(texts(late, [(start: 0, end: 2.2), (start: 4.4, end: 6)]), [["行きます。"], ["明日"]])
+        // 後ろに間が残っている →「はい。」は終わりで話した
+        let apart = [token("行きます。", 1, 1.7), token("はい。", 1.72, 3.4), token("明日", 3.9, 4.4)]
+        XCTAssertEqual(texts(apart, [(start: 0, end: 2.2), (start: 3.8, end: 6)]), [["行きます。"], ["明日"]])
+        XCTAssertEqual(texts(apart, [(start: 0, end: 1.75), (start: 3, end: 6)]), [["行きます。"], ["はい。", "明日"]])
+    }
+
     /// 数と「円」、「twenty-」と「five」の間では分けない
     func testNumbersAreNotCutApart() {
         for text in ["1800円", "twenty-five", "12:30"] {
