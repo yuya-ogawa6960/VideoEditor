@@ -42,6 +42,11 @@ struct VideoPatternHomeButton: View {
                 RoundedRectangle(cornerRadius: VM.Radius.adjusted(16))
                     .fill(VM.Palette.surface)
             )
+                // ほかのカードと同じ細いふち(標準の見た目には、前から無い)
+                .overlay {
+                    RoundedRectangle(cornerRadius: VM.Radius.adjusted(16))
+                        .strokeBorder(VM.skin == .standard ? .clear : VM.Palette.hairline)
+                }
         }
             .buttonStyle(.plain)
             .sheet(isPresented: $showing, onDismiss: openChosen) {

@@ -252,7 +252,7 @@ struct SkinTracks: Sendable {
         video: .rgb(0x232C39), audio: .rgb(0x2B65BD), caption: .rgb(0x93A2FF), text: .rgb(0x1A978E),
         overlay: .rgb(0x6A50E2), narration: .rgb(0xB046C4), splitAudio: .rgb(0x58E08A), linkedAudio: .rgb(0x3A6F94),
         drawing: .rgb(0xCB3F86), effect: .rgb(0x4C5BF0),
-        onStrong: .white, onSoft: .black.opacity(0.85), selectedEdge: .white, playhead: .white,
+        onStrong: .white, onSoft: .black.opacity(0.85), selectedEdge: .white, playhead: .rgb(0x45CBFF),
         chip: .black.opacity(0.75), chipFades: true, snapGuide: .rgb(0xFFE14D), labelShade: 1)
 
     static let cute = SkinTracks(
