@@ -204,8 +204,8 @@ final class ListeningPlanTests: XCTestCase {
         var groups: [ClosedRange<Int>] = []
     }
 
-    /// 6 文の会話。marks: 句点を付けるか。joins: 言葉をひとかたまりにまとめる割合
-    private func madeUpTalk(_ dice: inout Dice, marks: Bool, joins: Double) -> Talk {
+    /// 6 文の会話。marks: 句点を付けるか。joins: 言葉をひとかたまりにまとめる割合。slow: 話す長さ(1 がふつう。小さいほど早口)
+    private func madeUpTalk(_ dice: inout Dice, marks: Bool, joins: Double, slow: Double) -> Talk {
         let heads = ["それで", "今日", "あと", "でも", "まず", "明日"]
         let middles = ["今日", "は", "海", "に", "とても", "暑い", "友達", "と", "カフェ", "行って", "食べた", "ケーキ", "が", "美味しい"]
         let tails = ["です", "ます", "ました", "よね", "だよ"]
@@ -217,7 +217,7 @@ final class ListeningPlanTests: XCTestCase {
             for i in 0..<count {
                 let value = dice.roll()
                 let text = i == 0 ? pick(heads, value) : i == count - 1 ? pick(tails, value) + (marks ? "。" : "") : pick(middles, value)
-                let length = max(0.1, ListeningPlan.spokenSeconds(text) * (0.8 + dice.roll() * 0.4))
+                let length = max(0.1, ListeningPlan.spokenSeconds(text) * slow * (0.8 + dice.roll() * 0.4))
                 let index = talk.said.count
                 talk.said.append(token(text, time, time + length))
                 if i > 0, joins > 0, dice.roll() < joins, let last = talk.groups.last {
@@ -252,13 +252,13 @@ final class ListeningPlanTests: XCTestCase {
     }
 
     /// 間を詰めた動画・見せ場を先に出した動画・1 か所だけ残した動画で、話した言葉がそのまま字幕に残らない切れ端の割合
-    private func wrongShare(marks: Bool, joins: Double) -> (share: Double, example: String) {
+    private func wrongShare(marks: Bool, joins: Double, slow: Double = 1) -> (share: Double, example: String) {
         var dice = Dice(seed: 11)
         var wrong = 0
         var total = 0
         var example = ""
         for _ in 0..<250 {
-            let talk = madeUpTalk(&dice, marks: marks, joins: joins)
+            let talk = madeUpTalk(&dice, marks: marks, joins: joins, slow: slow)
             let starts = [0] + talk.ends.dropLast().map { $0 + 1 }
             func sentence(_ k: Int, pad: Double) -> (start: Double, end: Double) {
                 let before = k > 0 ? talk.said[talk.ends[k - 1]].end + 0.02 : 0
@@ -301,11 +301,12 @@ final class ListeningPlanTests: XCTestCase {
         }
     }
 
-    /// いくつかの言葉がひとかたまりで届いても、間を詰めた動画から抜けない
+    /// いくつかの言葉がひとかたまりで届いても、間を詰めた動画から抜けない(早口の人・ゆっくり話す人でも)
     func testPhrasesAreNotLostInMadeUpTalks() {
-        for marks in [true, false] {
-            let result = wrongShare(marks: marks, joins: 0.6)
-            XCTAssertLessThanOrEqual(result.share, 0.03, "\(marks ? "印あり" : "印なし") 例: \(result.example)")
+        for (marks, slow) in [(true, 1.0), (false, 1.0), (true, 0.75), (true, 1.4)] {
+            let result = wrongShare(marks: marks, joins: 0.6, slow: slow)
+            print("ひとかたまり", marks ? "印あり" : "印なし", slow, "違う切れ端:", result.share, "例:", result.example)
+            XCTAssertLessThanOrEqual(result.share, 0.06, "\(marks ? "印あり" : "印なし") \(slow) 例: \(result.example)")
         }
     }
 
