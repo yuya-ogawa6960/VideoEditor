@@ -2537,6 +2537,7 @@ private struct StoredNarration: Codable {
         guard let url = restored else { return nil }
         var n = NarrationClip(id: id, url: url, name: name, start: start, duration: duration)
         n.sourceStart = sourceStart
+        n.duration = SFXLibrary.restoredDuration(duration, from: sourceStart, url: url) ?? duration
         n.volume = volume
         n.gain = gain
         n.effects = effects?.value ?? AudioEffects()

@@ -32,6 +32,16 @@ enum SFXLibrary {
             ?? Bundle.main.url(forResource: base, withExtension: "m4a", subdirectory: "SFX")
     }
 
+    /// 前の版(1.12.140 まで)で終わりまで使っていた効果音の、いまの長さ。自分で短くした音・同梱でない音は nil(変えない)。
+    /// 前は iPhone がファイルの頭を 44 ミリ秒(2112 サンプル)捨てていて、そのぶん短い長さで保存されている。
+    /// いまのファイル(tools/sfx/pack_m4a.py)は頭から鳴るので、保存した長さのままだと終わりの 44 ミリ秒が切れる
+    static func restoredDuration(_ saved: Double, from sourceStart: Double, url: URL) -> Double? {
+        guard isBundledName(url.lastPathComponent), let whole = SoundEffectLibrary.duration(of: url) else { return nil }
+        let skipped = 2112.0 / 48000
+        guard abs(sourceStart + saved + skipped - whole) < 0.001 else { return nil }
+        return saved + skipped
+    }
+
     /// ファイルがアプリに入っている効果音だけ(最初に一度だけ調べる)
     static let available: [SFXItem] = SFXCatalog.all.filter { url(for: $0) != nil }
 

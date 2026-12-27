@@ -2,6 +2,7 @@
 # 使い方(-MTA が必要。ないと終わっても戻らない): powershell -MTA -ExecutionPolicy Bypass -File to_m4a.ps1 入力フォルダ 出力フォルダ [kbps]
 # 出力は 48kHz ステレオ。先頭の遅れ(エンコーダーの前置き)は入らないが、その代わりに最初の約 12 ミリ秒の音が消える。
 # 頭に無音の無い WAV を渡さないこと(process_sfx.py は LEAD のぶんの無音を足す)
+# できた m4a は、そのままでは iPhone で頭の 44 ミリ秒が鳴らない。アプリに入れる前に pack_m4a.py を通す(install_sfx.py が行う)
 param([string]$InDir, [string]$OutDir, [int]$Kbps = 128)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Runtime.WindowsRuntime

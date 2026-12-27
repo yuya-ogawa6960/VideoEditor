@@ -123,6 +123,75 @@ final class CaptionSoundTests: XCTestCase {
         XCTAssertEqual(SFXCatalog.all.filter { $0.category == .bubble }.count, 16)
     }
 
+    /// 効果音のファイルには「頭の何サンプルを捨てるか」が書いてある(tools/sfx/pack_m4a.py)。書いていないと、iPhone は 44 ミリ秒ぶんを捨てるので、
+    /// 「カチッ」「ポン」のような短い音がほとんど鳴らない
+    func testEverySoundPlaysFromItsBeginning() async throws {
+        for item in SFXCatalog.all {
+            let url = try XCTUnwrap(SFXLibrary.url(forFileName: SFXLibrary.fileName(for: item.id)), item.id)
+            let data = try Data(contentsOf: url)
+            // stsz: 版 4 バイト、大きさ 4 バイト、パケットの数 4 バイト。頭の 3 つは捨てる分
+            let table = try XCTUnwrap(data.range(of: Data("stsz".utf8), options: .backwards), item.id).upperBound
+            let packets = data[(table + 8)..<(table + 12)].reduce(0) { $0 << 8 | Int($1) }
+            let expected = Double((packets - 3) * 1024) / 48000
+            let file = try AVAudioFile(forReading: url)
+            XCTAssertEqual(Double(file.length) / file.processingFormat.sampleRate, expected, accuracy: 0.0005, item.id)
+            let seconds = try await AVURLAsset(url: url).load(.duration).seconds
+            XCTAssertEqual(seconds, expected, accuracy: 0.0005, item.id)
+        }
+    }
+
+    /// 動画に入れたときも、置いた時刻から、頭を欠かさずに鳴る
+    func testShortSoundKeepsItsBeginningInTheVideo() async throws {
+        let url = try XCTUnwrap(CaptionSound.Kind.petit.url)
+        let asset = AVURLAsset(url: url)
+        let track = try await asset.loadTracks(withMediaType: .audio)[0]
+        let range = try await track.load(.timeRange)
+        let composition = AVMutableComposition()
+        let lane = try XCTUnwrap(composition.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid))
+        try lane.insertTimeRange(range, of: track, at: CMTime(value: 1, timescale: 1))
+        // 書き出しと同じ読み方
+        let reader = try AVAssetReader(asset: composition)
+        let output = AVAssetReaderAudioMixOutput(audioTracks: [lane], audioSettings: [
+            AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: 48000, AVNumberOfChannelsKey: 1, AVLinearPCMBitDepthKey: 16,
+            AVLinearPCMIsFloatKey: false, AVLinearPCMIsBigEndianKey: false, AVLinearPCMIsNonInterleaved: false,
+        ])
+        reader.add(output)
+        XCTAssertTrue(reader.startReading())
+        var samples: [Float] = []
+        while let buffer = output.copyNextSampleBuffer() {
+            guard let block = CMSampleBufferGetDataBuffer(buffer) else { continue }
+            var part = [Int16](repeating: 0, count: CMBlockBufferGetDataLength(block) / 2)
+            CMBlockBufferCopyDataBytes(block, atOffset: 0, dataLength: part.count * 2, destination: &part)
+            samples += part.map { Float($0) / 32768 }
+        }
+        XCTAssertEqual(reader.status, .completed)
+        let peak = samples.reduce(Float(0)) { max($0, abs($1)) }
+        XCTAssertGreaterThan(peak, 0.2)
+        let first = try XCTUnwrap(samples.firstIndex { abs($0) > peak * 0.02 })
+        let milliseconds = (Double(first) / 48000 - 1) * 1000
+        XCTAssertGreaterThan(milliseconds, 11.5)
+        XCTAssertLessThan(milliseconds, 25)
+    }
+
+    /// 前の版で終わりまで使っていた効果音は、開き直すと、いまのファイルの終わりまで鳴る。自分で短くした音は変えない
+    @MainActor
+    func testSoundsFromOlderProjectsKeepTheirEnd() throws {
+        let url = try XCTUnwrap(CaptionSound.Kind.petit.url)
+        let whole = try XCTUnwrap(SoundEffectLibrary.duration(of: url))
+        let before = whole - 2112.0 / 48000
+        var snapshot = EditorProject().snapshot()
+        snapshot.narration = [
+            NarrationClip(url: url, name: "前の版のまま", start: 1, duration: before),
+            NarrationClip(url: url, name: "いまの版", start: 2, duration: whole),
+            NarrationClip(url: url, name: "短くした", start: 3, duration: before - 0.01),
+        ]
+        let opened = try XCTUnwrap(ProjectStore.snapshot(fromProjectFileData: ProjectStore.projectFileData(from: snapshot)))
+        XCTAssertEqual(opened.narration.map(\.start), [1, 2, 3])
+        for (clip, expected) in zip(opened.narration, [whole, whole, before - 0.01]) {
+            XCTAssertEqual(clip.duration, expected, accuracy: 0.0001, clip.name)
+        }
+    }
+
     /// 泡の音は、iPhone で読んでも頭が欠けず、遅れもしない。
     /// (音のファイルを作るときの変換は、最初の約 12 ミリ秒を消す。前は、短い音のいちばん大きい出だしが消えていた。process_sfx.py の LEAD)
     func testBubbleSoundsKeepTheirBeginning() throws {

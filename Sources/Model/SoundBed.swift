@@ -15,7 +15,7 @@ struct SoundBed: Equatable {
 
         var displayName: String { String(localized: "泡の音") }
 
-        /// くり返す長さ(秒)。ファイルの長さ(23.87 秒)より少し短くして、終わりの切れ目を出さない
+        /// くり返す長さ(秒)。ファイルの長さ(24 秒)より少し短くして、終わりの切れ目を出さない
         var length: Double { 23.8 }
 
         var url: URL? { SFXLibrary.url(forFileName: SFXLibrary.fileName(for: soundID)) }
