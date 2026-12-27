@@ -851,6 +851,51 @@ function contactPage(title, text) {
 </body></html>`;
 }
 
+/**
+ * はじめて使った人が、24 時間以内に 1 本保存したか、7 日以内にもう 1 本作ったか。byVersion: 週ごとではなく、はじめに使った版ごとに数える。
+ * 「もう 1 本」= 保存したあとで新しいプロジェクトを作って、また保存した(同じ動画の書き出し直しは数えない)。
+ * 90 日より古い記録は消してあるので、前からいた人を「はじめて」と数えないように、60 日前までを見る
+ */
+async function repeatUse(env, since, byVersion) {
+  const oldest = new Date(Date.now() - 60 * 86400 * 1000).toISOString();
+  const key = byVersion ? "s.app_version" : "date(s.t0, '+9 hours', 'weekday 0', '-6 days')";
+  const rows = (await env.DB.prepare(
+    `WITH started AS (
+       SELECT install_id, MIN(id) AS first, created_at AS t0, app_version FROM events GROUP BY install_id
+     ), steps AS (
+       SELECT install_id, id, name, created_at,
+              SUM(name = 'export_done') OVER (PARTITION BY install_id ORDER BY id) AS saved
+         FROM events
+        WHERE created_at >= ?1
+          AND (name = 'project_create' OR (name = 'export_done' AND COALESCE(json_extract(params, '$.audio_only'), '0') <> '1'))
+     ), marked AS (
+       SELECT install_id, name, created_at,
+              SUM(name = 'project_create' AND saved > 0) OVER (PARTITION BY install_id ORDER BY id) AS another
+         FROM steps
+     ), people AS (
+       SELECT install_id,
+              MIN(CASE WHEN name = 'export_done' THEN created_at END) AS t1,
+              MIN(CASE WHEN name = 'export_done' AND another > 0 THEN created_at END) AS t2
+         FROM marked GROUP BY install_id
+     )
+     SELECT ${key} AS k, COUNT(*) AS n,
+            COALESCE(SUM(julianday(p.t1) - julianday(s.t0) <= 1), 0) AS saved,
+            COALESCE(SUM(julianday(p.t2) - julianday(s.t0) <= 7), 0) AS again,
+            SUM(julianday(?2) - julianday(s.t0) < 7) AS waiting
+       FROM started s LEFT JOIN people p ON p.install_id = s.install_id
+      WHERE s.t0 >= ?1
+      GROUP BY k ORDER BY MAX(s.t0) DESC LIMIT 12`
+  ).bind(since > oldest ? since : oldest, nowISO()).all()).results || [];
+  const share = (n, all) => `${n}人(${Math.round((n / all) * 100)}%)`;
+  return rows.map((r) => ({
+    [byVersion ? "はじめの版" : "はじめた週(月曜)"]: r.k,
+    "はじめた人": r.n + "人",
+    "24時間以内に保存": share(r.saved, r.n),
+    "7日以内にもう1本": share(r.again, r.n),
+    "まだ7日たっていない": r.waiting + "人",
+  }));
+}
+
 /** 集計ページ(?token=STATS_TOKEN)。GitHub の secret STATS_TOKEN を設定すると開ける */
 async function stats(url, env) {
   const token = url.searchParams.get("token") || "";
@@ -864,6 +909,8 @@ async function stats(url, env) {
     since
   );
   const totals = await q("SELECT COUNT(DISTINCT install_id) AS installs, COUNT(*) AS events FROM events WHERE created_at >= ?", since);
+  // この表を作れなくても、ほかの数字は出す
+  const [repeatByWeek, repeatByVersion] = await Promise.all([false, true].map((byVersion) => repeatUse(env, since, byVersion).catch(() => [])));
   const names = await q(
     "SELECT name, COUNT(*) AS n, COUNT(DISTINCT install_id) AS installs FROM events WHERE created_at >= ? GROUP BY name ORDER BY n DESC",
     since
@@ -1005,6 +1052,8 @@ async function stats(url, env) {
 <h1>Video Mania 利用状況(直近 ${days} 日)</h1>
 <p>期間: <a href="?token=${esc(token)}&days=7">7 日</a> / <a href="?token=${esc(token)}&days=30">30 日</a> / <a href="?token=${esc(token)}&days=90">90 日</a></p>
 <p>利用端末 <b>${t.installs}</b> 台・出来事 <b>${t.events}</b> 件</p>
+<h2>はじめて使った人の、その後</h2><p>めやす: 20人のうち、24時間以内に保存が15人、7日以内にもう1本が8人。</p>
+${table(repeatByWeek, Object.keys(repeatByWeek[0] || {}))}${table(repeatByVersion, Object.keys(repeatByVersion[0] || {}))}
 <h2>日ごとの利用端末</h2>${table(daily, ["day", "installs", "events"])}
 <h2>出来事の種類</h2>${table(names, ["name", "n", "installs"])}
 <h2>よく使われる機能(パネル・画面・AI)</h2>${table(panels, ["name", "n", "installs"])}
