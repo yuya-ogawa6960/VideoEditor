@@ -174,6 +174,14 @@ struct AutoEditReport: Equatable {
                   VM4Baseline.mark(item) == openingMark else { return nil }
             return item
         }
+
+        /// 会話で「最初の文字」を替えたあと: 替えた文字も、おまかせ編集で出したものとして扱う(自分で直した文字なら、そのまま)
+        func followingOpening(from before: ProjectSnapshot, to after: ProjectSnapshot) -> Additions {
+            guard untouchedOpening(in: before) != nil, let item = after.textClips.first(where: { $0.id == opening }) else { return self }
+            var next = self
+            next.openingMark = VM4Baseline.mark(item)
+            return next
+        }
     }
 
     var id = UUID()

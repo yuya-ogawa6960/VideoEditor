@@ -488,7 +488,10 @@ struct AutoEditChatResultCard: View {
     let player: PlayerController?
     let act: (AutoEditChatAction) -> Void
 
-    private var size: CGSize { player?.renderSize ?? CGSize(width: 9, height: 16) }
+    private var size: CGSize {
+        guard let size = player?.renderSize, size.width > 0, size.height > 0 else { return CGSize(width: 9, height: 16) }
+        return size
+    }
     /// 縦の動画は、動画の右に結果を並べる
     private var isNarrow: Bool { size.width < size.height * 0.8 }
 
@@ -496,7 +499,10 @@ struct AutoEditChatResultCard: View {
         VStack(alignment: .leading, spacing: VM.Space.m) {
             if isNarrow {
                 HStack(alignment: .top, spacing: VM.Space.m) {
-                    AutoEditChatMovie(player: player).frame(height: 300)
+                    // 幅が足りない画面では、縦も一緒に小さくする(上下に空きを残さない)
+                    AutoEditChatMovie(player: player)
+                        .aspectRatio(size.width / size.height, contentMode: .fit)
+                        .frame(maxWidth: 300 * size.width / size.height)
                     facts
                     Spacer(minLength: 0)
                 }

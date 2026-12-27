@@ -37,17 +37,7 @@ struct DoubtTasteMenu: View {
                 ForEach(DoubtTaste.allCases) { Text($0.label).tag($0) }
             }
         } label: {
-            HStack(spacing: VM.Space.xs) {
-                Text(taste.label)
-                    .multilineTextAlignment(.leading)
-                    .fixedSize(horizontal: false, vertical: true)
-                Image(systemName: "chevron.up.chevron.down")
-                    .imageScale(.small)
-            }
-            .font(VM.Font.caption.weight(.semibold))
-            .foregroundStyle(VM.Palette.accent)
-            .frame(minHeight: 36)
-            .contentShape(Rectangle())
+            AutoEditChoiceLabel(text: taste.label)
         }
         .accessibilityLabel(Text("切るか迷った所"))
         .accessibilityValue(Text(taste.label))
