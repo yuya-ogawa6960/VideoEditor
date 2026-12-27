@@ -7,8 +7,8 @@ enum HandEdits {
     static func exist(in snapshot: ProjectSnapshot) -> Bool {
         guard let report = snapshot.autoEditReport, let recipe = report.recipe else { return false }
         if recipe.hasHandEdits == true { return true }
-        if let finished = recipe.finished { return finished != ProjectStore.mark(of: snapshot) }
-        // 印の無い、前の版で作った動画: 字幕・文字・切れ目と、足したものの数だけを見る
+        if let finished = recipe.finished, finished.first == ProjectStore.markFormat { return finished != ProjectStore.mark(of: snapshot) }
+        // 印の無い(または前の保存形式の)動画: 字幕・文字・切れ目と、足したものの数だけを見る
         let locks = VM4Baseline.changes(snapshot)
         if !locks.cues.isEmpty || !locks.text.isEmpty || !locks.starts.isEmpty || !locks.ends.isEmpty { return true }
         guard let first = report.firstOriginal else { return false }

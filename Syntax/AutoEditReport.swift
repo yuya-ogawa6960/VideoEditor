@@ -664,7 +664,7 @@ extension EditorProject {
     /// 戻した場所(出力の秒)を返す。呼ぶ前に history.record すること
     @discardableResult
     func restoreCutScene(_ scene: AutoEditScene, from report: AutoEditReport) -> Double? {
-        guard let before = report.original.first, before.clips.indices.contains(scene.clipIndex) else { return nil }
+        guard var before = report.original.first, before.clips.indices.contains(scene.clipIndex) else { return nil }
         let source = before.clips[scene.clipIndex]
         let start = max(source.startTime, scene.start)
         let end = min(source.endTime, scene.end)
@@ -712,6 +712,8 @@ extension EditorProject {
         let shown = source.shownOutputRange(from: start, to: end)
         let shownFrom = oldPlaces[scene.clipIndex].start + shown.start
         let shownTo = oldPlaces[scene.clipIndex].start + shown.end
+        // おまかせ編集のあとに付けたモザイクとスタンプも、元の作品にあったものと同じに扱う(切れ目まで隠した顔が、戻した場面で映らないように)
+        before.textClips += FootageRoute(from: snapshot(), to: before, hold: max(1, shownTo - shownFrom)).hidden(beside: before.textClips)
         let oldLayout = CompositionBuilder.timelineLayout(for: snapshot())
         let oldEnd = oldLayout.last?.end ?? 0
         let edge = index > 0 && index - 1 < oldLayout.count ? oldLayout[index - 1].end : 0

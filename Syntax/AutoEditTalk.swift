@@ -336,7 +336,7 @@ struct AutoEditTalk: Equatable {
         let order = AutoEditOrder.asked(text).precomposedStringWithCompatibilityMapping.lowercased()
             .replacingOccurrences(of: #"(短く|長く)[^、。]{0,4}(すぎ|過ぎ)ない(で|ように?)"#, with: "", options: .regularExpression)
             // 「最後の場面をもう少し長く」「字幕を長く」は、動画の長さのことではない
-            .replacingOccurrences(of: #"(場面|所|ところ|とこ|シーン|部分|クリップ|冒頭|最初|最後|前半|後半|字幕|テロップ|タイトル|題名|文字|写真|曲|音楽|bgm|間|トランジション)(を|は|が|も)"#
+            .replacingOccurrences(of: #"(場面|所|ところ|とこ|シーン|部分|クリップ|冒頭|最初|最後|前半|後半|の方|のほう|の辺り?|のあたり|始まり|終わり|字幕|テロップ|タイトル|題名|文字|写真|曲|音楽|bgm|間|トランジション)(を|は|が|も)"#
                                     + #"(もっと|もう少し|もうちょっと|もうちょい|少し|ちょっと|さらに|あと)?(\d+秒(くらい|ほど)?)?(短|長)(く|め|い|すぎ|過ぎ)"#, with: "", options: .regularExpression)
         func has(_ words: [String]) -> Bool { words.contains { order.contains($0) } }
         // 「カットを短く」はテンポのこと

@@ -295,6 +295,91 @@ final class AutoEditChatTests: XCTestCase {
         }
     }
 
+    /// ふだんの言い方(同じことを、いろいろな言葉で頼まれる)
+    func testMoreWaysToAskForTheSameFix() {
+        let table: [(Action, [String])] = [
+            (.quick(.shorter), ["無駄が多い", "いらない所を切って", "話が長い", "時間を短く", "会話が長すぎる"]),
+            (.quick(.longer), ["尺が足りない", "尺を伸ばして", "切りすぎ", "カットしすぎ"]),
+            (.quick(.faster), ["テンポ上げて", "展開が遅い", "カットを増やして", "間が長い"]),
+            (.quick(.slower), ["カットが多い", "カットを減らして", "切り替えが早すぎる", "余韻を残して", "もう少し間を空けて", "詰めすぎ", "せかせかしてる"]),
+            (.tighten("無言の所を切って"), ["無言の所を切って"]),
+            (.tighten("間を詰めて"), ["間を詰めて"]),
+            (.tighten("cut the silences"), ["cut the silences"]),
+            (.undo, ["さっきのに戻して", "一つ前に戻して", "やめて", "キャンセル", "never mind"]),
+            (.export, ["投稿して", "インスタに投稿", "シェアして", "カメラロールに保存", "このまま保存", "share it"]),
+            (.cuts, ["切った所を見せて", "さっき切った所を戻して", "大事な所が切れてる", "話が途中で切れてる", "show me what you cut", "bring back the cut parts"]),
+            (.restart, ["もう一回作って", "全部やり直し", "start over"]),
+            (.previousSong, ["さっきの曲に戻して", "前の曲がよかった", "go back to the previous song", "the old song was better"]),
+            (.song(nil), ["もっといい曲ない?", "もっといい曲にして", "いい曲に変えて", "次の曲", "曲だけ変えて", "曲と合ってない", "I don't like the music", "cambia la música"]),
+            (.song(.energetic), ["曲のテンポを上げて", "more energy"]),
+            (.touch(.brighter), ["全体的に暗い", "明るさを上げて", "暗くしすぎ"]),
+            (.touch(.darker), ["明るくしすぎ"]),
+            (.touch(.vivid), ["彩度を上げて"]),
+            (.touch(.quieterMusic), ["BGMのボリューム下げて", "turn down the music"]),
+            (.touch(.mute), ["BGMだけにして", "no sound"]),
+            (.touch(.shape(.portrait9x16)), ["インスタ用に縦で", "vertical"]),
+            (.cut(.allBut(.first(30))), ["最初の30秒だけ残して", "only use the first 30 seconds"]),
+            (.cut(.allBut(.last(30))), ["最後の30秒だけ使って"]),
+            (.cut(.allBut(.between(120, 180))), ["2分から3分の所だけ残して"]),
+            (.cut(.first(60)), ["最初の1分を切って"]),
+            (.cut(.last(60)), ["cut the last minute"]),
+            (.thanks, ["この曲いいね", "曲は気に入った", "いいじゃん", "that's perfect"]),
+        ]
+        for (action, wishes) in table {
+            for wish in wishes {
+                XCTAssertEqual(AutoEditChat.actions(in: wish), [action], wish)
+            }
+        }
+        // まだ「無言の所を切る」設定が入っていない動画では、作り直す
+        XCTAssertEqual(AutoEditChat.split("無言の所を切って", tightens: false).actions, [])
+        // いまの曲をほめているだけのとき・違う曲名を言われたときは、曲を替えない
+        XCTAssertNil(AutoEditChat.actions(in: "いい曲"))
+        XCTAssertEqual(AutoEditOrder.reading("曲を途中で変えて", isChange: true).unsupported.count, 1)
+    }
+
+    /// 出ているボタンの代わりに書いた返事。どちらとも取れる言葉では進めない(ポイントを使うのは「AIで」と書いたときだけ)
+    func testRepliesInPlaceOfTheButtons() {
+        let table: [(AutoEditChat.Answer, [String])] = [
+            (.no, ["やめて", "やっぱりやめて", "キャンセル", "いいえ", "いや", "いらない", "もういいや", "取り消して", "中止して", "止めて", "作らないで", "作り直さなくていい",
+                   "このままでいい", "そのままで", "今のままで", "直した所は残して", "直した所は消さないで", "残して", "no", "No thanks", "cancel", "never mind", "leave it", "não"]),
+            (.yes, ["はい", "うん", "お願いします", "OK", "それでいい", "作り直していいよ", "はい、作って", "進めて", "構いません", "わかりました", "yes", "Yes, please", "go ahead", "sí", "vale", "sim"]),
+            (.free, ["無料で", "無料で作って", "無料の方で", "free", "gratis"]),
+            (.ai, ["AIで", "AIで作って", "AIにお願い", "AIに任せる", "with AI"]),
+            (.again, ["もう一度", "もう一回", "もう一度やって", "もう一度作って", "try again", "retry"]),
+            (.unclear, ["いいです", "いい", "大丈夫です", "どっちでもいい", "うーん"]),
+        ]
+        for (answer, texts) in table {
+            for text in texts { XCTAssertEqual(AutoEditChat.answer(text), answer, text) }
+        }
+        // 頼みは、返事ではない
+        for wish in ["短くして", "字幕はいらない", "BGMなしで", "30秒で", "はじめから作り直して", "曲はそのままで", "笑っている所を多めに", "いい曲にして", "AIっぽい感じに", "make it shorter", ""] {
+            XCTAssertNil(AutoEditChat.answer(wish), wish)
+        }
+        XCTAssertTrue(AutoEditChat.cancels("やめて"))
+        XCTAssertFalse(AutoEditChat.cancels("いいです"))
+    }
+
+    /// 画面の向きは、ほかの頼みと一緒に書かれても読める
+    func testShapesInsideOtherWishes() {
+        for (wish, shape) in [("TikTok用に縦で30秒", CanvasAspect.portrait9x16), ("30秒の縦動画で、BGMは明るく", .portrait9x16), ("16:9で", .landscape16x9),
+                              ("Instagram用に1:1で", .square), ("4:5で", .portrait4x5), ("a vertical video of my trip", .portrait9x16)] {
+            let reading = AutoEditOrder.reading(wish)
+            XCTAssertEqual(reading.touches, [.shape(shape)], wish)
+            XCTAssertEqual(reading.unread + reading.unsupported + reading.unclear, [], wish)
+        }
+        // 撮った向きのこと
+        for wish in ["縦に撮った動画をまとめて", "横に並んで歩いている所"] { XCTAssertEqual(AutoEditOrder.reading(wish).touches, [], wish) }
+    }
+
+    /// 会話ではできないことを頼まれたとき。画質は編集画面では変えられないので、書き出すときだと言う
+    func testPointsToThePlaceWhereItCanBeDone() {
+        for wish in ["画質が悪い", "4Kにして", "improve the quality"] {
+            let names = AutoEditOrder.reading(wish, isChange: true).unsupported
+            XCTAssertEqual(names.map(AutoEditChat.outside), [String(localized: "画質は、書き出すときに選べます。")], wish)
+        }
+        XCTAssertEqual(AutoEditChat.outside("顔にモザイク"), String(localized: "「\("顔にモザイク")」は、編集画面でできます。"))
+    }
+
     /// 2 つ以上の頼みは、書いた順に行う
     func testSeveralFixesInOneMessage() {
         XCTAssertEqual(AutoEditChat.actions(in: "もう少し短く、字幕を付けて"), [.quick(.shorter), .captions])
@@ -558,6 +643,7 @@ final class AutoEditChatTests: XCTestCase {
         let lengths: [String: Double?] = [
             "10分の動画を3分にまとめて": 180, "10分の動画を3分に": 180, "turn my 10 minute video into 3 minutes": 180, "3分にして、元は10分の動画です": 180,
             "10分ある動画を1分のショートに": 60, "resume este video de 10 minutos en 1 minuto": 60, "10分の動画を短くまとめて": nil,
+            "10分あるけど短くして": nil, "10分あるので1分にして": 60, "20分撮ったけど3分にまとめて": 180, "三十秒で": 30, "half a minute": 30,
             "3分の動画": 180, "1分の動画を作って": 60, "30秒のショート動画": 30, "1分10秒の所を切って": nil, "最初の5秒に商品を見せて、全体は45秒で": 45,
         ]
         for (wish, length) in lengths { XCTAssertEqual(AutoEditOrder.parseDuration(wish), length, wish) }
@@ -571,6 +657,9 @@ final class AutoEditChatTests: XCTestCase {
         XCTAssertEqual(length("1分より長くしないで"), 60)
         XCTAssertEqual(length("全部使って"), 0)
         XCTAssertNil(length("30秒の所を切って"))
+        XCTAssertNil(length("終わりの方を短く"))
+        XCTAssertEqual(length("倍の長さにして"), 200)
+        XCTAssertEqual(length("一分にして"), 60)
         // 最初の頼み
         func first(_ text: String) -> Double? { AutoEditTalk.firstLength(text, automatic: 60, footage: 300) }
         XCTAssertEqual(first("短くしないで"), 0)
@@ -616,6 +705,13 @@ final class AutoEditChatTests: XCTestCase {
         XCTAssertNil(AutoEditChat.Cut.first(30).range(in: 30))
         XCTAssertNil(AutoEditChat.Cut.first(29.5).range(in: 30))
         XCTAssertNil(AutoEditChat.Cut.between(40, 50).range(in: 30))
+        // 「10秒から20秒だけ使って」: そこのほかを、全部切る
+        func left(_ cut: AutoEditChat.Cut) -> [[Double]] { AutoEditChat.Cut.allBut(cut).ranges(in: 30).map { [$0.start, $0.end] } }
+        XCTAssertEqual(left(.between(10, 20)), [[0, 10], [20, 30]])
+        XCTAssertEqual(left(.first(20)), [[20, 30]])
+        XCTAssertEqual(left(.last(20)), [[0, 10]])
+        XCTAssertEqual(left(.first(60)), [])
+        XCTAssertEqual(left(.between(40, 50)), [])
     }
 
     // MARK: 会話に出す文

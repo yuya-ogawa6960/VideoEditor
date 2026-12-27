@@ -214,7 +214,9 @@ struct AutoEditChat: Equatable {
         var left: [String] = []
         for part in AutoEditOrder.parts(raw) {
             let reading = AutoEditOrder.reading(part, isChange: true)
-            if !reading.leaves.isEmpty || !reading.keepTimes.isEmpty {
+            if groups("^(この|いまの|今の)まま(で)?(保存|書き出|投稿|シェア|共有).{0,4}$", in: plain(part)) != nil {
+                if !split.actions.contains(.export) { split.actions.append(.export) }
+            } else if !reading.leaves.isEmpty || !reading.keepTimes.isEmpty {
                 left.append(part)
                 split.keepTimes += reading.keepTimes
             } else if let action = action(in: part, reading, tightens: tightens) {
@@ -280,6 +282,8 @@ struct AutoEditChat: Equatable {
             "^\(song)(を|が|は|も)?\(other)(の|もの|やつ|\(song))?(に|を|が)?(いい|良い|よい)?$",
             "^((この|今の)?(動画|映像|場面|雰囲気|内容)に)?(もっと|ちゃんと)?(合う|合った|ぴったりの?|ピッタリの?)(感じの)?\(song)(に|を|が|で)?(\(change)|変更|つけて?|付けて?|入れて?|選んで|いい|良い|よい)?$",
             "^(もっと|もうちょっと|ほかに|他に)?(いい|良い|よい|違う|ちがう|別の|ほかの|他の)(感じの)?\(song)(は|が|も)?(ない|無い|ある|あります|ありますか|ないの|ないか|ありませんか?)$",
+            "^(もっと|もうちょっと)(いい|良い|よい)(感じの)?\(song)(に|を|が|で)?(\(change)|変更|つけて?|付けて?|入れて?|選んで|いい|良い|よい)?$",
+            "^(いい|良い|よい)(感じの)?\(song)(に|を)(\(change)|変更|つけて?|付けて?|入れて?|選んで)?$",
             "^i (don.?t|do not|didn.?t) like (the|this|that) (music|song|track)$", "^(other|next) (music|song|track)$",
             "^no me gusta( la| esta)? (música|canción)$", "^(não|nao) (gosto|gostei) d(a|essa|esta) (música|trilha)$",
             "^((動画|映像|場面|雰囲気|内容)(と|に))?\(song)(が|は|と)?(\(bit))(合わない|合って(い)?ない|違う|ちがう|いまいち|イマイチ|微妙|好きじゃない|嫌い?|いや)$",
@@ -419,14 +423,35 @@ struct AutoEditChat: Equatable {
         (.shape(.portrait4x5), #"(?<![\d:])4:5(?![\d:])(で|の)?"#),
     ]
 
-    /// 選んでもらっているときの「やめて」「キャンセル」
-    static func cancels(_ raw: String) -> Bool {
-        let text = plain(raw)
-        return groups("^(やっぱり?)?(もういい(や)?|いいや|(もう)?やめて?|やめる|やめとく|やめておく|取りやめ|取り消し?|中止|ストップ|止めて?|止まって|キャンセル|なし|いらない|大丈夫)$"
-                      + "|^(いや|いいえ|いえ|だめ|ダメ|駄目|違う|ちがう|嫌|いやだ|嫌だ|しない|作らない|作らなくていい)$", in: text) != nil
-            || groups("^((いま|今|この)の?まま|そのまま|元のまま)(で|に)?(いい|良い|よい|おk|ok|大丈夫|して(おいて)?)?$|(手で|自分で)?直した(所|ところ|とこ|部分|の)(は|を|も)?(そのまま|残|消さない|変えない).{0,4}$", in: text) != nil
-            || groups("^(no|nope|stop|cancel|never ?mind|forget it|no thanks|leave it|keep it|cancelar|cancela|para|déjalo|deixa|deixa pra lá|não|nao)$", in: text) != nil
+    /// 選んでもらっているときに、ボタンの代わりに書いた返事
+    enum Answer: Equatable {
+        case no, yes, free, ai, again
+        /// どちらとも取れる(「いいです」)
+        case unclear
     }
+
+    static func answer(_ raw: String) -> Answer? {
+        let text = plain(raw).replacingOccurrences(of: #"^(はい|うん|ええ|yes|sí|si|sim)[、,!\s]+(?=\S)"#, with: "", options: .regularExpression)
+            .trimmingCharacters(in: .punctuationCharacters)
+        return answers.first { groups($0.1, in: text) != nil }?.0
+    }
+
+    /// 「やめて」「いらない」「このままでいい」
+    static func cancels(_ raw: String) -> Bool { answer(raw) == .no }
+
+    private static let answers: [(Answer, String)] = [
+        (.no, "^(もういい(や)?|いいや|(もう)?(やめて?|やめる|やめます|やめとく|やめておく|やめておきます)|取りやめ|取り消し?(て)?|中止|ストップ|止めて?|止まって|キャンセル|なし|いらない)$"
+            + "|^(いや|いいえ|いえ|だめ|駄目|違う|ちがう|嫌|いやだ|嫌だ|しない(で)?|しなくていい|作らない(で)?|作らなくていい|作り直さない(で)?|作り直さなくていい)$"
+            + "|^((いま|今|この)の?まま|そのまま|元のまま)(で|に|が)?(いい|良い|よい|おk|ok|大丈夫|して(おいて)?)?$"
+            + "|^((手で|自分で)?直した)?(所|ところ|とこ|部分|の)?(は|を|も)?(残し?(て)?(おいて)?|消さない(で)?|変えない(で)?|そのまま(で|に)?)$"
+            + "|^(no|nope|stop|cancel|never ?mind|forget it|no thanks|leave it|keep it|leave it as it is|cancelar|cancela|para|déjalo|deixa|deixa pra lá|não|nao)$"),
+        (.free, "^(無料|タダ|ただ)(で|の(方|ほう)(で)?)?(が)?(いい|良い|作って|作る|作り直して|作り直す|それで)?$|^(make it )?(for )?free$|^gratis$|^grátis$|^de graça$"),
+        (.ai, "^ai(で|に|の方|のほう)?(が)?(いい|良い|作って|作る|作り直して|作り直す|頼んで|頼む|任せる|まかせる|まかせて|任せて)?$|^(with|use) (the )?ai$|^con (la )?ia$|^com (a )?ia$"),
+        (.again, "^(もう一度|もう一回|もっかい|再度|再試行|リトライ|やり直し?(て)?|やってみて|試して)(やって|試して|作って|頼んで|送って|お願い)?$|^(try )?again$|^retry$|^otra vez$|^de novo$|^tentar de novo$|^reintentar$"),
+        (.yes, "^(はい|うん|ええ|それで(いい|良い|ok|おk)?|(それ)?お願いします|おねがいします|お願い|いいから(作って|やって)?|構わない|かまわない|構いません|かまいません|問題ない|問題なし|了解|わかった|分かった|わかりました|分かりました"
+            + "|作って|作って(いい|良い)|作り直して(いい|良い)?|作り直す|作る|進めて|進める|続けて|続ける|やって|ok|okay|オッケー|オーケー|おk|yes|yeah|yep|sure|go ahead|do it|make it|sí|si|vale|claro|adelante|hazlo|sim|pode|pode fazer|faça)$"),
+        (.unclear, "^(いい|良い|よい|大丈夫|よし|うーん|どっちでも(いい)?|どちらでも(いい)?|どうしよう(かな)?)$"),
+    ]
 
     static func cut(in part: String) -> Cut? {
         guard AutoEditOrder.refusal(in: part) == nil else { return nil }
@@ -586,8 +611,8 @@ struct AutoEditChat: Equatable {
         let turn = "(向き|長|動画|画面)?(に|で)(変えて?|変更)?$"
         let ratio = "((画面|動画|比率|サイズ|アスペクト比|縦横比)(を|は)?)?"
         return [
-            (.brighter, "^\(picture)(\(more)明るく|\(bit)暗(い|\(over)))$|^明るさ(を|は|も)?\(more)(上げ|あげ|強く|足し).{0,2}$"),
-            (.darker, "^\(picture)(\(more)暗く|\(bit)(明る\(over)|まぶしい|眩しい))$|^明るさ(を|は|も)?\(more)(下げ|さげ|落と|抑え|控えめ).{0,2}$"),
+            (.brighter, "^\(picture)(\(more)明るく|\(bit)暗(い|く(し|なり)\(over)|\(over)))$|^明るさ(を|は|も)?\(more)(上げ|あげ|強く|足し).{0,2}$"),
+            (.darker, "^\(picture)(\(more)暗く|\(bit)(明る(く(し|なり))?\(over)|まぶしい|眩しい))$|^明るさ(を|は|も)?\(more)(下げ|さげ|落と|抑え|控えめ).{0,2}$"),
             (.vivid, "^彩度(を|は|も)?\(more)(上げ|あげ|強く).{0,2}$|^\(picture)(\(more)(鮮やかに?|くっきり|カラフルに|濃く)|\(bit)薄い)$"),
             (.mono, "^(白黒|モノクロ)(に|で)?$"),
             (.quieterMusic, "^\(music)(\(down))$"),

@@ -592,7 +592,8 @@ enum AutoEditOrder {
     private static let wantedAfter = #"^(くらい|ぐらい|ほど|程度|ちょうど)?(に(?!1回)|で|まで|以内|以下|が(いい|良い|よい)|の(長さ|尺|ショート|リール|vlog))"#
     private static let wantedBefore = #"(全体(は|を|で|の長さは)?|合計(で)?|トータル(で)?)$|\b(to|into|in|under|within|be|last|lasts|total|en|em|para|hasta|até|dure)$"#
     /// いまの動画の長さに付くことば(「10分の動画を短く」「shorten this 10-minute video」)
-    private static let footageAfter = #"^(くらい|ぐらい|ほど|程度|以上)?(の|ある|もある)(長い|元の)?(動画|映像|素材|ビデオ|クリップ|ムービー|録画|データ|ファイル)?(から|が(?!いい|良い|よい|ほし|欲し)|だけど|なんだけど|なので|だから)"#
+    private static let footageAfter = #"^(くらい|ぐらい|ほど|程度|以上)?(も)?(ある|あった|撮った|とった)(ん)?(だ|です)?(けど|けれど|けれども|が|ので|のを|から)"#
+        + #"|^(くらい|ぐらい|ほど|程度|以上)?(の|ある|もある)(長い|元の)?(動画|映像|素材|ビデオ|クリップ|ムービー|録画|データ|ファイル)?(から|が(?!いい|良い|よい|ほし|欲し)|だけど|なんだけど|なので|だから)"#
         + #"|^(くらい|ぐらい|ほど|程度|以上)?(の|ある|もある)(長い|元の)?(動画|映像|素材|ビデオ|クリップ|ムービー|録画)(を|、)?\s*(もっと|もう少し|少し|ちょっと|ぎゅっと|うまく|いい感じに)?(短|縮|まと|編集|カット|切|詰|\d|ダイジェスト|要約|半分|コンパクト|見どころ|見やす|テンポ)"#
         + #"|^(long )?(videos?|clips?|footage|recordings?|movies?|films?)\b.*\b(to|into|down|in|under|shorter)\b"#
     private static let footageBefore = #"\b(shorten|trim|condense|summari[sz]e|edit|cut|turn|convert|acorta|resume|recorta|edita|encurte|resuma|edite)\b[^.,]*$"#

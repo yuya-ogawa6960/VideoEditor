@@ -215,7 +215,10 @@ final class AutoEditChatFlowTests: XCTestCase {
     @MainActor
     func testShortensAgainAndGrowsBackToTheFirstVideo() throws {
         forgetDraft()
-        let talk = try Talk(sample())
+        // 元の動画から作り直す前に控えを取るので、作品に名前が要る
+        let place = AIPlace()
+        defer { place.leave() }
+        let talk = try Talk(sample(), id: place.id)
         defer { talk.close() }
         let whole = talk.seconds
         talk.send("BGMなしで15秒に")
@@ -248,12 +251,18 @@ final class AutoEditChatFlowTests: XCTestCase {
         XCTAssertNil(talk.probe.offer.price)
         XCTAssertTrue(talk.probe.offer.canForget)
         XCTAssertEqual(talk.project.snapshot(), present)
-        talk.act(.forget)
+        // ボタンの代わりに書いてもよい。どちらとも取れる返事では進めない
+        talk.send("いいです")
+        XCTAssertEqual(talk.answers, [String(localized: "下のボタンで選んでください。")])
+        XCTAssertEqual(talk.stage, .offer)
+        talk.send("いいえ")
+        XCTAssertEqual(talk.answers, [String(localized: "キャンセルしました。")])
         XCTAssertEqual(talk.stage, .result)
         XCTAssertEqual(talk.project.snapshot(), present)
 
         talk.send("25秒にして")
-        talk.act(.makeFree)
+        XCTAssertEqual(talk.stage, .offer)
+        talk.send("はい、作って")
         XCTAssertEqual(talk.stage, .result)
         XCTAssertEqual(talk.seconds, 25, accuracy: 4)
         XCTAssertFalse(talk.project.textClips.contains { $0.text == "手で足した文字" })
@@ -358,7 +367,7 @@ final class AutoEditChatFlowTests: XCTestCase {
         XCTAssertEqual(talk.stage, .trouble(.retry, offersFree: true))
         XCTAssertTrue(says(String(localized: "続きは、ポイントなしで作れます。"), in: talk))
         XCTAssertNil(talk.probe.retryPrice)
-        talk.act(.retry)
+        talk.send("もう一度")
         XCTAssertEqual(talk.stage, .result)
         XCTAssertEqual(marks.count, 2)
         XCTAssertNotNil(marks[0])
@@ -385,6 +394,24 @@ final class AutoEditChatFlowTests: XCTestCase {
         XCTAssertEqual(marks.count, 5)
         XCTAssertNotEqual(marks[4], marks[3])
         XCTAssertEqual(AICutEditor.testServer?.points, 450)
+
+        // 引かれたまま長く放っておいたら、サーバーの控えが無い。ボタンに値段を出し直すまで、もう一度は引かない
+        AICutEditor.testServer?.answer = { body in
+            marks.append(body["request-id"] as? String)
+            AICutEditor.testServer?.points -= 50
+            throw AICutError.connectionLost
+        }
+        talk.act(.retry)
+        XCTAssertTrue(says(String(localized: "続きは、ポイントなしで作れます。"), in: talk))
+        XCTAssertNil(talk.probe.retryPrice)
+        let count = marks.count
+        AICutEditor.testServer?.hasForgotten = true
+        talk.act(.retry)
+        XCTAssertEqual(marks.count, count)
+        XCTAssertEqual(talk.stage, .offer)
+        XCTAssertEqual(talk.answers.last, String(localized: "時間がたったので、もう一度ポイントが必要です。"))
+        XCTAssertEqual(talk.probe.offer.price, price)
+        XCTAssertEqual(AICutEditor.testServer?.points, 400)
         checkLinesAreShort(talk)
     }
 
@@ -413,6 +440,10 @@ final class AutoEditChatFlowTests: XCTestCase {
         XCTAssertEqual(talk.answers, [String(localized: "\(laughing)は、AIに頼むと探せます。")])
         XCTAssertEqual(talk.probe.offer.price, price)
         XCTAssertTrue(talk.probe.offer.canMakeFree)
+        // 「はい」だけでは、ポイントを使わない
+        talk.send("はい")
+        XCTAssertEqual(talk.answers, [String(localized: "下のボタンで選んでください。")])
+        XCTAssertEqual(talk.stage, .offer)
         XCTAssertTrue(sent.isEmpty)
 
         // ポイントが足りない: 送らない

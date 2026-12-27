@@ -187,7 +187,7 @@ final class AutoEditChatProjectTests: XCTestCase {
         XCTAssertEqual(TrendFinisher.keepingOpening(next, of: changed, in: snapshot([clip("a", seconds: 8)])).textClips.count, 1)
 
         var edited = movie
-        edited.textClips[0].start = 3
+        edited.textClips[0].text = "自分で書いた文字"
         let again = AutoEditChat.titled(edited, .set("海の日"), settings: AutoEditSettings(), opening: opening.id)
         XCTAssertEqual(added.followingOpening(from: edited, to: again), added)
         // 消したら、覚えていた印はそのまま(もう無い文字なので、出したままとは見なさない)
@@ -360,6 +360,31 @@ final class AutoEditChatProjectTests: XCTestCase {
         XCTAssertLessThan(little, 80)
         XCTAssertEqual(asked, 90, accuracy: 2.5)
         XCTAssertEqual(all, 100, accuracy: 0.5)
+    }
+
+    /// 切れ目をまたいで隠してあっても、切った場面を戻せる。戻した場面も隠れている(前は、またいでいると戻せなかった)
+    func testLengtheningKeepsFacesHidden() async throws {
+        let source = clip("long", seconds: 30)
+        var head = source, tail = source.duplicated()
+        head.endTime = 10
+        tail.startTime = 20
+        var report = AutoEditReport(original: snapshot([source]),
+                                    recipe: AutoEditReport.Recipe(settings: AutoEditSettings(), order: "", keeps: []))
+        report.fillReasons(current: [head, tail])
+        var current = snapshot([head, tail])
+        // できあがりの 6〜14 秒(元の 6〜10 秒と 20〜24 秒)
+        var mosaic = TextClip(text: "", start: 6, duration: 8)
+        mosaic.mosaic = MosaicStyle()
+        current.textClips = [mosaic]
+        current.autoEditReport = report
+
+        let made = try await AutoEditQuickEditor.expand(snapshot: current, change: .longer, seconds: .infinity)
+        let result = try XCTUnwrap(made).snapshot
+        XCTAssertEqual(CompositionBuilder.totalDuration(for: result), 30, accuracy: 0.5)
+        let hidden = result.textClips.filter(\.isMosaic).map { (start: $0.start, end: $0.end) }
+        XCTAssertTrue(EditorProject.subtracting(hidden, from: [(start: 6, end: 24)], minimumLength: 0.05).isEmpty, "\(hidden)")
+        XCTAssertFalse(EditorProject.subtracting(hidden, from: [(start: 0, end: 5.5)], minimumLength: 0.05).isEmpty)
+        XCTAssertFalse(EditorProject.subtracting(hidden, from: [(start: 24.5, end: 30)], minimumLength: 0.05).isEmpty)
     }
 
     // MARK: AI に頼むとき

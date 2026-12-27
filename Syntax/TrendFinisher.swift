@@ -130,6 +130,10 @@ enum TrendFinisher {
         var base = removing(added, from: EditMusic.copyTracks(from: present, into: original), next: next)
         base.canvas = present.canvas
         base.sponsorBrief = present.sponsorBrief
+        // 手で変えた字幕の見た目は残す(前の作り方が付けたままの見た目は、元に戻す)
+        if TrendStyle(stored: added?.style)?.captionStyle(from: present.subtitleStyle) != present.subtitleStyle {
+            base.subtitleStyle = present.subtitleStyle
+        }
         base.autoEditReport = nil
         return base
     }

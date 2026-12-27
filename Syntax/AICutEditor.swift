@@ -176,6 +176,8 @@ enum AICutEditor {
     /// 会話を通しで動かすテストで、サーバーの代わりに答えるもの(どこにも送らず、ポイントも使わない)
     struct FakeServer {
         var points: Int
+        /// 前に送ったものの控えが、もう消えているか
+        var hasForgotten = false
         var answer: @MainActor ([String: Any]) throws -> AICutPlan
     }
     @MainActor static var testServer: FakeServer? {
@@ -595,7 +597,12 @@ enum AICutEditor {
         fileprivate let videos: [String]
 
         /// サーバーが控えを持っている間か(1 時間で消える。預けた動画も同じ)
-        var isFresh: Bool { Date().timeIntervalSince(date) < 40 * 60 }
+        var isFresh: Bool {
+            #if DEBUG
+            if AICutEditor.fakeServer?.hasForgotten == true { return false }
+            #endif
+            return Date().timeIntervalSince(date) < 40 * 60
+        }
 
         /// 使わないまま終わったので、預けた動画を消してもらう(使った動画はサーバーが消す)
         func discard() { AICutEditor.discard(videos) }
@@ -678,6 +685,8 @@ enum AICutEditor {
                 }
                 // ほかのアプリを開いている間に切れたときなど。つながり直すのを少し待つ
                 try await Task.sleep(for: .seconds(3))
+                // 長い間開いていなかったら、サーバーの控えが消えていて、もう一度引かれることがあるので、黙って送り直さない
+                guard sent.isFresh else { throw AICutError.connectionLost }
             }
         }
         guard let received = result else {

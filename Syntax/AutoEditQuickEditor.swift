@@ -933,9 +933,11 @@ enum AutoEditQuickEditor {
             return false
         }
 
-        for item in before.textClips where crosses(item.start, item.end) {
-            if item.isMosaic { return false }
-
+        // 切れ目をまたいで隠しているときは、戻した場面もずっと隠れていること
+        if before.textClips.contains(where: { $0.isMosaic && crosses($0.start, $0.end) }), !isHidden(after, at: insertedIndex) {
+            return false
+        }
+        for item in before.textClips where !item.isMosaic && crosses(item.start, item.end) {
             guard let moved = after.textClips.first(where: { $0.id == item.id }),
             moved.duration >= item.duration - 0.01 else {
                 return false
@@ -949,6 +951,14 @@ enum AutoEditQuickEditor {
         }
 
         return true
+    }
+
+    /// クリップが映っている間、ずっとモザイクで隠れているか
+    private static func isHidden(_ snapshot: ProjectSnapshot, at index: Int) -> Bool {
+        let layout = CompositionBuilder.timelineLayout(for: snapshot)
+        guard layout.indices.contains(index) else { return false }
+        let hidden = snapshot.textClips.filter(\.isMosaic).map { (start: $0.start, end: $0.end) }
+        return EditorProject.subtracting(hidden, from: [(start: layout[index].start, end: layout[index].end)], minimumLength: 0.05).isEmpty
     }
 
     /// もともと存在していた「必ず残す場面」の区間が欠けていないか確認する。
