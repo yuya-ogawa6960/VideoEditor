@@ -83,6 +83,25 @@ final class SampleProjectTests: XCTestCase {
         XCTAssertNil(snapshot.sponsorBrief)
     }
 
+    /// 写真のうしろに敷く黒い映像。組み立てを途中でやめても、使っているものを消したり、短いまま残したりしない
+    func testStoppingABuildKeepsTheBlackPicture() async throws {
+        let made = await CompositionPlaceholder.blackVideoURL()
+        let url = try XCTUnwrap(made)
+        await Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            _ = await CompositionBuilder.loadPlaceholderSource()
+        }.value
+        XCTAssertTrue(FileManager.default.fileExists(atPath: url.path))
+
+        CompositionPlaceholder.discard(url)
+        await Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            _ = await CompositionPlaceholder.blackVideoURL()
+        }.value
+        let source = await CompositionBuilder.loadPlaceholderSource()
+        XCTAssertGreaterThan(try XCTUnwrap(source).timeRange.duration.seconds, 0.85)
+    }
+
     func testSnapshotNeedsEveryImage() {
         XCTAssertNil(SampleProject.snapshot(images: [], thumbnails: false))
         XCTAssertNil(SampleProject.snapshot(
