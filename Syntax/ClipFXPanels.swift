@@ -878,9 +878,11 @@ struct EditorAudioEffectsPanel: View {
         .onAppear {
             if !work.isOpen {
                 restoreCountAtOpen = project?.restoreCount ?? 0
-                work.open(read: { effects }, save: { value in
-                    effects = value
-                    if let project { AudioEffectsRenderer.prepareFirst(url, effects: value, in: project.snapshot()) }
+                // 画面(self)ごと持たせない(work と持ち合いになり、閉じても作品がメモリに残る)
+                let place = $effects, source = url, owner = project
+                work.open(read: { place.wrappedValue }, save: { [weak owner] value in
+                    place.wrappedValue = value
+                    if let owner { AudioEffectsRenderer.prepareFirst(source, effects: value, in: owner.snapshot()) }
                 })
             }
             EditorPendingAudioWork.soundPanel = work

@@ -41,9 +41,10 @@ final class SoundPanelWork {
     /// 残す音を選ぶ(強さはそのまま)
     func pick(_ kind: SoundCleanup.Kind?) {
         stopListening()
-        if let kind, draft.shownCleanup?.kind == kind { return }
+        let shown = draft.shownCleanup
+        guard shown?.kind != kind else { return }
         var next = draft
-        next.clean(kind.map { next.shownCleanup?.changed(to: $0) ?? SoundCleanup($0) })
+        next.clean(kind.map { shown?.changed(to: $0) ?? SoundCleanup($0) })
         change(to: next)
     }
 
