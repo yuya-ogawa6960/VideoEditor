@@ -908,6 +908,92 @@ final class AutoEditReportTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(read.original.first?.clips.first).endTime, 12, accuracy: 0.001)
     }
 
+    /// できあがったあとに手で直したかを、開き直したあとも見分ける(元の動画から作り直すと消えるので、その前に伝える)
+    @MainActor
+    func testHandEditsAreNoticedAlsoAfterReopening() throws {
+        let url = MediaStore.mediaDirectory.appendingPathComponent("hand-\(UUID().uuidString).mov")
+        try FileManager.default.createDirectory(at: MediaStore.mediaDirectory, withIntermediateDirectories: true)
+        try Data("x".utf8).write(to: url)
+        defer { try? FileManager.default.removeItem(at: url) }
+        func piece(_ from: Double, _ to: Double) -> Clip {
+            var clip = Clip(url: url, duration: 30, naturalSize: CGSize(width: 1080, height: 1920), preferredTransform: .identity,
+                            hasAudio: true, thumbnail: nil, name: "a")
+            clip.startTime = from
+            clip.endTime = to
+            clip.filter.adjustments.exposure = 0.3
+            clip.speed = 1.1
+            clip.geometry.zoom = 1.0 / 3 + 1
+            return clip
+        }
+        var made = snapshot([piece(0, 1.0 / 3 + 7), piece(12.1, 20.7)], subtitles: [cue(1.0 / 3, 4.1, "はじめ"), cue(5, 7.7, "つぎ")])
+        made.titleCards = [AutoEditor.titleCard("夏", settings: AutoEditSettings())]
+        made.textClips = [TextClip(text: "文字", start: 0.1, duration: 2.3), mosaic(3, 2)]
+        made.autoEditReport = AutoEditReport(original: snapshot([piece(0, 30)]),
+                                             recipe: .init(settings: AutoEditSettings(), order: "", keeps: []))
+        let project = EditorProject()
+        project.restore(made)
+        HandEdits.remember(project)
+        XCTAssertFalse(HandEdits.exist(in: project.snapshot()))
+
+        let id = UUID()
+        XCTAssertTrue(ProjectStore.saveNow(project.snapshot(), projectID: id))
+        defer { ProjectStore.delete(projectID: id) }
+        guard case .loaded(let opened, _) = ProjectStore.open(projectID: id) else { return XCTFail("開けない") }
+        XCTAssertNotNil(opened.autoEditReport?.recipe?.finished)
+        XCTAssertFalse(HandEdits.exist(in: opened), "開き直しただけで、手で直したことになった")
+
+        let edits: [(String, (inout ProjectSnapshot) -> Void)] = [
+            ("色", { $0.clips[0].filter.adjustments.contrast += 0.1 }), ("速さ", { $0.clips[1].speed = 2 }),
+            ("切れ目", { $0.clips[0].endTime -= 1 }), ("並べ替え", { $0.clips.swapAt(0, 1) }),
+            ("つなぎ", { $0.clips[0].transition.type = .dissolve }), ("ズーム", { $0.clips[0].geometry.zoom = 2 }),
+            ("音を消す", { $0.clips[1].isMuted = true }), ("字幕を直す", { $0.subtitles[0].text = "直した" }),
+            ("題名", { $0.titleCards[0].title = "冬" }), ("文字", { $0.textClips[0].text = "直した" }),
+            ("ナレーション", { $0.narration.append(NarrationClip(url: url, name: "声", start: 0, duration: 2)) }),
+        ]
+        for (name, edit) in edits {
+            var changed = opened
+            edit(&changed)
+            XCTAssertTrue(HandEdits.exist(in: changed), name)
+        }
+        // 作り直しても残すもの・アプリがあとから入れるものは、数えない
+        let kept: [(String, (inout ProjectSnapshot) -> Void)] = [
+            ("曲の大きさ", { $0.audio.bgmVolume = 0.1 }), ("画面の形", { $0.canvas.aspect = .square }),
+            ("字幕の見た目", { $0.subtitleStyle.sizeRatio *= 1.2 }), ("モザイク", { $0.textClips.append(self.mosaic(1, 2)) }),
+            ("追いかけた点", { $0.clips[0].reframe.samples = [ReframeSample(time: 0, center: NormalizedPoint(x: 0.4, y: 0.5), confidence: 1)] }),
+        ]
+        for (name, edit) in kept {
+            var changed = opened
+            edit(&changed)
+            XCTAssertNotEqual(changed, opened, name)
+            XCTAssertFalse(HandEdits.exist(in: changed), name)
+        }
+    }
+
+    /// 会話で頼んだ直しは、手で直したことにしない。先に手で直してあったら、そのあとも覚えている
+    @MainActor
+    func testFixesAskedInTheChatAreNotHandEdits() {
+        let project = EditorProject()
+        var made = snapshot([clip("a", seconds: 10)])
+        made.autoEditReport = AutoEditReport(original: snapshot([clip("a", seconds: 30)]),
+                                             recipe: .init(settings: AutoEditSettings(), order: "", keeps: []))
+        project.restore(made)
+        HandEdits.remember(project)
+
+        var before = project.snapshot()
+        project.clips[0].endTime = 8
+        HandEdits.settle(project, from: before)
+        XCTAssertFalse(HandEdits.exist(in: project.snapshot()))
+
+        project.clips[0].speed = 1.5
+        XCTAssertTrue(HandEdits.exist(in: project.snapshot()))
+        before = project.snapshot()
+        project.clips[0].endTime = 6
+        HandEdits.settle(project, from: before)
+        XCTAssertTrue(HandEdits.exist(in: project.snapshot()), "手で直したことを忘れた")
+        // おまかせ編集をかけていない動画には、関係ない
+        XCTAssertFalse(HandEdits.exist(in: snapshot([clip("a", seconds: 10)])))
+    }
+
     func testFreeReportConfirmsActualLength() {
         let source = clip("duration", seconds: 30)
         let original = snapshot([source])

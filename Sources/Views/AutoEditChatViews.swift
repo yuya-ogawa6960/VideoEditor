@@ -777,7 +777,7 @@ struct AutoEditChatMenu: View {
 struct AutoEditChatStyleSheet: View {
     @Binding var pick: TrendPick
     let captionWork: TrendFinisher.CaptionWork
-    /// 前に作った動画を、元の動画から作り直すことになるか
+    /// 作り直すと、手で直した所が消えるか
     let restarts: Bool
     let onMake: () -> Void
 

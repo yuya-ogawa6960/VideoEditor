@@ -178,6 +178,175 @@ final class MosaicCarryTests: XCTestCase {
         check(project, from: 4.2, to: 17.8, hidden: false, "関係のない所にモザイクがかかった")
     }
 
+    // MARK: 元の動画から作り直すとき
+
+    /// a(30 秒)の 0〜8 秒と 18〜30 秒、b(20 秒)の 0〜10 秒を使ったできあがりと、作る前の動画
+    private func edited(_ textClips: [TextClip] = []) -> (original: ProjectSnapshot, present: ProjectSnapshot) {
+        let a = clip("a", seconds: 30), b = clip("b", seconds: 20)
+        var head = a
+        head.endTime = 8
+        var tail = a.duplicated()
+        tail.startTime = 18
+        var rest = b
+        rest.endTime = 10
+        return (snapshot([a, b]), snapshot([head, tail, rest], textClips))
+    }
+
+    private func remade(_ original: ProjectSnapshot, as present: ProjectSnapshot) -> (snapshot: ProjectSnapshot, project: EditorProject) {
+        let made = MosaicCarry.keepHidden(in: original, original: original, present: present)
+        let project = EditorProject()
+        project.restore(made)
+        return (made, project)
+    }
+
+    /// できあがったあとに手で付けたモザイクは、元の動画から作り直しても同じ絵の上に残る(前は消えて、隠した顔が映っていた)
+    func testMosaicAddedAfterwardsIsKeptInARemake() {
+        // できあがりの 9〜12 秒は a の 19〜22 秒、23〜25 秒は b の 3〜5 秒
+        let (original, present) = edited([mosaic(9, 3), mosaic(23, 2)])
+        let (made, project) = remade(original, as: present)
+        XCTAssertEqual(made.textClips.count, 2)
+        XCTAssertTrue(Set(made.textClips.map(\.id)).isDisjoint(with: present.textClips.map(\.id)))
+        check(project, from: 19, to: 22, hidden: true, "a の顔が見えている")
+        check(project, from: 33, to: 35, hidden: true, "b の顔が見えている")
+        check(project, from: 0, to: 18.9, hidden: false, "関係のない所にモザイクがかかった")
+        check(project, from: 22.1, to: 32.9, hidden: false, "関係のない所にモザイクがかかった")
+        // もう隠れている所には、重ねて付けない
+        XCTAssertEqual(MosaicCarry.keepHidden(in: made, original: made, present: present), made)
+    }
+
+    /// 切れ目まで隠していたら、その先も少し隠す(切った続きにも、同じ顔が映っている)
+    func testMosaicReachesALittleBeyondTheCutInARemake() {
+        // 5〜12 秒は、a の 5〜8 秒と 18〜22 秒
+        let (original, present) = edited([mosaic(5, 7)])
+        let project = remade(original, as: present).project
+        check(project, from: 5, to: 9, hidden: true, "切れ目の先で顔が見えている")
+        check(project, from: 17, to: 22, hidden: true, "切れ目の前で顔が見えている")
+        check(project, from: 0, to: 4.9, hidden: false, "関係のない所にモザイクがかかった")
+        check(project, from: 9.1, to: 16.9, hidden: false, "関係のない所にモザイクがかかった")
+        check(project, from: 22.1, to: 49, hidden: false, "関係のない所にモザイクがかかった")
+    }
+
+    func testMovingMosaicStaysOnTheFaceInARemake() throws {
+        var item = movingMosaic()
+        // 前のクリップの 2〜8 秒と、次のクリップの頭(a の 18 秒)から 6 秒
+        for (start, shift, edge, held) in [(2.0, 0.0, 8.5, 0.8), (8.0, 10.0, 17.5, 0.2)] {
+            item.start = start
+            let (original, present) = edited([item])
+            let made = remade(original, as: present).snapshot
+            XCTAssertEqual(made.textClips.count, 1)
+            let copy = try XCTUnwrap(made.textClips.first)
+            for t in stride(from: start + 0.1, to: start + 5.9, by: 0.4) {
+                let here = try XCTUnwrap(copy.mosaicRect(at: t + shift, in: unit))
+                let there = try XCTUnwrap(item.mosaicRect(at: t, in: unit))
+                XCTAssertEqual(here.midX, there.midX, accuracy: 0.005, "作り直したら顔から外れた \(t)")
+            }
+            // のばした所は、端の位置のまま
+            XCTAssertEqual(try XCTUnwrap(copy.mosaicRect(at: edge, in: unit)).midX, held, accuracy: 0.005)
+        }
+    }
+
+    /// 逆再生にしたクリップでも、隠した絵の上に付ける
+    func testReversedClipKeepsItsMosaicInARemake() {
+        var (original, present) = edited([mosaic(1, 2)])
+        present.clips[0].isReversed = true
+        present.clips[0].reversedURL = URL(fileURLWithPath: "/tmp/r.mov")
+        original.textClips = []
+        // 0〜8 秒を逆に流しているので、1〜3 秒に映っているのは元の 5〜7 秒
+        let project = remade(original, as: present).project
+        check(project, from: 5, to: 7, hidden: true, "逆再生にした顔が見えている")
+        check(project, from: 0, to: 4.9, hidden: false, "関係のない所にモザイクがかかった")
+        check(project, from: 7.1, to: 30, hidden: false, "関係のない所にモザイクがかかった")
+    }
+
+    /// 前の回に切った場面も、そのときに隠していた所は隠す。映っている場面で外したモザイクは戻さない
+    func testScenesCutLastTimeStayHiddenInARemake() {
+        var (original, present) = edited()
+        var before = original
+        before.textClips = [mosaic(10, 5), mosaic(19, 2)]
+        original.textClips = []
+        present.autoEditReport = AutoEditReport(original: before)
+        let project = remade(original, as: present).project
+        check(project, from: 10, to: 15, hidden: true, "切ってあった場面の顔が見えている")
+        check(project, from: 18, to: 30, hidden: false, "外したモザイクが戻った")
+    }
+
+    /// 強くしたモザイクは、元からある弱いモザイクの上に重ねる
+    func testStrongerMosaicIsKeptInARemake() {
+        var strong = mosaic(9, 3)
+        strong.mosaic?.strength = 0.9
+        var (original, present) = edited([strong])
+        original.textClips = [mosaic(19, 3)]
+        present.sponsorBrief = nil
+        let made = remade(original, as: present).snapshot
+        XCTAssertEqual(made.textClips.compactMap { $0.mosaic?.strength }.sorted(), [0.5, 0.9])
+        XCTAssertEqual(made.textClips.last?.mosaic?.strength, 0.9)
+    }
+
+    /// 画面の形を変えていたら、元からあるモザイクも、同じ絵の上に置き直す
+    func testMosaicFollowsTheNewShapeInARemake() throws {
+        var item = mosaic(2, 3)
+        item.center = NormalizedPoint(x: 0.3, y: 0.25)
+        var (original, present) = edited()
+        original.canvas.scaling = .fit
+        original.textClips = [item]
+        present.canvas.scaling = .fit
+        present.canvas.aspect = .square
+        present.textClips = MosaicRemap.remapped([item], from: original, to: present)
+        var base = original
+        base.canvas = present.canvas
+        let made = MosaicCarry.keepHidden(in: base, original: original, present: present)
+        XCTAssertEqual(made.textClips.count, 1, "同じ所に二重に付いた")
+        // 縦長(9:16)の絵は、正方形の画面の真ん中に 9/16 の幅で映る
+        let moved = try XCTUnwrap(made.textClips.first)
+        XCTAssertEqual(moved.center.x, 0.5 + (0.3 - 0.5) * 9 / 16, accuracy: 0.01)
+        XCTAssertEqual(moved.center.y, 0.25, accuracy: 0.01)
+        XCTAssertEqual(moved.widthRatio, 0.2 * 9 / 16, accuracy: 0.01)
+
+        // 正方形にしてから付けたモザイクも、そのまま同じ絵の上に残る
+        original.textClips = []
+        base.textClips = []
+        let kept = MosaicCarry.keepHidden(in: base, original: original, present: present)
+        XCTAssertEqual(try XCTUnwrap(kept.textClips.first).center.x, moved.center.x, accuracy: 0.01)
+    }
+
+    /// 重ねた素材の上のモザイクは、素材と一緒に戻る
+    func testMosaicOnAWipeIsKeptInARemake() throws {
+        let item = mosaicOnWipe(11, 3)
+        var (original, present) = edited([item])
+        // 作る前は 20 秒から出ていた素材が、できあがりでは 10 秒から出ている
+        let old = wipe(20, 6)
+        var now = old
+        now.start = 10
+        original.overlays = [old]
+        present.overlays = [now]
+        let made = remade(original, as: present).snapshot
+        XCTAssertEqual(made.textClips.count, 1)
+        let copy = try XCTUnwrap(made.textClips.first)
+        XCTAssertEqual(copy.start, 21, accuracy: 0.01)
+        XCTAssertEqual(copy.end, 24, accuracy: 0.01)
+        for t in stride(from: 11.1, to: 13.9, by: 0.4) {
+            let here = try XCTUnwrap(copy.mosaicRect(at: t + 10, in: unit))
+            let there = try XCTUnwrap(item.mosaicRect(at: t, in: unit))
+            XCTAssertEqual(here.midY, there.midY, accuracy: 0.005, "素材の顔から外れた \(t)")
+        }
+    }
+
+    /// 顔を隠しているかもしれないスタンプも、同じ絵が映る間に出す
+    func testStickerIsKeptInARemake() throws {
+        var short = TextClip(text: "😀", start: 9, duration: 3)
+        short.isSticker = true
+        var whole = TextClip(text: "🐶", start: 0, duration: 30)
+        whole.isSticker = true
+        let title = TextClip(text: "文字", start: 1, duration: 5)
+        let (original, present) = edited([whole, title, short])
+        let made = remade(original, as: present).snapshot
+        XCTAssertEqual(made.textClips.map(\.text), ["🐶", "😀"], "文字まで写した")
+        XCTAssertEqual(made.textClips[0].end, 50, accuracy: 0.01)
+        XCTAssertEqual(made.textClips[1].start, 19, accuracy: 0.01)
+        XCTAssertEqual(made.textClips[1].end, 22, accuracy: 0.01)
+        XCTAssertEqual(MosaicCarry.keepHidden(in: made, original: made, present: present), made)
+    }
+
     // MARK: ワイプの上のモザイク
 
     /// 右上のワイプ(動画)。中身は元の素材の 5 秒から

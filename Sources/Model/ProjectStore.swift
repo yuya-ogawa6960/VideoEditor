@@ -1,5 +1,6 @@
 import Foundation
 import CoreGraphics
+import CryptoKit
 import UIKit
 import Photos
 
@@ -3272,5 +3273,39 @@ private struct StoredAutoEditReport: Codable {
             if !first.clips.isEmpty, first.clips.count == file.clips.count { report.original.append(first) }
         }
         return report
+    }
+}
+
+// MARK: - 作品の印
+
+extension ProjectStore {
+    /// 作品の中身の印(中身が同じなら、保存して開き直しても同じ)。おまかせ編集のあとに、手で直したかを見分ける(HandEdits)。
+    /// 数えないもの:
+    ///   - 元の動画から作り直しても残すもの(曲と音量・画面の形・字幕の見た目・案件の約束・モザイクとスタンプ)
+    ///   - 人が変えていなくても、アプリがあとから入れるもの(追いかけた点・手ぶれの値・逆再生となめらかスローのファイル)
+    static func mark(of snapshot: ProjectSnapshot) -> Data? {
+        var plain = snapshot
+        plain.audio = AudioSettings()
+        plain.canvas = CanvasSettings()
+        plain.subtitleStyle = SubtitleStyle()
+        plain.sponsorBrief = nil
+        plain.autoEditReport = nil
+        plain.narration.removeAll { $0.isMusic }
+        plain.markers.removeAll { $0.fromBGM }
+        plain.textClips.removeAll { $0.isMosaic || $0.isSticker }
+        for i in plain.clips.indices {
+            plain.clips[i].reframe.samples = []
+            plain.clips[i].stabilization.samples = []
+            plain.clips[i].reversedURL = nil
+            plain.clips[i].reversedRange = nil
+            let isSmooth = plain.clips[i].flowSlow.enabled
+            plain.clips[i].flowSlow = FlowSlowMotion()
+            plain.clips[i].flowSlow.enabled = isSmooth
+        }
+        for i in plain.overlays.indices { plain.overlays[i].reframe.samples = [] }
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        guard let data = try? encoder.encode(ProjectFile(snapshot: plain)) else { return nil }
+        return Data(SHA256.hash(data: data))
     }
 }

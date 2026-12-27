@@ -137834,29 +137834,6 @@
         }
       }
     },
-    "おまかせ編集をかける前の動画から作り直します。手で直した所は消えますが、「元に戻す」で戻せます。": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "This remakes the video from before Auto Edit. Changes you made by hand will be gone, but Undo brings them back."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Se rehace a partir del video anterior a la edición automática. Lo que cambiaste a mano se pierde, pero puedes recuperarlo con Deshacer."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "O vídeo é refeito a partir do original, antes da edição automática. O que você ajustou à mão some, mas dá para recuperar com Desfazer."
-          }
-        }
-      }
-    },
     "最初に出す文字": {
       "extractionState": "manual",
       "localizations": {
@@ -142697,6 +142674,29 @@
           "stringUnit": {
             "state": "translated",
             "value": "Mude em “Estilos em alta”, no menu ＋."
+          }
+        }
+      }
+    },
+    "モザイクの位置を確かめてください。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Please check that the pixelation is in the right place."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Revisa que el pixelado esté en su sitio."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Confira se a pixelização está no lugar certo."
           }
         }
       }
