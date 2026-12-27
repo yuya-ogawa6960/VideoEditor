@@ -443,8 +443,7 @@ enum AudioEffectsRenderer {
             AVFormatIDKey: kAudioFormatMPEG4AAC,
             AVSampleRateKey: format.sampleRate,
             AVNumberOfChannelsKey: Int(format.channelCount),
-            AVEncoderBitRateKey: effects.cleanup == nil
-                ? 192_000 : SoundCleaner.bitRate(rate: format.sampleRate, channels: Int(format.channelCount))
+            AVEncoderBitRateKey: effects.cleanup == nil ? 192_000 : SoundCleaner.bitRate(for: format)
         ]
         if FileManager.default.fileExists(atPath: outputURL.path) {
             try? FileManager.default.removeItem(at: outputURL)

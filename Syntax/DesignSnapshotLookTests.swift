@@ -358,6 +358,26 @@ extension DesignSnapshotTests {
         ])
     }
 
+    /// 「音をきれいに」: 選ぶ前・声・歌や演奏・まわりの音と、声の変化などもある「音声効果」
+    @MainActor
+    func testSoundCleanGallery() throws {
+        let (project, _) = try fullSample()
+        let sound = try toneFile()
+        func panel(_ cleanup: SoundCleanup?, part: EditorAudioEffectsPanel.Part = .clean) -> AnyView {
+            var effects = AudioEffects()
+            effects.clean(cleanup)
+            let panel: EditorPanel = part == .clean ? .soundClean(UUID()) : .audioEffects(UUID())
+            return AnyView(EditorPanelContainer(title: panel.title + " – " + String(localized: "クリップ\(1)"), height: panel.height, onCancel: {}, onClose: {}, onCompare: { _ in }) {
+                Held(effects) { EditorAudioEffectsPanel(part: part, url: sound, itemID: UUID(), name: "", effects: $0, project: project) }
+            }
+            .tint(VM.Palette.accent)
+            .frame(maxHeight: .infinity, alignment: .bottom))
+        }
+        try gallery("31-sound-clean.png", columns: 5, cell: CGSize(width: 393, height: 340), [
+            panel(nil), panel(SoundCleanup(.voice)), panel(SoundCleanup(.music)), panel(SoundCleanup(.scene)), panel(SoundCleanup(.music), part: .all),
+        ])
+    }
+
     /// 「用意された曲」の行(使用中・追加済み・使う・ダウンロード)を、ふつうの幅と iPhone Duo の幅で
     @MainActor
     func testMusicRows() throws {

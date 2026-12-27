@@ -295,6 +295,32 @@ final class AutoEditChatTests: XCTestCase {
         }
     }
 
+    /// 「雑音を消して」は、その動画に合わせて。「周りの音を消して」は声だけを、「演奏をきれいに」は演奏を残す
+    func testSoundsAreCleanedInPlace() {
+        let table: [(AutoEditChat.Touch, [String])] = [
+            (.clean(nil), ["雑音を消して", "ノイズを消して", "雑音をもっと消して", "雑音がひどい", "まだノイズが入ってる", "ノイズを減らしてほしい", "周りの雑音を取って", "雑音を除去して",
+                           "サーって音を消して", "「サー」を消して", "ブーンという音を取って", "風の音を消して", "風切り音がうるさい", "エアコンの音を消して", "ホワイトノイズをなくして",
+                           "音をきれいにして", "動画の音をもっときれいに", "音をクリアにして", "音質を良くして", "音質が悪い", "音がこもってる",
+                           "remove the noise", "Remove background noise, please", "clean up the audio", "too noisy", "Quita el ruido", "Limpia el audio", "Tira o ruído", "Melhore o som"]),
+            (.clean(.voice), ["周りの音を消して", "まわりの音がうるさい", "環境音を消して", "車の音を消して", "声だけ残して", "声をクリアにして", "声をもっとはっきりさせて", "声を聞き取りやすくして",
+                              "話し声をきれいに", "make the voice clearer", "voz más clara", "voz mais clara"]),
+            (.clean(.music), ["演奏をきれいにして", "生演奏をきれいに", "ピアノの音をきれいにして", "歌をもっときれいに", "ライブの音質を上げて", "ギターの音をクリアに"]),
+        ]
+        for (touch, wishes) in table {
+            for wish in wishes {
+                XCTAssertEqual(AutoEditChat.actions(in: wish), [.touch(touch)], wish)
+                // 最初の頼みでも
+                XCTAssertEqual(AutoEditOrder.reading(wish, isChange: false).touches, [touch], wish)
+            }
+        }
+        XCTAssertEqual(AutoEditChat.actions(in: "雑音を消して明るくして"), [.touch(.clean(nil)), .touch(.brighter)])
+        // ほめているだけ・ある時刻のこと・別のこと
+        for wish in ["声がきれい", "音がいい", "音がきれい", "ノイズが入っている所を切って", "0:45に雑音が入ってる", "音を消して", "曲をきれいに", "雑音は消さないで", "風の音を残して", "there's a noise 45 seconds in"] {
+            let touches = (AutoEditChat.actions(in: wish) ?? []).filter { if case .touch(.clean) = $0 { return true } else { return false } }
+            XCTAssertEqual(touches, [], wish)
+        }
+    }
+
     /// ふだんの言い方(同じことを、いろいろな言葉で頼まれる)
     func testMoreWaysToAskForTheSameFix() {
         let table: [(Action, [String])] = [

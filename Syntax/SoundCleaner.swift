@@ -66,15 +66,22 @@ enum SoundCleaner {
         return core.findings
     }
 
-    /// 1 チャンネルあたりの細かさ(AAC が受け付ける範囲で、音楽でも劣化が分からない大きさ)
-    static func bitRate(rate: Double, channels: Int) -> Int {
-        Int(min(128_000, 5 * rate)) * max(channels, 1)
+    /// AAC の細かさ。音楽でも劣化が分からない大きさ(低いサンプリングの音では、AAC が受け付けるいちばん大きい値)
+    static func bitRate(for format: AVAudioFormat) -> Int {
+        let wanted = 128_000 * Int(max(format.channelCount, 1))
+        var description = AudioStreamBasicDescription(mSampleRate: format.sampleRate, mFormatID: kAudioFormatMPEG4AAC, mFormatFlags: 0,
+                                                      mBytesPerPacket: 0, mFramesPerPacket: 1024, mBytesPerFrame: 0,
+                                                      mChannelsPerFrame: format.channelCount, mBitsPerChannel: 0, mReserved: 0)
+        guard let aac = AVAudioFormat(streamDescription: &description), let converter = AVAudioConverter(from: format, to: aac),
+              let rates = converter.applicableEncodeBitRates?.map(\.intValue), let least = rates.min() else { return wanted }
+        return rates.filter { $0 <= wanted }.max() ?? least
     }
 }
 
 private final class FileSoundSource: SoundSource {
     let format: AVAudioFormat
-    private let file: AVAudioFile
+    private let url: URL
+    private var file: AVAudioFile
     private let buffer: AVAudioPCMBuffer
 
     var rate: Double { format.sampleRate }
@@ -82,6 +89,7 @@ private final class FileSoundSource: SoundSource {
     var length: Int { Int(file.length) }
 
     init(url: URL) throws {
+        self.url = url
         file = try AVAudioFile(forReading: url)
         format = file.processingFormat
         guard file.length > 0, format.channelCount > 0 else { throw AudioEffectsRendererError.noAudioTrack }
@@ -92,7 +100,8 @@ private final class FileSoundSource: SoundSource {
         buffer = made
     }
 
-    func rewind() throws { file.framePosition = 0 }
+    /// 開き直す(AAC の途中から頭へ戻ると、1 回目と同じ音にならないことがある)
+    func rewind() throws { file = try AVAudioFile(forReading: url) }
 
     func read(_ out: [UnsafeMutablePointer<Float>], count: Int) throws -> Int {
         let left = file.length - file.framePosition
@@ -116,7 +125,7 @@ private final class FileSoundSink {
         var settings: [String: Any] = [AVSampleRateKey: format.sampleRate, AVNumberOfChannelsKey: channels]
         if url.pathExtension.lowercased() == "m4a" {
             settings[AVFormatIDKey] = kAudioFormatMPEG4AAC
-            settings[AVEncoderBitRateKey] = SoundCleaner.bitRate(rate: format.sampleRate, channels: channels)
+            settings[AVEncoderBitRateKey] = SoundCleaner.bitRate(for: format)
         } else {
             settings[AVFormatIDKey] = kAudioFormatLinearPCM
             settings[AVLinearPCMBitDepthKey] = 32

@@ -334,7 +334,7 @@ final class SoundCleanTests: XCTestCase {
 
     /// 1 サンプルもずれず、長さも同じ。モノラル・ほかの細かさ・とても短い音でも
     func testTimeAndLengthNeverMove() throws {
-        for (rate, channels) in [(48_000.0, 1), (44_100.0, 2), (16_000.0, 1), (96_000.0, 2)] {
+        for (rate, channels) in [(48_000.0, 1), (44_100.0, 2), (16_000.0, 1), (8_000.0, 1), (96_000.0, 2)] {
             for seconds in [0.02, 0.4, 3.3] {
                 let n = Int(seconds * rate)
                 var dice = Dice(state: 7)

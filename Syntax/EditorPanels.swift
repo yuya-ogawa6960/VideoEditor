@@ -316,12 +316,12 @@ enum EditorPanel: Hashable {
              .autoReframe, .enhance, .subjectFlash, .retouch: return 320
         case .colorScreen: return 260
         case .transition, .overlayTransition, .clipAnimation, .beatDetect, .lut, .colorMatch, .textAnimation,
-             .narrationEffects, .soundClean, .drawingStyle, .drawingCanvas,
+             .narrationEffects, .drawingStyle, .drawingCanvas,
              .stabilize, .parallax, .overlayParallax, .textTracking, .overlayTracking: return 280
         // 比率: 比率のタイル + 収め方の見本(高さ約 102)が切れずに見える高さ
         case .aspect: return 280
         // ボリューム(クリップ・ナレーション)はフェードイン・フェードアウトのスライダーぶん高い
-        case .volume, .narrationVolume: return 330
+        case .volume, .narrationVolume, .soundClean: return 330
         case .speed, .textEdit, .bgmVolume, .overlayVolume,
              .overlaySpeed, .overlayBlend, .drawingTiming, .markerName, .markerKind:
             return 220
