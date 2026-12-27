@@ -161,9 +161,13 @@ final class HumListener {
             return v[(used - 1) / 5]
         }
         func around(_ g: Double) -> Float {
-            let v = [g - 4, g + 4].flatMap { c in
-                (Int(((c - 2.5) / resolution).rounded())...Int(((c + 2.5) / resolution).rounded())).filter { $0 >= 0 && $0 <= top }.map { track($0) }
-            }.sorted()
+            var v: [Float] = []
+            for middle in [g - 4, g + 4] {
+                let first = max(0, Int(((middle - 2.5) / resolution).rounded()))
+                let last = min(top, Int(((middle + 2.5) / resolution).rounded()))
+                if first <= last { for k in first...last { v.append(track(k)) } }
+            }
+            v.sort()
             return v.isEmpty ? 0 : v[v.count / 2]
         }
         var best: (score: Double, lines: [SoundCleanCore.HumLine], rises: [Double]) = (0, [], [])
@@ -183,7 +187,8 @@ final class HumListener {
                           peak >= track(k - 1), peak >= track(k + 1),
                           !(max(0, k - wide)...min(top, k + wide)).contains(where: { track($0) > peak }) else { continue }
                     let a = Double(track(k - 1)), b = Double(peak), c = Double(track(k + 1))
-                    let lean = a - 2 * b + c < -1e-6 ? min(0.5, max(-0.5, 0.5 * (a - c) / (a - 2 * b + c))) : 0
+                    let bend = a - 2 * b + c
+                    let lean = bend < -1e-6 ? min(0.5, max(-0.5, 0.5 * (a - c) / bend)) : 0
                     let f = (Double(k) + lean) * resolution
                     lines.append(.init(frequency: f, size: pow(10, b / 20) / 2 / response(f)))
                     rises.append(rise)

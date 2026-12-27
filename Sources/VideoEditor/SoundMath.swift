@@ -20,7 +20,7 @@ enum SoundMath {
     static func sum(_ a: In, _ n: Int) -> Float { var s: Float = 0; for i in 0..<n { s += a[i] }; return s }
     static func dot(_ a: In, _ b: In, _ n: Int) -> Float { var s: Float = 0; for i in 0..<n { s += a[i] * b[i] }; return s }
     static func peak(_ a: In, _ n: Int) -> Float { var s: Float = 0; for i in 0..<n { s = max(s, abs(a[i])) }; return s }
-    static func sort(_ a: Out, _ n: Int) { UnsafeMutableBufferPointer(start: a, count: n).sort() }
+    static func sort(_ a: Out, _ n: Int) { var b = UnsafeMutableBufferPointer(start: a, count: n); b.sort() }
     static func power(_ re: Out, _ im: Out, _ out: Out, _ n: Int) { for i in 0..<n { out[i] = re[i] * re[i] + im[i] * im[i] } }
     static func decimate(_ x: In, step: Int, filter: [Float], _ out: Out, _ count: Int) {
         for k in 0..<count { var s: Float = 0; for p in 0..<filter.count { s += x[k * step + p] * filter[p] }; out[k] = s }
