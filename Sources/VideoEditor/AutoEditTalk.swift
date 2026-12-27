@@ -259,6 +259,19 @@ struct AutoEditTalk: Equatable {
     private static func shorter(_ current: Double) -> Double { max(5, (current * 0.7).rounded()) }
     private static func longer(_ current: Double, footage: Double) -> Double { min(max(5, footage), (current * 1.4).rounded()) }
 
+    /// 「半分にして」「半分くらいの長さに」(「前半分」「音を半分に」「半分に分けて」は別)
+    private static func wantsHalf(_ order: String) -> Bool {
+        let pattern = #"(?<![前後左右上下])(?<!(画面|映像|音量|音|曲|声|音楽|bgm|明るさ|速さ|大きさ|サイズ)[をのがは])半分(くらい|ぐらい|ほど)?(の長さ)?(に(?!分|割|切)|まで|で|$)"#
+            + #"|\bhalf (as long|the length)\b|\bin half\b|\ba la mitad\b|\b(pela|na) metade\b"#
+        return order.range(of: pattern, options: .regularExpression) != nil
+    }
+
+    /// 最初の頼みの「短めに」「長めに」「半分に」(秒)。automatic: おまかせのときの長さ。footage: 素材の長さ(「半分に」は、素材の半分)
+    static func firstLength(_ text: String, automatic: Double, footage: Double) -> Double? {
+        let halves = wantsHalf(text.precomposedStringWithCompatibilityMapping.lowercased())
+        return followUpLength(text, current: halves ? footage : automatic, footage: footage)
+    }
+
     /// 直しの文から、新しい長さ(秒。0 = 全部使う)を決める。長さのことを言っていなければ nil
     static func followUpLength(_ text: String, current: Double, footage: Double) -> Double? {
         // 「短くしすぎないで」は、短くする頼みではない
@@ -287,7 +300,7 @@ struct AutoEditTalk: Equatable {
             if absolute { return min(limit, max(5, seconds)) }
         }
         // 「半分にして」「半分くらいの長さに」
-        if order.range(of: #"(^|[^前後左右上下])半分(くらい|ぐらい|ほど)?(の長さ)?(に|まで|で|$)|\bhalf (as long|the length)\b|\bin half\b|\ba la mitad\b|\b(pela|na) metade\b"#, options: .regularExpression) != nil {
+        if wantsHalf(order) {
             return min(limit, max(5, (current / 2).rounded()))
         }
         if shorter { return Self.shorter(current) }

@@ -138,10 +138,15 @@ struct AutoEditChat: Equatable {
         ]
         var recordName: String? { Self.onClips.first { $0.touch == self }?.name }
 
+        init?(recorded name: String) {
+            guard let touch = Self.onClips.first(where: { $0.name == name })?.touch else { return nil }
+            self = touch
+        }
+
         /// onlyClips: 曲は変えない(作り直しで、記録してあるものを付け直すとき。曲の音量は、いまの動画から写してある)
         
 
-        var done: String {
+        func done(hasMusic: Bool) -> String {
             switch self {
             case .brighter: return String(localized: "明るくしました。")
             case .darker: return String(localized: "暗くしました。")
@@ -152,7 +157,7 @@ struct AutoEditChat: Equatable {
             case .louderVoice: return String(localized: "声を大きくしました。")
             case .quieter: return String(localized: "音を小さくしました。")
             case .louder: return String(localized: "音を大きくしました。")
-            case .mute: return String(localized: "動画の音を消しました。")
+            case .mute: return hasMusic ? String(localized: "動画の音を消しました。曲はそのままです。") : String(localized: "動画の音を消しました。")
             case .shape(.portrait9x16): return String(localized: "縦向きにしました。")
             case .shape(.landscape16x9): return String(localized: "横向きにしました。")
             case .shape: return String(localized: "画面の形を変えました。")
@@ -297,12 +302,19 @@ struct AutoEditChat: Equatable {
         return groups(#"(でき|もらえ|くれ|なり)(ますか|る|ない|ませんか)|(なら|しない)(ない)?|\b(can|could|would) you\b|\b(puedes|podrías|puede|pode|poderia)\b"#, in: text) == nil
     }
 
-    /// 編集の頼みではない文への、短い返事(質問・あいさつ)。頼みなら nil
-    static func reply(to raw: String) -> String? {
-        if isQuestion(raw) { return String(localized: "質問には答えられません。したい編集を書いてください。") }
+    /// 編集の頼みではない文(あいさつ・質問)への、短い返事。頼みなら nil。
+    /// isRead: 頼みとして読めた所があるか(「30秒にするには?」は、30 秒で作る)
+    static func reply(to raw: String, isRead: Bool = false) -> String? {
         let greetings: Set<String> = ["こんにちは", "こんばんは", "おはよう", "おはようございます", "はじめまして", "テスト", "てすと", "もしもし", "あ", "ああ", "あああ",
                                       "hi", "hello", "hey", "test", "hola", "olá", "oi"]
-        return greetings.contains(plain(raw)) ? String(localized: "どんな動画にするか、書いてください。") : nil
+        if greetings.contains(plain(raw)) { return String(localized: "どんな動画にするか、書いてください。") }
+        return !isRead && isQuestion(raw) ? String(localized: "質問には答えられません。したい編集を書いてください。") : nil
+    }
+
+    /// どこのことか分からない頼み(「ここを切って」)への一言
+    static func unclear(_ name: String) -> String {
+        name.contains("残") ? String(localized: "残したい場面は、＋から選べます。")
+            : String(localized: "「\(name)」は、時刻で書いてください。例: 10秒から15秒を切って")
     }
 
     /// 「もっと明るく」「曲を小さく」「縦にして」

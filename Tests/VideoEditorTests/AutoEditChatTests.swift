@@ -17,7 +17,9 @@ final class AutoEditChatTests: XCTestCase {
         XCTAssertEqual(AutoEditOrder.parts("字幕をつけて笑っている所を多めに"), ["字幕をつけて", "笑っている所を多めに"])
         XCTAssertEqual(AutoEditOrder.parts("30秒で明るい曲にして字幕もつけて"), ["30秒で明るい曲にして", "字幕もつけて"])
         XCTAssertEqual(AutoEditOrder.parts("最初の5秒を切ってもう少し短くして"), ["最初の5秒を切って", "もう少し短くして"])
-        for whole in ["字幕をつけてください", "短くしてほしいです", "明るくしてもらえますか", "料理をしている所を残して", "曲を変えてみて", "タイトルは「元気にして行こう」", "どうして短いの"] {
+        XCTAssertEqual(AutoEditOrder.parts("字幕をつけてはじめの5秒を切って"), ["字幕をつけて", "はじめの5秒を切って"])
+        for whole in ["字幕をつけてください", "短くしてほしいです", "明るくしてもらえますか", "料理をしている所を残して", "曲を変えてみて", "タイトルは「元気にして行こう」", "どうして短いの",
+                      "大切にしていた犬の動画", "撮影をしてきた動画", "字幕をつけておいて", "もっと楽しくしてもらって"] {
             XCTAssertEqual(AutoEditOrder.parts(whole), [whole])
         }
     }
@@ -40,6 +42,9 @@ final class AutoEditChatTests: XCTestCase {
             "音ハメして", "曲に合わせて", "音楽に合わせてカットして", "無駄な所を切って", "いらない部分をカットして", "つまらない所は切って", "手ブレしている所を切って",
             "しゃべってる所だけ残して", "喋っている所を中心に", "黙っている所を切って", "NGシーンをカットして", "もっと派手に", "盛り上げて", "笑えるように",
             "動画に合う曲にして", "音を大きくして", "音なしで", "文字起こしして", "字幕をつけて30秒で", "タイトルなしで",
+            "ピアノの発表会", "音楽フェスの思い出", "キャンプ", "友達とディズニー", "富士山に登った", "家族で海に行ったときの動画", "切り抜き動画にして", "USJ",
+            "そこそこ短めに", "半分くらいの長さで", "上品に", "クールな感じで", "豪華にして", "爽やかに", "ほのぼのした感じで", "クラシックで", "怖い感じにして",
+            "AIで作って", "AIに任せる", "曲を切って", "インスタに載せたい", "ここ最近の動画をまとめて",
             "a cooking video", "a video of my birthday", "cut the boring parts", "add subtitles", "un vídeo de mi perro", "um vídeo da viagem",
             "Make it a 30 second short", "A travel vlog with happy music", "Make it snappy", "add captions", "no music", "a calm video of my trip",
             "Un vlog de viaje", "30 segundos, con música alegre", "sin música", "con subtítulos",
@@ -91,7 +96,7 @@ final class AutoEditChatTests: XCTestCase {
     func testEditsOutsideTheChatAreNamed() {
         for wish in ["モザイクをかけて", "スローモーションにして", "2倍速にして", "効果音を付けて", "文字を入れて", "字幕を大きくして", "字幕の色を変えて", "英語の字幕を付けて",
                      "手ブレを直して", "Blur the faces", "add a voice-over", "フェードアウトで終わって", "クリスマスっぽい曲に", "ジャズにして", "字幕をかわいくして", "字幕を下に",
-                     "ロゴを入れて", "ここに矢印を入れて", "レトロな感じに", "顔をきれいにして", "写真を入れて"] {
+                     "ロゴを入れて", "ピアノの曲にして", "スロー", "ここに矢印を入れて", "レトロな感じに", "顔をきれいにして", "写真を入れて"] {
             let reading = AutoEditOrder.reading(wish)
             XCTAssertEqual(reading.unsupported.count, 1, wish)
             XCTAssertEqual(reading.unread, [], wish)
@@ -109,6 +114,15 @@ final class AutoEditChatTests: XCTestCase {
         XCTAssertTrue(AutoEditOrder.reading("AIで作って").wantsAI)
         XCTAssertTrue(AutoEditOrder.reading("AIでいい感じにして").wantsAI)
         XCTAssertFalse(AutoEditOrder.reading("いい感じにして").wantsAI)
+        // 「AIで」のあとの頼みも読む
+        let smart = AutoEditOrder.reading("AIで笑っている所を多めに")
+        XCTAssertTrue(smart.wantsAI)
+        XCTAssertEqual(smart.scenes, ["笑っている所"])
+        XCTAssertTrue(AutoEditOrder.reading("make it with AI").wantsAI)
+        // 曲の雰囲気
+        XCTAssertEqual(AutoEditOrder.musicMood("クラシックで"), .classical)
+        XCTAssertEqual(AutoEditOrder.musicMood("怖い曲にして"), .horror)
+        XCTAssertNil(AutoEditOrder.musicMood("怖い所を切って"))
     }
 
     /// 題名の中の言葉は、頼みとして読まない。字幕(subtitles)は題名ではない
@@ -235,6 +249,8 @@ final class AutoEditChatTests: XCTestCase {
     func testShortRepliesToThingsThatAreNotWishes() {
         XCTAssertNotNil(AutoEditChat.reply(to: "こんにちは"))
         XCTAssertNotNil(AutoEditChat.reply(to: "使い方は?"))
+        // 頼みとして読めた所があれば、質問の形でも作る
+        XCTAssertNil(AutoEditChat.reply(to: "30秒にするにはどうすればいい?", isRead: true))
         XCTAssertNil(AutoEditChat.reply(to: "旅行の動画にして"))
     }
 
@@ -248,6 +264,24 @@ final class AutoEditChatTests: XCTestCase {
         XCTAssertEqual(length("短くしすぎないで、30秒にして"), 30)
         XCTAssertEqual(length("短くしすぎ"), 140)
         XCTAssertEqual(length("長すぎる"), 70)
+        XCTAssertNil(length("音を半分にして"))
+        XCTAssertNil(length("半分に分けて"))
+        // 最初の頼みでは、おまかせの長さ(60 秒)から決める。「半分に」は素材の半分
+        func first(_ text: String) -> Double? { AutoEditTalk.firstLength(text, automatic: 60, footage: 300) }
+        XCTAssertEqual(first("短めに"), 42)
+        XCTAssertEqual(first("長めで"), 84)
+        XCTAssertEqual(first("半分くらいの長さで"), 150)
+        XCTAssertNil(first("旅行の動画"))
+    }
+
+    /// 記録した明るさなどは、名前から元に戻せる(作り直したときに付け直すため)
+    func testTouchesOnClipsAreRecordedByName() {
+        for (name, touch) in AutoEditChat.Touch.onClips {
+            XCTAssertEqual(touch.recordName, name)
+            XCTAssertEqual(AutoEditChat.Touch(recorded: name), touch)
+        }
+        for touch in [AutoEditChat.Touch.quieterMusic, .louderMusic, .shape(.square)] { XCTAssertNil(touch.recordName) }
+        XCTAssertNil(AutoEditChat.Touch(recorded: "?"))
     }
 
     // MARK: 切る時刻

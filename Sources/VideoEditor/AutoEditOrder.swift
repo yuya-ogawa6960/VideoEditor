@@ -343,9 +343,11 @@ enum AutoEditOrder {
 
         let terms = [
             "bgmなし", "bgm無し", "bgmはいらない", "bgmいらない",
-            "bgm不要", "bgmは不要", "bgmを外して", "bgmを消して",
+            "bgm不要", "bgmは不要", "bgmを外して", "bgmを消して", "bgmを切って", "bgmを止めて", "bgmをなくして", "bgmを取って",
             "音楽なし", "音楽無し", "音楽はいらない", "音楽いらない",
             "音楽を外して", "音楽を消して", "曲なし", "曲はいらない",
+            "音楽を切って", "音楽を止めて", "音楽をなくして", "音楽を取って",
+            "曲を切って", "曲を止めて", "曲をなくして", "曲を取って", "曲いらない", "曲はなし",
             "曲を外して", "曲を消して", "bgmはなし", "bgmは無し", "音楽はなし", "音楽は無し"
         ]
         if terms.contains(where: { text.contains($0) }) { return true }
@@ -589,9 +591,17 @@ extension AutoEditOrder {
     /// isChange: できあがったあとの直しか
     static func reading(_ raw: String, isChange: Bool = false) -> Reading {
         var result = Reading()
-        for part in parts(raw) {
+        for whole in parts(raw) {
+            var part = whole
+            // 「AIで作って」「AIで笑っている所を多めに」
+            if let range = part.range(of: aiWords, options: [.regularExpression, .caseInsensitive]) {
+                result.wantsAI = true
+                part = part.replacingCharacters(in: range, with: "").trimmingCharacters(in: .whitespaces)
+            }
+            guard !part.isEmpty else { continue }
             let wish = withoutTitle(part)
             let text = wish.lowercased()
+            let keepsPlace = found(text, #"残|多め|中心|\b(keep|more|mostly)\b"#)
             var settings = AutoEditSettings()
             var touched = Touched()
             applyKeywords(part, to: &settings, touched: &touched)
@@ -604,10 +614,10 @@ extension AutoEditOrder {
                 result.wantsSong = true
             } else if found(text, somewhere) {
                 result.unclear.append(shortName(part))
-            } else if found(text, shakyPlaces) {
+            } else if !keepsPlace, found(text, shakyPlaces) {
                 // 最初に作るときは、いつも避けて選んでいる
                 if isChange { result.scenes.append(sceneName(wish) ?? shortName(part)) }
-            } else if found(text, dullPlaces) {
+            } else if !keepsPlace, found(text, dullPlaces) {
                 continue
             } else if found(text, notHere) || found(text, pointer) || (!touched.title && found(text, #"」(と|を|って)?(入れ|いれ|書|出し|表示)"#)) {
                 result.unsupported.append(shortName(part))
@@ -619,15 +629,15 @@ extension AutoEditOrder {
                 result.scenes.append(scene)
             } else if !touched.changesMethod, let scene = cutTarget(wish) {
                 result.scenes.append(scene)
-            } else if found(text, #"^(ai|gpt|chatgpt|エーアイ|アストラ)(で|に|を使って)"#) {
-                result.wantsAI = true
-            } else if touched != Touched() || found(text, knownPlaces) || musicMood(wish) != nil || isGeneric(wish) || isDescription(wish)
+            } else if touched.music || touched.beats || musicMood(wish) != nil {
+                continue
+            } else if found(text, songRequest) {
+                // 選べない曲(「クリスマスっぽい曲に」)。曲を選ぶのは AI ではない
+                result.unsupported.append(shortName(part))
+            } else if touched != Touched() || found(text, knownPlaces) || isGeneric(wish) || isDescription(wish) || isTopic(wish)
                         || AutoEditTalk.Purpose.inferred(from: wish) != nil
                         || AutoEditTalk.followUpLength(wish, current: 60, footage: 600) != nil {
                 continue
-            } else if found(text, songWords) {
-                // 選べない曲(「クリスマスっぽい曲に」)。曲を選ぶのは AI ではない
-                result.unsupported.append(shortName(part))
             } else {
                 result.others.append(shortName(part))
             }
@@ -687,7 +697,9 @@ extension AutoEditOrder {
     }
 
     private static let verbEnd = #"(付け|つけ|入れ|いれ|切っ|消し|けし|削っ|外し|残し|変え|かえ|替え|減らし|増やし|まとめ|カットし|載せ|のせ|なくし|上げ|下げ|(?<!どう)[にくを]し)て"#
-        + #"(?=[^\s!?]{2})(?!ください|下さい|くださ|ほしい|欲しい|もらえ|もらい|くれ|いただ|頂|みて|見て|おいて|いる|いない|ある|いく|いき|いっ|から|しま|お願い|おねがい|けど|[るたよねもはの])"#
+        // 「〜してください」「〜していた」「〜してみて」などは、続きの言葉
+        + #"(?=[^\s!?]{2})(?!くださ|下さ|ほし|欲し|もら|くれ|いただ|頂|み[てたよる]|見て|見せ|みせ|おい|おく|おき|い[るたまなくきっ]|ある|あげ|や[っる]|き[たてま]|く[るだ]|から|しま|しょ"#
+        + #"|お願|おね|けど|は(?!じめ)|も(?!う|っと)|の(?!んび)|た(?!くさん)|ね(?!こ)|よ(?!く)|る)"#
 
     /// 優先して選んでほしい、映っているもの(「料理を多めに」「猫を中心に」)。端末の中で見分けられるものだけ
     static func subject(in raw: String) -> AutoEditSubject? {
@@ -717,12 +729,17 @@ extension AutoEditOrder {
         // 「画面を明るく」は、曲のことではない
         guard !found(text, "画面|映像を|画質|色を|顔を") else { return nil }
         let words: [(BGMMood, String)] = [
+            (.classical, #"クラシック(音楽|っぽ|の?曲|に|で|が|$)|\bclassical\b|música (clásica|clássica)"#),
+            (.dance, #"ダンス(ミュージック|っぽい?曲|の?曲)|クラブ(ミュージック|っぽ)|\bedm\b|\bdance music\b"#),
+            (.horror, #"ホラー(っぽ|風|に|で|な|$)|(怖い|こわい|不気味な)(感じ|雰囲気|曲|bgm|音楽)|\b(scary|horror|spooky) (music|song|vibe)\b|música de (terror|miedo)"#),
+            (.mysterious, #"ミステリアス|(不思議な|神秘的な)(感じ|雰囲気|曲|bgm|音楽)|\bmysterious\b|misterios[oa]"#),
+            (.tense, #"緊張感|緊迫|スリル|\b(tense|suspenseful)\b"#),
             (.cute, #"かわいい|かわいく|可愛い|可愛く|\b(cute|tiern[oa]|fof[oa])\b"#),
-            (.stylish, #"おしゃれ|オシャレ|お洒落|スタイリッシュ|かっこいい|かっこよく|カッコいい|カッコよく|\b(stylish|cool|elegante|estilos[oa])\b"#),
-            (.emotional, #"感動|エモ|泣ける|切ない|しんみり|\b(emotional|touching|emotiv[oa]|emocionante)\b"#),
-            (.energetic, #"元気|派手|盛り上げ|ノリノリ|ノリのいい|ノリの良い|テンション|激しい|盛り上がる曲|\b(energetic|upbeat|enérgic[oa]|animad[oa])\b"#),
-            (.calm, #"落ち着|静かな|癒|穏やか|おだやか|しっとり|\b(calm|relaxing|tranquil[oa]|calm[oa]|suave)\b"#),
-            (.bright, #"明るい|明るく|楽しい|楽しく|楽しげ|楽しそう|ポップ|\b(bright|happy|cheerful|alegre|feliz|divertid[oa])\b"#),
+            (.stylish, #"おしゃれ|オシャレ|お洒落|スタイリッシュ|かっこいい|かっこよく|カッコいい|カッコよく|クール|上品|高級感|大人っぽ|シック|洗練|\b(stylish|cool|elegante?|estilos[oa])\b"#),
+            (.emotional, #"感動|エモ|泣ける|切ない|切なく|しんみり|ドラマチック|\b(emotional|touching|dramatic|emotiv[oa]|emocionante)\b"#),
+            (.energetic, #"元気|派手|豪華|迫力|盛り上げ|ノリノリ|ノリのいい|ノリの良い|テンション|激しい|激しく|熱い|アツい|疾走感|パワフル|盛り上がる(曲|感じ)|\b(energetic|upbeat|epic|enérgic[oa]|animad[oa])\b"#),
+            (.calm, #"落ち着|静かな|癒|穏やか|おだやか|しっとり|ほのぼの|のんびり|まったり|ゆるい|ゆるく|ゆるっと|チル|\b(calm|relaxing|chill|tranquil[oa]|calm[oa]|suave)\b"#),
+            (.bright, #"明るい|明るく|楽しい|楽しく|楽しげ|楽しそう|ポップ|爽やか|さわやか|にぎやか|賑やか|ワクワク|わくわく|\b(bright|happy|cheerful|fun|alegre|feliz|divertid[oa])\b"#),
         ]
         return words.first { found(text, $0.1) }?.0
     }
@@ -733,11 +750,19 @@ extension AutoEditOrder {
         text.range(of: pattern, options: [.regularExpression, .caseInsensitive]) != nil
     }
 
-    private static let songWords = #"曲|bgm|音楽|ジャズ|ロック(?!を)|クラシック|ヒップホップ|ピアノ|ギター|洋楽|邦楽|ボカロ|レゲエ|ローファイ|lo-?fi|\b(music|songs?|soundtrack|música|canción|trilha)\b"#
+    private static let aiWords = #"^(ai|gpt|chatgpt|エーアイ|アストラ)(で|に|を使って)|\s*\b(with|using|by) ai\b|\buse ai( to)?\b|\s*\bcon (la )?ia\b|\s*\bcom (a )?ia\b"#
+
+    private static let songWords = #"曲|bgm|音楽|\b(music|songs?|soundtrack|música|canción|trilha)\b"#
+
+    /// 曲の注文。選べるのは雰囲気だけなので、musicMood で読めないもの(「ジャズにして」)は、編集画面で選んでもらう
+    private static let songRequest = #"(?<![作編])(曲|bgm|音楽)(を|に|で|が|は|も|$)"#
+        + #"|(ジャズ|ロック|ヒップホップ|ピアノ|ギター|洋楽|邦楽|ボカロ|レゲエ|ローファイ|lo-?fi)(っぽ|風|系|調|に(して|変|$)|で$|がいい|が良い)"#
+        + #"|\b(with|use|add|put|some|play|want|like)\b.*\b(music|songs?|soundtrack)\b|\b(music|songs?|soundtrack)$"#
+        + #"|\b(con|com|pon|usa|use|coloca|quiero|quero)\b.*\b(música|canción|trilha)\b|\b(música|canción|trilha)$"#
 
     /// 会話ではできない編集(編集画面でできる)
-    private static let notHere = #"モザイク|ぼかし|スローモーション|スローに|早送り|早回し|倍速|倍の速さ|逆再生|タイムラプス|音量|ボリューム|読み上げ|ナレーション|翻訳|効果音|エフェクト"#
-        + #"|ズーム|キラキラ|手(ブレ|ぶれ|振れ)|画面分割|ワイプ|切り抜き|合成|グリーンバック|背景を|フォント|フェード|反転|回転(?!寿司|ずし)|ノイズ|雑音|(?<!プ)ロゴ|透かし|顔を(明る|きれい|綺麗|キレイ|白|小さ)|美肌|小顔|肌を|写真を(入れ|追加|足)|画面を|明るさ"#
+    private static let notHere = #"モザイク|ぼかし|スロー(モーション|に|$)|早送り|早回し|倍速|倍の速さ|逆再生|タイムラプス|音量|ボリューム|読み上げ|ナレーション|翻訳|効果音|エフェクト"#
+        + #"|ズーム|キラキラ|手(ブレ|ぶれ|振れ)|画面分割|ワイプ|切り抜き(?!動画|ビデオ)|合成|グリーンバック|背景を|フォント|フェード|反転|回転(?!寿司|ずし)|ノイズ|雑音|(?<!プ)ロゴ|透かし|顔を(明る|きれい|綺麗|キレイ|白|小さ)|美肌|小顔|肌を|写真を(入れ|追加|足)|画面を|明るさ"#
         + #"|正方形|(縦|横)(向き|長)|(縦|横)に(して|する|変)|鮮やかに|白黒|モノクロ|セピア|レトロ|ビンテージ|ヴィンテージ|フィルターを|暖色|寒色|(赤|青|黄色|緑|ピンク|紫|オレンジ)(っぽ|色に)"#
         + #"|色を(変え(?!ない)|変更|替え|つけ|付け)|(色|色味)(を|は|が)?(もっと|もう少し|少し|ちょっと)?(鮮やか|濃|薄|明る|暗)"#
         + #"|(音|音楽|曲|bgm|声)(の音)?(を|は|が)?(もっと|もう少し|少し|ちょっと)?(大き|小さ|下げ|上げ|うるさ)|文字を|テキストを|スタンプ|ステッカー|絵文字|サムネ|表紙|カバー(画像|写真|を作)"#
@@ -746,7 +771,7 @@ extension AutoEditOrder {
         + #"|\b(mosaic|blur|slow motion|slow-mo|fast forward|reverse|volume|voice-?over|narration|translate|sound effects?|split screen|green screen|background|fade|rotate|flip|logo|watermark|font)\b"#
         + #"|\b(mosaico|desenfo\w+|desfo\w+|cámara lenta|câmera lenta|volumen|voz en off|narración|narração|traduc\w+|traduz\w*|efectos? de sonido|efeitos? sonoros?|pantalla dividida|tela dividida|fondo|fundo)\b"#
 
-    private static let pointer = #"^(ここ|そこ|あそこ|(この|その|あの|今の)(場面|シーン|部分|所|ところ|辺|へん|あたり))"#
+    private static let pointer = #"^(ここ(?!最近|数|[0-9一二三四五])|そこ(?!そこ)|あそこ|(この|その|あの|今の)(場面|シーン|部分|所|ところ|辺|へん|あたり))"#
 
     /// どこのことか、文だけでは分からない(「ここを切って」)
     private static let somewhere = pointer + #"(だけ)?(を|は|が|も|の|いらない|要らない|切|カット|消|残|長|短|$)"#
@@ -828,16 +853,24 @@ extension AutoEditOrder {
         return found(text, #"^[^をがはで]{1,14}(?<![るたいう])(動画|ムービー|ビデオ|vlog|ブイログ|記録|リール|映像)(を|に|で|っぽく|風に|みたいに)?(作って?|つくって?|(作り|つくり|し)たい|まとめ(て|たい)?|編集(したい)?)?$"#)
     }
 
+    /// 撮ったものや出来事を書いただけか(「ピアノの発表会」「富士山に登った」)。編集の頼みではないので、そのまま作る
+    private static func isTopic(_ part: String) -> Bool {
+        if isLatin(part) { return part.range(of: "^[A-Z0-9]{2,8}$", options: .regularExpression) != nil }
+        guard !found(part, #"なし|無し|不要|禁止|以外|削除|追加|修正|変更|調整|補正|強調|加工|差し替え|入れ替え|並べ替え|並び替え|順|もっと|少し|ちょっと|だけ|のみ"#) else { return false }
+        return found(part, #"^[^をがはでに]{1,16}[\p{Han}\p{Katakana}ーり]$"#)
+            || found(part, #"(った|んだ|いた|した|きた|来た|べた|見た|みた|えた|けた|めた|れた)(とき|時|日|やつ|もの)?(の)?(動画|ムービー|ビデオ|映像|記録|思い出)?(です|だよ|よ)?$"#)
+    }
+
     /// 長いものから順に消す(「お願いします」より先に「します」を消すと「お願い」が残るため)
     private static let plainWords: [String] = plainWordList.sorted { $0.count > $1.count }
     private static let plainWordList: [String] = [
-        "おまかせ", "お任せ", "いい感じ", "良い感じ", "いいかんじ", "よい感じ", "かっこいい", "かっこよく", "カッコいい", "カッコよく", "格好いい", "格好よく", "格好良く",
+        "おまかせ", "お任せ", "任せて", "まかせて", "任せる", "まかせる", "頼んで", "たのんで", "頼む", "いい感じ", "良い感じ", "いいかんじ", "よい感じ", "かっこいい", "かっこよく", "カッコいい", "カッコよく", "格好いい", "格好よく", "格好良く",
         "おしゃれ", "オシャレ", "お洒落", "かわいい", "かわいく", "可愛い", "可愛く", "見やすい", "見やすく", "わかりやすい", "わかりやすく", "分かりやすい", "分かりやすく",
         "楽しい", "楽しく", "面白い", "面白く", "おもしろい", "おもしろく", "きれい", "キレイ", "綺麗", "すてき", "素敵", "最高", "センス", "プロ", "今どき", "今っぽく",
         "流行り", "流行", "バズる", "バズり", "シンプル", "自然", "普通", "ふつう", "適当", "自由", "自動", "短く", "短め", "長く", "長め",
         "お願いします", "お願い", "おねがい", "お願いね", "ください", "下さい", "ほしいです", "ほしい", "欲しい", "見どころ", "見所", "いいところ", "いい所", "良いところ", "良い所",
         "ハイライト", "ベスト", "まとめて", "まとめ", "つなげて", "つないで", "仕上げて", "仕上げ", "編集", "カット", "動画", "映像", "ムービー", "ビデオ", "作品", "クリップ", "素材",
-        "インスタ", "youtube", "ユーチューブ", "sns", "投稿", "上げる", "あげる", "載せる", "のせる", "アップする", "アップ", "撮った", "とった", "撮影した", "昨日", "今日", "先週", "この前",
+        "インスタ", "youtube", "ユーチューブ", "sns", "投稿", "上げる", "あげる", "載せる", "のせる", "上げたい", "あげたい", "載せたい", "のせたい", "したい", "アップする", "アップ", "撮った", "とった", "撮影した", "昨日", "今日", "先週", "この前",
         "笑える", "全体的", "全体", "全部", "もう少し", "もっと", "少し", "ちょっと", "とにかく", "なんか", "それっぽく", "っぽく",
         "違う", "ちがう", "いまいち", "イマイチ", "微妙", "だめ", "ダメ", "つまらない",
         "作って", "つくって", "作る", "作り", "やって", "感じ", "かんじ", "雰囲気", "ような", "ように", "いい", "良い", "良く", "よく", "これ", "この", "それ", "して", "する", "した", "します", "です", "ます", "そうな", "だけ", "残して",
