@@ -58,8 +58,13 @@ final class SoundCleanTests: XCTestCase {
         return 10 * log10(max(s / Double(max(n, 1)), 1e-20))
     }
 
-    static func minus(_ a: Sound, _ b: Sound) -> Sound { zip(a, b).map { zip($0, $1).map { $0 - $1 } } }
-    static func plus(_ a: Sound, _ b: Sound) -> Sound { zip(a, b).map { zip($0, $1).map { $0 + $1 } } }
+    static func minus(_ a: Sound, _ b: Sound) -> Sound {
+        a.indices.map { c in a[c].indices.map { i -> Float in a[c][i] - b[c][i] } }
+    }
+    static func plus(_ a: Sound, _ b: Sound) -> Sound {
+        a.indices.map { c in a[c].indices.map { i -> Float in a[c][i] + b[c][i] } }
+    }
+    static func sine(_ f: Double, _ i: Int, _ rate: Double = rate) -> Double { sin(2 * Double.pi * f * Double(i) / rate) }
 
     /// 1 本の高さの音の大きさ(dB)
     static func tone(_ x: [Float], _ f: Double, _ from: Double, _ to: Double) -> Double {
@@ -106,20 +111,33 @@ final class SoundCleanTests: XCTestCase {
                 for i in 0..<Int(length * rate) {
                     let s = Double(i) / rate, end = min(1, (length - s) / 0.1), rise = min(1, s / 0.002)
                     var v = 0.0
-                    for h in 1...9 { v += sin(2 * .pi * f * Double(h) * s) / Double(h) * exp(-s * (2 + 0.7 * Double(h))) }
+                    for h in 1...9 {
+                        let k = Double(h), fall = exp(-s * (2 + 0.7 * k))
+                        v += sine(f * k, i) / k * fall
+                    }
                     y[start + i] += 0.16 * v * end * rise
                 }
                 if dice.next() < 0.5 {
-                    for i in 0..<Int(0.12 * rate) { y[start + i] += 0.10 * dice.normal() * exp(-Double(i) / rate / 0.02) }
+                    for i in 0..<Int(0.12 * rate) {
+                        let fall = exp(-Double(i) / rate / 0.02)
+                        y[start + i] += 0.10 * dice.normal() * fall
+                    }
                 }
                 if dice.next() < 0.4 {
                     let low = [55.0, 65.41, 73.42, 82.41][Int(dice.next() * 3.999)]
-                    for i in 0..<Int(0.8 * rate) { y[start + i] += 0.2 * sin(2 * .pi * low * Double(i) / rate) * exp(-3 * Double(i) / rate) * min(1, Double(i) / 200) }
+                    for i in 0..<Int(0.8 * rate) {
+                        let fall = exp(-3 * Double(i) / rate), rise = min(1, Double(i) / 200)
+                        y[start + i] += 0.2 * sine(low, i) * fall * rise
+                    }
                 }
             }
             t += 0.31
         }
-        return [y.map { Float($0) }, y.enumerated().map { i, v in Float(0.75 * v + 0.2 * (i > 40 ? y[i - 40] : 0)) }]
+        let right = y.indices.map { i -> Float in
+            let late = i > 40 ? y[i - 40] : 0
+            return Float(0.75 * y[i] + 0.2 * late)
+        }
+        return [y.map { Float($0) }, right]
     }
 
     private func show(_ text: String) { print("LAB sound \(text)") }
@@ -176,12 +194,19 @@ final class SoundCleanTests: XCTestCase {
         var y = [Double](repeating: 0, count: n)
         for (j, f) in pitches.enumerated() {
             let from = Int((2 + Double(j)) * Self.rate)
-            for i in 0..<Int(0.9 * Self.rate) { y[from + i] += 0.02 * sin(2 * .pi * f * Double(i) / Self.rate) * min(1, Double(i) / 480, (0.9 * Self.rate - Double(i)) / 480) }
+            let long = Int(0.9 * Self.rate)
+            for i in 0..<long {
+                let edge = min(1, Double(i) / 480, Double(long - i) / 480)
+                y[from + i] += 0.02 * Self.sine(f, i) * edge
+            }
         }
         var dice = Dice(state: 4)
         for j in 0..<3 {
             let from = Int((8.2 + 0.5 * Double(j)) * Self.rate)
-            for i in 0..<Int(0.05 * Self.rate) { y[from + i] += 0.05 * dice.normal() * exp(-Double(i) / Self.rate / 0.012) }
+            for i in 0..<Int(0.05 * Self.rate) {
+                let fall = exp(-Double(i) / Self.rate / 0.012)
+                y[from + i] += 0.05 * dice.normal() * fall
+            }
         }
         let clean = [y.map { Float($0) }, y.map { Float($0) }]
         let (out, found) = try Self.clean(Self.plus(clean, Self.hiss(seconds, dB: -60, seed: 6)), SoundCleanPlan(noise: 18))
@@ -206,7 +231,8 @@ final class SoundCleanTests: XCTestCase {
             var hum = Sound(repeating: [Float](repeating: 0, count: n), count: 2)
             for (h, g) in [(1, 1.0), (2, 0.8), (3, 0.5), (5, 0.3)] {
                 for i in 0..<n {
-                    let v = 0.004 * g * sin(2 * .pi * mains * Double(h) * Double(i) / Self.rate + Double(h))
+                    let phase = 2 * Double.pi * mains * Double(h) * Double(i) / Self.rate
+                    let v = 0.004 * g * sin(phase + Double(h))
                     hum[0][i] += Float(v)
                     hum[1][i] += Float(0.7 * v)
                 }
@@ -226,7 +252,7 @@ final class SoundCleanTests: XCTestCase {
             XCTAssertLessThan(Self.level(Self.minus(y, Self.minus(x, hum)), 3, 6), Self.level(music, 3, 6) - 30)
         }
         // ずっと伸ばしている低い音(49 Hz)は、ブーンではない
-        let drone: [Float] = (0..<n).map { Float(0.1 * sin(2 * .pi * 49 * Double($0) / Self.rate) + 0.05 * sin(2 * .pi * 98 * Double($0) / Self.rate)) }
+        let drone = (0..<n).map { i -> Float in Float(0.1 * Self.sine(49, i) + 0.05 * Self.sine(98, i)) }
         XCTAssertTrue(try Self.clean([drone, drone], SoundCleanPlan(hum: 1)).findings.hum.isEmpty)
     }
 
@@ -285,7 +311,7 @@ final class SoundCleanTests: XCTestCase {
     func testLimiterOnlyTouchesWhatSticksOut() throws {
         let n = 48_000
         var x = [Float](repeating: 0, count: n)
-        for i in 0..<n { x[i] = 0.5 * Float(sin(2 * .pi * 300 * Double(i) / Self.rate)) }
+        for i in 0..<n { x[i] = Float(0.5 * Self.sine(300, i)) }
         for i in 20_000..<20_300 { x[i] *= 3 }
         var out: [Float] = []
         let limiter = SoundLimiter(channels: 1, ceiling: 0.9, rate: Self.rate)
@@ -312,13 +338,20 @@ final class SoundCleanTests: XCTestCase {
             for seconds in [0.02, 0.4, 3.3] {
                 let n = Int(seconds * rate)
                 var dice = Dice(state: 7)
-                var x = Sound(repeating: (0..<n).map { i in Float(0.3 * sin(2 * .pi * 500 * Double(i) / rate) * exp(-3 * (Double(i) / rate).truncatingRemainder(dividingBy: 0.5)) + 0.001 * dice.normal()) }, count: channels)
+                let mono = (0..<n).map { i -> Float in
+                    let s = (Double(i) / rate).truncatingRemainder(dividingBy: 0.5)
+                    let note = 0.3 * Self.sine(500, i, rate) * exp(-3 * s)
+                    return Float(note + 0.001 * dice.normal())
+                }
+                var x = Sound(repeating: mono, count: channels)
                 x[0][n / 2] = 0.95
                 let (y, _) = try Self.clean(x, SoundCleanPlan(noise: 12, hum: 1, wind: 0.5, tone: .music, finish: 0.5), rate: rate)
-                XCTAssertEqual(y.map(\.count), Array(repeating: n, count: channels), "\(rate) \(seconds)")
+                XCTAssertEqual(y.count, channels)
+                for c in y { XCTAssertEqual(c.count, n, "\(rate) \(seconds)") }
                 XCTAssertTrue(y.allSatisfy { $0.allSatisfy { $0.isFinite } })
                 if seconds > 0.1 {
-                    XCTAssertEqual(y[0].indices.max { abs(y[0][$0]) < abs(y[0][$1]) }, n / 2, "\(rate) \(seconds)")
+                    let top = y[0].map(abs).max() ?? 0
+                    XCTAssertEqual(y[0].firstIndex { abs($0) == top }, n / 2, "\(rate) \(seconds)")
                 }
             }
         }
