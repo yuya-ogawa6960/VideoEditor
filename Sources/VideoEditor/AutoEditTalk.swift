@@ -136,7 +136,9 @@ struct AutoEditTalk: Equatable {
                 return .highlights
             }
 
-            let speech = speechWords.contains { text.contains($0) }
+            // 「プレゼント」は「プレゼン」ではない
+            let talk = text.replacingOccurrences(of: "プレゼント", with: "")
+            let speech = speechWords.contains { talk.contains($0) }
             let memories = memoryWords.contains { text.contains($0) }
 
             if speech && !memories { return .speech }
@@ -259,13 +261,18 @@ struct AutoEditTalk: Equatable {
 
     /// 直しの文から、新しい長さ(秒。0 = 全部使う)を決める。長さのことを言っていなければ nil
     static func followUpLength(_ text: String, current: Double, footage: Double) -> Double? {
+        // 「短くしすぎないで」は、短くする頼みではない
         let order = text.precomposedStringWithCompatibilityMapping.lowercased()
+            .replacingOccurrences(of: #"(短く|長く)[^、。]{0,4}(すぎ|過ぎ)ない(で|ように?)"#, with: "", options: .regularExpression)
         func has(_ words: [String]) -> Bool { words.contains { order.contains($0) } }
         // 「カットを短く」はテンポのこと
         let aboutCuts = has(["短めのカット", "短いカット", "カットは短", "カットを短", "長めのカット", "長いカット", "カットは長", "カットを長",
                              "shorter cut", "longer cut"])
-        let shorter = !aboutCuts && has(["短く", "短め", "短か", "shorter", "más corto", "más corta", "mais curto", "mais curta"])
-        let longer = !aboutCuts && has(["長く", "長め", "longer", "más largo", "más larga", "mais longo", "mais longa"])
+        // 「短くしすぎ」は、長くしてほしい
+        let tooShort = order.range(of: #"短く(し|なり)?(すぎ|過ぎ)|短(すぎ|過ぎ)"#, options: .regularExpression) != nil
+        let tooLong = order.range(of: #"長く(し|なり)?(すぎ|過ぎ)|長(すぎ|過ぎ)"#, options: .regularExpression) != nil
+        let shorter = !aboutCuts && !tooShort && (tooLong || has(["短く", "短め", "短か", "shorter", "más corto", "más corta", "mais curto", "mais curta"]))
+        let longer = !aboutCuts && !tooLong && (tooShort || has(["長く", "長め", "longer", "más largo", "más larga", "mais longo", "mais longa"]))
         let limit = max(5, footage)
         if AutoEditOrder.requestsAllFootage(order) { return 0 }
         if let seconds = AutoEditOrder.parseDuration(order) {
@@ -278,6 +285,10 @@ struct AutoEditTalk: Equatable {
             let absolute = order.range(of: #"(秒|分|半)\s*(くらい|ぐらい|ほど)?\s*(に|で|まで|以内|以下|$)"#, options: .regularExpression) != nil
                 || order.range(of: #"\b(to|under|a|para|em)\s+\d"#, options: .regularExpression) != nil
             if absolute { return min(limit, max(5, seconds)) }
+        }
+        // 「半分にして」「半分くらいの長さに」
+        if order.range(of: #"(^|[^前後左右上下])半分(くらい|ぐらい|ほど)?(の長さ)?(に|まで|で|$)|\bhalf (as long|the length)\b|\bin half\b|\ba la mitad\b|\b(pela|na) metade\b"#, options: .regularExpression) != nil {
+            return min(limit, max(5, (current / 2).rounded()))
         }
         if shorter { return Self.shorter(current) }
         if longer { return Self.longer(current, footage: footage) }

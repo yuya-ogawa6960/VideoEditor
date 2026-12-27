@@ -13,6 +13,13 @@ final class AutoEditChatTests: XCTestCase {
         XCTAssertEqual(AutoEditOrder.parts("1.5分で"), ["1.5分で"])
         XCTAssertEqual(AutoEditOrder.parts("Make it short, add captions."), ["Make it short", "add captions"])
         XCTAssertEqual(AutoEditOrder.parts(" 、。 "), [])
+        // 「、」を打たずに続けて書いたとき
+        XCTAssertEqual(AutoEditOrder.parts("字幕をつけて笑っている所を多めに"), ["字幕をつけて", "笑っている所を多めに"])
+        XCTAssertEqual(AutoEditOrder.parts("30秒で明るい曲にして字幕もつけて"), ["30秒で明るい曲にして", "字幕もつけて"])
+        XCTAssertEqual(AutoEditOrder.parts("最初の5秒を切ってもう少し短くして"), ["最初の5秒を切って", "もう少し短くして"])
+        for whole in ["字幕をつけてください", "短くしてほしいです", "明るくしてもらえますか", "料理をしている所を残して", "曲を変えてみて", "タイトルは「元気にして行こう」", "どうして短いの"] {
+            XCTAssertEqual(AutoEditOrder.parts(whole), [whole])
+        }
     }
 
     // MARK: 最初の頼み
@@ -29,6 +36,11 @@ final class AutoEditChatTests: XCTestCase {
             "料理を多めに", "猫を中心に", "景色を多めに", "海を多めに",
             "字幕を付けて", "字幕も付けて", "テロップを入れて", "字幕はいらない", "言い直しを切って、字幕も付けて", "無言の所をカット", "間を詰めて", "えーとかを切って",
             "タイトルは「夏の思い出」", "色はそのままで", "明るくして", "曲は小さめで", "最初の5秒を切って",
+            "ツーリング動画", "釣りの動画を作って", "部活の動画にして", "犬の動画", "昨日撮った動画をまとめて", "自己紹介動画", "友達の結婚式のムービー",
+            "音ハメして", "曲に合わせて", "音楽に合わせてカットして", "無駄な所を切って", "いらない部分をカットして", "つまらない所は切って", "手ブレしている所を切って",
+            "しゃべってる所だけ残して", "喋っている所を中心に", "黙っている所を切って", "NGシーンをカットして", "もっと派手に", "盛り上げて", "笑えるように",
+            "動画に合う曲にして", "音を大きくして", "音なしで", "文字起こしして", "字幕をつけて30秒で", "タイトルなしで",
+            "a cooking video", "a video of my birthday", "cut the boring parts", "add subtitles", "un vídeo de mi perro", "um vídeo da viagem",
             "Make it a 30 second short", "A travel vlog with happy music", "Make it snappy", "add captions", "no music", "a calm video of my trip",
             "Un vlog de viaje", "30 segundos, con música alegre", "sin música", "con subtítulos",
             "Um vlog de viagem", "30 segundos, com música alegre", "sem música", "com legendas",
@@ -78,7 +90,8 @@ final class AutoEditChatTests: XCTestCase {
     /// 会話ではできない編集は、AI に頼めるようには見せない
     func testEditsOutsideTheChatAreNamed() {
         for wish in ["モザイクをかけて", "スローモーションにして", "2倍速にして", "効果音を付けて", "文字を入れて", "字幕を大きくして", "字幕の色を変えて", "英語の字幕を付けて",
-                     "手ブレを直して", "Blur the faces", "add a voice-over"] {
+                     "手ブレを直して", "Blur the faces", "add a voice-over", "フェードアウトで終わって", "クリスマスっぽい曲に", "ジャズにして", "字幕をかわいくして", "字幕を下に",
+                     "ロゴを入れて", "ここに矢印を入れて", "レトロな感じに", "顔をきれいにして", "写真を入れて"] {
             let reading = AutoEditOrder.reading(wish)
             XCTAssertEqual(reading.unsupported.count, 1, wish)
             XCTAssertEqual(reading.unread, [], wish)
@@ -92,15 +105,45 @@ final class AutoEditChatTests: XCTestCase {
         let reading = AutoEditOrder.reading("30秒で、曲は小さめに、最初の5秒を切って")
         XCTAssertEqual(reading.touches, [.quieterMusic])
         XCTAssertEqual(reading.cuts, [.first(5)])
+        XCTAssertTrue(AutoEditOrder.reading("曲を変えて、30秒で").wantsSong)
+        XCTAssertTrue(AutoEditOrder.reading("AIで作って").wantsAI)
+        XCTAssertTrue(AutoEditOrder.reading("AIでいい感じにして").wantsAI)
+        XCTAssertFalse(AutoEditOrder.reading("いい感じにして").wantsAI)
+    }
+
+    /// 題名の中の言葉は、頼みとして読まない。字幕(subtitles)は題名ではない
+    func testTitlesAreReadApartFromTheRest() async {
+        XCTAssertEqual(AutoEditOrder.titleWish("タイトルは「3分クッキング」"), .set("3分クッキング"))
+        XCTAssertEqual(AutoEditOrder.titleWish("タイトルを消して"), .remove)
+        XCTAssertEqual(AutoEditOrder.titleWish("タイトルなしで"), .remove)
+        XCTAssertEqual(AutoEditOrder.titleWish("remove the title"), .remove)
+        XCTAssertEqual(AutoEditOrder.titleWish("タイトルを付けて"), .unclear)
+        for other in ["字幕を付けて", "add subtitles", "pon subtítulos", "サブタイトル"] { XCTAssertNil(AutoEditOrder.titleWish(other), other) }
+        let cooking = await AutoEditOrder.interpret("タイトルは「3分クッキング」、テンポよく", current: AutoEditSettings())
+        XCTAssertEqual(cooking.settings.titleText, "3分クッキング")
+        XCTAssertEqual(cooking.settings.targetDuration, AutoEditSettings().targetDuration)
+        XCTAssertFalse(cooking.usesOrderLength)
+        let subtitles = await AutoEditOrder.interpret("add subtitles", current: AutoEditSettings())
+        XCTAssertEqual(subtitles.settings.addTitleCard, AutoEditSettings().addTitleCard)
+    }
+
+    /// 「ここ」がどこかは分からないので、時刻で書いてもらう
+    func testPlacesWithoutATimeAreAsked() {
+        for wish in ["ここを切って", "ここはいらない", "この場面を消して", "そこカットして", "今の所は残して", "cut this part"] {
+            let reading = AutoEditOrder.reading(wish, isChange: true)
+            XCTAssertEqual(reading.unclear.count, 1, wish)
+            XCTAssertEqual(reading.unread + reading.unsupported, [], wish)
+            XCTAssertNil(AutoEditChat.actions(in: wish), wish)
+        }
     }
 
     // MARK: できあがりの直し
 
     func testFixesThatFinishOnTheSpot() {
         let table: [(Action, [String])] = [
-            (.quick(.shorter), ["短く", "もう少し短く", "もっと短くして", "もうちょっと短くしてください", "短くできますか?", "長い", "長すぎる", "ちょっと長いかも", "短めがいいです",
+            (.quick(.shorter), ["短く", "もう少し短く", "もっと短くして", "もうちょっと短くしてください", "短くできますか?", "長い", "長すぎる", "ちょっと長いかも", "短めがいいです", "無駄な所をもっと切って", "いらない部分を切って", "長くなりすぎ", "cut the boring parts",
                                 "動画をもう少し短くしてほしい", "too long", "make it shorter please", "más corto", "mais curto"]),
-            (.quick(.longer), ["長く", "もう少し長くして", "短い", "短すぎます", "もっと長い方がいい", "もっと長い", "make it longer", "más largo", "mais longo"]),
+            (.quick(.longer), ["長く", "もう少し長くして", "短い", "短すぎます", "もっと長い方がいい", "もっと長い", "短くしすぎ", "切りすぎです", "カットしすぎ", "make it longer", "más largo", "mais longo"]),
             (.quick(.faster), ["テンポよく", "テンポを上げて", "もっとテンポよくして", "テンポが悪い", "テンポが遅い", "間延びしてる", "だるい", "もっと速く", "faster", "más rápido"]),
             (.quick(.slower), ["ゆっくり", "もっとゆったりして", "速すぎる", "テンポが速すぎる", "慌ただしい", "slower", "mais devagar"]),
             (.undo, ["元に戻して", "戻して", "やっぱり戻して", "元に戻してください", "取り消して", "さっきの方がよかった", "前のがいい", "undo", "deshacer", "desfazer"]),
@@ -109,13 +152,20 @@ final class AutoEditChatTests: XCTestCase {
             (.restart, ["やり直して", "作り直して", "もう一度作り直して", "最初からやり直して", "start over"]),
             (.captions, ["字幕を付けて", "字幕つけて", "テロップを入れて", "字幕ほしい", "add captions", "pon subtítulos", "coloca legendas"]),
             (.noCaptions, ["字幕を消して", "字幕はいらない", "字幕なしで", "remove the captions", "quita los subtítulos", "tira as legendas"]),
-            (.song(nil), ["曲を変えて", "別の曲にして", "BGMを変えて", "曲が合わない", "違う曲がいい", "change the music", "another song", "cambia la música", "troca a música"]),
+            (.song(nil), ["曲を変えて", "別の曲にして", "BGMを変えて", "曲が合わない", "違う曲がいい", "あと曲を変えて", "動画に合う曲にして", "曲を別のに変えて", "change the music", "another song", "cambia la música", "troca a música"]),
             (.song(.bright), ["もっと明るい曲に", "明るい曲に変えて", "もっと楽しい感じに"]),
             (.song(.calm), ["静かな曲がいい", "落ち着いた曲にして"]),
-            (.noSong, ["曲を消して", "BGMなしで", "音楽はいらない", "no music", "sin música", "sem música"]),
+            (.noSong, ["曲を消して", "BGMなしで", "音楽はいらない", "BGMはいらない", "no music", "sin música", "sem música"]),
             (.touch(.brighter), ["明るくして", "もっと明るく", "暗い", "画面が暗すぎる", "make it brighter"]),
             (.touch(.darker), ["暗くして", "明るすぎる", "まぶしい"]),
             (.touch(.vivid), ["色を鮮やかにして", "もっと色を濃く", "more vivid"]),
+            (.touch(.louder), ["音が小さい", "音を大きくして", "音量を上げて", "もう少し音を大きく", "louder"]),
+            (.touch(.quieter), ["音が大きすぎる", "うるさい", "もっと静かに", "too loud"]),
+            (.touch(.mute), ["音を消して", "動画の音を消して", "声を消して", "音なしにして", "無音にして", "mute"]),
+            (.title(.set("夏の思い出")), ["タイトルは「夏の思い出」", "タイトルを「夏の思い出」に変えて", "タイトル『夏の思い出』を付けて"]),
+            (.title(.set("3分クッキング")), ["タイトルは「3分クッキング」にして"]),
+            (.title(.remove), ["タイトルを消して", "タイトルはいらない", "remove the title"]),
+            (.title(.unclear), ["タイトルを付けて", "タイトルを変えて"]),
             (.touch(.mono), ["白黒にして", "モノクロで", "black and white"]),
             (.touch(.quieterMusic), ["曲を小さくして", "BGMがうるさい", "曲が大きすぎる", "BGMの音量を下げて", "音楽は小さめに", "the music is too loud"]),
             (.touch(.louderMusic), ["曲を大きくして", "BGMが小さい", "BGMの音量を上げて"]),
@@ -143,12 +193,25 @@ final class AutoEditChatTests: XCTestCase {
         XCTAssertEqual(AutoEditChat.actions(in: "いいね。曲を変えて"), [.song(nil)])
         XCTAssertEqual(AutoEditChat.actions(in: "明るくして、BGMを小さくして、よろしくお願いします"), [.touch(.brighter), .touch(.quieterMusic)])
         XCTAssertEqual(AutoEditChat.actions(in: "短く、もっと短く"), [.quick(.shorter)])
+        XCTAssertEqual(AutoEditChat.actions(in: "字幕をつけて曲を小さくして"), [.captions, .touch(.quieterMusic)])
+    }
+
+    /// その場で終わるものは先に済ませて、残りだけを作り直しに回す
+    func testMixedFixesAreSplit() {
+        let mixed = AutoEditChat.split("曲を変えて、笑っている所を多めに")
+        XCTAssertEqual(mixed.actions, [.song(nil)])
+        XCTAssertEqual(mixed.rest, "笑っている所を多めに")
+        // 書き出しは、残りを直してから
+        let export = AutoEditChat.split("30秒にして、保存して")
+        XCTAssertEqual(export.actions, [])
+        XCTAssertEqual(export.rest, "30秒にして")
+        XCTAssertEqual(AutoEditChat.split("いいね、料理を多めに").actions, [])
     }
 
     /// 作り直しが要る頼みや、読めない頼みが 1 つでもあれば、その場では終わらせない
     func testOtherFixesAreNotFinishedOnTheSpot() {
         for wish in ["料理を多めに", "30秒にして", "1分に短くして", "あと10秒短く", "もう少し短く、笑っている所を多めに", "モザイクをかけて", "旅行のVlogに", "顔を多めに",
-                     "タイトルは「夏」", "犬の所を切って", "短くしすぎないで", "", "、"] {
+                     "タイトルは「夏」で30秒に", "犬の所を切って", "短くしすぎないで", "半分にして", "ビートルズの曲に変えて", "手ブレしている所を切って", "曲がいい", "", "、"] {
             XCTAssertNil(AutoEditChat.actions(in: wish), wish)
         }
     }
@@ -167,6 +230,24 @@ final class AutoEditChatTests: XCTestCase {
         for text in ["短くできますか?", "もう少し短くしてもらえますか?", "明るくなりませんか?", "30秒にできる?", "短くして", "Can you make it shorter?"] {
             XCTAssertFalse(AutoEditChat.isQuestion(text), text)
         }
+    }
+
+    func testShortRepliesToThingsThatAreNotWishes() {
+        XCTAssertNotNil(AutoEditChat.reply(to: "こんにちは"))
+        XCTAssertNotNil(AutoEditChat.reply(to: "使い方は?"))
+        XCTAssertNil(AutoEditChat.reply(to: "旅行の動画にして"))
+    }
+
+    /// 直しの文の長さ
+    func testLengthsOfFixes() {
+        func length(_ text: String) -> Double? { AutoEditTalk.followUpLength(text, current: 100, footage: 300) }
+        XCTAssertEqual(length("半分にして"), 50)
+        XCTAssertEqual(length("半分くらいの長さにして"), 50)
+        XCTAssertNil(length("前半分にモザイク"))
+        XCTAssertNil(length("短くしすぎないで"))
+        XCTAssertEqual(length("短くしすぎないで、30秒にして"), 30)
+        XCTAssertEqual(length("短くしすぎ"), 140)
+        XCTAssertEqual(length("長すぎる"), 70)
     }
 
     // MARK: 切る時刻
