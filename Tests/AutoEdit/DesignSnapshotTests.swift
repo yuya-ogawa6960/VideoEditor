@@ -675,7 +675,9 @@ struct SmallPicture {
 
     init(_ image: UIImage, down: Int = 0) {
         self.image = image
-        guard let picture = image.cgImage else {
+        // 縮めてからずらすと細い文字の濃さが変わるので、元の大きさのまま、切り取る所をずらす(上下の 2 画素はそのための余り)
+        guard let whole = image.cgImage,
+              let picture = whole.cropping(to: CGRect(x: 0, y: 2 - down, width: whole.width, height: whole.height - 4)) else {
             pixels = []
             return
         }
@@ -685,10 +687,7 @@ struct SmallPicture {
             let context = CGContext(data: raw.baseAddress, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
                                     space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
             context?.interpolationQuality = .medium
-            // ずらして空いた端が透明にならないように、先にそのままの絵を敷く
-            for y in Set([0, -CGFloat(down) / 4]).sorted(by: { abs($0) < abs($1) }) {
-                context?.draw(picture, in: CGRect(x: 0, y: y, width: CGFloat(width), height: CGFloat(height)))
-            }
+            context?.draw(picture, in: CGRect(x: 0, y: 0, width: width, height: height))
         }
         pixels = data
     }

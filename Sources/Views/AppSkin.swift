@@ -592,6 +592,12 @@ private struct SkinHomeBarModifier: ViewModifier {
     /// ボタンが並ぶ段の高さ(iOS 26 から。それより前は 44pt で、大きな題名はバーの上に描かれるので、少し長くても隠れない)
     private static let barHeight: CGFloat = 54
 
+    /// 帯の下の端。top は中身が始まる所。iPhone Duo では題名もボタンと同じ段に入るので、バーは中身のすぐ上まである
+    private func barBottom(top: CGFloat) -> CGFloat {
+        let hasTitleBelow = top > screenTop + Self.barHeight + 30
+        return hasTitleBelow ? screenTop + Self.barHeight : top
+    }
+
     func body(content: Content) -> some View {
         edge(content)
             .overlay(alignment: .top) { band }
@@ -614,7 +620,7 @@ private struct SkinHomeBarModifier: ViewModifier {
             SkinBackdrop()
                 .frame(width: space.size.width + insets.leading + insets.trailing,
                        height: space.size.height + insets.top + insets.bottom)
-                .frame(height: min(insets.top, screenTop + Self.barHeight), alignment: .top)
+                .frame(height: barBottom(top: insets.top), alignment: .top)
                 .clipped()
                 .offset(x: -insets.leading, y: -insets.top)
         }
