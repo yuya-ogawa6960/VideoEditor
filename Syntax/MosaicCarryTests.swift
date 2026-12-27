@@ -396,6 +396,71 @@ final class MosaicCarryTests: XCTestCase {
         XCTAssertEqual(MosaicCarry.keepHidden(in: made, original: made, present: present), made)
     }
 
+    private func sticker(_ start: Double, _ duration: Double) -> TextClip {
+        var item = TextClip(text: "😀", start: start, duration: duration)
+        item.isSticker = true
+        return item
+    }
+
+    /// スタンプが出ている所
+    private func spans(_ snapshot: ProjectSnapshot) -> [[Double]] {
+        snapshot.textClips.filter(\.isSticker).sorted { $0.start < $1.start }
+            .map { [($0.start * 100).rounded() / 100, ($0.end * 100).rounded() / 100] }
+    }
+
+    /// 映像に付けたスタンプは切った間にも出す。数秒の飾りが切れ目にかかっただけなら、切った間には出さない(何分も出たままになっていた)
+    func testStickerAcrossACutInARemake() {
+        // できあがりの 0〜8 秒は a の 0〜8 秒、8〜20 秒は a の 18〜30 秒
+        for (item, expected) in [(sticker(5, 7), [[5.0, 9], [17, 22]]), (sticker(0, 12), [[0, 22]]), (sticker(3, 17), [[3, 30]])] {
+            let (original, present) = edited([item])
+            let made = remade(original, as: present).snapshot
+            XCTAssertEqual(spans(made), expected)
+            XCTAssertEqual(Set(made.textClips.map(\.id)).count, made.textClips.count, "同じ番号が 2 つある")
+            XCTAssertTrue(made.textClips.contains { $0.id == item.id })
+            XCTAssertEqual(MosaicCarry.keepHidden(in: made, original: made, present: present), made, "もう一度行うと増える")
+        }
+    }
+
+    /// 元からあるスタンプの、出す時間や動きを変えたら、作り直しても変えたとおりに出す。いま映っていない所には、元のとおりに出す
+    func testAChangedStickerIsFollowedInARemake() throws {
+        var (original, present) = edited()
+        let first = sticker(2, 6)
+        original.textClips = [first]
+        // 後ろの場面(a の 22 秒)までのばした
+        present.textClips = [first.timed(from: 2, to: 12)]
+        XCTAssertEqual(spans(remade(original, as: present).snapshot), [[2, 9], [17, 22]])
+
+        // 動きを付けた
+        present.textClips = [first]
+        present.textClips[0].keyframes = [Keyframe(time: 0, center: NormalizedPoint(x: 0.2, y: 0.5), easing: .linear),
+                                          Keyframe(time: 6, center: NormalizedPoint(x: 0.8, y: 0.5), easing: .linear)]
+        let moved = try XCTUnwrap(remade(original, as: present).snapshot.textClips.first)
+        XCTAssertEqual(moved.keyframes.last?.center.x ?? 0, 0.8, accuracy: 0.01)
+        XCTAssertEqual(moved.start, 2, accuracy: 0.01)
+        XCTAssertEqual(moved.end, 8, accuracy: 0.01)
+
+        // 元は 5〜15 秒。8 秒から先は切ってあり、残った所のスタンプを動かした
+        original.textClips = [sticker(5, 10)]
+        present.textClips = [original.textClips[0].timed(from: 5, to: 8)]
+        XCTAssertEqual(remade(original, as: present).snapshot.textClips, original.textClips, "切って短くなっただけなら、元のまま")
+        present.textClips[0].center = NormalizedPoint(x: 0.2, y: 0.3)
+        let whole = remade(original, as: present).snapshot
+        XCTAssertEqual(spans(whole), [[5, 15]])
+        XCTAssertEqual(whole.textClips.first?.center, present.textClips[0].center)
+    }
+
+    /// 隠したものが増えた・長くなったときだけ、位置を確かめてもらう
+    func testAsksToCheckWhatHides() {
+        let look = String(localized: "ステッカーの位置を確かめてください。")
+        XCTAssertNil(MosaicCarry.checkHint(before: [], after: []))
+        XCTAssertNil(MosaicCarry.checkHint(before: [sticker(1, 5), mosaic(1, 5)], after: [mosaic(1, 9), sticker(3, 2)]))
+        XCTAssertEqual(MosaicCarry.checkHint(before: [mosaic(1, 5)], after: [mosaic(1, 5), mosaic(8, 1)]),
+                       String(localized: "モザイクの位置を確かめてください。"))
+        XCTAssertEqual(MosaicCarry.checkHint(before: [sticker(1, 5)], after: [sticker(1, 8)]), look)
+        XCTAssertEqual(MosaicCarry.checkHint(before: [], after: [sticker(1, 8)]), look)
+        XCTAssertNil(MosaicCarry.checkHint(before: [], after: [TextClip(text: "文字", start: 0, duration: 5)]))
+    }
+
     // MARK: ワイプの上のモザイク
 
     /// 右上のワイプ(動画)。中身は元の素材の 5 秒から

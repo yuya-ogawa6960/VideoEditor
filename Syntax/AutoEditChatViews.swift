@@ -24,6 +24,8 @@ struct AutoEditChatView: View {
     var result: AutoEditChatResult? = nil
     /// 「もう一度」でポイントを使うとき、その数
     var retryPrice: String? = nil
+    /// もう引かれたポイントで、続きから作れるか
+    var continues = false
     var player: PlayerController? = nil
     /// 何も書いていなくても送れるか(作り方などを選んである)
     var canSendEmpty = false
@@ -88,7 +90,8 @@ struct AutoEditChatView: View {
             if let work { AutoEditChatWorking(work: work, act: act) }
             NativeAdCard()
         case .trouble(let fix, let offersFree):
-            AutoEditChatTroubleButtons(fix: fix, offersFree: offersFree, retryPrice: retryPrice, hasResult: result != nil, act: act)
+            AutoEditChatTroubleButtons(fix: fix, offersFree: offersFree, retryPrice: retryPrice, continues: continues,
+                                       hasResult: result != nil, act: act)
         }
     }
 }
@@ -381,6 +384,7 @@ struct AutoEditChatTroubleButtons: View {
     let fix: AutoEditChat.Fix
     let offersFree: Bool
     let retryPrice: String?
+    let continues: Bool
     let hasResult: Bool
     let act: (AutoEditChatAction) -> Void
 
@@ -399,18 +403,19 @@ struct AutoEditChatTroubleButtons: View {
                 .buttonStyle(VMPrimaryButtonStyle(fullWidth: true))
             case .retry:
                 Button { act(.retry) } label: {
-                    AutoEditChatPriceLabel(title: String(localized: "もう一度"), price: retryPrice)
+                    AutoEditChatPriceLabel(title: continues ? String(localized: "続きを作る") : String(localized: "もう一度"), price: retryPrice)
                 }
                 .buttonStyle(VMPrimaryButtonStyle(fullWidth: true))
             case .none:
                 EmptyView()
             }
-            if offersFree {
+            // 引かれたポイントの続きがあるときは、続きを捨てる作り方をすすめない
+            if offersFree, !continues {
                 Button { act(.makeFree) } label: {
                     Text("無料で作る").frame(maxWidth: .infinity, minHeight: 26)
                 }
                 .buttonStyle(VMSecondaryButtonStyle(fullWidth: true))
-            } else if hasResult {
+            } else if hasResult || continues {
                 AutoEditChatForget(act: act)
             }
         }

@@ -67,6 +67,13 @@ final class AutoEditChatFlowTests: XCTestCase {
             act(.send(text), file: file, line: line)
         }
 
+        /// 「続きを作らなくていいですか？」への返事(true: 作らない)
+        func giveUp(_ yes: Bool, file: StaticString = #filePath, line: UInt = #line) {
+            probe.isBusy = true
+            probe.givesUp = yes
+            wait(file: file, line: line)
+        }
+
         /// 最後に頼んだあとに、アプリが言ったこと
         var answers: [String] {
             let lines = probe.chat.lines
@@ -384,6 +391,11 @@ final class AutoEditChatFlowTests: XCTestCase {
         talk.act(.makeWithAI)
         XCTAssertTrue(says(String(localized: "ポイントは使っていません。"), in: talk))
         XCTAssertEqual(talk.probe.retryPrice, price)
+        XCTAssertFalse(talk.probe.continues)
+        // 値段が出ているときは、「もう一度」と書いただけでは引かない
+        talk.send("もう一度")
+        XCTAssertEqual(talk.answers, [String(localized: "下のボタンで選んでください。")])
+        XCTAssertEqual(marks.count, 3)
         talk.act(.retry)
         XCTAssertEqual(marks.count, 4)
         XCTAssertNotEqual(marks[2], marks[0])
@@ -393,6 +405,10 @@ final class AutoEditChatFlowTests: XCTestCase {
         talk.act(.makeWithAI)
         XCTAssertEqual(marks.count, 5)
         XCTAssertNotEqual(marks[4], marks[3])
+        // 「AIで」と書いたら、ボタンと同じ
+        talk.send("AIで")
+        XCTAssertEqual(marks.count, 6)
+        XCTAssertEqual(marks[5], marks[4])
         XCTAssertEqual(AICutEditor.testServer?.points, 450)
 
         // 引かれたまま長く放っておいたら、サーバーの控えが無い。ボタンに値段を出し直すまで、もう一度は引かない
@@ -412,6 +428,104 @@ final class AutoEditChatFlowTests: XCTestCase {
         XCTAssertEqual(talk.answers.last, String(localized: "時間がたったので、もう一度ポイントが必要です。"))
         XCTAssertEqual(talk.probe.offer.price, price)
         XCTAssertEqual(AICutEditor.testServer?.points, 400)
+        checkLinesAreShort(talk)
+    }
+
+    /// 引かれたポイントの続きが残っている間は、ほかの頼みで消さない(書いた文は、入力欄に残す)。作らないときは、先に確かめる
+    @MainActor
+    func testAPaidRestIsNotLostByAnotherWish() throws {
+        forgetDraft()
+        let place = AIPlace()
+        defer { place.leave() }
+        var count = 0
+        AICutEditor.testServer = AICutEditor.FakeServer(points: 500) { _ in
+            count += 1
+            guard count != 1, count != 3 else {
+                AICutEditor.testServer?.points -= 50
+                throw AICutError.connectionLost
+            }
+            return Self.plan
+        }
+        let talk = try Talk(sample(), id: place.id)
+        defer { talk.close() }
+        let first = String(localized: "先に、続きを作ってください。ポイントはかかりません。")
+        let trouble = AutoEditChat.Stage.trouble(.retry, offersFree: true)
+
+        talk.send("BGMなしで、笑っている所を多めに")
+        talk.act(.makeWithAI)
+        XCTAssertTrue(says(String(localized: "続きは、ポイントなしで作れます。"), in: talk))
+        XCTAssertTrue(talk.probe.continues)
+        for action in [AutoEditChatAction.pickStyle, .details, .restart, .makeFree, .send("もっと短くして")] {
+            talk.act(action)
+            XCTAssertEqual(talk.probe.chat.lines.last?.text, first, "\(action)")
+            XCTAssertEqual(talk.stage, trouble)
+            XCTAssertTrue(talk.probe.continues)
+        }
+        XCTAssertEqual(talk.probe.text, "もっと短くして")
+
+        // やめるときは確かめる。「戻る」なら、続きは残る
+        talk.act(.forget)
+        XCTAssertTrue(talk.probe.asksToGiveUp)
+        XCTAssertEqual(talk.stage, trouble)
+        talk.giveUp(false)
+        XCTAssertFalse(talk.probe.asksToGiveUp)
+        XCTAssertTrue(talk.probe.continues)
+        talk.send("続きを作って")
+        XCTAssertEqual(talk.stage, .result)
+        XCTAssertEqual(count, 2)
+        XCTAssertEqual(AICutEditor.testServer?.points, 450)
+        XCTAssertFalse(talk.probe.continues)
+
+        // 「作らない」なら、いまのできあがりのまま
+        let present = talk.project.snapshot()
+        talk.send("笑っている所を多めに")
+        talk.act(.makeWithAI)
+        XCTAssertTrue(says(String(localized: "続きは、ポイントなしで作れます。"), in: talk))
+        talk.send("やめて")
+        XCTAssertTrue(talk.probe.asksToGiveUp)
+        XCTAssertEqual(talk.probe.text, "")
+        talk.giveUp(true)
+        XCTAssertEqual(talk.answers.last, String(localized: "キャンセルしました。"))
+        XCTAssertEqual(talk.stage, .result)
+        XCTAssertFalse(talk.probe.continues)
+        XCTAssertEqual(talk.project.snapshot(), present)
+        XCTAssertEqual(count, 3)
+        checkLinesAreShort(talk)
+    }
+
+    /// 会話で切った場面は、長くしても・作り直しても出さない。「全部使って」と言われたら戻す
+    @MainActor
+    func testASceneCutInTheChatStaysOut() throws {
+        forgetDraft()
+        let place = AIPlace()
+        defer { place.leave() }
+        let talk = try Talk(sample(), id: place.id)
+        defer { talk.close() }
+        let whole = talk.seconds
+        talk.send("BGMなしで20秒に")
+        talk.send("3秒から6秒を切って")
+        XCTAssertEqual(talk.answers, [String(localized: "切りました。")])
+        let report = try XCTUnwrap(talk.project.autoEditReport)
+        let gone = try XCTUnwrap(report.recipe?.askedCuts)
+        let original = try XCTUnwrap(report.firstOriginal)
+        XCTAssertGreaterThan(gone.reduce(0) { $0 + $1.end - $1.start }, 1)
+        /// 切ってもらった場面が、いま何秒映っているか
+        func shown() -> Double {
+            let hidden = EditKeeps.unseen(gone, originals: original.clips, in: talk.project.clips)
+            return gone.reduce(0) { $0 + $1.end - $1.start } - hidden.reduce(0) { $0 + $1.end - $1.start }
+        }
+        XCTAssertLessThan(shown(), 0.1)
+
+        for text in ["もっと長く", "10秒にして", "25秒にして"] {
+            talk.send(text)
+            XCTAssertEqual(talk.stage, .result, text)
+            XCTAssertLessThan(shown(), 0.1, "切ってもらった場面が戻った: \(text)")
+        }
+        XCTAssertEqual(talk.seconds, 25, accuracy: 4)
+        talk.send("全部使って")
+        XCTAssertEqual(talk.stage, .result)
+        XCTAssertEqual(talk.seconds, whole, accuracy: 3)
+        XCTAssertGreaterThan(shown(), 1)
         checkLinesAreShort(talk)
     }
 
@@ -501,6 +615,22 @@ final class AutoEditChatFlowTests: XCTestCase {
         XCTAssertTrue(talk.project.clips.allSatisfy { abs($0.filter.adjustments.exposure - 0.3) < 0.01 })
         XCTAssertGreaterThan(ProjectLibrary.shared.projects.filter { !known.contains($0.id) }.count, 1)
         XCTAssertEqual(talk.project.autoEditReport?.firstOriginal?.clips.count, original.clips.count)
+
+        // AI が選んだ場面を捨てて作り直すことになるときは、先に言って、AI に頼むときのポイントも見せる
+        talk.send("7秒にして")
+        XCTAssertEqual(talk.stage, .result)
+        XCTAssertEqual(talk.project.autoEditReport?.usedAI, false)
+        XCTAssertEqual(talk.project.autoEditReport?.isFromAI, true)
+        talk.send("25秒にして")
+        XCTAssertEqual(talk.stage, .offer)
+        XCTAssertEqual(talk.answers, [String(localized: "AIが選んだ場面は、選び直しになります。")])
+        XCTAssertEqual(talk.probe.offer.price, price)
+        XCTAssertTrue(talk.probe.offer.canMakeFree)
+        talk.send("無料で")
+        XCTAssertEqual(talk.stage, .result)
+        XCTAssertEqual(sent.count, 2)
+        XCTAssertEqual(talk.project.autoEditReport?.isFromAI, false)
+        XCTAssertEqual(talk.seconds, 25, accuracy: 4)
         checkLinesAreShort(talk)
     }
 

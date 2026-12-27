@@ -14,15 +14,34 @@ extension MosaicCarry {
     ///   - いまは切ってあって映っていない場面は、前の回を始めたときに隠していた所を隠す
     static func keepHidden(in base: ProjectSnapshot, original: ProjectSnapshot, present: ProjectSnapshot) -> ProjectSnapshot {
         var result = base
-        result.textClips = MosaicRemap.remapped(base.textClips, from: original, to: base)
-        let route = FootageRoute(from: present, to: result)
-        result.textClips = result.textClips.map(route.following)
-        result.textClips += route.hidden(beside: result.textClips)
-        if let before = present.autoEditReport?.original.first {
-            result.textClips += FootageRoute(from: before, to: result).hidden(beside: result.textClips, unlessIn: present)
+        let route = FootageRoute(from: present, to: base)
+        let own = MosaicRemap.remapped(base.textClips, from: original, to: base)
+        var clips = own.flatMap { item -> [TextClip] in
+            let parts = route.following(item)
+            // 分けて出してある同じスタンプに、重ねて出さない
+            return parts.count < 2 ? parts : parts.filter { part in
+                !own.contains { $0.id != part.id && abs($0.start - part.start) < 0.05 && abs($0.end - part.end) < 0.05 && $0.looksSame(as: part) }
+            }
         }
-        if result.textClips.count != base.textClips.count { result.textClips.sort { $0.start < $1.start } }
+        TextClip.add(route.hidden(beside: clips), to: &clips)
+        if let before = present.autoEditReport?.original.first {
+            TextClip.add(FootageRoute(from: before, to: base).hidden(beside: clips, unlessIn: present), to: &clips)
+        }
+        clips = TextClip.separated(clips)
+        if clips.map(\.start) != base.textClips.map(\.start) { clips.sort { $0.start < $1.start } }
+        result.textClips = clips
         return result
+    }
+}
+
+extension MosaicCarry {
+    /// 隠したものを、新しく出る場面にも写した・のばしたとき、位置を確かめてもらう一言(していなければ nil)
+    static func checkHint(before: [TextClip], after: [TextClip]) -> String? {
+        if after.filter(\.isMosaic).count > before.filter(\.isMosaic).count {
+            return String(localized: "モザイクの位置を確かめてください。")
+        }
+        func seconds(_ clips: [TextClip]) -> Double { clips.filter(\.isSticker).reduce(0) { $0 + $1.duration } }
+        return seconds(after) > seconds(before) + 0.05 ? String(localized: "ステッカーの位置を確かめてください。") : nil
     }
 }
 
@@ -49,7 +68,8 @@ struct FootageRoute {
     }
 
     /// source で隠しているものを、base の時刻と位置に合わせたもの。existing が同じ所をもう隠していれば足さない。
-    /// present: この作品に映っている絵の分は写さない(そちらの隠し方に合わせてあるとき)
+    /// present: この作品に映っている絵の分は写さない(そちらの隠し方に合わせてあるとき)。
+    /// スタンプを 2 か所以上に出すときは、どれも元の番号のまま(TextClip.separated で分ける)
     func hidden(beside existing: [TextClip], unlessIn present: ProjectSnapshot? = nil) -> [TextClip] {
         // スタンプ(ステッカー)で顔を隠す人もいるので、スタンプも写す
         let items = source.textClips.filter { $0.isMosaic || $0.isSticker }
@@ -61,8 +81,8 @@ struct FootageRoute {
         var result: [TextClip] = []
         for item in items {
             guard item.isMosaic else {
-                if !known.contains(item.id), let moved = spanning(item),
-                   !seen.contains(where: { $0.start < moved.end - 0.05 && $0.end > moved.start + 0.05 }) { result.append(moved) }
+                result += stickers(for: item, now: present?.textClips.first { $0.id == item.id }, seen: seen,
+                                   isKnown: known.contains(item.id), beside: existing + result)
                 continue
             }
             let parts: [Piece]
@@ -107,6 +127,19 @@ struct FootageRoute {
         var from: Double
         var to: Double
 
+        /// のばした所まで入れたもの
+        var whole: TextClip { Self.held(item, from: from, to: to) }
+
+        /// item を from〜to までのばしたもの(のばした間は、端の位置で止めておく)
+        static func held(_ item: TextClip, from: Double, to: Double) -> TextClip {
+            var out = item
+            let lead = max(0, item.start - from)
+            out.start -= lead
+            out.duration = max(item.end, to) - out.start
+            for i in out.keyframes.indices { out.keyframes[i].time += lead }
+            return out
+        }
+
         /// ranges に入っていない所だけ
         func outside(_ ranges: [(start: Double, end: Double)]) -> [Piece] {
             guard !ranges.isEmpty else { return [self] }
@@ -126,12 +159,7 @@ struct FootageRoute {
                 out = item.mosaicSlice(from: covered, to: item.end, newStart: covered, newEnd: item.end) { $0 }
                 start = covered
             }
-            // のばした所は、端の位置で止めておく
-            let lead = max(0, out.start - start)
-            let end = max(out.end, to)
-            out.start -= lead
-            out.duration = end - out.start
-            for i in out.keyframes.indices { out.keyframes[i].time += lead }
+            out = Self.held(out, from: start, to: to)
             out.id = UUID()
             return out
         }
@@ -152,7 +180,8 @@ struct FootageRoute {
     /// 元の動画 1 本の分。切った所が戻っても、隠した顔が映らないように、
     ///   - 切れ目をまたいで隠していたら、切った間も隠す(前半は前の位置、後半は次の位置)
     ///   - 映っている所を全部隠していたら、その動画はずっと隠す
-    private func pieces(of item: TextClip, home: Clip, root: ClipPlacement) -> [Piece] {
+    /// joins: false なら、この 2 つはしない。onPicture: 絵の同じ点に付けるか(false なら、画面での位置は変えない)
+    private func pieces(of item: TextClip, home: Clip, root: ClipPlacement, onPicture: Bool = true, joins: Bool = true) -> [Piece] {
         var result: [Piece] = []
         var hidesAll = true
         var last: Int?
@@ -162,14 +191,14 @@ struct FootageRoute {
                   clip.isStill || min(clip.endTime, home.endTime) - max(clip.startTime, home.startTime) > 0.005 else { continue }
             if item.start > place.start + 0.05 || item.end < place.end - 0.05 { hidesAll = false }
             guard item.end > place.start + 0.005, item.start < place.end - 0.005,
-                  let made = piece(of: item, clip: clip, place: place, home: home, root: root) else { continue }
+                  let made = piece(of: item, clip: clip, place: place, home: home, root: root, onPicture: onPicture) else { continue }
             result.append(made)
-            if last == i - 1, result.count > 1, result[result.count - 2].item.end <= made.item.start + 0.01 {
+            if joins, last == i - 1, result.count > 1, result[result.count - 2].item.end <= made.item.start + 0.01 {
                 Self.join(&result, at: result.count - 1)
             }
             last = i
         }
-        guard hidesAll, !result.isEmpty else { return result }
+        guard joins, hidesAll, !result.isEmpty else { return result }
         result.sort { $0.item.start < $1.item.start }
         for i in result.indices.dropFirst() { Self.join(&result, at: i) }
         result[0].from = root.start
@@ -184,7 +213,7 @@ struct FootageRoute {
         pieces[index].from = min(pieces[index].from, middle)
     }
 
-    private func piece(of item: TextClip, clip: Clip, place: ClipPlacement, home: Clip, root: ClipPlacement) -> Piece? {
+    private func piece(of item: TextClip, clip: Clip, place: ClipPlacement, home: Clip, root: ClipPlacement, onPicture: Bool) -> Piece? {
         var from = max(item.start, place.start)
         var to = min(item.end, place.end)
         var newStart: Double
@@ -215,7 +244,8 @@ struct FootageRoute {
             }
         }
         guard to - from > 0.002, newEnd - newStart > 0.002 else { return nil }
-        let moved = placed(item, from: from, to: to, newStart: newStart, newEnd: newEnd, map: map) { time in
+        let moved = !onPicture ? item.mosaicSlice(from: from, to: to, newStart: newStart, newEnd: newEnd, map: map)
+            : placed(item, from: from, to: to, newStart: newStart, newEnd: newEnd, map: map) { time in
             let old = clip.sourceTime(atOutputOffset: max(0, time - place.start))
             let new = home.sourceTime(atOutputOffset: max(0, map(time) - root.start))
             return change(ClipCanvasMapping.transform(clip: clip, sourceTime: old, canvasSize: oldSize, scaling: source.canvas.scaling),
@@ -255,77 +285,95 @@ struct FootageRoute {
 
     // MARK: スタンプ
 
-    /// 元からあるスタンプを、できあがりで動かした・大きさを変えたときは、いまの見た目にする(前の場所に戻って、隠した顔が見えていた)
-    func following(_ item: TextClip) -> TextClip {
-        guard item.isSticker, let now = source.textClips.first(where: { $0.id == item.id }), Self.look(now) != Self.look(item),
-              let moved = spanning(now) else { return item }
-        // 場面を切って短くなっただけなら、元の長さで出す
-        guard now.keyframes.isEmpty, item.keyframes.isEmpty, moved.start >= item.start - 0.1, moved.end <= item.end + 0.1 else { return moved }
-        var out = now
-        out.start = item.start
-        out.duration = item.duration
-        return out
+    /// 元からあるスタンプを、できあがりで動かした・出す時間や大きさを変えたときは、いまの出し方に替える(前の場所に戻って、隠した顔が見えていた)。
+    /// いまは切ってあって映っていない所には、元のとおりに出す
+    func following(_ item: TextClip) -> [TextClip] {
+        guard item.isSticker, let now = source.textClips.first(where: { $0.id == item.id }), !places.isEmpty, !homes.isEmpty else { return [item] }
+        let parts = stickerPieces(of: now)
+        let seen = shown
+        let whole = [(start: item.start, end: item.end)]
+        /// いま映っている絵のうち、ranges に入る所
+        func inSight(_ ranges: [(start: Double, end: Double)]) -> [(start: Double, end: Double)] {
+            EditorProject.subtracting(EditorProject.subtracting(ranges, from: seen, minimumLength: 0.001), from: seen, minimumLength: 0.001)
+        }
+        let present = inSight(parts.map { (start: $0.item.start, end: $0.item.end) })
+        let expected = inSight(whole)
+        // 場面を切って短くなっただけなら、時間は変えていない
+        let isRetimed = !EditorProject.subtracting(present, from: expected, minimumLength: 0.15).isEmpty
+            || !EditorProject.subtracting(expected, from: present, minimumLength: 0.15).isEmpty
+        let moves = !now.keyframes.isEmpty || !item.keyframes.isEmpty
+        guard isRetimed || !now.looksSame(as: item) || (moves && !parts.allSatisfy { Self.movesAlike($0.item, item) }) else { return [item] }
+        let rest = EditorProject.subtracting(seen, from: whole, minimumLength: 0.05).map { range in
+            moves ? item.mosaicSlice(from: range.start, to: range.end, newStart: range.start, newEnd: range.end) { $0 }
+                  : now.timed(from: range.start, to: range.end)
+        }
+        return TextClip.joined(parts.map { isRetimed ? $0.whole : $0.item } + rest)
     }
 
-    /// 場所や大きさなどの見た目だけ(出る時刻と動きは、場面を切ると変わるので見ない)
-    private static func look(_ item: TextClip) -> TextClip {
-        var plain = item
-        plain.start = 0
-        plain.duration = 0
-        plain.keyframes = []
-        return plain
+    /// base の同じ時刻に、同じ位置・大きさか(a が出ている間を見る)
+    private static func movesAlike(_ a: TextClip, _ b: TextClip) -> Bool {
+        func value(_ item: TextClip, _ time: Double) -> KeyframeInterpolator.Value {
+            KeyframeInterpolator.value(at: time - item.start, keyframes: item.keyframes,
+                                       fallback: .init(center: item.center, scale: item.scale, rotation: item.rotation, opacity: item.opacity))
+        }
+        return stride(from: max(a.start, b.start) + 0.05, to: min(a.end, b.end) - 0.05, by: 0.25).allSatisfy { time in
+            let x = value(a, time), y = value(b, time)
+            return abs(x.center.x - y.center.x) < 0.02 && abs(x.center.y - y.center.y) < 0.02
+                && abs(x.scale - y.scale) < 0.05 && abs(x.rotation - y.rotation) < 3 && abs(x.opacity - y.opacity) < 0.05
+        }
     }
 
-    /// 画面に置いた飾りのことも多いので、位置は変えずに、出る時間だけを合わせる
-    private func spanning(_ item: TextClip) -> TextClip? {
+    /// スタンプ item を、同じ絵が映る所に出したもの。others に同じものが出ている所には重ねない。
+    /// now: いまの作品にある同じスタンプ。seen: いまの作品に映っている所。isKnown: 作り直す元の作品にもあるか
+    private func stickers(for item: TextClip, now: TextClip?, seen: [(start: Double, end: Double)], isKnown: Bool,
+                          beside others: [TextClip]) -> [TextClip] {
+        var item = item
+        var parts: [Piece]
+        if let now {
+            // いまもあるものは、いまは映っていない所の分だけ(見た目は、いまのもの)
+            if now.keyframes.isEmpty, item.keyframes.isEmpty { item = now.timed(from: item.start, to: item.end) }
+            parts = stickerPieces(of: item).flatMap { $0.outside(seen) }
+        } else {
+            parts = stickerPieces(of: item)
+            // いま映っている所から消してあるものは、戻さない
+            guard !isKnown, !parts.contains(where: { part in
+                seen.contains { $0.start < part.item.end - 0.05 && $0.end > part.item.start + 0.05 }
+            }) else { return [] }
+        }
+        let made = TextClip.joined(parts.map(\.whole))
+        guard item.keyframes.isEmpty else { return made }
+        let same = others.filter { $0.isSticker && $0.keyframes.isEmpty && $0.looksSame(as: item) }.map { (start: $0.start, end: $0.end) }
+        return made.flatMap { one in
+            EditorProject.subtracting(same, from: [(start: one.start, end: one.end)], minimumLength: 0.05)
+                .map { one.timed(from: $0.start, to: $0.end) }
+        }
+    }
+
+    /// スタンプは画面に置いた飾りのことも多いので、位置は変えずに、出る時間だけを合わせる
+    private func stickerPieces(of item: TextClip) -> [Piece] {
         let total = places.last?.end ?? 0
-        let last = min(item.end, total)
-        guard last - item.start > 0.05 else { return nil }
-        var start = 0.0
-        var end = homes.last?.end ?? 0
-        if item.start > 0.05 || item.end < total - 0.05 {
-            guard let a = home(of: item.start + 0.001) else { return nil }
-            start = a
-            // 切れ目でちょうど終わるときに、次のクリップの頭を見ない
-            if let b = home(of: last - 0.002), b > a + 0.05 {
-                end = b
-            } else if let place = places.last(where: { $0.start <= item.start + 0.001 }),
-                      let b = home(of: min(place.end, last) - 0.002), b > a + 0.05 {
-                // 並びが変わっていて、終わりのほうが前に来るとき: 始まりのクリップの分だけ
-                end = b
-            } else {
-                return nil
+        let end = homes.last?.end ?? 0
+        let joins = isAttached(item)
+        let parts = zip(base.clips, homes).flatMap { pieces(of: item, home: $0, root: $1, onPicture: false, joins: joins) }
+        guard item.start <= 0.05, item.end >= total - 0.05, end > 0.05 else { return parts }
+        // 最初から最後まで出してあるもの(ロゴなど)は、作り直しても最初から最後まで
+        var whole = item.timed(from: 0, to: end)
+        whole.keyframes = parts.flatMap { part in
+            part.item.keyframes.map { key in
+                var moved = key
+                moved.time += part.item.start
+                return moved
             }
-        }
-        var out = item
-        out.start = start
-        out.duration = end - start
-        let keys: [Keyframe] = item.keyframes.compactMap { key in
-            guard let moved = home(of: item.start + key.time) else { return nil }
-            var copy = key
-            copy.time = min(max(moved - start, 0), out.duration)
-            return copy
-        }
-        if !keys.isEmpty { out.keyframes = keys.sorted { $0.time < $1.time } }
-        return out
+        }.sorted { $0.time < $1.time }
+        return [Piece(item: whole, from: 0, to: end)]
     }
 
-    /// source の時刻 → 同じ絵が base に映っている時刻
-    private func home(of time: Double) -> Double? {
-        guard let i = places.indices.last(where: { time >= places[$0].start - 0.001 && time <= places[$0].end + 0.001 }) else { return nil }
-        let clip = source.clips[i]
-        let offset = min(max(time - places[i].start, 0), places[i].duration)
-        let shown = clip.shownSourceTime(atOutputOffset: offset)
-        let same = base.clips.indices.filter { index in
-            let home = base.clips[index]
-            guard ClipOrigin.key(home) == ClipOrigin.key(clip) else { return false }
-            return home.isStill || (shown >= home.startTime - 0.05 && shown <= home.endTime + 0.05)
-        }
-        guard let j = same.first(where: { base.clips[$0].id == clip.id }) ?? same.first else { return nil }
-        let home = base.clips[j]
-        if home.isStill { return homes[j].start + offset / max(places[i].duration, 0.01) * homes[j].duration }
-        let inside = min(max(shown, home.startTime), home.endTime)
-        return homes[j].start + home.shownOutputRange(from: inside, to: inside).start
+    /// 絵に付けたスタンプか(クリップの始まりから終わりまで出してあり、端も切れ目にそろえてある)。モザイクと同じに、切った間にも出す。
+    /// 数秒の飾りが、短いクリップにたまたまかかっただけのときは false(切った間にも出すと、何分も出たままになっていた)
+    private func isAttached(_ item: TextClip) -> Bool {
+        let end = min(item.end, places.last?.end ?? 0)
+        return places.contains { item.start <= $0.start + 0.05 && end >= $0.end - 0.05 }
+            && places.contains { abs($0.start - item.start) < 0.05 || abs($0.end - end) < 0.05 }
     }
 
     // MARK: 位置と大きさ
@@ -382,5 +430,77 @@ struct FootageRoute {
     private func point(_ p: NormalizedPoint, _ t: CGAffineTransform) -> NormalizedPoint {
         let q = CGPoint(x: CGFloat(p.x), y: CGFloat(p.y)).applying(t)
         return NormalizedPoint(x: min(max(Double(q.x), -1), 2), y: min(max(Double(q.y), -1), 2))
+    }
+}
+
+// MARK: - 分けたスタンプ
+
+extension TextClip {
+    /// from〜to(作品の秒)に出したもの
+    func timed(from: Double, to: Double) -> TextClip {
+        var out = self
+        out.start = from
+        out.duration = max(0.001, to - from)
+        return out
+    }
+
+    /// 見た目が同じか(番号・出る時間・動きは見ない)
+    func looksSame(as other: TextClip) -> Bool {
+        var a = timed(from: 0, to: 1)
+        var b = other.timed(from: 0, to: 1)
+        a.keyframes = []
+        b.keyframes = []
+        b.id = a.id
+        return a == b
+    }
+
+    /// 1 つのスタンプを分けたもの parts を、続いている所でまとめる(動きを付けたものは分けたまま、重ならないようにする)。番号は変えない
+    static func joined(_ parts: [TextClip]) -> [TextClip] {
+        var result: [TextClip] = []
+        for part in parts.sorted(by: { $0.start < $1.start }) {
+            guard let last = result.last, part.start <= last.end + 0.05 else {
+                result.append(part)
+                continue
+            }
+            if last.keyframes.isEmpty, part.keyframes.isEmpty {
+                result[result.count - 1].duration = max(last.end, part.end) - last.start
+            } else if part.end > last.end + 0.05 {
+                var next = part
+                if part.start < last.end {
+                    next = part.mosaicSlice(from: last.end, to: part.end, newStart: last.end, newEnd: part.end) { $0 }
+                }
+                // 続きなので、もう一度出てくる動きと音は付けない
+                result[result.count - 1].animOut = .none
+                next.animIn = .none
+                next.sound = nil
+                result.append(next)
+            }
+        }
+        return result
+    }
+
+    /// new を足す。同じ見た目のスタンプに続く分は、そのスタンプをのばす
+    static func add(_ new: [TextClip], to clips: inout [TextClip]) {
+        for item in new {
+            guard item.isSticker, item.keyframes.isEmpty, let i = clips.firstIndex(where: {
+                $0.isSticker && $0.keyframes.isEmpty && $0.start <= item.end + 0.05 && $0.end >= item.start - 0.05 && $0.looksSame(as: item)
+            }) else {
+                clips.append(item)
+                continue
+            }
+            clips[i] = clips[i].timed(from: min(clips[i].start, item.start), to: max(clips[i].end, item.end))
+        }
+    }
+
+    /// 同じ番号のものが 2 つ以上あれば、いちばん長いもののほかに、新しい番号を付ける
+    static func separated(_ clips: [TextClip]) -> [TextClip] {
+        var longest: [UUID: Int] = [:]
+        for (i, clip) in clips.enumerated() {
+            if let j = longest[clip.id], clips[j].duration >= clip.duration { continue }
+            longest[clip.id] = i
+        }
+        var result = clips
+        for i in clips.indices where longest[clips[i].id] != i { result[i].id = UUID() }
+        return result
     }
 }
