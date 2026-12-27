@@ -20,13 +20,20 @@ struct AutoEditSettings: Equatable, Codable {
     /// planHints は作るたびに決めるので残さない
     private enum CodingKeys: String, CodingKey {
         case style, targetDuration, useBGMBeats, addTitleCard, titleText, addTransitions, applyLook, preferFaces, preferSpeech
-        case cutNonSpeech, cutRetakes, cutLookups, styleIsExplicit, pace, wantsMusic, automaticLength, storyOrder
+        case cutNonSpeech, cutRetakes, cutLookups, styleIsExplicit, pace, wantsMusic, automaticLength, most, storyOrder
     }
 
 
     var style: AutoEditStyle = .documentary
     /// 目標の長さ(秒)。0 = 全部使う
-    var targetDuration: Double = 60
+    var targetDuration: Double = 60 {
+        didSet {
+            // 前に言われた上限より長くしてほしい(または全部使う)ときは、上限を忘れる
+            if let limit = most, targetDuration <= 0 || targetDuration > limit { most = nil }
+        }
+    }
+    /// 「1分以内に」と頼まれた、できあがりが超えてはいけない長さ(秒)。このあとの直しでも守る
+    private(set) var most: Double? = nil
     var useBGMBeats: Bool = true
     /// 最初にタイトルを入れる(ふだんはオフ)
     var addTitleCard: Bool = false
@@ -91,11 +98,23 @@ struct AutoEditSettings: Equatable, Codable {
         take(\.pace)
         take(\.wantsMusic)
         take(\.storyOrder)
-        if previous.targetDuration != current.targetDuration || previous.automaticLength != current.automaticLength {
-            result.targetDuration = current.targetDuration
-            result.automaticLength = current.automaticLength
-        }
+        if previous.withLength(of: current) != previous { result = result.withLength(of: current) }
         return result
+    }
+
+    /// 長さの決め方(秒・おまかせか・上限)だけを、other と同じにした設定
+    func withLength(of other: AutoEditSettings) -> AutoEditSettings {
+        var result = self
+        result.targetDuration = other.targetDuration
+        result.automaticLength = other.automaticLength
+        result.most = other.most
+        return result
+    }
+
+    /// できあがりを、seconds 秒より長くしない
+    mutating func limit(to seconds: Double?) {
+        if let seconds, targetDuration > seconds { targetDuration = seconds }
+        most = seconds
     }
 }
 

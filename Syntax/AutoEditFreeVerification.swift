@@ -36,7 +36,6 @@ enum AutoEditFreeVerification {
                     settings: settings,
                     actual: actual,
                     originalSeconds: originalSeconds,
-                    wish: wish,
                     limit: limit
                 )
             )
@@ -176,7 +175,6 @@ enum AutoEditFreeVerification {
         settings: AutoEditSettings,
         actual: Double,
         originalSeconds: Double,
-        wish: String,
         limit: Double? = nil
     ) -> Request {
         let measured = AutoEditOrder.durationText(actual.rounded())
@@ -267,23 +265,26 @@ enum AutoEditFreeVerification {
 
         let target = AutoEditOrder.durationText(requested.rounded())
 
-        // 「1分より長くしないで」は「1分以内に」
-        if AutoEditTalk.hasCeiling(wish) {
-            let achieved = actual <= requested + 0.04
+        // 「1分以内に」「1分より長くしないで」
+        if let most = settings.most, requested >= most {
+            let achieved = actual <= most + 0.04
+            // 1 分 0.3 秒を「1 分」と書くと、なぜだめなのか分からない
+            let shown = achieved ? measured : AutoEditOrder.durationText(actual.rounded(.up))
 
             return Request(
                 request: String(localized: "\(target) 以内"),
                 result: achieved ? .done : .notDone,
-                note: String(localized: "完成した長さは \(measured) です。")
+                note: String(localized: "完成した長さは \(shown) です。")
             )
         }
 
         let difference = abs(actual - requested)
         let tolerance = max(0.5, requested * 0.05)
+        let isTooLong = limit.map { actual > $0 + 0.5 } ?? false
 
         let status: Result
 
-        if let limit, actual > limit + 0.5 {
+        if isTooLong {
             status = .notDone
         } else if difference <= tolerance {
             status = .done
@@ -296,7 +297,7 @@ enum AutoEditFreeVerification {
         return Request(
             request: String(localized: "目標 \(target)"),
             result: status,
-            note: String(localized: "完成した長さは \(measured) です。")
+            note: String(localized: "完成した長さは \(isTooLong ? AutoEditOrder.durationText(actual.rounded(.up)) : measured) です。")
         )
     }
 

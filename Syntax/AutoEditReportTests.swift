@@ -1193,29 +1193,23 @@ final class AutoEditReportTests: XCTestCase {
         XCTAssertEqual(failed.first?.result, .notDone)
     }
 
-    func testFreeReportChecksUpperLimit() {
+    /// 「15秒以内に」は、短くてもよい。少しでも超えたら、できたことにしない(出す長さも切り上げる。「15 秒」と書くと、なぜだめか分からない)
+    func testFreeReportChecksUpperLimit() throws {
         let source = clip("upper-limit", seconds: 30)
-        let original = snapshot([source])
-
-        var kept = source
-        kept.endTime = 16
-
-        let output = snapshot([kept])
-
         var settings = AutoEditSettings()
         settings.targetDuration = 15
         settings.automaticLength = false
-
-        let report = AutoEditFreeVerification.evaluate(
-            original: original,
-            output: output,
-            settings: settings,
-            keeps: [],
-            wish: "15秒以内にして",
-            reading: AutoEditOrder.reading("15秒以内にして")
-        )
-
-        XCTAssertEqual(report.first?.result, .notDone)
+        settings.limit(to: 15)
+        let expected: [(Double, AutoEditFreeVerification.Result)] = [(16, .notDone), (15.3, .notDone), (15, .done), (9, .done)]
+        for (end, result) in expected {
+            var kept = source
+            kept.endTime = end
+            let report = AutoEditFreeVerification.evaluate(original: snapshot([source]), output: snapshot([kept]), settings: settings, keeps: [],
+                                                           wish: "15秒以内にして", reading: AutoEditOrder.reading("15秒以内にして"))
+            let length = try XCTUnwrap(report.first)
+            XCTAssertEqual(length.result, result, "\(end) 秒")
+            XCTAssertTrue(length.note.contains(AutoEditOrder.durationText(end.rounded(.up))), length.note)
+        }
     }
 
     /// 頼まれた長さに近くても、いまのプランで書き出せないなら「できた」にしない
@@ -1228,11 +1222,16 @@ final class AutoEditReportTests: XCTestCase {
         settings.automaticLength = false
         for (limit, isDone) in [(nil, true), (600, true), (300, false)] as [(Double?, Bool)] {
             let request = AutoEditFreeVerification.lengthResult(
-                original: snapshot([source]), output: snapshot([kept]), settings: settings, actual: 304, originalSeconds: 400,
-                wish: "5分にして", limit: limit
+                original: snapshot([source]), output: snapshot([kept]), settings: settings, actual: 304, originalSeconds: 400, limit: limit
             )
             XCTAssertEqual(request.result == .done, isDone, "\(String(describing: limit))")
         }
+        // 5 分 0.6 秒を「5 分」とは書かない
+        let over = AutoEditFreeVerification.lengthResult(
+            original: snapshot([source]), output: snapshot([kept]), settings: settings, actual: 300.6, originalSeconds: 400, limit: 300
+        )
+        XCTAssertEqual(over.result, .notDone)
+        XCTAssertTrue(over.note.contains(AutoEditOrder.durationText(301)), over.note)
     }
 
     /// 声が映像より後まで続くときは、声の終わりまでを長さとして見る(書き出した動画と同じ)
@@ -1245,6 +1244,7 @@ final class AutoEditReportTests: XCTestCase {
         var settings = AutoEditSettings()
         settings.targetDuration = 15
         settings.automaticLength = false
+        settings.limit(to: 15)
         let report = AutoEditFreeVerification.evaluate(original: snapshot([source]), output: output, settings: settings, keeps: [],
                                                        wish: "15秒以内にして", reading: AutoEditOrder.reading("15秒以内にして"))
         XCTAssertEqual(report.first?.result, .notDone)

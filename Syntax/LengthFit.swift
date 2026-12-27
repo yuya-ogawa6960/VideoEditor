@@ -9,8 +9,8 @@ enum LengthFit {
 
     enum Outcome {
         case done(Result)
-        /// 静かな所を全部詰めても、まだ seconds 秒長い
-        case short(seconds: Double)
+        /// まだ seconds 秒長い。besidesQuiet: 静かな所を全部詰めても、そのほかに seconds 秒か(false なら、静かな所も入れて seconds 秒)
+        case short(seconds: Double, besidesQuiet: Bool)
     }
 
     struct Result {
@@ -97,7 +97,7 @@ enum LengthFit {
         let over = total - limit
         guard over > 0.005 else { return .done(Result(snapshot: snapshot, removed: 0, cuts: [])) }
         // 半分近くも長いときは、間を詰めるだけでは届かない(長い動画の音を、むだに調べない)
-        guard over <= total * 0.4 else { return .short(seconds: over) }
+        guard over <= total * 0.4 else { return .short(seconds: over, besidesQuiet: false) }
         let found = try await places(in: snapshot, progress: progress)
         try Task.checkCancellation()
         return fit(snapshot, to: limit, places: found, keeps: keeps,
@@ -117,7 +117,7 @@ enum LengthFit {
         // 詰めた長さと、短くなった長さは、コマや切り替えの重なりの分だけ違うことがある
         for _ in 0..<4 {
             let chosen = choose(places, guards: items, room: room, need: need, onBeat: onBeat)
-            guard chosen.missing <= 0.0005 else { return .short(seconds: chosen.missing) }
+            guard chosen.missing <= 0.0005 else { return .short(seconds: chosen.missing, besidesQuiet: true) }
             guard let made = removing(chosen.cuts, from: snapshot) else { break }
             let length = CompositionBuilder.playbackDuration(for: made)
             if length <= limit + 0.005 {
@@ -125,7 +125,7 @@ enum LengthFit {
             }
             need += length - limit + 0.005
         }
-        return .short(seconds: total - limit)
+        return .short(seconds: total - limit, besidesQuiet: false)
     }
 
     // MARK: - 選ぶ
@@ -141,8 +141,21 @@ enum LengthFit {
             guards.indices.filter { guards[$0].start < place.end && guards[$0].end > place.start }
         }
 
+        /// places[index] を length 秒詰めると、ほかの詰めた所との間に、一瞬だけ映る切れ端ができるか
+        /// (間の途中の小さな音や、短いひとことの前と後ろを、両方とも詰めたとき。絵が切り替わる所の両側は、くっつくのでよい)
+        func leavesFlash(_ index: Int, _ length: Double) -> Bool {
+            let range = places[index].range(length)
+            return places.indices.contains { other in
+                guard other != index, taken[other] > 0 else { return false }
+                let cut = places[other].range(taken[other])
+                let gap = max(range.start - cut.end, cut.start - range.end)
+                return gap < leastShown - 0.0005 && abs(gap) > 0.0005
+            }
+        }
+
         /// places[index] を length 秒詰めたときに、守るものが失う秒数の増え方。だめなら nil
         func losses(_ index: Int, _ length: Double) -> [(item: Int, more: Double)]? {
+            if leavesFlash(index, length) { return nil }
             func overlap(_ range: Range, _ item: Guarded) -> Double {
                 max(0, min(range.end, item.end) - max(range.start, item.start))
             }
@@ -222,8 +235,14 @@ enum LengthFit {
             // 重ねた動画は、途中を詰めると、下の動画とずれる
             add(item.start, item.end, canLose: item.isImage ? shown(item.duration) : 0)
         }
-        // 追加した曲は、動画と同じだけ短くなってよい。声や効果音は、終わりが切れる
-        for item in snapshot.narration where !item.isMusic { add(item.start, item.end, canLose: 0, margin: 0.12) }
+        // 追加した曲は、動画と同じだけ短くなってよい(消えはしない)。声や効果音は、終わりが切れる
+        for item in snapshot.narration {
+            if item.isMusic {
+                add(item.start, item.end, canLose: item.duration >= 4 ? item.duration - 1 : 0)
+            } else {
+                add(item.start, item.end, canLose: 0, margin: 0.12)
+            }
+        }
         for item in snapshot.titleCards { add(item.start, item.end, canLose: 0) }
         for item in snapshot.lowerThirds { add(item.start, item.end, canLose: shown(item.duration)) }
         for item in snapshot.drawings { add(item.start, item.end, canLose: shown(item.duration)) }
@@ -285,14 +304,19 @@ enum LengthFit {
         guard length > 1.2, !clip.isReversed, !clip.speedCurve.enabled, clip.multicam.angles.isEmpty else { return [] }
         let isLast = index == clips.count - 1
 
-        /// つなぎ目 k(クリップ k と k+1 の間)で絵が切り替わるか。同じ動画を分けただけの所・トランジションや音のはみ出しがある所は使わない
-        func isCut(_ k: Int) -> Bool {
+        /// つなぎ目 k(クリップ k と k+1 の間)で絵が切り替わるか。同じ動画を分けただけの所は別
+        func changesPicture(_ k: Int) -> Bool {
             guard k >= 0, k + 1 < clips.count else { return true }
             let a = clips[k], b = clips[k + 1]
-            if a.transition.isActive || a.audio.audioTailOut > 0 || b.audio.audioLeadIn > 0 { return false }
             let continues = !a.isStill && !b.isStill && a.isReversed == b.isReversed
                 && ClipOrigin.key(a) == ClipOrigin.key(b) && abs(b.startTime - a.endTime) < 0.05
             return !continues
+        }
+        /// つなぎ目 k の端を詰めてもよいか(トランジションや音のはみ出しがある所は別)
+        func isCut(_ k: Int) -> Bool {
+            guard k >= 0, k + 1 < clips.count else { return true }
+            if clips[k].transition.isActive || clips[k].audio.audioTailOut > 0 || clips[k + 1].audio.audioLeadIn > 0 { return false }
+            return changesPicture(k)
         }
         let cutsAtHead = isCut(index - 1) && clip.audio.audioLeadIn == 0
         let cutsAtEnd = isCut(index) && clip.audio.audioTailOut == 0
@@ -351,8 +375,8 @@ enum LengthFit {
                                     tight: max(min(4, quiet - (isLast ? 0.5 : 0.16)), quiet * (isLast ? 0 : 0.6))))
             } else {
                 // 絵が切り替わるすぐそばで切ると、切れ端が一瞬だけ映る
-                let start = max(run.start, from + max(headMargin, cutsAtHead ? leastShown : 0))
-                let end = min(run.end, to - max(endMargin, cutsAtEnd ? leastShown : 0))
+                let start = max(run.start, from + max(headMargin, changesPicture(index - 1) ? leastShown : 0))
+                let end = min(run.end, to - max(endMargin, changesPicture(index) ? leastShown : 0))
                 if let place = pause(index, start, end) { result.append(place) }
             }
         }

@@ -880,17 +880,24 @@ struct EditorAudioEffectsPanel: View {
                 restoreCountAtOpen = project?.restoreCount ?? 0
                 // 画面(self)ごと持たせない(work と持ち合いになり、閉じても作品がメモリに残る)
                 let place = $effects, source = url, owner = project
-                work.open(read: { place.wrappedValue }, save: { [weak owner] value in
+                work.open(item: itemID, read: { place.wrappedValue }, save: { [weak owner] value in
                     place.wrappedValue = value
                     if let owner { AudioEffectsRenderer.prepareFirst(source, effects: value, in: owner.snapshot()) }
                 })
+                // 「おまかせ」で聞き分けている間に、同じ音のパネルを開き直した: こちらで続ける
+                if let old = EditorPendingAudioWork.soundPanel, old !== work, old.item == itemID, old.isListening {
+                    old.drop()
+                    work.listen(chooseKind)
+                }
             }
             EditorPendingAudioWork.soundPanel = work
         }
+        .onChange(of: effects) { work.follow() }
         .onDisappear {
             // ✕ / 元に戻す / やり直す で開いたときの状態に戻されていたら、下書きで上書きしない
             if let project, project.restoreCount != restoreCountAtOpen { work.drop() } else { work.finish() }
-            if EditorPendingAudioWork.soundPanel === work { EditorPendingAudioWork.soundPanel = nil }
+            // 「おまかせ」で聞き分けている間は、閉じても置いておく(書き出し・一覧へ戻る・元に戻す が、終わるのを待ったり、やめさせたりする)
+            if EditorPendingAudioWork.soundPanel === work, !work.isListening { EditorPendingAudioWork.soundPanel = nil }
         }
     }
 

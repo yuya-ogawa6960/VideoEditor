@@ -23,7 +23,7 @@ extension AutoEditOrder {
     }
 
     /// 「1分より長くしないで」「1分以上にしないで」「don't make it longer than 1 minute」
-    private static let limitWords = #"(秒|分|半)(より|以上)(も)?(長く|に)?(し|なら)(すぎ)?ない|\b(longer|more) than \d"#
+    private static let limitWords = #"(秒|分|半|:\d\d)(より|以上)(も)?(長く|に)?(し|なら)(すぎ)?ない|\b(longer|more) than \d"#
 
     static func plainApostrophes(_ text: String) -> String {
         text.lowercased().replacingOccurrences(of: "’", with: "'")

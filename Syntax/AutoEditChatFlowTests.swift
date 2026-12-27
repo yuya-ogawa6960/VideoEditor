@@ -382,6 +382,62 @@ final class AutoEditChatFlowTests: XCTestCase {
         }
     }
 
+    /// 「◯分以内に」: もう短ければ長くしない(前は、その長さまで長くしていた)。あとの直しでも、AI で作り直しても、超えない
+    @MainActor
+    func testAnUpperLimitHoldsInTheWholeConversation() throws {
+        forgetDraft()
+        let place = AIPlace()
+        defer { place.leave() }
+        var sent: [[String: Any]] = []
+        AICutEditor.testServer = AICutEditor.FakeServer(points: 500) { body in
+            sent.append(body)
+            return Self.plan
+        }
+        let talk = try Talk(sample(), id: place.id)
+        defer { talk.close() }
+        func most() -> Double? { talk.project.autoEditReport?.recipe?.settings.most }
+
+        talk.send("BGMなしで、インスタに上げるから15秒以内で")
+        XCTAssertEqual(talk.stage, .result)
+        XCTAssertLessThanOrEqual(talk.seconds, 15.04)
+        XCTAssertGreaterThan(talk.seconds, 9)
+        XCTAssertEqual(most(), 15)
+
+        // もう収まっている: 動画は変えないで、上限だけを覚える
+        let clips = talk.project.clips
+        talk.send("20秒以内にして")
+        XCTAssertEqual(talk.answers, [String(localized: "もう、そうしてあります。")])
+        XCTAssertEqual(talk.project.clips, clips)
+        XCTAssertEqual(most(), 20)
+        XCTAssertFalse(HandEdits.exist(in: talk.project.snapshot()))
+
+        // 少しだけ短く
+        let length = Double(Int(talk.seconds.rounded(.down)) - 1)
+        talk.send("\(Int(length))秒以内にして")
+        XCTAssertEqual(talk.stage, .result)
+        XCTAssertLessThanOrEqual(talk.seconds, length + 0.04)
+        XCTAssertEqual(most(), length)
+        // 長さを言わない作り直しでも、長くならない
+        talk.send("撮った順に並べて")
+        XCTAssertEqual(talk.stage, .result)
+        XCTAssertLessThanOrEqual(talk.seconds, length + 0.04)
+        // 「AIで作り直す」にも、短くした長さと上限を渡す(前は、直す前の長さで頼んでいた)
+        talk.act(.makeWithAI)
+        XCTAssertEqual(talk.stage, .result)
+        XCTAssertEqual(sent.count, 1)
+        XCTAssertLessThanOrEqual(try XCTUnwrap(sent.first?["seconds"] as? Double), length + 0.04)
+        XCTAssertEqual(sent.first?["longest"] as? Double, length)
+
+        // もっと長くと頼まれたら、上限を忘れる
+        talk.send("25秒にして")
+        XCTAssertEqual(talk.stage, .offer)
+        talk.act(.makeFree)
+        XCTAssertEqual(talk.stage, .result)
+        XCTAssertEqual(talk.seconds, 25, accuracy: 4)
+        XCTAssertNil(most())
+        checkLinesAreShort(talk)
+    }
+
     /// 「〜しないで」で、反対のことをしない。切らないでと言われた所は、そのあとの直しでも切らない
     @MainActor
     func testRefusalsLeaveTheMovieAlone() throws {

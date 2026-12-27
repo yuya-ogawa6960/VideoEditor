@@ -96,7 +96,8 @@ final class LengthFitTests: XCTestCase {
         snapshot.subtitles = [SubtitleCue(start: 1, end: 5, text: "長い字幕"), SubtitleCue(start: 6, end: 6.7, text: "短い")]
         snapshot.textClips = [TextClip(text: "題名", start: 0, duration: 3), TextClip(text: "@name", start: 0, duration: 100)]
         snapshot.narration = [NarrationClip(url: URL(fileURLWithPath: "/tmp/voice.m4a"), name: "声", start: 20, duration: 5),
-                              NarrationClip(url: URL(fileURLWithPath: "/tmp/song.m4a"), name: "曲", start: 0, duration: 100, isMusic: true)]
+                              NarrationClip(url: URL(fileURLWithPath: "/tmp/song.m4a"), name: "曲", start: 200, duration: 90, isMusic: true),
+                              NarrationClip(url: URL(fileURLWithPath: "/tmp/jingle.m4a"), name: "短い曲", start: 300, duration: 3, isMusic: true)]
         let items = LengthFit.guards(in: snapshot, keeps: [(start: 50, end: 60)])
         func canLose(_ start: Double, _ end: Double) -> Double? { items.first { abs($0.start - start) < 0.001 && abs($0.end - end) < 0.001 }?.canLose }
         XCTAssertEqual(try XCTUnwrap(canLose(1, 5)), 1, accuracy: 0.0001)
@@ -105,8 +106,32 @@ final class LengthFitTests: XCTestCase {
         XCTAssertEqual(canLose(0, 100), 25)
         XCTAssertEqual(canLose(19.88, 25.12), 0)
         XCTAssertEqual(canLose(50, 60), 0)
-        // 追加した曲は、じゃまをしない
-        XCTAssertEqual(items.count, 6)
+        // 追加した曲は、短くなってもよいが、消えはしない
+        XCTAssertEqual(canLose(200, 290), 89)
+        XCTAssertEqual(canLose(300, 303), 0)
+        XCTAssertEqual(items.count, 8)
+    }
+
+    /// 詰めた所と所の間に、一瞬だけ映る切れ端を残さない(間の途中の物音や、短いひとことの前と後ろ)
+    func testNoFlashIsLeftBetweenTwoCuts() {
+        let click = Guarded(start: 12, end: 12.3, canLose: 0)
+        let aroundAClick = LengthFit.split([pause(0, 10, 14.3)], around: [click])
+        XCTAssertEqual(aroundAClick.count, 2)
+        // 頭の静かな所と、ひとこと「あ」のあとの間
+        let aroundAWord = [edge(0, 0, 1.5), pause(0, 1.6, 5)]
+        for places in [aroundAClick, aroundAWord] {
+            for need in stride(from: 0.2, through: 4, by: 0.2) {
+                let cuts = LengthFit.choose(places, guards: [click], room: [20], need: need).cuts
+                XCTAssertFalse(cuts.isEmpty, "\(need)")
+                for (cut, next) in zip(cuts, cuts.dropFirst()) {
+                    XCTAssertGreaterThanOrEqual(next.start - cut.end, 0.699, "\(need) 秒: \(cuts)")
+                }
+            }
+        }
+        // 絵が切り替わる所の両側は、くっつくのでよい
+        let seam = LengthFit.choose([edge(0, 9, 10, atEnd: true), edge(1, 10, 11)], guards: [], room: [9, 9], need: 1.4)
+        XCTAssertEqual(seam.missing, 0, accuracy: 0.0001)
+        XCTAssertEqual(seam.cuts.count, 2)
     }
 
     /// 0.1 秒ごとに大きくなったり小さくなったりする、話し声のような並び
@@ -242,6 +267,12 @@ final class LengthFitTests: XCTestCase {
         let long = try XCTUnwrap(places(clips, 1, sound(20, quiet: [(4, 14)])).first)
         XCTAssertEqual(long.gentle, 4, accuracy: 0.001)
         XCTAssertEqual(long.tight, 6, accuracy: 0.03)
+        // 前の場面の音が残る切り替わりでも、絵は切り替わるので同じ
+        var overlapping = clips
+        overlapping[0].audio.audioTailOut = 0.4
+        let later = try XCTUnwrap(places(overlapping, 1, sound(20, quiet: [(0.3, 2.3)])).first)
+        XCTAssertEqual(later.kind, .inside)
+        XCTAssertGreaterThanOrEqual(later.start, 10.699)
     }
 
     // MARK: 動画で
@@ -323,13 +354,13 @@ final class LengthFitTests: XCTestCase {
     func testLeavesTheMovieAloneWhenQuietIsNotEnough() async throws {
         var snapshot = try await talkingMovie()
         // 静かな所を全部詰めても足りない(前の半分は、必ず残す場面)
-        guard case .short(let left) = try await LengthFit.fit(snapshot, to: 28, keeps: [(start: 0, end: 19)]) else { return XCTFail("詰められるはずがない") }
+        guard case .short(let left, true) = try await LengthFit.fit(snapshot, to: 28, keeps: [(start: 0, end: 19)]) else { return XCTFail("詰められるはずがない") }
         XCTAssertEqual(left, 2.7, accuracy: 0.5)
         // 半分も減らすのは、調べるまでもない
-        guard case .short(let half) = try await LengthFit.fit(snapshot, to: 19, keeps: []) else { return XCTFail("詰められるはずがない") }
+        guard case .short(let half, false) = try await LengthFit.fit(snapshot, to: 19, keeps: []) else { return XCTFail("詰められるはずがない") }
         XCTAssertEqual(half, 19, accuracy: 0.01)
         // 必ず残す場面・声がかかっている所
-        guard case .short(let kept) = try await LengthFit.fit(snapshot, to: 37, keeps: [(start: 0, end: 38)]) else { return XCTFail("残す場面を切った") }
+        guard case .short(let kept, true) = try await LengthFit.fit(snapshot, to: 37, keeps: [(start: 0, end: 38)]) else { return XCTFail("残す場面を切った") }
         XCTAssertEqual(kept, 1, accuracy: 0.01)
         snapshot.narration = [NarrationClip(url: URL(fileURLWithPath: "/tmp/voice.m4a"), name: "声", start: 0, duration: 38)]
         guard case .short = try await LengthFit.fit(snapshot, to: 37, keeps: []) else { return XCTFail("声を切った") }

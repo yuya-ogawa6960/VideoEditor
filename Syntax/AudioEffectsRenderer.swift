@@ -148,8 +148,8 @@ enum AudioEffectsRenderer {
     private static let lock = NSLock()
     /// 計算しているもの(ファイルのキーごと)
     private static var inFlight: [String: (use: FXPlan.Key, task: Task<URL, Error>)] = [:]
-    /// 書き出しなど、できあがるまで先へ進めない人の数(キーごと)。いる間は止めない
-    private static var waiters: [String: Int] = [:]
+    /// 書き出しなど、できあがるまで先へ進めない人(キーごと)。いる間は止めない
+    private static var waiters: [String: Set<UUID>] = [:]
     /// プレビューのために裏で作り始めたキー(失敗しても起動中は試し直さない。作り直しのくり返しを防ぐ)
     private static var claims: [String: (use: FXPlan.Key, id: UUID)] = [:]
     /// パネルでいま決めている音(先に計算する)
@@ -249,29 +249,49 @@ enum AudioEffectsRenderer {
     /// 処理済みファイルを返す(無ければ、できあがるまで待つ)。effects が identity なら元の URL をそのまま返す
     static func processedURL(for url: URL, effects: AudioEffects) async throws -> URL {
         if effects.isIdentity { return url }
-        return try await make(cacheKey(for: url, effects: effects), FXPlan.Key(url: url, fx: effects), isNeeded: true)
+        return try await make(cacheKey(for: url, effects: effects), FXPlan.Key(url: url, fx: effects), claim: nil)
     }
 
-    /// isNeeded: できあがるまで先へ進めない(作品から消えても止めない)
-    private static func make(_ key: String, _ use: FXPlan.Key, isNeeded: Bool) async throws -> URL {
+    /// claim: プレビューのための計算の番号(claims)。nil なら、できあがるまで先へ進めない人のため
+    /// (作品から消えても止めない。待つのをやめて、ほかに使う人もいなければ止める)
+    private static func make(_ key: String, _ use: FXPlan.Key, claim: UUID?) async throws -> URL {
         let target = cacheDirectory.appendingPathComponent(key + ".m4a")
         if FileManager.default.fileExists(atPath: target.path) { return target }
-        let task = start(key, use, target, isNeeded: isNeeded)
+        try Task.checkCancellation()
+        let me = UUID()
+        guard let task = start(key, use, target, claim: claim, waiter: claim == nil ? me : nil) else { throw CancellationError() }
         defer {
             lock.withLock {
-                if isNeeded { waiters[key] = waiters[key].flatMap { $0 > 1 ? $0 - 1 : nil } }
+                leave(key, me)
                 if inFlight[key]?.task == task { inFlight[key] = nil }
             }
         }
-        let made = try await task.value
-        _ = lock.withLock { failed.remove(use) }
+        let made = try await withTaskCancellationHandler {
+            try await task.value
+        } onCancel: {
+            lock.withLock {
+                leave(key, me)
+                if claim == nil, waiters[key] == nil, claims[key] == nil { task.cancel() }
+            }
+        }
+        lock.withLock {
+            // ほかの範囲で作れなかったことがあれば、それも、また試せるようにする
+            if failed.remove(use) != nil { claims = claims.filter { $0.value.use != use || inFlight[$0.key] != nil } }
+        }
         return made
     }
 
-    /// 計算を始める(同じものを計算中なら、それを使う)
-    private static func start(_ key: String, _ use: FXPlan.Key, _ target: URL, isNeeded: Bool) -> Task<URL, Error> {
-        lock.withLock {
-            if isNeeded { waiters[key, default: 0] += 1 }
+    /// 待つのをやめる(lock の中で呼ぶ)
+    private static func leave(_ key: String, _ waiter: UUID) {
+        waiters[key]?.remove(waiter)
+        if waiters[key]?.isEmpty == true { waiters[key] = nil }
+    }
+
+    /// 計算を始める(同じものを計算中なら、それを使う)。始める前に claim が外されていたら nil
+    private static func start(_ key: String, _ use: FXPlan.Key, _ target: URL, claim: UUID?, waiter: UUID?) -> Task<URL, Error>? {
+        lock.withLock { () -> Task<URL, Error>? in
+            if let claim, claims[key]?.id != claim { return nil }
+            if let waiter { waiters[key, default: []].insert(waiter) }
             if let now = inFlight[key], !now.task.isCancelled { return now.task }
             let queue = front == use ? SoundQueue.panel : SoundQueue.others
             let task = Task(priority: .userInitiated) { () async throws -> URL in
@@ -292,17 +312,20 @@ enum AudioEffectsRenderer {
         }
     }
 
-    /// 作品で使わなくなった計算を止める(値を変えた・元に戻した・クリップを消した)。
+    /// 作品で使わなくなった計算を止める(値を変えた・元に戻した・クリップを消した)。これから始めるものも、始めない。
     /// 前は最後まで続いていたので、長い動画では、次に頼んだ音がいつまでも始まらなかった
     static func stopUnused(by snapshot: ProjectSnapshot) {
-        guard lock.withLock({ !inFlight.isEmpty }) else { return }
+        guard lock.withLock({ front != nil || !claims.isEmpty || !inFlight.isEmpty }) else { return }
         let uses = FXPlan.uses(snapshot)
         lock.withLock {
+            if let now = front, !uses.contains(now) { front = nil }
             for (key, now) in inFlight where waiters[key] == nil && !uses.contains(now.use) {
                 now.task.cancel()
                 inFlight[key] = nil
                 claims[key] = nil
             }
+            // 作れなかったもの(failed)は残す(同じ音を、何度も試し直さない)
+            claims = claims.filter { uses.contains($0.value.use) || inFlight[$0.key] != nil || failed.contains($0.value.use) }
         }
     }
 
@@ -319,6 +342,8 @@ enum AudioEffectsRenderer {
         guard !effects.isIdentity else { return }
         Task(priority: .userInitiated) {
             let range = await FXPlan(snapshot).resolve(use)
+            // 調べている間に、ほかの値にした・元に戻した
+            guard lock.withLock({ front == use }) else { return }
             FXPlan.$span.withValue(range) {
                 if cachedProcessedURL(for: url, effects: effects) == nil { prepareInBackground(url, effects: effects) }
             }
@@ -341,7 +366,7 @@ enum AudioEffectsRenderer {
         Task(priority: .utility) {
             await SoundProgress.shared.add(1, use)
             var trouble: Error?
-            do { _ = try await make(key, use, isNeeded: false) } catch { trouble = error }
+            do { _ = try await make(key, use, claim: id) } catch { trouble = error }
             lock.withLock {
                 if let trouble, !(trouble is CancellationError) {
                     failed.insert(use)

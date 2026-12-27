@@ -312,9 +312,9 @@ struct AutoEditTalk: Equatable {
     }
 
     /// できあがりの長さとして書いてあるか(「1 分 10 秒の所を切って」のような場所の秒は、長さとして読まない)
-    private static let wholeLength = #"(秒|分|半)\s*(くらい|ぐらい|ほど|程度|前後|ちょうど|ぴったり|以内|以下)*\s*(に|で(?!切り?替)|まで|が(いい|良い|よい|理想|ベスト)|の?(動画|映像|ビデオ|ムービー|ショート|リール|vlog|バージョン|版|長さ|尺)|を(超え|越え|こえ)|希望|です|お願い|ね|よ|$|[\n、。])"#
+    private static let wholeLength = #"(秒|分|半)\s*(くらい|ぐらい|ほど|程度|前後|ちょうど|ぴったり|以内|以下|未満|マックス|max)*\s*(に|で(?!切り?替)|まで|が(いい|良い|よい|理想|ベスト)|の?(動画|映像|ビデオ|ムービー|ショート|リール|vlog|バージョン|版|長さ|尺)|を(超え|越え|こえ)|(は|も)?(超え|越え|こえ|オーバーし)(ない|ず)|を?オーバーし|[がを](上限|限度|限界)|希望|です|お願い|ね|よ|$|[\n、。])"#
         + #"|\b(to|into|in|under|within|about|around|and|be|it|lasts?|than|most|max|maximum|máximo|a|para|em|en|con|com|de|dure|hasta|até|unos|uns)\s+\d"#
-        + #"|(^|[\n,.])\s*\d+(\.\d+)?\s*\#(units)(\s+(please|por favor|max|maximum|long|total|is fine))?\s*($|[\n,.!])"#
+        + #"|(^|[\n,.])\s*\d+(\.\d+)?\s*\#(units)(\s+(please|por favor|max|maximum|long|total|is fine|tops|at most|or (less|under|shorter)|[ou] menos|(como |no )?m[áa]ximo))*\s*($|[\n,.!])"#
 
     /// 数字で書いてある、できあがりの長さ(秒)。「短めに」のように数字で言っていないもの・「1分以内」のように短くてもよいものは nil
     static func statedLength(_ text: String) -> Double? {
@@ -326,16 +326,64 @@ struct AutoEditTalk: Equatable {
 
     /// 「1分以内」「最長1分」「under 1 minute」のような、上限だけの長さか
     static func saysLimit(_ text: String) -> Bool {
+        if hasCeiling(text) { return true }
         let order = AutoEditOrder.asked(text).precomposedStringWithCompatibilityMapping.lowercased()
         return AutoEditOrder.found(order, #"以内|以下|未満|最大|最長|(秒|分|半)まで|\b(under|within|max|maximum|at most|less than|up to|no more than|máximo|menos de|hasta|até)\b"#)
     }
 
-    /// 「1分以内」「5分に収めて」のように、できあがりがその長さを超えてはいけない頼みか(「最初の30秒まで」は、場面の時刻)
-    static func hasCeiling(_ text: String) -> Bool {
+    /// 「1分以内」「5分に収めて」のように、できあがりがその長さを超えてはいけない頼みか
+    static func hasCeiling(_ text: String) -> Bool { ceiling(in: text) != nil }
+
+    /// できあがりが超えてはいけない長さ(秒)。「1分以内に」「長くても1分で」「1分を超えないで」「under 1 minute」。
+    /// 場面の時刻(「最初の30秒まで使って」)や、間の長さ(「2秒以内の無言」)は別。
+    /// 前は、文のどこかに「から」「最初」「最後」があるだけで(「インスタに上げるから30秒以内で」)、上限ではないことになっていた
+    static func ceiling(in text: String) -> Double? {
+        let order = AutoEditOrder.plainApostrophes(AutoEditOrder.clockAsWords(
+            AutoEditOrder.asked(text).precomposedStringWithCompatibilityMapping.lowercased()))
+        guard !AutoEditOrder.requestsAllFootage(order), changesLength(by: order) == nil,
+              let length = AutoEditOrder.parseDuration(order) else { return nil }
+        let whole = order as NSString
+        for pattern in limits {
+            guard let regex = try? NSRegularExpression(pattern: pattern) else { continue }
+            for match in regex.matches(in: order, range: NSRange(location: 0, length: whole.length)) {
+                let clause = whole.substring(to: match.range.location).components(separatedBy: CharacterSet(charactersIn: "、。,.;!\n")).last ?? ""
+                // 「from 10 seconds up to 20 seconds」は、動画の中の区間
+                if AutoEditOrder.found(clause, #"\b(from|between|desde|entre|de)\s+\d"#) { continue }
+                // ほかの長さ(「1分にして、無言は2秒以内に」)ではなく、できあがりの長さに付いているとき
+                if AutoEditOrder.parseDuration(whole.substring(with: match.range(at: 1))) == length { return length }
+            }
+        }
+        return nil
+    }
+
+    /// 上限の言い方。1 つ目の ( ) が、その長さ
+    private static let limits: [String] = {
+        let second = #"(?:秒|(?:seconds?|segundos?|secs?|seg|s)(?![a-z]))"#
+        let unit = #"(?:分半|分|秒|(?:minutes?|minutos?|mins?|m|seconds?|segundos?|secs?|seg|s)(?![a-z]))"#
+        let length = #"(?<![\d.分])(?<!\d:)(\d+(?:\.\d+)?\s*[-‐–]?\s*"# + unit + #"(?:\s*(?:(?:and|y|e)\s+)?\d+\s*"# + second + ")?)"
+        // 「最初の30秒まで」「開始から30秒まで」「1分から2分以内」
+        let inside = #"(?<!(?:最初|冒頭|はじめ|初め|始め|最後|ラスト|終わり|頭)の?\s?)"#
+            + #"(?<!(?:秒|分|半|\d|最初|冒頭|はじめ|初め|始め|開始|頭|途中|ここ|そこ)\s?(?:から|〜|~|-|–)\s?)"#
+        let over = #"(?:超え|越え|こえ|オーバーし)(?:ない|ず|たくない|ちゃ|ては?(?:だめ|ダメ|駄目|いけ))"#
+        let japanese = inside + length + #"\s*(?:以内|以下|未満|まで(?!の|を|切|カ|消|削|使|残|飛|とば|スキ|早|そのまま)|に[^、。\n]{0,6}?(?:収|おさ|納)(?!まらな)"#
+            + #"|(?:を|は|も)?\s*"# + over + #"|マックス|max(?![a-z])|[がを](?:上限|限度|限界))"#
+        let words = #"(?:under|within|at most|less than|shorter than|up to|no more than|no longer than|max(?:imum)?(?: of| length)*"#
+            + #"|fit(?: (?:it|this|that|everything|all|the video|the movie))*(?: (?:in|into|within|under|to))?"#
+            + #"|m[áa]ximo(?: de)?|menos de|hasta|até|(?:not|never|no|não|nao|dont|\w+n't)\b[^,.;\n]{0,30}?"#
+            + #"\b(?:longer than|more than|over|past|beyond|exceed|más de|más larg[oa] (?:de|que)|mais de|mais (?:long[oa] )?(?:do )?que|pas[ea]r? de|pass[ea]r? de|exced\w+))"#
+        let after = #"\s*(?:or (?:less|under|shorter)|max(?:imum)?|tops|at (?:the )?(?:most|longest)|[ou] menos|(?:(?:como|no|de) )?m[áa]ximo)(?![a-z])"#
+        return [
+            japanese,
+            #"(?:最大|最長|マックス|(?<![a-z])max|上限|限度|長くても|多くても|せいぜい)\s*(?:でも|で|は|が|を|も|:)?\s*"# + length,
+            #"\b"# + words + #"(?: (?:about|around|unos|uns))?\s+"# + length,
+            length + after,
+        ]
+    }()
+
+    /// 「2分まで長くして」のように、長くしてほしいか(「長くても2分で」は別)
+    static func wantsLonger(_ text: String) -> Bool {
         let order = AutoEditOrder.asked(text).precomposedStringWithCompatibilityMapping.lowercased()
-        let pattern = #"(秒|分|半)\s*(以内|以下|未満|まで|に\s*(収|おさ|納))|(最大|最長)(で|でも)?\s*\d"#
-            + #"|\b(under|within|max|maximum|at most|less than|up to|no more than|fit( it| this)? in(to)?|máximo|menos de|hasta|até)\b"#
-        return AutoEditOrder.found(order, pattern) && !AutoEditOrder.hasSceneTime(order)
+        return AutoEditOrder.found(order, #"長く(?!ても|な|し(ない|すぎ|たくな))|長め|のば|伸ば|延ば|増や|足し|\b(longer(?! than)|lengthen|extend|alarg\w*|along\w*|(más|mais) (larg|long)[oa](?! (de|que|do)\b))\b"#)
     }
 
     /// 直しの文から、新しい長さ(秒。0 = 全部使う)を決める。長さのことを言っていなければ nil

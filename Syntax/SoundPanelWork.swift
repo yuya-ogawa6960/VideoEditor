@@ -16,20 +16,33 @@ final class SoundPanelWork {
     @ObservationIgnored private var save: ((AudioEffects) -> Void)?
     @ObservationIgnored private var timer: Task<Void, Never>?
     @ObservationIgnored private var listening: Task<Void, Never>?
+    /// 決めている部品(クリップ・追加した音)
+    @ObservationIgnored private(set) var item: UUID?
+    /// 聞き分けが終わって、選んだものを作品に入れたあとにすること(書き出し・一覧へ戻る)。捨てたら、しない
+    @ObservationIgnored var afterListening: (() -> Void)?
 
     var isOpen: Bool { save != nil }
 
     /// read・save: 作品の値を読む・作品に入れる
-    func open(read: @escaping () -> AudioEffects, save: @escaping (AudioEffects) -> Void) {
+    func open(item: UUID? = nil, read: @escaping () -> AudioEffects, save: @escaping (AudioEffects) -> Void) {
+        self.item = item
         self.read = read
         self.save = save
         saved = read()
         draft = saved
     }
 
+    /// 作品のほうが変わった(元に戻した・まとめてかけた): 決めかけの値が無ければ、それに合わせる
+    func follow() {
+        guard isOpen, draft == saved else { return }
+        saved = read()
+        if draft != saved { draft = saved }
+    }
+
     /// wait: 手が止まったとみなすまでの秒数
     func change(to value: AudioEffects, wait: Double = 0.35) {
         guard isOpen, value != draft else { return }
+        follow()
         draft = value
         timer?.cancel()
         timer = Task { @MainActor [weak self] in
@@ -42,7 +55,11 @@ final class SoundPanelWork {
     func pick(_ kind: SoundCleanup.Kind?) {
         stopListening()
         let shown = draft.shownCleanup
-        guard shown?.kind != kind else { return }
+        guard shown?.kind != kind else {
+            // 同じものをもう一度選んだ: 作れなかった音なら、もう一度作ってみる
+            if kind != nil, draft == saved { save?(saved) }
+            return
+        }
         var next = draft
         next.clean(kind.map { shown?.changed(to: $0) ?? SoundCleanup($0) })
         change(to: next)
@@ -55,10 +72,15 @@ final class SoundPanelWork {
         listening = Task { @MainActor in
             let kind = await choose()
             guard !Task.isCancelled else { return }
+            let next = afterListening
             isListening = false
-            guard let kind else { return }
-            pick(kind)
-            finish()
+            listening = nil
+            afterListening = nil
+            if let kind {
+                pick(kind)
+                finish()
+            }
+            next?()
         }
     }
 
@@ -66,14 +88,21 @@ final class SoundPanelWork {
         listening?.cancel()
         listening = nil
         isListening = false
+        afterListening = nil
     }
 
     /// まだ入れていない値を、いま作品に入れる(✓・ほかの画面へ移る・書き出し)
     func finish() {
         timer?.cancel()
         timer = nil
-        // 「元に戻す」などで作品のほうが変わっていたら、上書きしない
-        guard draft != saved, let save, read() == saved else { return }
+        guard draft != saved, let save else { return }
+        // 「元に戻す」などで作品のほうが変わっていたら、上書きしないで、作品に合わせる
+        let now = read()
+        guard now == saved else {
+            saved = now
+            draft = now
+            return
+        }
         saved = draft
         save(draft)
     }
