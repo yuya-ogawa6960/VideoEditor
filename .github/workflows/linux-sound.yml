@@ -1,0 +1,17 @@
+name: Linux sound (temporary)
+on:
+  push:
+    branches: [ "exp/linux-sound" ]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    container: swift:6.0-noble
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: swift build -c release -Xswiftc -enable-testing --build-tests 2>&1 | grep -v "^\\[" | tail -n 120
+        shell: bash
+      - run: swift test -c release -Xswiftc -enable-testing --skip-build 2>&1 | grep -E "error|failed|Executed|LAB|passed" | tail -n 400
+        shell: bash
