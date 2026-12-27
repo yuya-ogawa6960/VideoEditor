@@ -46,7 +46,13 @@ final class AutoEditChatTests: XCTestCase {
             let reading = AutoEditOrder.reading(example)
             XCTAssertEqual(reading.unread + reading.unsupported, [], example)
         }
-        XCTAssertEqual(AutoEditOrder.reading(AutoEditOrder.examples(aiCut: true)[0]).scenes.count, 1)
+        // 笑っている所を探せるのは AI だけなので、AI に頼めるときだけ見せる
+        let content = AutoEditOrder.examples(aiCut: true).filter { !AutoEditOrder.reading($0).unread.isEmpty }
+        XCTAssertEqual(content.count, 1)
+        XCTAssertEqual(content.last, AutoEditOrder.examples(aiCut: true).last)
+        for example in AutoEditChat.fixExamples {
+            XCTAssertNotNil(AutoEditChat.actions(in: example), example)
+        }
     }
 
     /// 中身を見ないと選べない頼みは、AI に頼むかを選んでもらう

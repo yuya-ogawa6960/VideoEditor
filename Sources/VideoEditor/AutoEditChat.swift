@@ -72,6 +72,12 @@ struct AutoEditChat: Equatable {
         return before != .app && before != .trouble
     }
 
+    /// できあがったあとに、入力欄にうすく出す例(どれも、その場で終わる)
+    static var fixExamples: [String] {
+        [String(localized: "曲を変えて"), String(localized: "最初の5秒を切って"), String(localized: "もっと明るく"),
+         String(localized: "BGMを小さく"), String(localized: "字幕を付けて")]
+    }
+
     // MARK: - その場でできること
 
     /// 作り直さずに、その場で終わる頼み。どれも無料で、「元に戻す」で戻せる

@@ -34,15 +34,13 @@ enum AutoEditOrder {
         var usesOrderLength = false
     }
 
-    /// 入力欄に入れ替わりで見せる入力例。長さは別に選べるので、例には入れない。
-    /// 中身を見ないとできない頼みは、AI で作れるときだけ見せる
+    /// 入力欄にうすく出す、頼み方の例。中身を見ないとできない頼みは、AI で作れるときだけ、最後に見せる
     static func examples(aiCut: Bool) -> [String] {
-        let content = aiCut ? [String(localized: "笑っている所を多めに")] : []
-        return content + [
-            String(localized: "旅行のVlogに"),
+        [
+            String(localized: "旅行の思い出を1分で"),
             String(localized: "テンポよく、明るい曲で"),
             String(localized: "言い直しを切って、字幕も付けて"),
-        ]
+        ] + (aiCut ? [String(localized: "笑っている所を多めに")] : [])
     }
 
     /// keepsLength: 長さを画面で選んであるとき true。文章に別の長さが書いてあっても、選んだ長さを変えない
