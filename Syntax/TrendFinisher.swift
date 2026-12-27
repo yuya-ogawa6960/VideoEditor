@@ -62,6 +62,23 @@ enum TrendFinisher {
         return result
     }
 
+    /// 始まりに出すタイトルは、始まりの場面を切っても、始まりに出す(場面と一緒に消えたり、短くなったりしていた)
+    static func keepingOpeningCards(of old: ProjectSnapshot, in input: ProjectSnapshot) -> ProjectSnapshot {
+        let cards = old.titleCards.filter { $0.start < 0.05 }
+        let total = CompositionBuilder.totalDuration(for: input)
+        guard !cards.isEmpty, total > 0.6 else { return input }
+        var result = input
+        let ids = Set(cards.map(\.id))
+        result.titleCards.removeAll { ids.contains($0.id) }
+        result.titleCards = cards.map { card in
+            var shown = card
+            shown.start = 0
+            shown.duration = min(card.duration, total)
+            return shown
+        } + result.titleCards
+        return result
+    }
+
     // MARK: - 前に作った作品から、別の作り方で作り直す
 
     /// いま付いている曲が、アプリが選んだもの 1 曲だけか

@@ -11,14 +11,23 @@ enum AutoEditFreeVerification {
         settings: AutoEditSettings,
         keeps: [AutoEditShotHint],
         wish: String,
-        reading: AutoEditOrder.Reading
+        reading: AutoEditOrder.Reading,
+        // 直しのときの、頼まれる前の設定。前から決まっていたことを、いま頼まれてできたことのように並べない
+        before: AutoEditSettings? = nil,
+        // 長さを頼まれたか(「BGMなしで」のような直しに、「目標 1 分」とは出さない)
+        asksLength: Bool = true
     ) -> [Request] {
         var result: [Request] = []
+        func isAsked<Value: Equatable>(_ value: KeyPath<AutoEditSettings, Value>) -> Bool {
+            before.map { $0[keyPath: value] != settings[keyPath: value] } ?? true
+        }
 
         let actual = CompositionBuilder.totalDuration(for: output)
         let originalSeconds = CompositionBuilder.totalDuration(for: original)
 
-        if actual.isFinite, actual > 0 {
+        if !asksLength {
+            // 頼まれていないので、何も出さない
+        } else if actual.isFinite, actual > 0 {
             result.append(
                 lengthResult(
                     original: original,
@@ -37,7 +46,7 @@ enum AutoEditFreeVerification {
                 ))
         }
 
-        if settings.pace != .normal {
+        if settings.pace != .normal, isAsked(\.pace) {
             result.append(
                 paceResult(
                     output: output,
@@ -49,14 +58,18 @@ enum AutoEditFreeVerification {
         let merged = AutoEditScenes.merged(keeps)
 
         for hint in merged {
-            result.append(keepResult(
-                    hint: hint,
-                    original: original,
-                    output: output
-                ))
+            let kept = keepResult(
+                hint: hint,
+                original: original,
+                output: output
+            )
+            // 直しでは、残せなかったものだけを伝える
+            if before == nil || kept.result != .done { result.append(kept) }
         }
 
-        if settings.wantsMusic == false {
+        if !isAsked(\.wantsMusic) {
+            // 前のまま
+        } else if settings.wantsMusic == false {
             let absent = !EditMusic.hasMusic(output)
 
             result.append(Request(
@@ -78,7 +91,7 @@ enum AutoEditFreeVerification {
                 ))
         }
 
-        if settings.addTitleCard {
+        if settings.addTitleCard, before == nil || reading.title != nil {
             let title = settings.titleText
                 .trimmingCharacters(in: .whitespacesAndNewlines)
 
@@ -89,7 +102,7 @@ enum AutoEditFreeVerification {
             } else {
                 found = output.titleCards.contains {
                     $0.title == title || $0.heading == title
-                }
+                } || output.textClips.contains { TrendStyle.openingWords($0.text) == TrendStyle.openingWords(title) }
             }
 
             result.append(Request(
@@ -250,7 +263,8 @@ enum AutoEditFreeVerification {
 
         let target = AutoEditOrder.durationText(requested.rounded())
 
-        let normalized = wish.precomposedStringWithCompatibilityMapping
+        // 「1分より長くしないで」は「1分以内に」
+        let normalized = AutoEditOrder.asked(wish).precomposedStringWithCompatibilityMapping
             .lowercased()
 
         let upperLimit = normalized.range(

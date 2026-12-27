@@ -89,7 +89,7 @@ extension AutoEditOrder {
     }()
 
     /// 「字幕はそのまま」「曲は残して」
-    private static let kept = "(?:\(methodWords)|声)(?:は|を|も)?(?:全部|すべて|ぜんぶ|必ず|絶対に?|ちゃんと)?(?:(?:今|いま|元|もと)の)?(?:(?:その|この|の)?まま|残し|キープ|維持)"
+    private static let kept = "(?:\(methodWords)|声|言い直し|撮り直し|言いよどみ|無言(?:の(?:所|ところ|部分))?|沈黙|(?<![時人期瞬])間)(?:は|を|も)?(?:全部|すべて|ぜんぶ|必ず|絶対に?|ちゃんと)?(?:(?:今|いま|元|もと)の)?(?:(?:その|この|の)?まま|残し|キープ|維持)"
 
     private static let withoutWords = "(?:\(addStems))\(not)|(?:\(addStems)|(?:表示|追加|挿入|使用)せ)ず|(?:\(addForms))\(dislike)"
 

@@ -108,8 +108,8 @@ struct AutoEditChat: Equatable {
         case first(Double), last(Double)
         case between(Double, Double)
 
-        /// total: いまの長さ。切ると 1 秒も残らないとき・もう無い所なら nil
-        func range(in total: Double) -> (start: Double, end: Double)? {
+        /// total: いまの長さ。切ると 1 秒も残らないとき・もう無い所なら nil。keeps: 切るのではなく、残す所か
+        func range(in total: Double, keeps: Bool = false) -> (start: Double, end: Double)? {
             let range: (start: Double, end: Double)
             switch self {
             case .first(let seconds): range = (0, min(seconds, total))
@@ -117,7 +117,7 @@ struct AutoEditChat: Equatable {
             case .between(let start, let end): range = (max(0, start), min(end, total))
             }
             let length = range.end - range.start
-            return length >= 0.1 && total - length >= 1 ? range : nil
+            return length >= 0.1 && (keeps || total - length >= 1) ? range : nil
         }
     }
 
@@ -572,6 +572,12 @@ struct AutoEditChat: Equatable {
         return String(localized: "\(AutoEditOrder.durationText(max(1, seconds.rounded())))にまとめました。")
     }
 
+    /// 頼まれた長さに届かなかったときの一言(だいたい届いていれば nil)
+    static func shortfall(asked: Double, actual: Double) -> String? {
+        guard asked > 0, actual.isFinite, actual < asked * 0.8 else { return nil }
+        return String(localized: "\(AutoEditOrder.durationText(asked))には届かず、\(AutoEditOrder.durationText(max(1, actual.rounded())))です。")
+    }
+
     static func done(_ change: AutoEditTalk.QuickChange) -> String {
         switch change {
         case .shorter: return String(localized: "短くしました。")
@@ -593,10 +599,15 @@ struct AutoEditChat: Equatable {
     /// 直す前と後で、見て分かる違いが無いか(クリップの印は作り直すたびに変わるので、使っている所と見た目で比べる)
     
 
-    /// タイトルを付ける・替える・消す。settings: 作ったときの設定(題名の出し方は、スタイルに合わせる)
+    /// タイトルを付ける・替える・消す。settings: 作ったときの設定(題名の出し方は、スタイルに合わせる)。
+    /// opening: 「流行りの作り方」で、始まりに出した文字
     
 
-    /// 頼まれた時刻の所が、元の動画のどこか(元素材上の秒)
+    /// タイトルの頼みを、作ったときの決めごとに入れる(元の動画から作り直しても、同じタイトルで作るように)。
+    /// replacesOpening: 「流行りの作り方」で始まりに出した文字を、替えたか
+    
+
+    /// 頼まれた時刻の所が、元の動画のどこか(元素材上の秒)。keeps: 切るのではなく、残す所か
     
 
     // MARK: - 直しのときに AI に見せる、いまの並び
@@ -669,6 +680,8 @@ struct AutoEditChatOffer: Equatable {
     var canMakeFree = true
     /// 残す場面を自分で選べるか(AI に頼めないとき)
     var canPickKeeps = false
+    /// 頼むのをやめて、いまのできあがりに戻れるか
+    var canForget = false
 }
 
 struct AutoEditChatResult: Equatable {

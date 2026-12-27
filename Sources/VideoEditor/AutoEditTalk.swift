@@ -300,8 +300,22 @@ struct AutoEditTalk: Equatable {
 
     /// できあがりの長さとして書いてあるか(「1 分 10 秒の所を切って」のような場所の秒は、長さとして読まない)
     private static let wholeLength = #"(秒|分|半)\s*(くらい|ぐらい|ほど|程度|前後|ちょうど|ぴったり|以内|以下)*\s*(に|で(?!切り?替)|まで|が(いい|良い|よい|理想|ベスト)|の?(動画|映像|ビデオ|ムービー|ショート|リール|vlog|バージョン|版|長さ|尺)|を(超え|越え|こえ)|希望|です|お願い|ね|よ|$|[\n、。])"#
-        + #"|\b(to|into|in|under|within|about|around|be|it|lasts?|than|most|max|maximum|máximo|a|para|em|en|de|dure|hasta|até|unos|uns)\s+\d"#
+        + #"|\b(to|into|in|under|within|about|around|be|it|lasts?|than|most|max|maximum|máximo|a|para|em|en|con|com|de|dure|hasta|até|unos|uns)\s+\d"#
         + #"|(^|[\n,.])\s*\d+(\.\d+)?\s*\#(units)(\s+(please|por favor|max|maximum|long|total|is fine))?\s*($|[\n,.!])"#
+
+    /// 数字で書いてある、できあがりの長さ(秒)。「短めに」のように数字で言っていないもの・「1分以内」のように短くてもよいものは nil
+    static func statedLength(_ text: String) -> Double? {
+        let order = AutoEditOrder.asked(text).precomposedStringWithCompatibilityMapping.lowercased()
+        guard !AutoEditOrder.requestsAllFootage(order), !saysLimit(order), changesLength(by: order) == nil,
+              AutoEditOrder.found(order, wholeLength) else { return nil }
+        return AutoEditOrder.parseDuration(order)
+    }
+
+    /// 「1分以内」「最長1分」「under 1 minute」のような、上限だけの長さか
+    static func saysLimit(_ text: String) -> Bool {
+        let order = AutoEditOrder.asked(text).precomposedStringWithCompatibilityMapping.lowercased()
+        return AutoEditOrder.found(order, #"以内|以下|未満|最大|最長|(秒|分|半)まで|\b(under|within|max|maximum|at most|less than|up to|no more than|máximo|menos de|hasta|até)\b"#)
+    }
 
     /// 直しの文から、新しい長さ(秒。0 = 全部使う)を決める。長さのことを言っていなければ nil
     static func followUpLength(_ text: String, current: Double, footage: Double) -> Double? {

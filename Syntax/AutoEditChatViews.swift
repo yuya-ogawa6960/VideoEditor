@@ -357,6 +357,7 @@ struct AutoEditChatOfferButtons: View {
                     }
                     .buttonStyle(VMSecondaryButtonStyle(fullWidth: true))
                 }
+                if offer.canForget { AutoEditChatForget(act: act) }
             }
         }
         .padding(.leading, AutoEditChatLayout.indent)

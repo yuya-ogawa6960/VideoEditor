@@ -583,6 +583,16 @@ final class AutoEditChatTests: XCTestCase {
         XCTAssertNil(first("字幕は消さないで"))
     }
 
+    /// 数字で頼まれた長さ(届かなかったら伝える)。「短めに」や「1分以内」は、短くてもよい
+    func testStatedLengths() {
+        for (text, seconds) in [("1分にして", 60.0), ("30秒で", 30), ("BGMなしで2分にして", 120), ("make it 45 seconds", 45), ("10分の動画を3分に", 180)] {
+            XCTAssertEqual(AutoEditTalk.statedLength(text), seconds, text)
+        }
+        for text in ["短めに", "もう少し長く", "1分以内に", "1分より長くしないで", "最大1分にして", "under 1 minute", "10秒短くして", "全部使って", "もっと明るく", ""] {
+            XCTAssertNil(AutoEditTalk.statedLength(text), text)
+        }
+    }
+
     // MARK: 切る時刻
 
     func testCutRangesStayInsideTheMovie() {

@@ -108,8 +108,8 @@ struct AutoEditChat: Equatable {
         case first(Double), last(Double)
         case between(Double, Double)
 
-        /// total: いまの長さ。切ると 1 秒も残らないとき・もう無い所なら nil
-        func range(in total: Double) -> (start: Double, end: Double)? {
+        /// total: いまの長さ。切ると 1 秒も残らないとき・もう無い所なら nil。keeps: 切るのではなく、残す所か
+        func range(in total: Double, keeps: Bool = false) -> (start: Double, end: Double)? {
             let range: (start: Double, end: Double)
             switch self {
             case .first(let seconds): range = (0, min(seconds, total))
@@ -117,7 +117,7 @@ struct AutoEditChat: Equatable {
             case .between(let start, let end): range = (max(0, start), min(end, total))
             }
             let length = range.end - range.start
-            return length >= 0.1 && total - length >= 1 ? range : nil
+            return length >= 0.1 && (keeps || total - length >= 1) ? range : nil
         }
     }
 
@@ -597,6 +597,12 @@ struct AutoEditChat: Equatable {
         return String(localized: "\(AutoEditOrder.durationText(max(1, seconds.rounded())))にまとめました。")
     }
 
+    /// 頼まれた長さに届かなかったときの一言(だいたい届いていれば nil)
+    static func shortfall(asked: Double, actual: Double) -> String? {
+        guard asked > 0, actual.isFinite, actual < asked * 0.8 else { return nil }
+        return String(localized: "\(AutoEditOrder.durationText(asked))には届かず、\(AutoEditOrder.durationText(max(1, actual.rounded())))です。")
+    }
+
     static func done(_ change: AutoEditTalk.QuickChange) -> String {
         switch change {
         case .shorter: return String(localized: "短くしました。")
@@ -630,11 +636,10 @@ struct AutoEditChat: Equatable {
             && before.videoEffects.count == after.videoEffects.count && before.narration.count == after.narration.count
     }
 
-    /// タイトルを付ける・替える・消す。settings: 作ったときの設定(題名の出し方は、スタイルに合わせる)
-    static func titled(_ snapshot: ProjectSnapshot, _ wish: TitleWish, settings: AutoEditSettings) -> ProjectSnapshot {
+    /// タイトルを付ける・替える・消す。settings: 作ったときの設定(題名の出し方は、スタイルに合わせる)。
+    /// opening: 「流行りの作り方」で、始まりに出した文字
+    static func titled(_ snapshot: ProjectSnapshot, _ wish: TitleWish, settings: AutoEditSettings, opening: UUID?) -> ProjectSnapshot {
         var result = snapshot
-        // 「流行りの作り方」で、始まりに出した文字
-        let opening = snapshot.autoEditReport?.additions?.opening
         switch wish {
         case .unclear:
             break
@@ -642,7 +647,7 @@ struct AutoEditChat: Equatable {
             result.titleCards.removeAll { $0.start < 0.5 }
             result.textClips.removeAll { $0.id == opening }
         case .set(let title):
-            if let index = result.textClips.firstIndex(where: { $0.id == opening }) {
+            if let opening, let index = result.textClips.firstIndex(where: { $0.id == opening }) {
                 result.textClips[index].text = title
                 result.textClips[index].text = TextRenderer.brokenBetweenWords(
                     result.textClips[index], canvasSize: CompositionBuilder.renderSize(for: result, purpose: .preview))
@@ -655,11 +660,22 @@ struct AutoEditChat: Equatable {
         return result
     }
 
-    /// 頼まれた時刻の所が、元の動画のどこか(元素材上の秒)
-    static func hints(for cuts: [Cut], in snapshot: ProjectSnapshot) -> [AutoEditShotHint] {
+    /// タイトルの頼みを、作ったときの決めごとに入れる(元の動画から作り直しても、同じタイトルで作るように)。
+    /// replacesOpening: 「流行りの作り方」で始まりに出した文字を、替えたか
+    static func remember(_ wish: TitleWish, replacesOpening: Bool, settings: inout AutoEditSettings, trend: inout TrendPick) {
+        guard wish != .unclear else { return }
+        var title = ""
+        if case .set(let text) = wish { title = text }
+        settings.titleText = replacesOpening ? "" : title
+        settings.addTitleCard = !replacesOpening && wish != .remove
+        if replacesOpening || wish == .remove { trend.title = title }
+    }
+
+    /// 頼まれた時刻の所が、元の動画のどこか(元素材上の秒)。keeps: 切るのではなく、残す所か
+    static func hints(for cuts: [Cut], in snapshot: ProjectSnapshot, keeps: Bool = false) -> [AutoEditShotHint] {
         let layout = CompositionBuilder.timelineLayout(for: snapshot)
         guard !cuts.isEmpty, let total = layout.last?.end else { return [] }
-        return cuts.compactMap { $0.range(in: total) }.flatMap { range in
+        return cuts.compactMap { $0.range(in: total, keeps: keeps) }.flatMap { range in
             zip(snapshot.clips, layout).compactMap { clip, place -> AutoEditShotHint? in
                 let start = max(range.start, place.start), end = min(range.end, place.end)
                 guard end > start + 0.05 else { return nil }
@@ -765,6 +781,8 @@ struct AutoEditChatOffer: Equatable {
     var canMakeFree = true
     /// 残す場面を自分で選べるか(AI に頼めないとき)
     var canPickKeeps = false
+    /// 頼むのをやめて、いまのできあがりに戻れるか
+    var canForget = false
 }
 
 struct AutoEditChatResult: Equatable {
