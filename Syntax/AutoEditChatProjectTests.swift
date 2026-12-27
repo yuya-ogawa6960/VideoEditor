@@ -356,10 +356,132 @@ final class AutoEditChatProjectTests: XCTestCase {
             return CompositionBuilder.totalDuration(for: try XCTUnwrap(made).snapshot)
         }
         let little = try await length(nil), asked = try await length(40), all = try await length(.infinity)
-        XCTAssertGreaterThan(little, 55)
-        XCTAssertLessThan(little, 80)
-        XCTAssertEqual(asked, 90, accuracy: 2.5)
+        XCTAssertEqual(little, 65, accuracy: 1.1)
+        XCTAssertEqual(asked, 90, accuracy: 1.1)
         XCTAssertEqual(all, 100, accuracy: 0.5)
+    }
+
+    /// 残した所だけの動画と、その記録
+    private func edited(_ pieces: [Clip], from sources: [Clip]) -> ProjectSnapshot {
+        var report = AutoEditReport(original: snapshot(sources),
+                                    recipe: AutoEditReport.Recipe(settings: AutoEditSettings(), order: "", keeps: []))
+        report.fillReasons(current: pieces)
+        var made = snapshot(pieces)
+        made.autoEditReport = report
+        return made
+    }
+
+    /// 長い素材から少しだけ残した動画も、言われた長さになる(前は、1 か所戻した所で止まることがあった)
+    func testLengtheningFromLongFootageReachesTheAskedLength() async throws {
+        let a = clip("a", seconds: 1400), b = clip("b", seconds: 1000)
+        var one = a, two = a.duplicated(), three = b
+        (one.startTime, one.endTime) = (100, 120)
+        (two.startTime, two.endTime) = (700, 710)
+        (three.startTime, three.endTime) = (300, 330)
+        let current = edited([one, two, three], from: [a, b])
+        for more in [30.0, 60, 300] {
+            let made = try await AutoEditQuickEditor.expand(snapshot: current, change: .longer, seconds: more)
+            let result = try XCTUnwrap(made).snapshot
+            XCTAssertEqual(CompositionBuilder.totalDuration(for: result), 60 + more, accuracy: 1.1, "\(more)")
+            // 残してあった所は、少しも減らない
+            for piece in [one, two, three] {
+                XCTAssertTrue(result.clips.contains { $0.id == piece.id && $0.startTime == piece.startTime && $0.endTime == piece.endTime })
+            }
+        }
+    }
+
+    /// 素材が変わる所のつなぎの効果は、長くしても、素材の変わる所に残る(前は、効果のある所には戻せず、頼まれた長さに届かなかった)
+    func testLengtheningKeepsTransitionsWhereTheFootageChanges() async throws {
+        let a = clip("a", seconds: 14), b = clip("b", seconds: 16)
+        var head = a, tail = b
+        (head.startTime, head.endTime) = (2, 7)
+        (tail.startTime, tail.endTime) = (3, 9)
+        head.transition = ClipTransition(type: .dissolve, duration: 0.5)
+        let current = edited([head, tail], from: [a, b])
+        for (more, length) in [(4.0, 15.0), (14, 25), (.infinity, 30)] {
+            let made = try await AutoEditQuickEditor.expand(snapshot: current, change: .longer, seconds: more)
+            let result = try XCTUnwrap(made).snapshot
+            XCTAssertEqual(CompositionBuilder.totalDuration(for: result), length, accuracy: 0.35, "\(more)")
+            for (left, right) in zip(result.clips, result.clips.dropFirst()) {
+                let changes = ClipOrigin.key(left) != ClipOrigin.key(right)
+                XCTAssertEqual(left.transition.isActive, changes, "\(more)")
+                if !changes { XCTAssertEqual(left.endTime, right.startTime, accuracy: 0.09, "\(more)") }
+            }
+            XCTAssertEqual(result.clips.filter(\.transition.isActive).map(\.transition), [head.transition], "\(more)")
+        }
+
+        // 前後が重なる古いつなぎ方の所と、音をとなりの場面まで続けてある所には、入れない
+        var old = current
+        old.clips[0].transition.keepsContent = false
+        var sounding = current
+        sounding.clips[0].transition = ClipTransition()
+        sounding.clips[0].audio.audioTailOut = 0.5
+        for present in [old, sounding] {
+            let made = try await AutoEditQuickEditor.expand(snapshot: present, change: .longer, seconds: .infinity)
+            let result = try XCTUnwrap(made).snapshot
+            // 頭の 2 秒と、終わりの 7 秒だけ
+            XCTAssertEqual(result.clips.map(\.startTime), [0, 2, 3, 9])
+        }
+    }
+
+    /// 途中で終わらせるときは、言葉の切れ目で
+    func testLengtheningEndsBetweenWords() {
+        var levels = [Float](repeating: -20, count: 75)
+        for index in 50..<60 { levels[index] = -50 }
+        XCTAssertEqual(AutoEditQuickEditor.calmPlace(levels, from: 10, near: 11.5), 11.1, accuracy: 0.05)
+        // 終わりのすぐそばの切れ目のほうがよい
+        for index in 66..<75 { levels[index] = -48 }
+        XCTAssertEqual(AutoEditQuickEditor.calmPlace(levels, from: 10, near: 11.5), 11.41, accuracy: 0.03)
+        // ずっと同じ音(波など)なら、頼まれた所
+        let steady = [Float](repeating: -30, count: 75)
+        XCTAssertEqual(AutoEditQuickEditor.calmPlace(steady, from: 10, near: 11.42), 11.42, accuracy: 0.011)
+        XCTAssertEqual(AutoEditQuickEditor.calmPlace([], from: 10, near: 11.5), 11.5)
+    }
+
+    /// はじめて出てくる素材の音も、ほかの場面と同じにする
+    func testAddedFootageSoundsLikeTheRest() {
+        var quiet = [clip("a", seconds: 5), clip("b", seconds: 5)]
+        for index in quiet.indices { quiet[index].isMuted = true }
+        var added = clip("c", seconds: 5)
+        AutoEditQuickEditor.matchSound(of: &added, to: quiet)
+        XCTAssertTrue(added.isMuted)
+
+        var clean = [clip("a", seconds: 5), clip("b", seconds: 5)]
+        for index in clean.indices { clean[index].audio.effects.cleanup = SoundCleanup(.voice, noise: 0.75) }
+        added = clip("c", seconds: 5)
+        AutoEditQuickEditor.matchSound(of: &added, to: clean)
+        XCTAssertFalse(added.isMuted)
+        XCTAssertEqual(added.audio.effects.cleanup, SoundCleanup(.voice, noise: 0.75))
+
+        // 場面ごとに違うときは、そのまま(演奏に、声の処理をかけない)
+        clean[1].audio.effects.cleanup = SoundCleanup(.music, noise: 0.5)
+        added = clip("c", seconds: 5)
+        AutoEditQuickEditor.matchSound(of: &added, to: clean)
+        XCTAssertNil(added.audio.effects.cleanup)
+    }
+
+    /// 字幕の付いた動画を長くしたら、足した場面にも字幕が要る。自分で 1 行だけ書いた動画には足さない
+    func testAddedScenesOfACaptionedMovieNeedCaptions() {
+        let a = clip("a", seconds: 20)
+        var one = a, two = a.duplicated(), added = a.duplicated()
+        (one.startTime, one.endTime) = (0, 5)
+        (two.startTime, two.endTime) = (15, 20)
+        (added.startTime, added.endTime) = (5, 10)
+        let lines = [SubtitleCue(start: 1, end: 3, text: "こんにちは"), SubtitleCue(start: 6, end: 8, text: "おしまい")]
+        let before = snapshot([one, two], subtitles: lines)
+        var moved = lines
+        (moved[1].start, moved[1].end) = (11, 13)
+        let after = snapshot([one, added, two], subtitles: moved)
+        XCTAssertEqual(TrendFinisher.uncaptioned(in: after, since: before), [added.id])
+        XCTAssertEqual(TrendFinisher.uncaptioned(in: after, since: snapshot([one, two])), [])
+        XCTAssertEqual(TrendFinisher.uncaptioned(in: before, since: before), [])
+        // 元の動画の字幕が、場面と一緒に戻ってきた
+        let known = snapshot([one, added, two], subtitles: moved + [SubtitleCue(start: 6, end: 9, text: "つづき")])
+        XCTAssertEqual(TrendFinisher.uncaptioned(in: known, since: before), [])
+
+        XCTAssertTrue(TrendFinisher.isCaptioned(after, talking: [one.id, two.id]))
+        XCTAssertFalse(TrendFinisher.isCaptioned(after, talking: [one.id, added.id]))
+        XCTAssertFalse(TrendFinisher.isCaptioned(after, talking: []))
     }
 
     /// 切れ目をまたいで隠してあっても、切った場面を戻せる。戻した場面も隠れている(前は、またいでいると戻せなかった)

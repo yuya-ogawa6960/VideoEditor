@@ -1728,6 +1728,8 @@ struct AutoEditSheetView: View {
                     chat.say(short, as: .trouble)
                 }
             }
+            let added = change.addsFootage ? TrendFinisher.uncaptioned(in: made.snapshot, since: before) : []
+            if !added.isEmpty { await addCaptions(to: added) }
         } catch {
             guard !(error is CancellationError), !Task.isCancelled else { return nil }
             chat.say(String(localized: "直せませんでした。"), as: .trouble)
@@ -1743,17 +1745,20 @@ struct AutoEditSheetView: View {
         return left > 1 && CompositionBuilder.playbackDuration(for: made.snapshot) - present < goal - max(1, goal * 0.1)
     }
 
-    /// 話した言葉を iPhone の中で文字にして、字幕を付ける
-    private func addCaptions() async {
+    /// 話した言葉を iPhone の中で文字にして、字幕を付ける。
+    /// added: 長くして足した場面だけに付けるとき(前は、足した所だけ字幕が無かった)。話していなければ、何も言わない
+    private func addCaptions(to added: Set<UUID>? = nil) async {
         let present = project.snapshot()
-        switch TrendFinisher.CaptionWork(present) {
-        case .make: break
-        case .align:
-            chat.say(String(localized: "字幕は、もう付いています。"))
-            return
-        case .hidden:
-            chat.say(String(localized: "字幕にできる声がありません。"), as: .trouble)
-            return
+        if added == nil {
+            switch TrendFinisher.CaptionWork(present) {
+            case .make: break
+            case .align:
+                chat.say(String(localized: "字幕は、もう付いています。"))
+                return
+            case .hidden:
+                chat.say(String(localized: "字幕にできる声がありません。"), as: .trouble)
+                return
+            }
         }
         let making = String(localized: "字幕を作っています。")
         quickWork = AutoEditChatWork(text: making)
@@ -1764,29 +1769,33 @@ struct AutoEditSheetView: View {
                 chat.stage = .reading
             }
         }
-        let reader = SpokenReader(originals: present.clips, captions: [],
+        let reader = SpokenReader(originals: present.clips, captions: present.subtitles,
                                   options: SpokenTidy.Options(retakes: false, fillers: false)) { title in
             if quickWork != nil { quickWork?.text = title ?? making }
         }
         do {
             let scopes = CaptionScopes(project: recoveryProjectID, hasBrief: project.sponsorBrief != nil)
-            let made = try await TrendFinisher.captions(for: present, reader: reader, scopes: scopes, started: {
+            let made = try await TrendFinisher.captions(for: present, reader: reader, scopes: scopes, only: added, started: {
                 if quickWork != nil { quickWork?.text = making }
             }, progress: { fraction in
                 if quickWork != nil { quickWork?.fraction = fraction }
             })
             guard !Task.isCancelled else { return }
+            if added != nil, made.trouble == .silent { return }
             guard !made.cues.isEmpty, project.snapshot() == present else {
                 chat.say((made.trouble ?? .failed).shortText, as: .trouble)
                 return
             }
-            history.record(project)
-            project.subtitles = made.cues
-            project.canvas.burnInSubtitles = true
+            if added == nil {
+                history.record(project)
+                project.canvas.burnInSubtitles = true
+            }
+            // 足した場面の分は、長くしたのと一緒に、1 回で元に戻せる
+            project.subtitles = (present.subtitles + made.cues).sorted { $0.start < $1.start }
             VM4Baseline.register(made.cues, in: project)
             follow(from: present)
             EditorHaptics.success()
-            chat.say(String(localized: "字幕を付けました。"))
+            if added == nil { chat.say(String(localized: "字幕を付けました。")) }
             if made.trouble == .partial { chat.say(TrendFinisher.CaptionTrouble.partial.shortText) }
         } catch {
             guard !(error is CancellationError), !Task.isCancelled else { return }

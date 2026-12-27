@@ -434,13 +434,21 @@ final class AutoEditChatFlowTests: XCTestCase {
         XCTAssertLessThanOrEqual(try XCTUnwrap(sent.first?["seconds"] as? Double), length + 0.04)
         XCTAssertEqual(sent.first?["longest"] as? Double, length)
 
-        // もっと長くと頼まれたら、上限を忘れる
+        // もっと長くと頼まれたら、上限を忘れる。AI が選んだ場面はそのままで、切った場面を戻して、頼まれた長さにする
+        // (前は、つなぎの効果がある所に戻せず、20 秒のまま「長くしました」と言っていた)
+        let chosen = talk.project.clips
         talk.send("25秒にして")
-        XCTAssertEqual(talk.stage, .offer)
-        talk.act(.makeFree)
         XCTAssertEqual(talk.stage, .result)
-        XCTAssertEqual(talk.seconds, 25, accuracy: 4)
+        XCTAssertEqual(talk.answers, [AutoEditChat.done(.longer)])
+        XCTAssertEqual(talk.seconds, 25, accuracy: 1.1)
         XCTAssertNil(most())
+        XCTAssertEqual(talk.project.autoEditReport?.isFromAI, true)
+        for clip in chosen {
+            let kept = talk.project.clips.first { $0.id == clip.id }
+            XCTAssertEqual(kept?.startTime, clip.startTime)
+            XCTAssertEqual(kept?.endTime, clip.endTime)
+        }
+        XCTAssertEqual(sent.count, 1)
         checkLinesAreShort(talk)
     }
 
@@ -538,6 +546,16 @@ final class AutoEditChatFlowTests: XCTestCase {
         XCTAssertTrue(after.moments.allSatisfy { $0.time < talk.seconds })
         talk.act(.undo)
         XCTAssertEqual(talk.probe.result?.moments, card.moments)
+
+        // 「もう少し長く」は、AI が選んだ場面を残したまま、少しだけ
+        let present = talk.seconds
+        talk.act(.quick(.longer))
+        XCTAssertEqual(talk.stage, .result)
+        XCTAssertGreaterThan(talk.seconds, present * 1.15)
+        XCTAssertLessThan(talk.seconds, present * 1.6)
+        XCTAssertEqual(talk.probe.result?.moments.map(\.text), card.moments.map(\.text))
+        talk.act(.undo)
+        XCTAssertEqual(talk.seconds, present, accuracy: 0.01)
         checkLinesAreShort(talk)
     }
 

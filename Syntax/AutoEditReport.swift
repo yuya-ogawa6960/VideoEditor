@@ -384,6 +384,13 @@ extension AutoEditReport {
         return result
     }
 
+    /// この場面が、いまのクリップに少しも入っていないか
+    func isMissing(_ scene: AutoEditScene, current: [Clip]) -> Bool {
+        missingRanges(current: current).contains {
+            $0.clip == scene.clipIndex && $0.start <= scene.start + 0.01 && $0.end >= scene.end - 0.01
+        }
+    }
+
     /// カットした場面の一覧(元の並びの順)。長い所は数秒ずつに分ける
     func cutScenes(current: [Clip]) -> [AutoEditCutScene] {
         guard let before = original.first else { return [] }

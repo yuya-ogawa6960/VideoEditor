@@ -1336,14 +1336,15 @@ enum CompositionBuilder {
                                  end: placement.end)
     }
 
-    private static func loadPlaceholderSource() async -> CompositionAngleSource? {
+    static func loadPlaceholderSource() async -> CompositionAngleSource? {
         guard let url = await CompositionPlaceholder.blackVideoURL() else { return nil }
         let asset = AVURLAsset(url: url)
         let tracks = (try? await asset.loadTracks(withMediaType: .video)) ?? []
         guard let track = tracks.first,
               let loaded = try? await track.load(.timeRange, .preferredTransform),
               loaded.0.duration > .zero else {
-            CompositionPlaceholder.discard(url)
+            // 組み立てを途中でやめただけなら、消さない(いまのプレビューが使っている)
+            if !Task.isCancelled { CompositionPlaceholder.discard(url) }
             return nil
         }
         return CompositionAngleSource(asset: asset, track: track, timeRange: loaded.0, transform: loaded.1)
@@ -2337,6 +2338,7 @@ enum CompositionPlaceholder {
         CVPixelBufferUnlockBaseAddress(pixelBuffer, [])
 
         let frameCount = 10
+        var written = 0
         for index in 0..<frameCount {
             var waited = 0
             while !input.isReadyForMoreMediaData && waited < 200 {
@@ -2346,8 +2348,10 @@ enum CompositionPlaceholder {
             guard input.isReadyForMoreMediaData else { break }
             let time = CMTime(value: CMTimeValue(index), timescale: 10)
             if !adaptor.append(pixelBuffer, withPresentationTime: time) { break }
+            written += 1
         }
-        guard writer.status == .writing else {
+        // 途中でやめたときは待たずに進むので、短いまま残ることがある
+        guard writer.status == .writing, written == frameCount else {
             writer.cancelWriting()
             return false
         }

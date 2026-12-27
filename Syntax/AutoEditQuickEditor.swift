@@ -537,6 +537,7 @@ enum AutoEditQuickEditor {
 
     /// 自動編集で消していた区間だけを復元する。
     /// あとから利用者が削った区間は復元しない。
+    /// seconds: 長くする秒数。最後の場面は、ここまでで止まるように途中で終わらせる(前は、頼まれた長さを大きく超えた)
     static func expand(
         snapshot: ProjectSnapshot,
         change: AutoEditTalk.QuickChange,
@@ -576,21 +577,28 @@ enum AutoEditQuickEditor {
 
         for item in candidates {
             try Task.checkCancellation()
-            if added >= target || (seconds == nil && restoredCount >= 12) { break }
+            if added >= target - 0.3 || (seconds == nil && restoredCount >= 12) { break }
             if attempted.contains(item.id) { continue }
             attempted.insert(item.id)
 
-            let scene = item.scene
             guard !item.isManual,
-            original.clips.indices.contains(scene.clipIndex),
-            isCovered(scene, by: allowed) else {
+            original.clips.indices.contains(item.scene.clipIndex),
+            isCovered(item.scene, by: allowed) else {
                 continue
             }
 
-            let source = original.clips[scene.clipIndex]
+            let source = original.clips[item.scene.clipIndex]
             guard ProjectStore.unavailablePhotoReference(for: source.url) == nil,
             !source.isReversed,
-            source.multicam.angles.isEmpty else {
+            source.multicam.angles.isEmpty,
+            let scene = await fitted(
+                item.scene,
+                seconds: target - added,
+                slack: seconds == nil ? max(1, little / 2) : 0.3,
+                source: source,
+                current: draft.clips,
+                allowed: allowed
+            ) else {
                 continue
             }
 
@@ -604,15 +612,9 @@ enum AutoEditQuickEditor {
                 }
             }
 
-            // 同じ素材を複数回使っている場合にも、現在の一覧に残っているか再確認する。
-            let missing = report.cutScenes(current: draft.clips)
-            guard missing.contains(where: { other in
-                    other.scene.clipID == scene.clipID
-                        && other.scene.start <= scene.start + 0.01
-                        && other.scene.end >= scene.end - 0.01
-                }) else {
-                continue
-            }
+            // 同じ素材を複数回使っている場合にも、まだ入っていないか再確認する。
+            // (一覧の分け目は、残りの長さで変わるので比べない。前は、長い素材だと 1 か所しか戻せなかった)
+            guard report.isMissing(scene, current: draft.clips) else { continue }
 
             let beforeInsert = draft.snapshot()
             let beforeLength = CompositionBuilder.totalDuration(for: beforeInsert)
@@ -643,6 +645,10 @@ enum AutoEditQuickEditor {
             if let neighbour {
                 draft.clips[inserted].isMuted = neighbour.isMuted
                 draft.clips[inserted].audio = neighbour.audio
+                draft.clips[inserted].audio.audioLeadIn = 0
+                draft.clips[inserted].audio.audioTailOut = 0
+            } else {
+                matchSound(of: &draft.clips[inserted], to: beforeInsert.clips)
             }
 
             let afterInsert = draft.snapshot()
@@ -721,6 +727,106 @@ enum AutoEditQuickEditor {
             seekTime: max(0, min(firstTime, newDuration)),
             message: message
         )
+    }
+
+    // MARK: 戻す長さ
+
+    /// これより短い間は、戻す場面とつなげる(前に戻した場面が、言葉の切れ目で少し早く終わっていることがある)
+    private static let smallGap = 1.6
+
+    /// 戻す場面を、残っている場面につなげて、seconds 秒(出力の秒)までにする。slack 秒までの超えなら、場面を分けずに全部戻す。
+    /// 途中で終わる所は、言葉の途中にならないように、すぐ手前のいちばん静かな所にする。
+    /// 短すぎて、一瞬だけ映ることになるときは nil
+    private static func fitted(
+        _ item: AutoEditScene,
+        seconds: Double,
+        slack: Double,
+        source: Clip,
+        current: [Clip],
+        allowed: [AutoEditShotHint]
+    ) async -> AutoEditScene? {
+        guard !source.isStill else { return item }
+        var scene = item
+
+        // 残っている場面の、すぐ前とすぐ後ろ
+        let key = ClipOrigin.key(source)
+        let same = current.filter { ClipOrigin.key($0) == key }
+        let before = same.map(\.endTime).filter { $0 < item.start + 0.08 }.max() ?? -Double.infinity
+        let after = same.map(\.startTime).filter { $0 > item.end - 0.08 }.min() ?? Double.infinity
+        var joined = item
+        if item.start - before <= smallGap { joined.start = max(before, source.startTime) }
+        if after - item.end <= smallGap { joined.end = min(after, source.endTime) }
+        if joined.end > joined.start, isCovered(joined, by: allowed) { scene = joined }
+
+        let followsBefore = abs(scene.start - before) < 0.08
+        let leadsAfter = abs(after - scene.end) < 0.08
+        // 途中で終わっている(絵が切り替わる)端
+        var opensStart = !followsBefore && scene.start > source.startTime + 0.05
+        var opensEnd = !leadsAfter && scene.end < source.endTime - 0.05
+        let from = source.outputOffset(atSourceTime: scene.start)
+        let to = source.outputOffset(atSourceTime: scene.end)
+        if to - from > seconds + slack {
+            if leadsAfter, !followsBefore {
+                scene.start = source.sourceTime(atOutputOffset: to - seconds)
+                opensStart = true
+            } else {
+                scene.end = source.sourceTime(atOutputOffset: from + seconds)
+                opensEnd = true
+            }
+        }
+        // 全部戻すときは、あとで続きも戻るので、探さない
+        if seconds.isFinite {
+            let reach = min(1.5, scene.duration * 0.35)
+            if opensEnd { scene.end = await calmPlace(in: source, from: scene.end - reach, to: scene.end) }
+            if opensStart { scene.start = await calmPlace(in: source, from: scene.start, to: scene.start + reach, nearStart: true) }
+        }
+        let length = source.outputOffset(atSourceTime: scene.end) - source.outputOffset(atSourceTime: scene.start)
+        guard length >= (followsBefore || leadsAfter ? 0.3 : 1.2) else { return nil }
+        return scene
+    }
+
+    /// from〜to(元素材の秒)の中の、言葉の切れ目。to(nearStart なら from)に近いほどよい。音を読めなければ、そのまま
+    private static func calmPlace(in clip: Clip, from: Double, to: Double, nearStart: Bool = false) async -> Double {
+        let near = nearStart ? from : to
+        // 端そのものも選べるように、少し外まで調べる
+        let half = Double(calmWidth) / 2 * AudioAnalysis.silenceWindow
+        let start = nearStart ? max(clip.startTime, from - half) : from
+        let end = nearStart ? to : min(clip.endTime, to + half)
+        guard clip.hasAudio, !clip.isMuted, end - start > 0.3,
+        let levels = try? await AudioAnalysis.levels(in: clip.url, start: start, end: end) else {
+            return near
+        }
+        return min(max(calmPlace(levels, from: start, near: near), from), to)
+    }
+
+    /// 静かかどうかを見る長さ(20 ms の窓の数)
+    private static let calmWidth = 8
+
+    /// levels: from 秒から 20 ms ごとの音の大きさ(dBFS)。1 秒離れるのは、8 dB うるさいのと同じに数える
+    static func calmPlace(_ levels: [Float], from: Double, near: Double) -> Double {
+        guard levels.count >= calmWidth else { return near }
+        var place = near
+        var least = Double.greatestFiniteMagnitude
+        for start in 0...(levels.count - calmWidth) {
+            let loudest = levels[start..<(start + calmWidth)].max() ?? 0
+            let time = from + (Double(start) + Double(calmWidth) / 2) * AudioAnalysis.silenceWindow
+            let score = Double(max(loudest, -55)) + abs(time - near) * 8
+            if score < least {
+                least = score
+                place = time
+            }
+        }
+        return place
+    }
+
+    /// はじめて出てくる素材の音も、ほかの場面と同じにする(全部消してある・全部同じ「音をきれいに」のとき)
+    static func matchSound(of clip: inout Clip, to others: [Clip]) {
+        let sounded = others.filter { $0.hasAudio && !$0.isStill }
+        guard clip.hasAudio, let first = sounded.first else { return }
+        if sounded.allSatisfy(\.isMuted) { clip.isMuted = true }
+        if let cleanup = first.audio.effects.cleanup, sounded.allSatisfy({ $0.audio.effects.cleanup == cleanup }) {
+            clip.audio.effects.clean(cleanup)
+        }
     }
 
     private static func sortedScenes(
@@ -978,13 +1084,37 @@ enum AutoEditQuickEditor {
             }
         }
 
-        if insertedIndex > 0,
-        before.clips.indices.contains(insertedIndex - 1),
-        before.clips[insertedIndex - 1].transition.isActive {
+        // 自分で、となりの場面まで音を続けてある所には入れない(戻した場面の同じ音と、二重に鳴る)
+        if insertedIndex > 0, before.clips.indices.contains(insertedIndex - 1),
+        before.clips[insertedIndex - 1].audio.audioTailOut > 0.01 {
+            return false
+        }
+        if before.clips.indices.contains(insertedIndex), before.clips[insertedIndex].audio.audioLeadIn > 0.01 {
             return false
         }
 
+        if insertedIndex > 0,
+        before.clips.indices.contains(insertedIndex - 1),
+        before.clips[insertedIndex - 1].transition.isActive {
+            return keepsTransition(before.clips[insertedIndex - 1].transition, in: after, at: insertedIndex)
+        }
+
         return true
+    }
+
+    /// つなぎの効果が、戻したあとも、前と同じ長さで、素材の変わる所に残っているか
+    /// (前は、効果のある所には何も戻せなかった。素材が変わるたびに効果が付く作り方では、ほとんど長くできなかった)
+    static func keepsTransition(_ transition: ClipTransition, in snapshot: ProjectSnapshot, at index: Int) -> Bool {
+        let clips = snapshot.clips
+        // 前後が重なる古いつなぎ方では、重なっている所の字幕などがずれるので、触らない
+        guard transition.keepsContent, clips.indices.contains(index), index > 0,
+        clips[index].outputDuration >= transition.duration * 2 else { return false }
+        // 前の場面の続きを戻した: 効果は、戻した場面の後ろに移っている
+        if clips[index].transition == transition, !clips[index - 1].transition.isActive { return true }
+        // 後ろの場面の頭を戻した: 効果は、前の場面に付いたまま
+        guard clips.indices.contains(index + 1), clips[index - 1].transition == transition else { return false }
+        return ClipOrigin.key(clips[index]) == ClipOrigin.key(clips[index + 1])
+            && abs(clips[index + 1].startTime - clips[index].endTime) < 0.08
     }
 
     /// クリップが映っている間、ずっとモザイクで隠れているか
