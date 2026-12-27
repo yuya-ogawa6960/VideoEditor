@@ -957,7 +957,7 @@ struct AutoEditSheetView: View {
     /// できあがりを直す。その場で終わる直しは先に済ませて、残りだけを作り直しに回す。
     /// isRest: その残りか。remake: その場では直せなかったもの
     private func change(_ wish: String, isRest: Bool = false, remake: Remake? = nil) {
-        let split = AutoEditChat.split(wish)
+        let split = AutoEditChat.split(wish, tightens: settings.cutNonSpeech)
         if !isRest { keep(split.keepTimes) }
         if !split.actions.isEmpty {
             dropPending()
@@ -1104,6 +1104,14 @@ struct AutoEditSheetView: View {
         reading.changesSettings || (!orderSummary.isEmpty && reading.unread.isEmpty)
     }
 
+    /// 直しで頼まれたことが、もう全部入っているか(無料で作り直しても、同じ動画になる)
+    private var isAlreadySo: Bool {
+        guard round.isChange, !round.isRedo, !round.startsOver, round.quick == nil, round.length == nil, !round.wish.isEmpty, settings == round.before,
+              !changesAfter, !reading.wantsSong, !reading.wantsAI, reading.keepTimes.isEmpty, reading.unread.isEmpty, picks.isEmpty,
+              project.autoEditReport?.usedAI == false else { return false }
+        return AutoEditOrder.parts(round.wish).allSatisfy(AutoEditOrder.onlySettings)
+    }
+
     /// アプリだけで、頼みの一部でもかなえられるか
     private var canDoSomething: Bool {
         !round.isChange || changesSettings || round.length != nil || changesAfter || !picks.isEmpty
@@ -1129,6 +1137,13 @@ struct AutoEditSheetView: View {
             chat.say(String(localized: "「\(name)」は、編集画面でできます。"))
         }
         for name in found.unclear { chat.say(AutoEditChat.unclear(name)) }
+        if isAlreadySo {
+            // もう切る設定なのに残っている「えー」などは、どこかを書いてもらう
+            let left = AutoEditOrder.parts(round.wish).first(where: AutoEditOrder.cutsTalk)
+            chat.say(left.map { AutoEditChat.unclear(AutoEditOrder.shortName($0)) } ?? String(localized: "もう、そうしてあります。"))
+            forgetWish()
+            return
+        }
         let missed = reading.unread
         guard !missed.isEmpty || reading.wantsAI else {
             if round.isChange, !canDoSomething {
@@ -1604,12 +1619,13 @@ struct AutoEditSheetView: View {
     /// 言われた時刻の所を切る(「切った場面」から戻せる)
     private func cutOut(_ cut: AutoEditChat.Cut) {
         let before = project.snapshot()
-        guard let range = cut.range(in: CompositionBuilder.totalDuration(for: before)) else {
+        let ranges = cut.ranges(in: CompositionBuilder.totalDuration(for: before))
+        guard !ranges.isEmpty else {
             chat.say(String(localized: "そこは切れません。"), as: .trouble)
             return
         }
         history.record(project)
-        guard project.removeOutputRanges([range]) > 0.05 else {
+        guard project.removeOutputRanges(ranges) > 0.05 else {
             history.discardLastIfUnchanged(project)
             chat.say(String(localized: "そこは切れません。"), as: .trouble)
             return
@@ -1625,7 +1641,7 @@ struct AutoEditSheetView: View {
         if opened.textClips != now.textClips { project.textClips = opened.textClips }
         if opened.titleCards != now.titleCards { project.titleCards = opened.titleCards }
         follow(from: before)
-        player.seek(to: max(0, range.start - 0.5))
+        player.seek(to: ranges.count == 1 ? max(0, ranges[0].start - 0.5) : 0)
         EditorHaptics.success()
         chat.say(String(localized: "切りました。"))
     }
