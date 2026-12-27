@@ -71,6 +71,13 @@ enum LengthFit {
     /// これより短く詰めても意味がない秒数。途中を切るときは、短すぎると絵が一瞬とんだだけに見える
     private static let leastAtEdge = 0.02
     private static let leastInside = 0.3
+    /// 絵が切り替わったあと、これより短い切れ端は残さない(一瞬だけ映って、ちらついて見える)
+    private static let leastShown = 0.7
+    /// これより小さい音は、聞こえないとみなす(dBFS)
+    private static let silence: Float = -43
+
+    /// ceiling 秒を超えないように作るときに、目ざす長さ。場面を選んで組み立てると、目ざした長さより 3% ほど長くなることがある
+    static func aim(under ceiling: Double) -> Double { ceiling / 1.03 - min(1, ceiling * 0.02) }
 
     // MARK: - 作品
 
@@ -100,6 +107,7 @@ enum LengthFit {
     static func fit(_ snapshot: ProjectSnapshot, to limit: Double, places: [Place], keeps: [Range], onBeat: Bool) -> Outcome {
         let total = CompositionBuilder.playbackDuration(for: snapshot)
         let items = guards(in: snapshot, keeps: keeps)
+        let places = split(places, around: items)
         // 1 つのクリップから取るのは 4 割まで。1.2 秒より短くはしない
         let room = CompositionBuilder.timelineLayout(for: snapshot).map { place -> Double in
             let length = place.end - place.start
@@ -306,7 +314,13 @@ enum LengthFit {
                           gentle: isLast ? 0 : min(0.5, length * 0.08, most), tight: min(clip.isStill ? 1.5 : 2, length * 0.2, most))]
         }
 
-        guard case .levels(let levels) = sound, !isSilent(levels) else { return shot(quiet: length) }
+        guard case .levels(let levels) = sound else { return shot(quiet: length) }
+        if isSilent(levels) {
+            // ほとんど何も聞こえないクリップでも、終わりにひとことだけ話していることがある
+            guard let sounded = lastSound(levels) else { return shot(quiet: length) }
+            let quiet = length - clip.outputOffset(atSourceTime: clip.startTime + sounded)
+            return quiet >= 0.6 ? shot(quiet: quiet - 0.25) : []
+        }
         var runs: [Range] = []
         if let limit = quietLimit(levels) {
             runs = AudioAnalysis.silenceRanges(levels: levels, window: AudioAnalysis.silenceWindow, origin: clip.startTime,
@@ -328,26 +342,63 @@ enum LengthFit {
             if touchesHead, cutsAtHead {
                 let quiet = run.end - from
                 result.append(Place(kind: .edge, clip: index, start: from, end: run.end,
-                                    gentle: min(4, quiet - 0.25), tight: min(4, quiet - 0.16)))
+                                    gentle: min(4, quiet - 0.25), tight: max(min(4, quiet - 0.16), quiet * 0.6)))
             } else if touchesEnd, cutsAtEnd {
                 // 動画の終わりの余韻は残す
                 let quiet = to - run.start
                 result.append(Place(kind: .edge, clip: index, start: run.start, end: to, atEnd: true,
-                                    gentle: min(4, quiet - (isLast ? 1 : 0.25)), tight: min(4, quiet - (isLast ? 0.5 : 0.16))))
+                                    gentle: min(4, quiet - (isLast ? 1 : 0.25)),
+                                    tight: max(min(4, quiet - (isLast ? 0.5 : 0.16)), quiet * (isLast ? 0 : 0.6))))
             } else {
-                let start = max(run.start, from + headMargin)
-                let end = min(run.end, to - endMargin)
-                let quiet = end - start
-                guard quiet >= 0.62 else { continue }
-                result.append(Place(kind: .inside, clip: index, start: start, end: end,
-                                    gentle: quiet >= 1.15 ? min(4, quiet - 0.5) : 0, tight: min(4, quiet - 0.32)))
+                // 絵が切り替わるすぐそばで切ると、切れ端が一瞬だけ映る
+                let start = max(run.start, from + max(headMargin, cutsAtHead ? leastShown : 0))
+                let end = min(run.end, to - max(endMargin, cutsAtEnd ? leastShown : 0))
+                if let place = pause(index, start, end) { result.append(place) }
             }
         }
         return result
     }
 
+    /// 途中の間。短すぎるときは nil
+    private static func pause(_ clip: Int, _ start: Double, _ end: Double) -> Place? {
+        let quiet = end - start
+        guard quiet >= 0.62 else { return nil }
+        // 止め忘れのような長い間は、足りないときには 6 割まで詰める
+        return Place(kind: .inside, clip: clip, start: start, end: end,
+                     gentle: quiet >= 1.15 ? min(4, quiet - 0.5) : 0, tight: max(min(4, quiet - 0.32), quiet * 0.6))
+    }
+
+    /// 触れてはいけないもの(効果音・声・題名など)が間の途中にあるときは、その前と後ろに分ける
+    /// (分けないと、真ん中に小さな音が 1 つあるだけで、長い間がまるごと使えない)
+    static func split(_ places: [Place], around items: [Guarded]) -> [Place] {
+        let fixed = items.filter { $0.canLose <= 0 }.sorted { $0.start < $1.start }
+        return places.flatMap { place -> [Place] in
+            guard place.kind == .inside else { return [place] }
+            let inside = fixed.filter { $0.start < place.end && $0.end > place.start }
+            guard !inside.isEmpty else { return [place] }
+            var result: [Place] = []
+            var from = place.start
+            for item in inside {
+                if let part = pause(place.clip, from, item.start) { result.append(part) }
+                from = max(from, item.end)
+            }
+            if let part = pause(place.clip, from, place.end) { result.append(part) }
+            return result
+        }
+    }
+
     /// どこも聞こえないほど小さいか
-    static func isSilent(_ levels: [Float]) -> Bool { loudness(levels) < -43 }
+    static func isSilent(_ levels: [Float]) -> Bool { loudness(levels) < silence }
+
+    /// いちばん最後に、はっきり聞こえる音が終わる所(頭からの秒)。小さな物音(0.06 秒より短い)は数えない。無ければ nil
+    static func lastSound(_ levels: [Float]) -> Double? {
+        let least = 3
+        guard levels.count >= least,
+              let start = (0...(levels.count - least)).last(where: { start in
+                  levels[start..<(start + least)].allSatisfy { $0 >= silence }
+              }) else { return nil }
+        return Double(start + least) * AudioAnalysis.silenceWindow
+    }
 
     /// 話している所と比べて静かだと言える大きさ(dBFS)。これより小さい所を「間」とみなす。
     /// まわりがうるさくて、話していない所との差がはっきりしないとき・間が無いときは nil(小さな声を間と取り違えないように)
@@ -361,7 +412,7 @@ enum LengthFit {
         }
         let loud = loudness(levels)
         guard loud - floor >= 16 else { return nil }
-        return min(max(floor + 6, -43), -30, loud - 12)
+        return min(max(floor + 6, silence), -30, loud - 12)
     }
 
     /// 終わりから数えて、音の大きさが話し声のように細かく上がり下がりしていない長さ(秒)

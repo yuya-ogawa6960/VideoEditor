@@ -312,6 +312,12 @@ struct AutoEditSheetView: View {
         return settings.automaticLength || (settings.targetDuration > 0 && settings.targetDuration <= limit + 0.5) ? limit : nil
     }
 
+    /// できあがりが超えてはいけない秒数(書き出せる長さと、「1分以内に」と頼まれた長さの、短いほう)
+    private func ceiling(for settings: AutoEditSettings, wish: String) -> Double? {
+        let asked = !settings.automaticLength && settings.targetDuration > 0 && AutoEditTalk.hasCeiling(wish) ? settings.targetDuration : nil
+        return [longest(for: settings), asked].compactMap { $0 }.min()
+    }
+
     private var screenTitle: String {
         showsDetails ? String(localized: "こだわり設定") : String(localized: "おまかせ編集")
     }
@@ -1085,8 +1091,8 @@ struct AutoEditSheetView: View {
         cancelTalk()
         usesAI = false
         let present = project.snapshot()
-        let current = CompositionBuilder.totalDuration(for: present)
-        let footage = max(current, firstBase.map { CompositionBuilder.totalDuration(for: $0) } ?? 0)
+        let current = CompositionBuilder.playbackDuration(for: present)
+        let footage = max(current, firstBase.map { CompositionBuilder.playbackDuration(for: $0) } ?? 0)
         let length = (wish.isEmpty ? nil : AutoEditTalk.followUpLength(wish, current: current, footage: footage)) ?? remake?.length
         let stated = AutoEditTalk.statedLength(wish)
         if adds {
@@ -1492,9 +1498,9 @@ struct AutoEditSheetView: View {
     private func refreshResult() {
         let present = project.snapshot()
         let report = project.autoEditReport
-        let after = CompositionBuilder.totalDuration(for: present)
+        let after = CompositionBuilder.playbackDuration(for: present)
         let original = report?.firstOriginal ?? report?.original.first
-        var card = AutoEditChatResult(before: original.map { CompositionBuilder.totalDuration(for: $0) } ?? after, after: after)
+        var card = AutoEditChatResult(before: original.map { CompositionBuilder.playbackDuration(for: $0) } ?? after, after: after)
         card.rows = AutoEditChat.rows(report?.requests ?? [])
         card.moments = Array((report?.shownMoments(in: present) ?? []).prefix(2))
         card.cuts = report?.cutScenes(current: present.clips).count ?? 0
@@ -1630,8 +1636,8 @@ struct AutoEditSheetView: View {
         if change.addsFootage { await loadCutVideos() }
         guard !Task.isCancelled else { return nil }
         let before = project.snapshot()
-        let present = CompositionBuilder.totalDuration(for: before)
-        let whole = first.map { CompositionBuilder.totalDuration(for: $0) } ?? present
+        let present = CompositionBuilder.playbackDuration(for: before)
+        let whole = first.map { CompositionBuilder.playbackDuration(for: $0) } ?? present
         /// その場では直せないときに、作り直すもの。長くするのは、いまより長い元の動画があるときだけ
         /// (前の回に切った場面や、重ねた素材をまたぐ場面は、その場では戻せない)
         var remake: Remake? {
@@ -1652,7 +1658,7 @@ struct AutoEditSheetView: View {
             }
             // 「短く」なのに少ししか短くならないときも、残す所を選び直す
             let isSmall = change == .shorter && seconds == nil
-                && found.map { CompositionBuilder.totalDuration(for: $0.snapshot) > present * 0.95 } == true
+                && found.map { CompositionBuilder.playbackDuration(for: $0.snapshot) > present * 0.95 } == true
             // 頼まれた長さまで戻せないときも。手で直した所があれば、消さないように、戻せた分だけにする
             let isShort = change.addsFootage && found.map { fallsShort($0, asked: seconds, from: present, whole: whole) } == true
             if found == nil || isSmall || isShort, let remake { return remake }
@@ -1673,7 +1679,7 @@ struct AutoEditSheetView: View {
             player.seek(to: made.seekTime)
             EditorHaptics.success()
             if change == .shorter, seconds != nil {
-                chat.say(AutoEditChat.fitted(CompositionBuilder.totalDuration(for: made.snapshot)))
+                chat.say(AutoEditChat.fitted(CompositionBuilder.playbackDuration(for: made.snapshot)))
             } else {
                 chat.say(wish == nil ? AutoEditChat.done(change) : String(localized: "切りました。"))
             }
@@ -1686,7 +1692,7 @@ struct AutoEditSheetView: View {
             }
             if seconds != nil, let stated = round.stated {
                 round.stated = nil
-                if let short = AutoEditChat.shortfall(asked: stated, actual: CompositionBuilder.totalDuration(for: made.snapshot)) {
+                if let short = AutoEditChat.shortfall(asked: stated, actual: CompositionBuilder.playbackDuration(for: made.snapshot)) {
                     chat.say(short, as: .trouble)
                 }
             }
@@ -1702,7 +1708,7 @@ struct AutoEditSheetView: View {
         guard let asked, !hasHandEdits, project.autoEditReport?.isFromAI != true else { return false }
         let left = (made.snapshot.autoEditReport?.recipe?.automaticCuts ?? []).reduce(0) { $0 + $1.end - $1.start }
         let goal = min(asked, whole - present)
-        return left > 1 && CompositionBuilder.totalDuration(for: made.snapshot) - present < goal - max(1, goal * 0.1)
+        return left > 1 && CompositionBuilder.playbackDuration(for: made.snapshot) - present < goal - max(1, goal * 0.1)
     }
 
     /// 話した言葉を iPhone の中で文字にして、字幕を付ける
@@ -1940,10 +1946,10 @@ struct AutoEditSheetView: View {
         }
         if round.isChange, !round.startsOver, let length = round.length {
             // 長くするときは、切った場面を戻す(いまの動画から作り直しても、長くはならない)
-            let present = CompositionBuilder.totalDuration(for: project.snapshot())
+            let present = CompositionBuilder.playbackDuration(for: project.snapshot())
             if length <= 0 || length > present + 1 {
-                let reach = project.autoEditReport?.original.first.map { CompositionBuilder.totalDuration(for: $0) } ?? present
-                let whole = first.map { CompositionBuilder.totalDuration(for: $0) } ?? reach
+                let reach = project.autoEditReport?.original.first.map { CompositionBuilder.playbackDuration(for: $0) } ?? present
+                let whole = first.map { CompositionBuilder.playbackDuration(for: $0) } ?? reach
                 // 「全部使って」は、前に切ってもらった所も使う(その場では戻さない所なので、元の動画から作り直す)
                 let bringsAll = length <= 0 && first != nil && project.autoEditReport?.recipe?.askedCuts?.isEmpty == false
                 if !bringsAll, (length <= 0 ? whole : min(length, whole)) <= reach + 1 {
@@ -3013,6 +3019,12 @@ struct AutoEditSheetView: View {
             let untouched = keptScenes + aiPauses
                 + answered.filter { $0.removed == false }.compactMap { $0.hint(in: original.clips) }
             let unwanted = answered.filter { $0.removed == true }.compactMap { $0.hint(in: original.clips) }
+            // 超えてはいけない長さがあるときは、その少し手前を目ざす。前は、5 分 4 秒の動画に「5分に収めて」と頼んでも、
+            // ほとんど同じ長さなので全部使ってよいことになり、書き出せない長さのまま「できた」と出ていた
+            let most = ceiling(for: requested, wish: submittedTalk.request)
+            if !aiCut, let most, current.targetDuration > 0, CompositionBuilder.totalDuration(for: snapshot) > most {
+                current.targetDuration = min(current.targetDuration, LengthFit.aim(under: most))
+            }
             let buildSnapshot = snapshot
             let buildSettings = current
             let buildHighlights = candidates
@@ -3156,9 +3168,8 @@ struct AutoEditSheetView: View {
                 added = added.followingOpening(from: plain, to: completedSnapshot)
                 addedBefore = addedBefore?.followingOpening(from: plain, to: completedSnapshot)
             }
-            // いまのプランで書き出せる長さを少しだけ超えたときは、静かな所を詰めて収める(前は、1 秒超えただけでも書き出せなかった)
-            let playing = CompositionBuilder.playbackDuration(for: completedSnapshot)
-            if let most = longest(for: requested), PlanStore.shared.exportBlock(resolution: .hd720, duration: playing) != nil {
+            // 超えてはいけない長さを少しだけ超えたときは、静かな所を詰めて収める(前は、1 秒超えただけでも書き出せなかった)
+            if let most, CompositionBuilder.playbackDuration(for: completedSnapshot) > most + 0.04 {
                 let untouched = AutoEditScenes.merged(keptScenes + aiPauses + LengthFit.hints(for: moments, in: original.clips))
                 let fitted = try await LengthFit.fit(completedSnapshot, to: most,
                                                      keeps: AutoEditScenes.outputRanges(of: untouched, originals: original.clips, in: completedSnapshot),
@@ -3169,7 +3180,7 @@ struct AutoEditSheetView: View {
                     completedSnapshot = result.snapshot
                 }
             }
-            let finalLength = CompositionBuilder.totalDuration(for: completedSnapshot)
+            let finalLength = CompositionBuilder.playbackDuration(for: completedSnapshot)
             guard !completedSnapshot.clips.isEmpty, finalLength.isFinite, finalLength > 0.05 else {
                 let text = String(localized: "残せる場面がなかったので、変えていません。")
                 if aiCut {
@@ -3181,7 +3192,7 @@ struct AutoEditSheetView: View {
             }
             // 「もう少し短く」なのに短くならないようなときは、何も変えない
             if !aiCut, let quick = submittedRound.quick {
-                let difference = finalLength - CompositionBuilder.totalDuration(for: beforeBuilding)
+                let difference = finalLength - CompositionBuilder.playbackDuration(for: beforeBuilding)
                 guard quick.addsFootage ? difference > 0.4 : difference < -0.4 else {
                     tell(AutoEditChat.cannot(quick), fix: .none)
                     return
@@ -3238,13 +3249,15 @@ struct AutoEditSheetView: View {
                 }
                 requests = AutoEditFreeVerification.evaluate(original: original, output: completedSnapshot, settings: checked,
                                                              keeps: keptScenes, wish: submittedTalk.request, reading: submittedReading,
-                                                             before: submittedTalk.isFollowUp ? submittedRound.before : nil, asksLength: asksLength)
+                                                             before: submittedTalk.isFollowUp ? submittedRound.before : nil, asksLength: asksLength,
+                                                             limit: longest(for: requested))
             } else {
                 // AI の自己申告とは別に、完成したタイムライン上でも長さと保護区間を照合する。
                 if !requested.automaticLength, asksLength {
                     requests.insert(AutoEditFreeVerification.lengthResult(
                         original: original, output: completedSnapshot, settings: requested, actual: finalLength,
-                        originalSeconds: CompositionBuilder.totalDuration(for: original), wish: submittedTalk.request
+                        originalSeconds: CompositionBuilder.playbackDuration(for: original), wish: submittedTalk.request,
+                        limit: longest(for: requested)
                     ), at: 0)
                 }
                 requests += keptScenes.map {
@@ -3358,7 +3371,7 @@ struct AutoEditSheetView: View {
         refreshResult()
         noteSong(before)
         let after = project.snapshot()
-        let seconds = CompositionBuilder.totalDuration(for: after)
+        let seconds = CompositionBuilder.playbackDuration(for: after)
         if !wasChange {
             chat.say(AutoEditChat.headline(seconds: seconds, original: result?.before ?? seconds))
         } else if AutoEditChat.looksSame(before, after) {

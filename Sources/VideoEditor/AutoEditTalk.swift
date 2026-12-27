@@ -330,6 +330,14 @@ struct AutoEditTalk: Equatable {
         return AutoEditOrder.found(order, #"以内|以下|未満|最大|最長|(秒|分|半)まで|\b(under|within|max|maximum|at most|less than|up to|no more than|máximo|menos de|hasta|até)\b"#)
     }
 
+    /// 「1分以内」「5分に収めて」のように、できあがりがその長さを超えてはいけない頼みか(「最初の30秒まで」は、場面の時刻)
+    static func hasCeiling(_ text: String) -> Bool {
+        let order = AutoEditOrder.asked(text).precomposedStringWithCompatibilityMapping.lowercased()
+        let pattern = #"(秒|分|半)\s*(以内|以下|未満|まで|に\s*(収|おさ|納))|(最大|最長)(で|でも)?\s*\d"#
+            + #"|\b(under|within|max|maximum|at most|less than|up to|no more than|fit( it| this)? in(to)?|máximo|menos de|hasta|até)\b"#
+        return AutoEditOrder.found(order, pattern) && !AutoEditOrder.hasSceneTime(order)
+    }
+
     /// 直しの文から、新しい長さ(秒。0 = 全部使う)を決める。長さのことを言っていなければ nil
     static func followUpLength(_ text: String, current: Double, footage: Double) -> Double? {
         // 「短くしすぎないで」「これ以上短くしないで」は、短くする頼みではない
