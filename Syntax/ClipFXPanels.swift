@@ -10,7 +10,7 @@ import Observation
 //   - EditorClipAnimationPanel : イン・アウトのアニメーション
 //   - EditorGeometryPanel      : 切り抜き / 回転 / 反転 / ズーム
 //   - EditorSpeedCurvePanel    : 速度カーブ(プリセット + ドラッグできるグラフ)
-//   - EditorAudioEffectsPanel  : 音声効果(EQ・ピッチ・ボイス・ノイズ低減)。0.6 秒待ってから処理
+//   - EditorAudioEffectsPanel  : 音声効果(音をきれいに・声の変化・EQ・ピッチ)
 //   - EditorBeatDetectPanel    : ビート検出(マーカー追加 / ビートで分割)
 //   - EditorHSLPanel           : HSL(8 つの色相帯)
 //   - EditorLUTPanel           : LUT(.cube の読み込みと強さ)
@@ -888,6 +888,7 @@ struct EditorAudioEffectsPanel: View {
         .onDisappear {
             // ✕ / 元に戻す / やり直す で開いたときの状態に戻されていたら、下書きで上書きしない
             if let project, project.restoreCount != restoreCountAtOpen { work.drop() } else { work.finish() }
+            if EditorPendingAudioWork.soundPanel === work { EditorPendingAudioWork.soundPanel = nil }
         }
     }
 

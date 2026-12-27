@@ -444,12 +444,7 @@ enum AudioEffectsRenderer {
                 let isClean = cleanup.kind != .voice && cleanup.noise > 0 && !found.hasNoise
                 lock.withLock { if isClean { noiseless.insert(use) } else { noiseless.remove(use) } }
             }
-            if last {
-                try? fm.removeItem(at: target)
-                try fm.moveItem(at: rendered, to: target)
-                trimCache()
-                return
-            }
+            if last { return try place(rendered, at: target) }
         } else if effects.noiseReduction > 0 {
             do {
                 try AudioVoiceIsolator.process(input: extracted, output: denoised, amount: effects.noiseReduction)
@@ -470,10 +465,16 @@ enum AudioEffectsRenderer {
         }
         defer { if chainInput != extracted, chainInput != denoised { try? fm.removeItem(at: chainInput) } }
         try renderBlocking(input: chainInput, output: rendered, effects: effects)
-        if fm.fileExists(atPath: target.path) {
-            try? fm.removeItem(at: target)
+        try place(rendered, at: target)
+    }
+
+    /// できた音を、決まった名前で置く。止めた計算とやり直した計算が重なって、先にできていたら、それを使う
+    private static func place(_ rendered: URL, at target: URL) throws {
+        try Task.checkCancellation()
+        let fm = FileManager.default
+        if !fm.fileExists(atPath: target.path) {
+            do { try fm.moveItem(at: rendered, to: target) } catch where fm.fileExists(atPath: target.path) {}
         }
-        try fm.moveItem(at: rendered, to: target)
         trimCache()
     }
 
