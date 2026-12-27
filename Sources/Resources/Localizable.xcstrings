@@ -143390,6 +143390,29 @@
           }
         }
       }
+    },
+    "あと%@切る必要があります。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You need to cut another %@."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hay que quitar otros %@."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "É preciso cortar mais %@."
+          }
+        }
+      }
     }
   },
   "version": "1.0"

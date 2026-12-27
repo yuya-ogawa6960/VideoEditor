@@ -303,8 +303,8 @@ enum AutoEditor {
         }
         // 頼まれた長さの ±10% に収める(つなぎの重なりも引いた長さで見る)
         if settings.targetDuration > 0, !exclusive {
-            if fitToTarget(&pieces, transitions: transitions, target: settings.targetDuration, shape: shape,
-                           guardSpeech: guardSpeech, clips: snapshot.clips) {
+            if fitToTarget(&pieces, transitions: transitions, target: settings.targetDuration, most: settings.most ?? .infinity,
+                           shape: shape, guardSpeech: guardSpeech, clips: snapshot.clips) {
                 transitions = cutTransitions(pieces: pieces, settings: settings)
             }
         }
@@ -2044,8 +2044,9 @@ enum AutoEditor {
     }
 
     /// 頼まれた長さより 8% 以上長いとき、+3% まで縮める: 長い切れ端の終わりから詰め(話の途中なら話の前まで戻す)、
-    /// それでも 10% を超えるときは点数の低い切れ端を外す(最初と最後は残す)。外したら true(つなぎを作り直す)
-    private static func fitToTarget(_ pieces: inout [Piece], transitions: [ClipTransition], target: Double,
+    /// それでも 10% を超えるときは点数の低い切れ端を外す(最初と最後は残す)。外したら true(つなぎを作り直す)。
+    /// most: 超えてはいけない長さ(「1分以内に」・いまのプランで書き出せる長さ)。少しでも超えるなら縮める
+    private static func fitToTarget(_ pieces: inout [Piece], transitions: [ClipTransition], target: Double, most: Double,
                                     shape: ShotShape, guardSpeech: SpeechGuard, clips: [Clip]) -> Bool {
         guard target > 0 else { return false }
         // 短すぎるとき(先頭の見せ場を詰めた・つなぎの重なりで減ったなど)は、点数の高い切れ端から後ろへ延ばす。
@@ -2078,8 +2079,8 @@ enum AutoEditor {
             }
             return false
         }
-        guard placedLength(pieces, transitions: transitions) > target * 1.08 else { return false }
-        var excess = placedLength(pieces, transitions: transitions) - target * 1.03
+        guard placedLength(pieces, transitions: transitions) > min(target * 1.08, most) else { return false }
+        var excess = placedLength(pieces, transitions: transitions) - min(target * 1.03, most)
         var tried = Set<Int>()
         while excess > 0.05 {
             var pick: Int? = nil
@@ -2110,7 +2111,7 @@ enum AutoEditor {
             }
         }
         var removed = false
-        while pieces.count > 2, placedLength(pieces, transitions: transitions) > target * 1.1 {
+        while pieces.count > 2, placedLength(pieces, transitions: transitions) > min(target * 1.1, most) {
             // 話のクリップの切れ端(locked)は外さない(話のまとまりごとに、長さに合わせて選んである)
             var lowest: Int? = nil
             for i in 1..<(pieces.count - 1) where !pieces[i].locked {

@@ -147,4 +147,60 @@ final class AutoEditTalkTests: XCTestCase {
         let data = try JSONEncoder().encode(recipe)
         XCTAssertEqual(try JSONDecoder().decode(AutoEditReport.Recipe.self, from: data), recipe)
     }
+
+    /// 「1分以内に」は、保存して開き直しても残る。もっと長くするときは忘れる
+    func testTheUpperLimitIsKeptUntilTheMovieGetsLonger() throws {
+        var settings = AutoEditSettings()
+        settings.targetDuration = 90
+        settings.limit(to: 60)
+        XCTAssertEqual(settings.targetDuration, 60)
+        XCTAssertEqual(settings.most, 60)
+        let data = try JSONEncoder().encode(settings)
+        XCTAssertEqual(try JSONDecoder().decode(AutoEditSettings.self, from: data), settings)
+        // 前の版で保存した作品には無い
+        let saved = try JSONSerialization.jsonObject(with: data)
+        var old = try XCTUnwrap(saved as? [String: Any])
+        XCTAssertNotNil(old.removeValue(forKey: "most"))
+        let older = try JSONSerialization.data(withJSONObject: old)
+        XCTAssertNil(try JSONDecoder().decode(AutoEditSettings.self, from: older).most)
+
+        settings.targetDuration = 45
+        XCTAssertEqual(settings.most, 60)
+        for longer in [75.0, 0] {
+            var next = settings
+            next.targetDuration = longer
+            XCTAssertNil(next.most, "\(longer)")
+        }
+
+        // 長さのほかだけを変えた直しでは、そのまま。長さを変えたら、新しい方に
+        var faster = AutoEditSettings()
+        faster.pace = .fast
+        XCTAssertEqual(settings.takingChanges(from: AutoEditSettings(), to: faster).most, 60)
+        var free = settings
+        free.limit(to: nil)
+        XCTAssertNil(settings.takingChanges(from: settings, to: free).most)
+        var long = AutoEditSettings()
+        long.targetDuration = 200
+        long = long.takingChanges(from: AutoEditSettings(), to: settings)
+        XCTAssertEqual(long.targetDuration, 45)
+        XCTAssertEqual(long.most, 60)
+    }
+
+    /// 書いた文から、長さと上限を一緒に読む。画面で選んだ長さは、文では変えない
+    func testTheUpperLimitIsReadWithTheLength() async {
+        let plain = AutoEditSettings()
+        let limited = await AutoEditOrder.interpret("BGMなしで、1分以内で", current: plain)
+        XCTAssertEqual(limited.settings.targetDuration, 60)
+        XCTAssertEqual(limited.settings.most, 60)
+        let again = await AutoEditOrder.interpret("1分半にして", current: limited.settings)
+        XCTAssertEqual(again.settings.targetDuration, 90)
+        XCTAssertNil(again.settings.most)
+        let kept = await AutoEditOrder.interpret("BGMなしで", current: limited.settings)
+        XCTAssertEqual(kept.settings.most, 60)
+        var picked = plain
+        picked.targetDuration = 120
+        let same = await AutoEditOrder.interpret("30秒以内で", current: picked, keepsLength: true)
+        XCTAssertEqual(same.settings.targetDuration, 120)
+        XCTAssertNil(same.settings.most)
+    }
 }

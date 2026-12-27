@@ -123,6 +123,14 @@ struct PlanLengthNotice: View {
 struct PlanLengthShortage: Equatable {
     var minutes: Int
     var seconds: Double
+    /// 静かな所を全部詰めても、そのほかに seconds 秒か
+    var besidesQuiet = true
+
+    var text: String {
+        let length = AutoEditOrder.durationText(max(1, seconds.rounded(.up)))
+        return besidesQuiet ? String(localized: "静かな所のほかに、あと\(length)切る必要があります。")
+            : String(localized: "あと\(length)切る必要があります。")
+    }
 }
 
 @MainActor
@@ -156,8 +164,8 @@ enum PlanLengthFit {
             if rest > 0 { try await Task.sleep(for: .seconds(rest)) }
             try Task.checkCancellation()
             switch found {
-            case .short(let seconds):
-                return .short(PlanLengthShortage(minutes: minutes, seconds: seconds))
+            case .short(let seconds, let besidesQuiet):
+                return .short(PlanLengthShortage(minutes: minutes, seconds: seconds, besidesQuiet: besidesQuiet))
             case .done(let made):
                 guard project.snapshot() == before else { return .failed }
                 history?.record(project)
@@ -188,7 +196,7 @@ extension View {
             Button("プランを見る") { onPlans() }
             Button("キャンセル", role: .cancel) {}
         } message: { item in
-            Text("静かな所のほかに、あと\(AutoEditOrder.durationText(max(1, item.seconds.rounded(.up))))切る必要があります。")
+            Text(item.text)
         }
     }
 }

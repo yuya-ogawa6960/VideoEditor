@@ -483,8 +483,24 @@ final class AutoEditChatTests: XCTestCase {
                      "Fit it into 5 minutes", "under a minute", "no more than 30 seconds", "menos de 1 minuto", "até 30 segundos"] {
             XCTAssertTrue(AutoEditTalk.hasCeiling(wish), wish)
         }
-        for wish in ["1分にして", "1分くらいで", "最初の30秒まで使って", "もっと短く", "", "Make it 1 minute", "until the end"] {
+        for wish in ["1分にして", "1分くらいで", "最初の30秒まで使って", "もっと短く", "", "Make it 1 minute", "until the end",
+                     "1分から2分までをカットして", "開始から30秒までを削って", "2秒以内の無言をカット", "1カット3秒以内で", "全部使って"] {
             XCTAssertFalse(AutoEditTalk.hasCeiling(wish), wish)
+        }
+    }
+
+    /// ほかの言葉と一緒に書かれても、上限だと分かる(前は、「から」や「最初」があるだけで、ただの目標になっていた)
+    func testUpperLimitsInsideOtherWishes() {
+        for (wish, seconds) in [("インスタに上げるから30秒以内で", 30.0), ("1分以内にして、最初の5秒は残して", 60), ("1分以内で、最後は海で終わって", 60),
+                                ("1:00以内で", 60), ("1分を超えないで", 60), ("マックス1分で", 60), ("長くても1分で", 60), ("1分未満で", 60),
+                                ("Keep it under 30 seconds", 30), ("Under 2 minutes, with music", 120)] {
+            XCTAssertEqual(AutoEditTalk.ceiling(in: wish), seconds, wish)
+            XCTAssertEqual(AutoEditTalk.followUpLength(wish, current: 200, footage: 600), seconds, wish)
+            XCTAssertNil(AutoEditTalk.statedLength(wish), wish)
+        }
+        for (wish, isLonger) in [("2分以内で長くして", true), ("もっと長く", true), ("長くても1分で", false), ("長くしないで", false), ("2分以内にして", false),
+                                 ("make it longer", true), ("no longer than 1 minute", false)] {
+            XCTAssertEqual(AutoEditTalk.wantsLonger(wish), isLonger, wish)
         }
     }
 

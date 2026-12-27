@@ -57,7 +57,7 @@ enum AutoEditOrder {
         var settings = current
         var touched = Touched()
         applyKeywords(order, to: &settings, touched: &touched)
-        let durationFromWords = settings.targetDuration
+        let fromWords = settings
         let hadDuration = touched.duration
         // 「最初の5秒を切って」や「10秒短くして」の秒は、動画全体の長さではない
         let hasOnlySceneTime = (hasSceneTime(order)
@@ -72,10 +72,10 @@ enum AutoEditOrder {
 
                 // 区間の指定を、端末内AIが動画全体の長さに変えないようにする。
                 if hasOnlySceneTime {
-                    settings.targetDuration = current.targetDuration
+                    settings = settings.withLength(of: current)
                     touched.duration = false
                 } else if hadDuration {
-                    settings.targetDuration = durationFromWords
+                    settings = settings.withLength(of: fromWords)
                     touched.duration = true
                 }
             }
@@ -84,6 +84,7 @@ enum AutoEditOrder {
             // 1 つのクリップなら、5 秒より短くもできる
             if touched.duration, let seconds = parseDuration(order.precomposedStringWithCompatibilityMapping), seconds < 5 {
                 settings.targetDuration = max(1, seconds)
+                if settings.most != nil { settings.limit(to: settings.targetDuration) }
             }
             settings = settings.forClipCut(hasBGM: clipHasBGM)
             touched = Touched(style: touched.style, duration: touched.duration,
@@ -98,7 +99,7 @@ enum AutoEditOrder {
                     ? String(localized: "長さは、選んだ \(durationText(current.targetDuration)) のまま")
                     : String(localized: "長さは、選んだ「全部使う」のまま")
             }
-            settings.targetDuration = current.targetDuration
+            settings = settings.withLength(of: current)
             touched.duration = false
         }
         return Result(settings: settings, summary: summary(settings, touched: touched) + (note.map { [$0] } ?? []),
@@ -306,6 +307,7 @@ enum AutoEditOrder {
             t.duration = true
         } else if AutoEditTalk.changesLength(by: text) == nil, let seconds = parseDuration(text) {
             s.targetDuration = min(max(seconds, 5), 3600)
+            s.limit(to: AutoEditTalk.hasCeiling(raw) ? s.targetDuration : nil)
             t.duration = true
         }
 
@@ -488,7 +490,7 @@ enum AutoEditOrder {
     /// 「1:30で」は 1 分 30 秒(「1:10から1:20」は時刻、「9:16」は画面の形)
     /// 「一分」「三十秒」「a minute」「half a minute」も、数字にそろえる
     static func clockAsWords(_ text: String) -> String {
-        let clock = text.replacingOccurrences(of: #"(?<![\d:])(?!9:16)(\d{1,2}):([0-5]\d)(?![\d:])(?=\s*(くらい|ぐらい|ほど|以内|で|に(?!1回)|まで(?!の|を|切|カ|消|削)|$))"#,
+        let clock = text.replacingOccurrences(of: #"(?<![\d:])(?!9:16)(\d{1,2}):([0-5]\d)(?![\d:])(?=\s*(くらい|ぐらい|ほど|以内|以下|未満|を?(超え|越え|こえ|オーバーし)(ない|ず)|(より|以上)も?(長く|に)?(し|なら)(すぎ)?ない|で|に(?!1回)|まで(?!の|を|切|カ|消|削)|$))"#,
                                               with: "$1分$2秒", options: .regularExpression)
         return numberWords.reduce(clock) { $0.replacingOccurrences(of: $1.words, with: $1.number, options: [.regularExpression, .caseInsensitive]) }
     }
@@ -520,9 +522,9 @@ enum AutoEditOrder {
         guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) else { return nil }
         let ns = text as NSString
         let conditions = [
-            "以上", "未満", "前後", "ごと", "おき", "ずつ", "間隔", "くらいの間", "の間", "で切り替", "で切替", "でフェード", "の無音", "の無言", "の沈黙",
+            "以上", "前後", "ごと", "おき", "ずつ", "間隔", "くらいの間", "の間", "で切り替", "で切替", "でフェード", "の無音", "の無言", "の沈黙",
             "以内の無言", "以下の無言", "以内の沈黙", "以下の沈黙",
-            "以内の間", "以下の間", "or more", "or less"
+            "以内の間", "以下の間", "or more"
         ]
         // 「最初の 5 秒」「10 秒目」のように、動画の一部を言っている秒は長さとして読まない
         let partHeads = ["最初の", "冒頭の", "冒頭", "はじめの", "初めの", "最後の", "ラスト", "終わりの",
@@ -589,6 +591,11 @@ enum AutoEditOrder {
             let before = ns.substring(to: match.range.location).trimmingCharacters(in: .whitespaces).lowercased()
             let after = ns.substring(from: match.range.location + match.range.length).trimmingCharacters(in: .whitespaces).lowercased()
             guard !conditions.contains(where: { after.hasPrefix($0) }) else { return nil }
+            // 「2秒未満の無言」「pauses of 2 seconds or less」は、間の長さ。「1分未満で」「make it 30 seconds or less」は、できあがりの長さ
+            if after.hasPrefix("未満"), !found(after, underAfter) { return nil }
+            if found(after, #"^or (less|under|shorter)\b"#), !found(before, #"(^|[,.!?]|\b(it|this|be|last|to|in|into|under|video|movie|clip|reel|short))$"#) { return nil }
+            // 「1カット3秒以内で」「場面は3秒くらいで」は、1 つの場面の長さ
+            if found(before, #"((1|一|ひと|各|どの|それぞれの)(カット|場面|シーン|クリップ|ショット)(は|を|が|も|につき|あたり|の長さ(は|を)?)?|(?<!この|その|今の|いまの)(カット|場面|シーン|クリップ|ショット)(は|の長さ(は|を)))(全部|だいたい|なるべく|約)?$"#) { return nil }
             if found(after, footageAfter) || (found(before, footageBefore) && found(after, #"^(long )?(videos?|clips?|footage|recordings?|movies?|films?)\b"#))
                 || (found(before, #"\b(video|vídeo|clip|película|filme|grabación|gravação) (de|con|com)( unos| uns)?$"#)
                     && (found(after, #"\b(en|a|em|para) \d"#) || found(before, footageBefore))) { return nil }
@@ -623,7 +630,8 @@ enum AutoEditOrder {
     private static let shortens = #"\b(resum|res[uú]m|acort|ac[oó]rt|reduc|reduz|encurt|shorten|condens|trim (it|this|the video)|cut (it|this|the video)|make|hazlo|haz|faça|deja(lo)?|v[ií]deos?|clips?)"#
 
     /// できあがりの長さに付くことば(「3分に」「30秒くらいがいい」「全体は45秒」「into 3 minutes」)
-    private static let wantedAfter = #"^(くらい|ぐらい|ほど|程度|ちょうど)?(に(?!1回)|で|まで|以内|以下|が(いい|良い|よい)|の(長さ|尺|ショート|リール|vlog))"#
+    private static let underAfter = #"^未満\s*(に|で(?!切り?替)|が(いい|良い|よい)|の(動画|映像|ムービー|ビデオ|ショート|リール|vlog|長さ|尺)|[、。,.!?\s]|$)"#
+    private static let wantedAfter = #"^(くらい|ぐらい|ほど|程度|ちょうど)?(に(?!1回)|で|まで|以内|以下|未満|が(いい|良い|よい)|の(長さ|尺|ショート|リール|vlog))"#
     private static let wantedBefore = #"(全体(は|を|で|の長さは)?|合計(で)?|トータル(で)?)$|\b(to|into|in|under|within|be|last|lasts|total|en|em|para|hasta|até|dure)$"#
     /// いまの動画の長さに付くことば(「10分の動画を短く」「shorten this 10-minute video」)
     private static let footageAfter = #"^(くらい|ぐらい|ほど|程度|以上)?(も)?(ある|あった|撮った|とった)(ん)?(だ|です)?(けど|けれど|けれども|が|ので|のを|から)"#
