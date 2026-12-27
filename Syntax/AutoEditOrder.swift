@@ -1192,7 +1192,8 @@ extension AutoEditOrder {
     /// 会話ではできないので、全部に付けたり、全部から外したりしない(編集画面でしてもらう)
     static func isForPart(_ part: String) -> Bool {
         let text = withoutTitle(part).lowercased()
-        return found(text, partOfMovie) && found(text, captionWords + "|" + songWords + "|(?<![録発])音(?!読)|声(を|は|が)")
+        return found(text, partOfMovie)
+            && found(text, captionWords + "|" + songWords + #"|(?<![録発])音(?!読)|声(を|は|が)|\b(mute|sound|audio|volume|volumen|silencia|sonido|áudio|som)\b"#)
     }
 
     private static func withoutPartWishes(_ raw: String) -> String {

@@ -3213,9 +3213,10 @@ struct AutoEditSheetView: View {
                 addedBefore = addedBefore?.followingOpening(from: plain, to: completedSnapshot)
             }
             // 超えてはいけない長さを少しだけ超えたときは、静かな所を詰めて収める(前は、1 秒超えただけでも書き出せなかった)。
-            // 「15秒に」のように数字で頼まれた長さも、詰められるなら、ちょうどにする(前は、16 秒のままのことがあった)
-            for goal in [submittedRound.stated, most].compactMap({ $0 }).sorted()
-            where goal > 0 && CompositionBuilder.playbackDuration(for: completedSnapshot) > goal + 0.04 {
+            // 「15秒に」のように数字で頼まれた長さも、詰められるなら、ちょうどにする(前は、16 秒のままのことがあった)。
+            // 動画の型に合わせて切ったときは、型をくずさない
+            let goals = [appliedPattern == nil ? submittedRound.stated : nil, most].compactMap { $0 }
+            for goal in Set(goals).sorted() where goal > 0 && CompositionBuilder.playbackDuration(for: completedSnapshot) > goal + 0.04 {
                 let untouched = AutoEditScenes.merged(keptScenes + aiPauses + LengthFit.hints(for: moments, in: original.clips))
                 let fitted = try await LengthFit.fit(completedSnapshot, to: goal,
                                                      keeps: AutoEditScenes.outputRanges(of: untouched, originals: original.clips, in: completedSnapshot),

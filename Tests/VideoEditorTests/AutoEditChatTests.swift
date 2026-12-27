@@ -433,7 +433,7 @@ final class AutoEditChatTests: XCTestCase {
         for wish in ["最初の5秒に字幕を入れて", "最初の5秒に字幕を入れないで", "10秒から15秒の字幕を消して", "最初の5秒は曲なしで", "最後の10秒だけ曲を大きくして", "最初の5秒の音を消して",
                      "0:45で字幕がずれてる", "add captions to the first 5 seconds", "no music for the first 5 seconds",
                      "1分以降の字幕を消して", "45秒から後は無音にして", "2分より後は曲なしで", "後半にテロップを入れて", "前半は曲なしで", "no music after 1 minute",
-                     "add captions to the second half", "sin música después de 1 minuto", "sem música depois de 1 minuto"] {
+                     "add captions to the second half", "mute everything after 30 seconds", "sin música después de 1 minuto", "sem música depois de 1 minuto"] {
             let reading = AutoEditOrder.reading(wish, isChange: true)
             XCTAssertEqual(reading.unsupported.count, 1, wish)
             XCTAssertNil(reading.captions, wish)
