@@ -197,6 +197,25 @@ final class AutoEditChatTests: XCTestCase {
         }
     }
 
+    /// 長さだけの頼みは、場面を選び直さずに、静かな所を詰めて合わせられる。ほかのことも書いてあれば作り直す
+    func testKnowsAWishThatIsOnlyAboutTheLength() {
+        for wish in ["15秒にして", "5分に収めて", "5分以内にして", "10秒短くして", "30秒くらいにして", "1分30秒で", "もっと短く", "全部使って",
+                     "make it 15 seconds", "keep it under 5 minutes", "que dure 30 segundos", "deixe com 30 segundos"] {
+            let reading = AutoEditOrder.reading(wish, isChange: true)
+            XCTAssertTrue(reading.changesSettings, wish)
+            XCTAssertFalse(reading.changesMore, wish)
+            XCTAssertTrue(AutoEditOrder.parts(wish).allSatisfy(AutoEditOrder.onlyLength), wish)
+        }
+        for wish in ["テンポよく15秒にして", "15秒にして、もっと楽しい感じに", "顔を中心に30秒で", "30秒にして、言い直しは切らないで",
+                     "トランジションなしで30秒に", "料理を多めに30秒で", "make it 30 seconds and fun"] {
+            XCTAssertTrue(AutoEditOrder.reading(wish, isChange: true).changesMore, wish)
+            XCTAssertFalse(AutoEditOrder.parts(wish).allSatisfy(AutoEditOrder.onlyLength), wish)
+        }
+        XCTAssertFalse(AutoEditOrder.onlyLength("笑っている所を多めに"))
+        XCTAssertFalse(AutoEditOrder.onlyLength("最初の5秒を切って"))
+        XCTAssertFalse(AutoEditOrder.onlyLength("もっと明るく"))
+    }
+
     func testReadsCaptionsLooksAndCutsOfTheFirstWish() {
         XCTAssertEqual(AutoEditOrder.reading("字幕を付けて").captions, true)
         XCTAssertEqual(AutoEditOrder.reading("字幕はいらない").captions, false)

@@ -177,6 +177,7 @@ enum AICutEditor {
     static var isAvailable: Bool {
         #if DEBUG
         if fakeServer != nil { return true }
+        if isClosed { return false }
         #endif
         return CloudAIGateway.prefersPoints && (AdsManager.usesTestAds || AccountService.shared.aiCutIsOpen)
     }
@@ -194,6 +195,13 @@ enum AICutEditor {
         set { fakeServer = newValue }
     }
     nonisolated(unsafe) private static var fakeServer: FakeServer?
+
+    /// AI に頼めないとき(App Store 版で、サーバーがまだ開けていないとき)を試すか
+    @MainActor static var isClosedForTest: Bool {
+        get { isClosed }
+        set { isClosed = newValue }
+    }
+    nonisolated(unsafe) private static var isClosed = false
     #endif
 
     enum Balance: Equatable {

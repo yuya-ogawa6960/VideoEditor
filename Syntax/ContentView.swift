@@ -2808,7 +2808,7 @@ struct ContentView: View {
     /// ロゴ・透かしは選んだ写真の読み込みが閉じたあとに終わって書き込むことがある
     private func discardOpenHistoryEntryIfUnchanged(after panel: EditorPanel) {
         switch panel {
-        case .audioEffects, .soundClean, .narrationEffects, .autoReframe, .stabilize, .colorMatch, .watermark:
+        case .audioEffects, .soundClean, .narrationEffects, .narrationClean, .autoReframe, .stabilize, .colorMatch, .watermark:
             return
         default:
             history.discardLastIfUnchanged(project)
@@ -3096,9 +3096,10 @@ struct ContentView: View {
             } else {
                 EditorMissingPanelContent()
             }
-        case .narrationEffects(let narrationID):
+        case .narrationEffects(let narrationID), .narrationClean(let narrationID):
             if let narration = project.narrationBinding(id: narrationID) {
-                EditorAudioEffectsPanel(url: narration.wrappedValue.url, itemID: narrationID,
+                EditorAudioEffectsPanel(part: panel == .narrationClean(narrationID) ? .clean : .all,
+                                        url: narration.wrappedValue.url, itemID: narrationID,
                                         name: narration.wrappedValue.name,
                                         effects: narration.effects,
                                         project: project,
@@ -4080,11 +4081,27 @@ struct ContentView: View {
         showToast(String(localized: "元の音に戻しました"), undo: true)
     }
 
+    /// 追加した音のパネルの「比較」: 押している間だけ、その音の元のままを鳴らす
+    private func soundCompareAction(forSound id: UUID, always: Bool) -> ((Bool) -> Void)? {
+        guard let sound = project.narration.first(where: { $0.id == id }), always || !sound.effects.isIdentity else { return nil }
+        return { held in
+            guard held, let sound = project.narration.first(where: { $0.id == id }) else {
+                soundCompare.stop()
+                return
+            }
+            if !sound.contains(timelineTime: player.currentTime) { player.seek(to: sound.start) }
+            soundCompare.start(player, url: sound.url, from: sound.sourceTime(at: player.currentTime) ?? sound.sourceStart,
+                               to: sound.sourceEnd, speed: 1, volume: Double(sound.effectiveVolume))
+        }
+    }
+
     /// 音のパネルの「比較」: 押している間だけ、このクリップの元の音にする
     private func soundCompareAction(for panel: EditorPanel) -> ((Bool) -> Void)? {
         let id: UUID
         switch panel {
         case .soundClean(let clip), .audioEffects(let clip): id = clip
+        case .narrationClean(let sound): return soundCompareAction(forSound: sound, always: true)
+        case .narrationEffects(let sound): return soundCompareAction(forSound: sound, always: false)
         default: return nil
         }
         guard let clip = project.clips.first(where: { $0.id == id }), clip.hasAudio,
@@ -4460,7 +4477,7 @@ struct ContentView: View {
 
     // MARK: ナレーション
 
-    // 音量 → 音声効果 → 音量そろえ → 削除(赤・末尾)
+    // 音量 → 音をきれいに → 音声効果 → 音量そろえ → 削除(赤・末尾)
     private func narrationItems(_ narrationID: UUID) -> [EditorToolItem] {
         var items: [EditorToolItem] = []
         let narrationItem = project.narration.first(where: { $0.id == narrationID })
@@ -4468,6 +4485,9 @@ struct ContentView: View {
         let isMusic = narrationItem?.isMusic == true
         items.append(EditorToolItem(String(localized: "音量"), systemImage: "speaker.wave.2") {
             openPanel(.narrationVolume(narrationID))
+        })
+        items.append(EditorToolItem(String(localized: "音をきれいに"), systemImage: "waveform.path.badge.minus", id: "narration-clean") {
+            openPanel(.narrationClean(narrationID))
         })
         if !isMusic {
             items.append(EditorToolItem(String(localized: "音声効果"), systemImage: "waveform.and.magnifyingglass", id: "narration-audio-effects") {

@@ -87,6 +87,8 @@ enum EditorPanel: Hashable {
 
     // ---- 第3弾: ナレーション ----
     case narrationEffects(UUID)
+    /// 追加した音・分けた音をきれいに
+    case narrationClean(UUID)
 
     // ---- 第3弾: 手書き ----
     /// 新しい手書きを描いている最中(プレビューにキャンバスを重ねる)
@@ -180,7 +182,7 @@ enum EditorPanel: Hashable {
         case .geometry: return String(localized: "位置・クロップ")
         case .speedCurve: return String(localized: "タイムリマップ")
         case .audioEffects: return String(localized: "音声効果")
-        case .soundClean: return String(localized: "音をきれいに")
+        case .soundClean, .narrationClean: return String(localized: "音をきれいに")
         case .beatDetect: return String(localized: "ビート合わせ")
         case .hsl: return String(localized: "HSL セカンダリ")
         case .lut: return String(localized: "LUT")
@@ -245,7 +247,7 @@ enum EditorPanel: Hashable {
              .overlaySpeed(let id), .overlayFilter(let id), .overlayKeyframes(let id), .overlayBlend(let id), .overlayTransition(let id), .overlayOpacity(let id),
              .overlayMask(let id), .overlayParallax(let id), .overlayTracking(let id):
             return .overlay(id)
-        case .narrationVolume(let id), .narrationEffects(let id):
+        case .narrationVolume(let id), .narrationEffects(let id), .narrationClean(let id):
             return .narration(id)
         case .textStyle(let id), .textAnimation(let id), .textPlacement(let id), .textKeyframes(let id),
              .textTracking(let id), .mosaic(let id):
@@ -286,7 +288,7 @@ enum EditorPanel: Hashable {
              .overlayVolume, .overlaySpeed, .overlayFilter, .narrationVolume, .transition, .clipAnimation,
              .geometry, .speedCurve, .audioEffects, .soundClean, .beatDetect, .hsl, .lut, .colorMatch, .textStyle,
              .textAnimation, .textPlacement, .textKeyframes, .overlayKeyframes, .overlayBlend, .overlayTransition, .overlayOpacity,
-             .narrationEffects, .drawingCanvas, .drawingStyle, .drawingTiming, .markerName, .markerKind,
+             .narrationEffects, .narrationClean, .drawingCanvas, .drawingStyle, .drawingTiming, .markerName, .markerKind,
              .captionTemplate, .watermark, .mask, .autoReframe, .stabilize, .enhance, .parallax, .subjectFlash, .retouch,
              .overlayMask, .overlayParallax, .textTracking, .overlayTracking, .mosaic, .slip:
             return true
@@ -321,7 +323,7 @@ enum EditorPanel: Hashable {
         // 比率: 比率のタイル + 収め方の見本(高さ約 102)が切れずに見える高さ
         case .aspect: return 280
         // ボリューム(クリップ・ナレーション)はフェードイン・フェードアウトのスライダーぶん高い
-        case .volume, .narrationVolume, .soundClean: return 330
+        case .volume, .narrationVolume, .soundClean, .narrationClean: return 330
         case .speed, .textEdit, .bgmVolume, .overlayVolume,
              .overlaySpeed, .overlayBlend, .drawingTiming, .markerName, .markerKind:
             return 220
@@ -355,7 +357,7 @@ enum EditorPanel: Hashable {
              .overlaySpeed(let id), .overlayFilter(let id), .overlayKeyframes(let id), .overlayBlend(let id), .overlayTransition(let id), .overlayOpacity(let id),
              .overlayMask(let id), .overlayParallax(let id), .overlayTracking(let id):
             return selection == .overlay(id)
-        case .narrationVolume(let id), .narrationEffects(let id):
+        case .narrationVolume(let id), .narrationEffects(let id), .narrationClean(let id):
             return selection == .narration(id)
         case .textStyle(let id), .textAnimation(let id), .textPlacement(let id), .textKeyframes(let id),
              .textTracking(let id), .mosaic(let id):

@@ -800,6 +800,8 @@ extension AutoEditOrder {
 
         /// 読めた所に、長さ・スタイル・雰囲気など、作り方を変えることが入っているか
         var changesSettings = false
+        /// 読めた所に、長さのほかにも、作り方を変えることが入っているか(「テンポよく15秒で」)
+        var changesMore = false
 
         /// AI に頼めば伝わるもの
         var unread: [String] { scenes + others }
@@ -842,7 +844,12 @@ extension AutoEditOrder {
                 continue
             }
             let missed = result.missed
-            defer { if result.missed == missed, changesSettings(wish, touched) { result.changesSettings = true } }
+            defer {
+                if result.missed == missed {
+                    if changesSettings(wish, touched) { result.changesSettings = true }
+                    if changesMore(wish, touched) { result.changesMore = true }
+                }
+            }
             if let title = titleWish(part) { result.title = title }
             // 「TikTok用に縦で30秒」: 画面の形を先に読んで、残りを読む
             if !inClip, AutoEditChat.touch(in: wish) == nil, let shape = AutoEditChat.shape(in: wish) {
@@ -911,7 +918,10 @@ extension AutoEditOrder {
             } else if found(text, captionWords) {
                 if !inClip { result.captions = false }
             } else if touched != Touched() {
-                if !inClip || touched.faces { result.changesSettings = true }
+                if !inClip || touched.faces {
+                    result.changesSettings = true
+                    result.changesMore = true
+                }
             } else if found(text, #"全部|すべて|\b(everything|all of it|todo|tudo)\b"#) || found(text, dullPlaces) {
                 break
             } else if found(text, shakyPlaces) {
@@ -930,7 +940,10 @@ extension AutoEditOrder {
             } else if found(text, somewhere) || found(text, pointer) {
                 result.unclear.append(shortName(part))
             } else if changesCuts, !isChange || !keepsEverything(part) {
-                if !inClip { result.changesSettings = true }
+                if !inClip {
+                    result.changesSettings = true
+                    result.changesMore = true
+                }
             } else if isChange, found(text, mannerWords) {
                 result.others.append(shortName(part))
             } else if let scene = keptScene(wish) {
@@ -966,8 +979,22 @@ extension AutoEditOrder {
     }
 
     private static func changesSettings(_ wish: String, _ touched: Touched) -> Bool {
-        touched != Touched() || subject(in: wish) != nil || musicMood(wish) != nil || AutoEditTalk.Purpose.inferred(from: wish) != nil
-            || AutoEditTalk.followUpLength(wish, current: 60, footage: 600) != nil
+        touched.duration || changesMore(wish, touched) || AutoEditTalk.followUpLength(wish, current: 60, footage: 600) != nil
+    }
+
+    private static func changesMore(_ wish: String, _ touched: Touched) -> Bool {
+        var rest = touched
+        rest.duration = false
+        return rest != Touched() || subject(in: wish) != nil || musicMood(wish) != nil || AutoEditTalk.Purpose.inferred(from: wish) != nil
+    }
+
+    /// 長さだけの頼みか(「15秒にして」)
+    static func onlyLength(_ part: String) -> Bool {
+        let wish = withoutTitle(part)
+        var settings = AutoEditSettings()
+        var touched = Touched()
+        applyKeywords(wish, to: &settings, touched: &touched)
+        return AutoEditTalk.followUpLength(wish, current: 60, footage: 600) != nil && !changesMore(wish, touched)
     }
 
     /// 曲・字幕・タイトルのほかに、作り直しが要ること(長さ・スタイル・テンポなど)も入っているか

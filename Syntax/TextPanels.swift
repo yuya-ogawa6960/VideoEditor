@@ -109,7 +109,7 @@ private struct TextPanelResetRow: View {
 
 /// 選択肢のチップを横に並べ、入りきらないときは次の行へ折り返す。
 /// スペイン語・ポルトガル語の長い訳や SE の狭い画面でも、右側のチップが画面の外に出て押せなくならないように
-/// (チップは縮めず、各行は左から詰める。横スクロールの中など幅の指定がないときは 1 行)
+/// (各行は左から詰める。1 つだけで幅を超えるチップは、その幅に収める。横スクロールの中など幅の指定がないときは 1 行)
 struct EditorChipFlow<Content: View>: View {
     private let content: Content
 
@@ -144,7 +144,7 @@ struct EditorChipFlowLayout: SwiftUI.Layout {
         for row in rows {
             var x = bounds.minX
             for index in row.indices {
-                let size = subviews[index].sizeThatFits(.unspecified)
+                let size = chipSize(subviews[index], within: bounds.width)
                 subviews[index].place(at: CGPoint(x: x, y: y + (row.height - size.height) / 2),
                                       anchor: .topLeading,
                                       proposal: ProposedViewSize(size))
@@ -164,8 +164,8 @@ struct EditorChipFlowLayout: SwiftUI.Layout {
         var rows: [ChipRow] = []
         var current = ChipRow()
         for index in subviews.indices {
-            let size = subviews[index].sizeThatFits(.unspecified)
-            // 行が空でなく、足すと幅を超えるなら次の行へ(1 個だけでも幅を超えるチップはそのまま置く)
+            let size = chipSize(subviews[index], within: maxWidth)
+            // 行が空でなく、足すと幅を超えるなら次の行へ
             if !current.indices.isEmpty, current.width + spacing + size.width > maxWidth + 0.5 {
                 rows.append(current)
                 current = ChipRow()
@@ -176,6 +176,13 @@ struct EditorChipFlowLayout: SwiftUI.Layout {
         }
         if !current.indices.isEmpty { rows.append(current) }
         return rows
+    }
+
+    /// チップの大きさ。1 つだけで幅を超えるときは、その幅に収める(折り返せるチップなら折り返す)
+    private func chipSize(_ chip: LayoutSubview, within width: CGFloat) -> CGSize {
+        let ideal = chip.sizeThatFits(.unspecified)
+        guard ideal.width > width else { return ideal }
+        return chip.sizeThatFits(ProposedViewSize(width: width, height: nil))
     }
 }
 

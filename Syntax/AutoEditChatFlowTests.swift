@@ -143,6 +143,8 @@ final class AutoEditChatFlowTests: XCTestCase {
     @MainActor
     func testMakesFixesAndUndoesInOneConversation() throws {
         forgetDraft()
+        AICutEditor.isClosedForTest = true
+        defer { AICutEditor.isClosedForTest = false }
         let talk = try Talk(sample())
         defer { talk.close() }
         let original = talk.project.snapshot()
@@ -288,6 +290,28 @@ final class AutoEditChatFlowTests: XCTestCase {
         XCTAssertEqual(talk.seconds, whole, accuracy: 3)
         let short = try XCTUnwrap(AutoEditChat.shortfall(asked: 120, actual: talk.seconds))
         XCTAssertTrue(talk.answers.contains(short), talk.answers.description)
+        checkLinesAreShort(talk)
+    }
+
+    /// サインインしていない人にも、AI で作れることと使うポイントを見せて、押したときにサインインをすすめる。無料ではすぐ作れる
+    @MainActor
+    func testSomeoneNotSignedInSeesThePriceAndCanStillMakeItFree() throws {
+        try XCTSkipIf(AccountService.shared.isSignedIn, "サインインしてある")
+        forgetDraft()
+        let talk = try Talk(sample())
+        defer { talk.close() }
+        let original = talk.project.snapshot()
+        talk.send("BGMなしで、笑っている所を多めに")
+        XCTAssertEqual(talk.stage, .offer)
+        XCTAssertEqual(talk.probe.offer.price, String(localized: "\(50.formatted())ポイント"))
+        XCTAssertTrue(talk.probe.offer.canMakeFree)
+        talk.act(.makeWithAI)
+        XCTAssertEqual(talk.stage, .trouble(.signIn, offersFree: true))
+        XCTAssertEqual(talk.answers.last, String(localized: "サインインが必要です。"))
+        XCTAssertEqual(talk.project.snapshot(), original)
+        talk.act(.makeFree)
+        XCTAssertEqual(talk.stage, .result)
+        XCTAssertEqual(talk.project.autoEditReport?.usedAI, false)
         checkLinesAreShort(talk)
     }
 
