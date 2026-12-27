@@ -29,10 +29,10 @@ extension AutoEditOrder {
         text.lowercased().replacingOccurrences(of: "’", with: "'")
     }
 
-    /// 「〜しないで」を除いた頼み。無ければ、そのまま(「1分より長くしないで」は「1分以内に」)
+    /// 「〜しないで」と、動画の一部だけの頼みを除いた頼み。無ければ、そのまま(「1分より長くしないで」は「1分以内に」)
     static func asked(_ raw: String) -> String {
         let all = parts(raw)
-        let rest = all.filter { refusal(in: $0) == nil }
+        let rest = all.filter { refusal(in: $0) == nil && !isForPart($0) }
         return clockAsWords(rest.count == all.count ? raw : rest.joined(separator: "\n"))
             .replacingOccurrences(of: #"([秒分半])(より|以上)も?(長く|に)?(し|なら)(すぎ)?ない(で|ように?)?"#, with: "$1以内に", options: .regularExpression)
     }

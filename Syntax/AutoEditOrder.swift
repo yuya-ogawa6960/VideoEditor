@@ -52,7 +52,7 @@ enum AutoEditOrder {
     /// notesLength: 選んだ長さを優先したことを summary に入れるか(長さの直しを別に読んだときは入れない)
     static func interpret(_ text: String, current: AutoEditSettings, keepsLength: Bool = false,
         notesLength: Bool = true, clipHasBGM: Bool? = nil) async -> Result {
-        let order = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let order = withoutPartWishes(text.trimmingCharacters(in: .whitespacesAndNewlines))
         guard !order.isEmpty else { return Result(settings: current, summary: []) }
         var settings = current
         var touched = Touched()
@@ -442,7 +442,7 @@ enum AutoEditOrder {
     }
 
     static func explicitlyRemovesMusic(_ raw: String) -> Bool {
-        let words = raw.precomposedStringWithCompatibilityMapping.lowercased()
+        let words = withoutPartWishes(raw).precomposedStringWithCompatibilityMapping.lowercased()
             .replacingOccurrences(of: "無し", with: "なし")
         let veto = ["なしにしない", "なしではなく", "なしじゃなく", "なしにせず",
             "なしはやめ", "なしにしたくない", "外してほしくない", "消してほしくない"]
@@ -825,8 +825,7 @@ extension AutoEditOrder {
             applyKeywords(part, to: &settings, touched: &touched)
             // 直しで、長さとして使えない秒(「5秒の無音を入れて」)を、分かったことにしない
             if isChange, touched.duration, AutoEditTalk.followUpLength(wish, current: 60, footage: 600) == nil { touched.duration = false }
-            // 「最初の5秒に字幕を入れて」「10秒から15秒は曲なしで」: 全部に付けたり、全部から外したりしない
-            if found(text, partOfMovie), found(text, captionWords + "|" + songWords + "|(?<![録発])音(?!読)|声(を|は|が)") {
+            if isForPart(part) {
                 result.unsupported.append(shortName(part))
                 continue
             }
@@ -1152,6 +1151,19 @@ extension AutoEditOrder {
         + #"|^(no|não|nao) (cortes?|quites?|recortes?|tires?|remova)( el| la| o| a)? (principio|inicio|comienzo|final|intro|início|começo|fim)$"#
         + #"|^(corta|quita|recorta|corte|tire|remova)( el| la| o| a)? (principio|inicio|comienzo|final|intro|início|começo|fim)$"#
         + #"|^(this|that) (part|scene|bit|moment)\b|^(cut|remove|delete|trim) (this|that|it|here)( part| scene| bit)?$|^(corta|quita|elimina|corte|tire|remova) (esto|esta parte|isto|isso|aqu[ií])\b"#
+
+    /// 「最初の5秒に字幕を入れて」「10秒から15秒は曲なしで」のような、動画の一部だけの字幕・曲・音の頼みか。
+    /// 会話ではできないので、全部に付けたり、全部から外したりしない(編集画面でしてもらう)
+    static func isForPart(_ part: String) -> Bool {
+        let text = withoutTitle(part).lowercased()
+        return found(text, partOfMovie) && found(text, captionWords + "|" + songWords + "|(?<![録発])音(?!読)|声(を|は|が)")
+    }
+
+    private static func withoutPartWishes(_ raw: String) -> String {
+        let all = parts(raw)
+        let rest = all.filter { !isForPart($0) }
+        return rest.count == all.count ? raw : rest.joined(separator: "\n")
+    }
 
     /// 「最初の5秒」「10秒から15秒」のような、動画の一部
     private static let partOfMovie = #"(最初|冒頭|はじめ|初め|始め|頭|最後|ラスト|終わり|おわり)(の|から)?\s*([0-9]+分)?([0-9]+秒|[0-9]+分)(?!の(動画|ショート|リール))"#
