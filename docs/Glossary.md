@@ -137,7 +137,7 @@
 | AI | 冒頭フック | Opening Hook | Gancho inicial | Gancho inicial |
 | AI | オートパンチイン | Auto Punch-in | Punch-in automático | Punch-in automático |
 | AI | 編集チェック | Edit Check | Revisión de edición | Verificação da edição |
-| AI | スピーチを強調 | Enhance Speech | Realzar voz | Realçar fala |
+| AI | 音をきれいに | Clean Up Audio | Limpiar audio | Limpar áudio |
 | AI | オートリフレーム | Auto Reframe | Reencuadre automático | Reenquadramento automático |
 | AI | 字幕を翻訳 | Translate Captions | Traducir subtítulos | Traduzir legendas |
 | AI | 吹き替え | Dubbing | Doblaje | Dublagem |

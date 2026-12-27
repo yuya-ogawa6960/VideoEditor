@@ -116,6 +116,15 @@ enum AudioEffectsRenderer {
     private static var backgroundKeys: Set<String> = []
     /// パネル以外(書き出し・プレビューの合成)で処理を待っている数(キーごと)。待っている人がいる処理はパネルの値の変更で止めない
     private static var otherWaiters: [String: Int] = [:]
+    /// 「音をきれいに」で、消す雑音が見つからなかったもの(キー)
+    private static var noiseless: Set<String> = []
+
+    /// 消す雑音が無かったか(この起動の間に処理したものだけ分かる)
+    static func hadNoNoise(_ url: URL, effects: AudioEffects) -> Bool {
+        guard let cleanup = effects.cleanup, cleanup.kind != .voice, cleanup.noise > 0 else { return false }
+        let key = cacheKey(for: url, effects: effects)
+        return lock.withLock { noiseless.contains(key) }
+    }
 
     /// Caches/ProcessedAudio(必要に応じて作成)
     static var cacheDirectory: URL {
@@ -145,6 +154,10 @@ enum AudioEffectsRenderer {
         components.append(effects.voicePreset.rawValue)
         components.append(String(format: "%.3f", effects.noiseReduction))
         components.append("v3")
+        // 「音をきれいに」。使っていなければ、前の版と同じキー(作り直さない)
+        if let c = effects.cleanup, !c.isIdentity {
+            components.append(String(format: "clean1 %@ %.3f %.3f %.3f", c.kind.rawValue, c.noise, c.finish, c.space))
+        }
         if let r = FXPlan.span {
             components += ["range", String(r.lowerBound), String(r.upperBound)]
         }
@@ -230,7 +243,9 @@ enum AudioEffectsRenderer {
         } else {
             task = Task(priority: .userInitiated) { () async throws -> URL in
                 if FileManager.default.fileExists(atPath: target.path) { return target }
-                try await AudioEffectsRenderer.render(source: source, effects: effects, to: target)
+                try await withTaskExecutorPreference(supersedesPrevious ? SoundQueue.panel : SoundQueue.others) {
+                    try await AudioEffectsRenderer.render(source: source, effects: effects, to: target)
+                }
                 return target
             }
             inFlight[key] = task
@@ -320,7 +335,21 @@ enum AudioEffectsRenderer {
         // ノイズ低減: まず AI の音声分離(声だけを残す)。使えなければスペクトルゲート。
         // どちらも失敗したときは従来のゲート処理だけで続ける
         var chainInput = extracted
-        if effects.noiseReduction > 0 {
+        if let cleanup = effects.cleanup, !cleanup.isIdentity {
+            // ほかの効果が無ければ、直した音をそのまま使う(通す所を増やさない)
+            var others = effects
+            others.cleanup = nil
+            let last = others.isIdentity && cleanup.space <= 0
+            chainInput = try cleaned(extracted, cleanup, final: last ? rendered : nil, work: tempDirectory) { found in
+                if !found.hasNoise { lock.withLock { _ = noiseless.insert(target.deletingPathExtension().lastPathComponent) } }
+            }
+            if last {
+                try? fm.removeItem(at: target)
+                try fm.moveItem(at: rendered, to: target)
+                trimCache()
+                return
+            }
+        } else if effects.noiseReduction > 0 {
             do {
                 try AudioVoiceIsolator.process(input: extracted, output: denoised, amount: effects.noiseReduction)
                 chainInput = denoised
@@ -338,12 +367,42 @@ enum AudioEffectsRenderer {
                 }
             }
         }
+        defer { if chainInput != extracted, chainInput != denoised { try? fm.removeItem(at: chainInput) } }
         try renderBlocking(input: chainInput, output: rendered, effects: effects)
         if fm.fileExists(atPath: target.path) {
             try? fm.removeItem(at: target)
         }
         try fm.moveItem(at: rendered, to: target)
         trimCache()
+    }
+
+    /// 「音をきれいに」。final があれば、そこに仕上げて書く。戻り値: 直した音のファイル
+    private static func cleaned(_ input: URL, _ cleanup: SoundCleanup, final: URL?, work: URL,
+                                onFound: (SoundCleanCore.Findings) -> Void) throws -> URL {
+        let fm = FileManager.default
+        var source = input
+        let voiced = work.appendingPathComponent("fx_\(UUID().uuidString)_voice.caf")
+        defer { try? fm.removeItem(at: voiced) }
+        if cleanup.kind == .voice, cleanup.noise > 0 {
+            do {
+                try AudioVoiceIsolator.process(input: input, output: voiced, amount: cleanup.voiceShare, best: true)
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch {
+                // AI の音声分離を使えない端末
+                try? fm.removeItem(at: voiced)
+                try AudioEffectsSpectralDenoiser.process(input: input, output: voiced, amount: cleanup.noise)
+            }
+            source = voiced
+        }
+        let output = final ?? work.appendingPathComponent("fx_\(UUID().uuidString)_clean.caf")
+        do {
+            onFound(try SoundCleaner.process(input: source, output: output, plan: cleanup.plan))
+        } catch {
+            try? fm.removeItem(at: output)
+            throw error
+        }
+        return output
     }
 
     private static func renderBlocking(input inputURL: URL, output outputURL: URL, effects: AudioEffects) throws {
@@ -384,7 +443,7 @@ enum AudioEffectsRenderer {
             AVFormatIDKey: kAudioFormatMPEG4AAC,
             AVSampleRateKey: format.sampleRate,
             AVNumberOfChannelsKey: Int(format.channelCount),
-            AVEncoderBitRateKey: 192_000
+            AVEncoderBitRateKey: effects.cleanup == nil ? 192_000 : SoundCleaner.bitRate(for: format)
         ]
         if FileManager.default.fileExists(atPath: outputURL.path) {
             try? FileManager.default.removeItem(at: outputURL)
@@ -402,7 +461,7 @@ enum AudioEffectsRenderer {
         let latencySeconds = eq.auAudioUnit.latency + timePitch.auAudioUnit.latency
             + distortion.auAudioUnit.latency + reverb.auAudioUnit.latency
         var framesToSkip = max(0, Int((latencySeconds * format.sampleRate).rounded()))
-        let tailSeconds: Double = effects.voicePreset == .cathedral ? 2.5 : 0.3
+        let tailSeconds: Double = effects.voicePreset == .cathedral || (effects.cleanup?.space ?? 0) > 0 ? 2.5 : 0.3
         let totalFrames = file.length + AVAudioFramePosition(latencySeconds * format.sampleRate)
             + AVAudioFramePosition(tailSeconds * format.sampleRate)
 
@@ -564,6 +623,13 @@ enum AudioEffectsRenderer {
         case .cathedral:
             reverb.loadFactoryPreset(.cathedral)
             reverb.wetDryMix = 55
+            reverb.bypass = false
+        }
+
+        // 「音をきれいに」のひびき。大聖堂を選んでいれば、そちらが響く
+        if let space = effects.cleanup?.space, space > 0, effects.voicePreset != .cathedral {
+            reverb.loadFactoryPreset(.mediumHall)
+            reverb.wetDryMix = Float(6 + 24 * min(space, 1))
             reverb.bypass = false
         }
 

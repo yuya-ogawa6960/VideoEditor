@@ -155,8 +155,9 @@ struct LookCompareBadge: View {
     }
 }
 
-/// パネルのヘッダーの「比較」(押している間だけ元の色)
+/// パネルのヘッダーの「比較」(押している間だけ元の色・元の音)
 struct LookCompareHeaderButton: View {
+    let label: String
     let onCompare: (Bool) -> Void
     @GestureState private var pressing = false
 
@@ -179,7 +180,7 @@ struct LookCompareHeaderButton: View {
             .onDisappear {
                 onCompare(false)
             }
-            .accessibilityLabel("押している間、元の色を表示")
+            .accessibilityLabel(Text(label))
             .accessibilityAddTraits(.isButton)
     }
 }

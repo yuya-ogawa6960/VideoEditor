@@ -27,6 +27,8 @@ enum AudioVoiceIsolator {
     private static let soundIsolationSubType: OSType = 0x766F_6973
     /// kAUSoundIsolationParam_WetDryMixPercent
     private static let wetDryMixAddress: AUParameterAddress = 0
+    /// kAUSoundIsolationParam_SoundToIsolate
+    private static let soundTypeAddress: AUParameterAddress = 1
 
     private static var componentDescription: AudioComponentDescription {
         AudioComponentDescription(componentType: kAudioUnitType_Effect,
@@ -41,7 +43,8 @@ enum AudioVoiceIsolator {
         return AudioComponentFindNext(nil, &description) != nil
     }
 
-    static func process(input: URL, output: URL, amount: Double) throws {
+    /// best: いちばん高い音質の声(kAUSoundIsolationSoundType_HighQualityVoice)で分ける。使えなければ、ふつうの分け方
+    static func process(input: URL, output: URL, amount: Double, best: Bool = false) throws {
         guard isAvailable else { throw AudioVoiceIsolatorError.unavailable }
         let file = try AVAudioFile(forReading: input)
         let format = file.processingFormat
@@ -62,6 +65,9 @@ enum AudioVoiceIsolator {
         let mix = Float(min(max(amount, 0), 1) * 100)
         if let parameter = isolation.auAudioUnit.parameterTree?.parameter(withAddress: wetDryMixAddress) {
             parameter.value = mix
+        }
+        if best, let type = isolation.auAudioUnit.parameterTree?.parameter(withAddress: soundTypeAddress) {
+            type.value = AUValue(kAUSoundIsolationSoundType_HighQualityVoice)
         }
 
         try engine.start()

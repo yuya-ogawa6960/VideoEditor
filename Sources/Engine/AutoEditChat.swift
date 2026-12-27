@@ -143,12 +143,15 @@ struct AutoEditChat: Equatable {
         case quieter, louder
         /// 動画の音を消す(曲はそのまま)
         case mute
+        /// 音をきれいに(nil = 素材ごとに聞き分ける。先に SoundKindFinder.learn)
+        case clean(SoundCleanup.Kind?)
         case shape(CanvasAspect)
 
         /// クリップごとに付くもの。元の動画から作り直すと消えるので、記録しておいて付け直す(AutoEditReport.Recipe.looks)
         static let onClips: [(name: String, touch: Touch)] = [
             ("brighter", .brighter), ("darker", .darker), ("vivid", .vivid), ("mono", .mono),
             ("louderVoice", .louderVoice), ("louder", .louder), ("quieter", .quieter), ("mute", .mute),
+            ("clean", .clean(nil)), ("cleanVoice", .clean(.voice)), ("cleanMusic", .clean(.music)),
         ]
         var recordName: String? { Self.onClips.first { $0.touch == self }?.name }
 
@@ -178,6 +181,7 @@ struct AutoEditChat: Equatable {
                 if !onlyClips { result.scaleMusic(by: 0.7) }
             case .mute:
                 for index in result.clips.indices where result.clips[index].hasAudio { result.clips[index].isMuted = true }
+            case .clean(let kind): result.clips.cleanSounds(kind, noise: kind == .voice ? 0.75 : 0.5, stronger: true)
             case .shape(let aspect):
                 result.canvas.aspect = aspect
                 result.textClips = MosaicRemap.remapped(result.textClips, from: snapshot, to: result)
@@ -197,6 +201,7 @@ struct AutoEditChat: Equatable {
             case .quieter: return String(localized: "音を小さくしました。")
             case .louder: return String(localized: "音を大きくしました。")
             case .mute: return hasMusic ? String(localized: "動画の音を消しました。曲はそのままです。") : String(localized: "動画の音を消しました。")
+            case .clean: return String(localized: "音をきれいにしています。少し待つと入ります。")
             case .shape(.portrait9x16): return String(localized: "縦向きにしました。")
             case .shape(.landscape16x9): return String(localized: "横向きにしました。")
             case .shape: return String(localized: "画面の形を変えました。")
@@ -647,6 +652,22 @@ struct AutoEditChat: Equatable {
     private static let over = "(すぎ|過ぎ)(る|ます|た|て(い)?る)?"
     private static let better = "(の|ほう|方|くらい)?が?(いい|良い|よい|好き)"
 
+    /// 音をきれいにする頼み。「周りの音を消して」は声だけを残し、「雑音を消して」は、その動画に合わせる
+    private static let cleanPatterns: [(Touch, String)] = {
+        let less = "(を|は|が|も)?\(more)(全部|できるだけ|なるべく)?((消|け)(し|す|して)?|(取|と)(って|る|り除(いて|く))|除(いて|去)|減ら(して|す)?|へら(して|す)?|(抑|おさ)えて?|(な|無)く(して|す)?|カット|小さく|下げて?)$"
+        let there = "(が|は|も)?\(bit)(ひどい|多い|大きい|うるさい|気になる|目立つ|邪魔|じゃま|入って(い)?る|残って(い)?る|ある|する|聞こえる)$"
+        // 「声がきれい」は、ほめているだけ
+        let clear = "(を|は|が|も)?\(more)((きれい|綺麗|キレイ|クリア|クリーン|鮮明|いい音|良い音)に|(よ|良)く)(直して?|なおして?)?$"
+        let around = "((周り|まわり|周囲|後ろ|うしろ|背景|外)の(音|騒音|ざわざわ)|環境音|生活音|騒音|((車|電車|バイク|飛行機|工事)の音))"
+        let noise = "((風|かぜ)の音|風切り音|(エアコン|空調|換気扇|冷蔵庫|パソコン|ファン)の音|(周り|まわり|後ろ|背景|風)?の?(雑音|ノイズ)|ホワイトノイズ|「?(サー|ザー|シャー|ブーン|ジー)ー*」?(っていう|という|って)?(音|雑音|ノイズ)?)"
+        let playing = "((生)?演奏|歌声?|ライブ|(ピアノ|ギター|バイオリン|ドラム|ベース|サックス|フルート|トランペット|ウクレレ|三味線|琴|吹奏楽|合唱|楽器|バンド)(の(音|演奏))?)(の音)?"
+        return [
+            (.clean(.voice), "^\(more)\(around)(\(less)|\(there))|^(声|話し声|会話)だけ(を|に|が)?(残(して|す)?|聞こえるように)$|^\(more)(声|話し声|話|会話|しゃべり)\(clear)|^\(more)(声|話し声|会話)(を|が)?\(more)((聞き(取り)?|聴き(取り)?|聞こえ)やすく|くっきり|はっきり(させて|聞こえるように)?|際立たせて|目立たせて)$"),
+            (.clean(.music), "^\(more)\(playing)(\(clear)|(の)?音質(を|は)?\(more)(上げて?|よく|良く)$)"),
+            (.clean(nil), "^\(more)\(noise)(\(less)|\(there))|^\(more)(動画の)?(音|音声|サウンド|録音)\(clear)|^(動画の)?音質(を|は|が)?(\(more)(上げて?|あげて?|よく|良く|改善|きれいに|綺麗に)|\(bit)(悪い|わるい|ひどい))$|^(音|音声|声)(が|は)?\(bit)(悪い|わるい|こもって(い)?る|こもる)$"),
+        ]
+    }()
+
     private static let touchPatterns: [(Touch, String)] = {
         let picture = "\(more)((画面|映像|全体|色|色味)(を|が|は|も)?)?"
         let size = "(の(音量?|ボリューム|大きさ))?(を|が|は|も)?"
@@ -672,7 +693,7 @@ struct AutoEditChat: Equatable {
             (.shape(.landscape16x9), "^((画面|動画|向き)を?)?(横|よこ)\(turn)|^(横|よこ)(向き|長)?(の)?(動画|画面)(で|に)?$|^\(ratio)16:9(に|で)?$"),
             (.shape(.square), "^((画面|動画|形)を?)?(正方形|真四角|四角|スクエア)\(turn)|^\(ratio)1:1(に|で)?$"),
             (.shape(.portrait4x5), "^\(ratio)4:5(に|で)?$"),
-        ]
+        ] + cleanPatterns
     }()
 
     private static let touchPhrases: [(Touch, Set<String>)] = [
@@ -691,6 +712,16 @@ struct AutoEditChat: Equatable {
         (.shape(.portrait9x16), ["vertical", "make it vertical", "portrait", "en vertical", "na vertical"]),
         (.shape(.landscape16x9), ["horizontal", "make it horizontal", "landscape", "en horizontal", "na horizontal"]),
         (.shape(.square), ["square", "make it square", "cuadrado", "quadrado"]),
+        (.clean(.voice), ["clearer voice", "clear voice", "make the voice clearer", "make the voice clear", "isolate the voice", "only the voice", "keep only the voice",
+                          "voz más clara", "aclara la voz", "haz la voz más clara", "voz mais clara", "deixa a voz mais clara", "deixe a voz mais clara"]),
+        (.clean(nil), ["remove noise", "remove the noise", "remove background noise", "remove the background noise", "reduce noise", "reduce the noise",
+                       "reduce background noise", "reduce the background noise", "less noise", "less background noise", "too noisy", "it's too noisy", "too much noise", "denoise",
+                       "clean up the audio", "clean up the sound", "clean the audio", "clean the sound", "better audio", "better sound", "improve the audio", "improve the sound",
+                       "remove the wind", "remove wind noise", "remove the wind noise", "remove the hiss", "remove the hum",
+                       "quita el ruido", "quitar el ruido", "quita el ruido de fondo", "elimina el ruido", "elimina el ruido de fondo", "reduce el ruido", "menos ruido",
+                       "limpia el audio", "limpia el sonido", "mejora el audio", "mejora el sonido", "quita el viento",
+                       "tira o ruído", "tire o ruído", "tira o ruído de fundo", "remove o ruído", "remova o ruído", "remova o ruído de fundo", "reduz o ruído", "reduza o ruído", "menos ruído",
+                       "limpa o áudio", "limpe o áudio", "limpa o som", "limpe o som", "melhora o áudio", "melhore o áudio", "melhora o som", "melhore o som", "tira o vento"]),
     ]
 
     // MARK: - 会話に出す短い文

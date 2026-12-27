@@ -147,8 +147,10 @@ struct ContentView: View {
     /// 無音カットをかけるクリップ(nil なら全クリップ)。確認を出すときに決める
     @State private var silenceCutClipID: UUID?
     @State private var showPunchInDialog = false
-    /// 「スピーチを強調」を全クリップにかけるときの強さを選ぶ(何も選んでいないときの AI)
-    @State private var showSpeechAllDialog = false
+    /// 「比較」を押している間だけ、元の音を鳴らす
+    @State private var soundCompare = SoundCompare()
+    /// 「音をきれいに」を全クリップにかけるとき、残す音を選ぶ(何も選んでいないときの AI)
+    @State private var showSoundCleanAllDialog = false
     /// 「オートリフレーム」を全クリップにかける確認(何も選んでいないときの AI)
     @State private var showReframeAllDialog = false
     /// おまかせ編集をかけるクリップ(nil なら全体)。シートを開くときに決める
@@ -2514,7 +2516,9 @@ struct ContentView: View {
                                      height: panelHeight,
                                      onCancel: cancelAction,
                                      onClose: { closePanel(panel) },
-                                     onCompare: LookCompare.action(for: panel, player: player)) {
+                                     onCompare: LookCompare.action(for: panel, player: player) ?? soundCompareAction(for: panel),
+                                     compareLabel: panel.lookCompareScope == nil
+                                         ? String(localized: "押している間、元の音を聞く") : String(localized: "押している間、元の色を表示")) {
                     panelContent(panel)
                 }
                 // トーストをパネルの上に出すため、高さを控えておく
@@ -2573,17 +2577,18 @@ struct ContentView: View {
                 Text("長い動画なので、たくさんのクリップに分かれます。プレビューの準備や書き出しに少し時間がかかることがあります。")
             }
         }
-        // 全クリップのスピーチを強調(声以外の雑音を減らす)。クリップごとに変えるときはクリップの AI から
-        .confirmationDialog("すべてのクリップのスピーチを強調",
-                            isPresented: $showSpeechAllDialog,
+        // 全クリップの音をきれいに。クリップごとに変えるときはクリップの AI から
+        .confirmationDialog("すべてのクリップの音をきれいに",
+                            isPresented: $showSoundCleanAllDialog,
                             titleVisibility: .visible) {
-            Button("強め") { applySpeechEnhanceToAll(0.8) }
-            Button("ふつう") { applySpeechEnhanceToAll(0.5) }
-            Button("弱め") { applySpeechEnhanceToAll(0.25) }
-            Button("オフにする") { applySpeechEnhanceToAll(0) }
+            Button("おまかせ") { cleanAllSounds(nil) }
+            ForEach(SoundCleanup.Kind.allCases) { kind in
+                Button(kind.displayName) { cleanAllSounds(kind) }
+            }
+            if project.clips.contains(where: { $0.audio.effects.shownCleanup != nil }) {
+                Button("オフにする") { stopCleaningAllSounds() }
+            }
             Button("キャンセル", role: .cancel) {}
-        } message: {
-            Text("声以外の雑音を減らします。クリップごとに変えるときは、クリップを選んで「AI」の「スピーチを強調」から調整できます。")
         }
         // 全クリップを人物に合わせる(クリップごとに映す範囲を動かす)
         .confirmationDialog("すべてのクリップを人物に合わせる",
@@ -2803,7 +2808,7 @@ struct ContentView: View {
     /// ロゴ・透かしは選んだ写真の読み込みが閉じたあとに終わって書き込むことがある
     private func discardOpenHistoryEntryIfUnchanged(after panel: EditorPanel) {
         switch panel {
-        case .audioEffects, .narrationEffects, .autoReframe, .stabilize, .colorMatch, .watermark:
+        case .audioEffects, .soundClean, .narrationEffects, .autoReframe, .stabilize, .colorMatch, .watermark:
             return
         default:
             history.discardLastIfUnchanged(project)
@@ -2928,6 +2933,16 @@ struct ContentView: View {
         case .audioEffects(let clipID):
             if let clip = project.clipBinding(id: clipID) {
                 EditorAudioEffectsPanel(url: FXPlan.source(clip.wrappedValue), itemID: clipID,
+                                        name: clip.wrappedValue.name,
+                                        effects: clip.audio.effects,
+                                        project: project,
+                                        onBackgroundError: { text in showToast(text, style: .warning) })
+            } else {
+                EditorMissingPanelContent()
+            }
+        case .soundClean(let clipID):
+            if let clip = project.clipBinding(id: clipID) {
+                EditorAudioEffectsPanel(part: .clean, url: FXPlan.source(clip.wrappedValue), itemID: clipID,
                                         name: clip.wrappedValue.name,
                                         effects: clip.audio.effects,
                                         project: project,
@@ -3739,10 +3754,10 @@ struct ContentView: View {
             runPacingCheck()
         })
         // 何も選んでいないときは全クリップにかける(クリップごとに変えるときはクリップの AI から)
-        items.append(EditorToolItem(String(localized: "スピーチを強調"), systemImage: "person.wave.2", id: "ai-speech",
+        items.append(EditorToolItem(String(localized: "音をきれいに"), systemImage: "waveform.path.badge.minus", id: "ai-speech",
                                     enabled: hasAudioClips,
                                     disabledReason: noClips ? needClips : String(localized: "音声のあるクリップがありません")) {
-            showSpeechAllDialog = true
+            showSoundCleanAllDialog = true
         })
         let hasMovingClips = project.clips.contains { !$0.isStill }
         items.append(EditorToolItem(String(localized: "オートリフレーム"), systemImage: "person.crop.rectangle", id: "ai-reframe",
@@ -3968,7 +3983,7 @@ struct ContentView: View {
     }
 
     /// クリップの「AI」: 何も選んでいないときの AI と同じツールを、このクリップだけにかける
-    /// (おまかせ編集 / 無音カット / 言いよどみカット / 文字起こし編集 / オートパンチイン / スピーチを強調 / オートリフレーム /
+    /// (おまかせ編集 / 無音カット / 言いよどみカット / 文字起こし編集 / オートパンチイン / 音をきれいに / オートリフレーム /
     /// 字幕を翻訳 / 吹き替え)と、画質補正。自動補正はカラー、自動字幕・顔モザイクは root(テキスト / エフェクト)にある
     private func clipAIItems(_ clipID: UUID, isStill: Bool, hasAudio: Bool) -> [EditorToolItem] {
         let clip = project.clips.first(where: { $0.id == clipID })
@@ -4003,9 +4018,9 @@ struct ContentView: View {
             // 選んでいるクリップだけに入れる(applyPunchIn は選択中のクリップを見る)
             showPunchInDialog = true
         })
-        items.append(EditorToolItem(String(localized: "スピーチを強調"), systemImage: "person.wave.2", id: "ai-speech",
+        items.append(EditorToolItem(String(localized: "音をきれいに"), systemImage: "waveform.path.badge.minus", id: "ai-speech",
                                     enabled: hasAudio, disabledReason: Self.noAudioClipReason) {
-            openPanel(.audioEffects(clipID))
+            openPanel(.soundClean(clipID))
         })
         items.append(EditorToolItem(String(localized: "オートリフレーム"), systemImage: "person.crop.rectangle", id: "ai-reframe",
                                     enabled: !isStill, disabledReason: stillReason) {
@@ -4037,22 +4052,55 @@ struct ContentView: View {
         return project.narration.first(where: { $0.url == url && !$0.effects.isIdentity })?.name
     }
 
-    /// 全クリップ(音声のある動画)のスピーチを強調する(0 でオフ)。クリップごとの調整は音声効果のパネルで
-    private func applySpeechEnhanceToAll(_ amount: Double) {
-        let targets = project.clips.indices.filter { project.clips[$0].hasAudio && !project.clips[$0].isStill }
-        guard !targets.isEmpty else {
+    /// 全クリップ(音声のある動画)の音をきれいにする。kind が nil なら、素材ごとに音を聞き分けて選ぶ
+    private func cleanAllSounds(_ kind: SoundCleanup.Kind?) {
+        guard project.clips.contains(where: { $0.hasAudio && !$0.isStill }) else {
             showToast(String(localized: "音声のあるクリップがありません"), style: .warning)
             return
         }
-        history.record(project)
-        for i in targets {
-            project.clips[i].audio.effects.noiseReduction = amount
-        }
-        if amount > 0 {
+        func apply() {
+            history.record(project)
+            project.clips.cleanSounds(kind)
             // 音の処理はこのあと裏で進む(できなかったクリップは audioEffectsDidFail で知らせる)
-            showToast(String(localized: "\(targets.count) 本のクリップのスピーチを強調します。処理が終わるとプレビューに入ります"), undo: true)
-        } else {
-            showToast(String(localized: "\(targets.count) 本のクリップのスピーチ強調をオフにしました"), undo: true)
+            showToast(String(localized: "音をきれいにしています。終わるとプレビューに入ります"), undo: true)
+        }
+        guard kind == nil else { return apply() }
+        analysis.run(title: String(localized: "音を聞き分けています"), indeterminate: true) { _ in
+            await SoundKindFinder.learn(project.clips)
+            try Task.checkCancellation()
+            apply()
+        } onError: { error in
+            showToast(error.localizedDescription, style: .warning)
+        }
+    }
+
+    private func stopCleaningAllSounds() {
+        history.record(project)
+        for i in project.clips.indices { project.clips[i].audio.effects.clean(nil) }
+        showToast(String(localized: "元の音に戻しました"), undo: true)
+    }
+
+    /// 音のパネルの「比較」: 押している間だけ、このクリップの元の音にする
+    private func soundCompareAction(for panel: EditorPanel) -> ((Bool) -> Void)? {
+        let id: UUID
+        switch panel {
+        case .soundClean(let clip), .audioEffects(let clip): id = clip
+        default: return nil
+        }
+        guard let clip = project.clips.first(where: { $0.id == id }), clip.hasAudio,
+              !clip.audio.effects.isIdentity || panel == .soundClean(id) else { return nil }
+        return { held in
+            guard held, let clip = project.clips.first(where: { $0.id == id }) else {
+                soundCompare.stop()
+                return
+            }
+            // クリップの外にいるときは、頭から
+            if project.sourceTime(timelineTime: player.currentTime, inClip: id) == nil, let start = project.clipTimelineStart(id: id) {
+                player.seek(to: start)
+            }
+            let offset = project.sourceTime(timelineTime: player.currentTime, inClip: id) ?? clip.startTime
+            soundCompare.start(player, url: FXPlan.source(clip), from: offset, to: clip.endTime, speed: clip.speed,
+                               volume: Double(clip.audio.gain * clip.audio.volume * project.audio.originalVolume))
         }
     }
 
@@ -4158,7 +4206,7 @@ struct ContentView: View {
         return items
     }
 
-    /// クリップの「オーディオ」(リンク解除の右): 音声効果(スピーチを強調もここ) / J/Lカット / ビート合わせ
+    /// クリップの「オーディオ」(リンク解除の右): 音声効果(音をきれいにもここ) / J/Lカット / ビート合わせ
     private func clipAudioItems(_ clipID: UUID, hasAudio: Bool) -> [EditorToolItem] {
         var items: [EditorToolItem] = []
         items.append(EditorToolItem(String(localized: "音声効果"), systemImage: "waveform.and.magnifyingglass", id: "clip-audio-effects",

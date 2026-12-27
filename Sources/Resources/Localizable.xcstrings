@@ -2895,29 +2895,6 @@
         }
       }
     },
-    "%lld 本のクリップのスピーチ強調をオフにしました": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Turned off speech enhancement on %lld clips"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Se desactivó el realce de voz en %lld clips"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Realce de fala desativado em %lld clipes"
-          }
-        }
-      }
-    },
     "%lld 本のクリップを人物に合わせました": {
       "extractionState": "manual",
       "localizations": {
@@ -3033,29 +3010,6 @@
         }
       }
     },
-    "すべてのクリップのスピーチを強調": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Enhance speech in all clips"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Realzar la voz en todos los clips"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Realçar a fala em todos os clipes"
-          }
-        }
-      }
-    },
     "すべてのクリップを人物に合わせる": {
       "extractionState": "manual",
       "localizations": {
@@ -3167,29 +3121,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Move a área visível de cada clipe para manter as pessoas no quadro. Nada se move se o vídeo já tiver a mesma proporção da tela."
-          }
-        }
-      }
-    },
-    "声以外の雑音を減らします。クリップごとに変えるときは、クリップを選んで「AI」の「スピーチを強調」から調整できます。": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Reduces noise other than voices. To set it per clip, select a clip and use Enhance speech in its AI menu."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Reduce el ruido que no es voz. Para ajustarlo por clip, selecciona un clip y usa Realzar voz en su menú de IA."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Reduz ruídos que não são voz. Para ajustar por clipe, selecione um clipe e use Realçar fala no menu de IA."
           }
         }
       }
@@ -135442,29 +135373,6 @@
         }
       }
     },
-    "%lld 本のクリップのスピーチを強調します。処理が終わるとプレビューに入ります": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Enhancing speech in %lld clips. You'll hear it in the preview when it's done"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Realzando la voz de %lld clips. Se oirá en la vista previa cuando termine"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Realçando a fala de %lld clipes. Você ouvirá na prévia quando terminar"
-          }
-        }
-      }
-    },
     "見つかった顔には、もうモザイクがかかっています。共有する前に、再生して顔が隠れているか確かめてください": {
       "extractionState": "manual",
       "localizations": {
@@ -143134,6 +143042,328 @@
           "stringUnit": {
             "state": "translated",
             "value": "Deixe em %lld minutos"
+          }
+        }
+      }
+    },
+    "音をきれいに": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clean Up Audio"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Limpiar audio"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Limpar áudio"
+          }
+        }
+      }
+    },
+    "押している間、元の音を聞く": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hold to hear the original sound"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mantén pulsado para oír el sonido original"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Segure para ouvir o som original"
+          }
+        }
+      }
+    },
+    "すべてのクリップの音をきれいに": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clean Up Audio on All Clips"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Limpiar el audio de todos los clips"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Limpar o áudio de todos os clipes"
+          }
+        }
+      }
+    },
+    "音をきれいにしています。終わるとプレビューに入ります": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cleaning up the audio. You’ll hear it in the preview when it’s done"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Limpiando el audio. Lo oirás en la vista previa al terminar"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Limpando o áudio. Você vai ouvir na prévia quando terminar"
+          }
+        }
+      }
+    },
+    "音を聞き分けています": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Listening to the audio"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Escuchando el audio"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ouvindo o áudio"
+          }
+        }
+      }
+    },
+    "元の音に戻しました": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Original sound restored"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se restauró el sonido original"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Som original restaurado"
+          }
+        }
+      }
+    },
+    "生演奏": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "live performance"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "actuación en vivo"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "apresentação ao vivo"
+          }
+        }
+      }
+    },
+    "歌・演奏": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Music"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Música"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Música"
+          }
+        }
+      }
+    },
+    "まわりの音": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Surroundings"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ambiente"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ambiente"
+          }
+        }
+      }
+    },
+    "雑音を消す": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove noise"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quitar ruido"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remover ruído"
+          }
+        }
+      }
+    },
+    "音をととのえる": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enhance"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mejorar"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Melhorar"
+          }
+        }
+      }
+    },
+    "ひびき": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reverb"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reverberación"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reverberação"
+          }
+        }
+      }
+    },
+    "音をきれいにしています。少し待つと入ります。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cleaning up the sound. It’ll be in soon."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Limpiando el sonido. Estará listo enseguida."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Limpando o som. Já fica pronto."
+          }
+        }
+      }
+    },
+    "消せる雑音はありませんでした": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No noise to remove"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No hay ruido que quitar"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nenhum ruído para remover"
           }
         }
       }

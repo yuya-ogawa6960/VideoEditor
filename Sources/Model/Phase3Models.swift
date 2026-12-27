@@ -654,9 +654,25 @@ struct AudioEffects: Hashable {
     /// 半音 -12 ... 12
     var pitchSemitones: Double = 0
     var voicePreset: VoicePreset = .none
-    /// 0...1 簡易ノイズ低減(ハイパスとゲート)
+    /// 0...1 前の「スピーチを強調」。cleanup を選んだら使わない(前に作った作品の音を変えないために残している)
     var noiseReduction: Double = 0
-    var isIdentity: Bool { eqLow == 0 && eqMid == 0 && eqHigh == 0 && pitchSemitones == 0 && voicePreset == .none && noiseReduction == 0 }
+    /// 「音をきれいに」
+    var cleanup: SoundCleanup? = nil
+    var isIdentity: Bool {
+        eqLow == 0 && eqMid == 0 && eqHigh == 0 && pitchSemitones == 0 && voicePreset == .none && noiseReduction == 0
+            && cleanup?.isIdentity != false
+    }
+
+    /// 画面に出す「音をきれいに」の値。前の「スピーチを強調」は、声として出す
+    var shownCleanup: SoundCleanup? {
+        cleanup ?? (noiseReduction > 0 ? SoundCleanup(.voice, noise: noiseReduction, finish: 0) : nil)
+    }
+
+    /// 「音をきれいに」を選び直す。前の「スピーチを強調」は、新しいほうに移る
+    mutating func clean(_ value: SoundCleanup?) {
+        noiseReduction = 0
+        cleanup = value
+    }
 }
 
 // MARK: - HSL(8つの色相帯)

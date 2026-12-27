@@ -1568,7 +1568,10 @@ struct AutoEditSheetView: View {
                 case .captions: await addCaptions()
                 case .noCaptions: removeCaptions()
                 case .cut(let cut): cutOut(cut)
-                case .touch(let touch): change(touch)
+                case .touch(let touch):
+                    if touch == .clean(nil) { await SoundKindFinder.learn(project.clips) }
+                    guard !Task.isCancelled else { return }
+                    change(touch)
                 case .title(let wish): changeTitle(wish)
                 case .song(let mood): await changeSong(mood)
                 case .noSong: removeSong()
@@ -3136,7 +3139,9 @@ struct AutoEditSheetView: View {
             if pick.style == nil {
                 completedSnapshot = TrendFinisher.keepingOpening(beforeBuilding.autoEditReport?.additions, of: original, in: completedSnapshot)
             }
-            for look in job.looks.compactMap(AutoEditChat.Touch.init(recorded:)) {
+            let kept = job.looks.compactMap(AutoEditChat.Touch.init(recorded:))
+            if (kept + submittedReading.touches).contains(.clean(nil)) { await SoundKindFinder.learn(completedSnapshot.clips) }
+            for look in kept {
                 completedSnapshot = look.apply(to: completedSnapshot, onlyClips: true)
             }
             for touch in submittedReading.touches { completedSnapshot = touch.apply(to: completedSnapshot) }
