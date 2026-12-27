@@ -39,22 +39,6 @@ enum TrendStyle: String, CaseIterable, Identifiable {
         }
     }
 
-    /// 選んだときに出す、できあがりの説明
-    var detail: String {
-        switch self {
-        case .miniVlog:
-            return String(localized: "1〜2秒の短い場面を、かわいい曲に合わせてつなぎます。字幕は小さめの丸い文字を真ん中に出し、出るたびに小さく「ぽこっ」と鳴ります。")
-        case .outing:
-            return String(localized: "景色のきれいな場面を先頭にして、2秒くらいずつつなぎます。色は少しあざやかに、字幕は下にすっきり出します。")
-        case .cafe:
-            return String(localized: "料理が映っている場面を優先して、いちばん良い場面から始めます。食べる音や店の音は残し、字幕は太い文字にします。")
-        case .poko:
-            return String(localized: "泡の音を曲のうしろでずっと流します。字幕はぷっくりした丸い文字で、出るたびに「ぷくっ」と鳴ります。色は明るくやわらかめです。")
-        case .pets:
-            return String(localized: "動物が映っている場面を優先して、撮った順にゆったり見せます。鳴き声はそのまま残し、字幕は茶色のふちの丸い文字にします。")
-        }
-    }
-
     /// 「最初に出す文字」の例
     var titleExample: String {
         switch self {

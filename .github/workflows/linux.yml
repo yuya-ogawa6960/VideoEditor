@@ -17,5 +17,5 @@ jobs:
         shell: bash
       - run: swift build --build-tests 2>&1 | grep -v "^\\[" | tail -n 120
         shell: bash
-      - run: swift test --skip-build 2>&1 | grep -E "error|failed|Executed" | tail -n 250
+      - run: swift test --skip-build 2>&1 | grep -E "error|failed|Executed|TRY " | tail -n 900
         shell: bash
