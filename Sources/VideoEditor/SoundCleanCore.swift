@@ -225,7 +225,7 @@ final class SoundCleanCore {
         }
         if used > 0, plan.finish > 0 { findCurve(blocks, used) }
         if let listener {
-            let found = listener.find()
+            let found = try listener.find()
             findings.hum = found.map(\.line)
             humTracks = found
         }
