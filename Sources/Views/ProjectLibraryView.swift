@@ -254,6 +254,9 @@ struct ProjectLibraryView: View {
     @State private var incomingCheckTask: Task<Void, Never>?
     @State private var incomingCheckAttempts = 0
 
+    /// 画面の上の端からバーまで(バーの地を敷く高さに使う)
+    @State private var screenTop: CGFloat = 0
+
     /// 「新しいプロジェクト」の比率を選ぶシート
     @State private var showAspectPicker = false
     /// シートで選んだ比率(閉じ終わってから作って開く)
@@ -344,7 +347,7 @@ struct ProjectLibraryView: View {
                     }
                 }
             }
-            .vmHomeBarBackground()
+            .vmHomeBarBackground(screenTop: screenTop)
             .sheet(isPresented: $showAspectPicker, onDismiss: {
                 // シートが閉じ終わってから開く(閉じる途中で画面を切り替えない)
                 guard let aspect = pickedAspect else { return }
@@ -534,6 +537,8 @@ struct ProjectLibraryView: View {
                 }
             }
         }
+        // NavigationStack の外側なので、バーの高さは入らない
+        .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.top } action: { screenTop = $0 }
         .vmScheme()
         .alert("名前を変更", isPresented: $isRenaming) {
             TextField("プロジェクト名", text: $renameText)

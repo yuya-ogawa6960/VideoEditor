@@ -57,8 +57,10 @@ extension DesignSnapshotTests {
                                   "\(screen.switched): \(way.from.rawValue) から \(look.rawValue) に変えた画面が、初めからの絵と違う")
             }
         }
-        // 大きな題名が、上のアイコンの下に入っていく途中
-        for look in Self.drawnLooks { try render(name: "look-\(look.rawValue)-14-half.png", wait: 1.5, scrolled: 26, look: look, view: home) }
+        // 大きな題名が、上のアイコンの下に入っていく途中。まだ下に出ている分は見える
+        for look in Self.drawnLooks {
+            try render(name: "look-\(look.rawValue)-14-half.png", wait: 1.5, scrolled: 16, look: look, title: Self.homeTitle, view: home)
+        }
         // 素材をまだ入れていない編集画面(ロボットと大きなボタン)
         let empty = ProjectLibrary.shared.create(mediaMode: .appCopy)
         defer { ProjectLibrary.shared.delete(id: empty.id) }

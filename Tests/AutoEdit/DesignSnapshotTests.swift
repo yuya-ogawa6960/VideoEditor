@@ -551,7 +551,10 @@ final class DesignSnapshotTests: XCTestCase {
                 RunLoop.main.run(until: Date().addingTimeInterval(0.4))
             }
         }
-        if scrolled > 0 { try scrollDown() }
+        if scrolled > 0 {
+            try scrollDown()
+            print("SKIN_BARS \(name): \(Self.describeBars(in: window))")
+        }
         if !switchedTo.isEmpty {
             // 明るさは画面のほうで固定していると変わらないので、選ぶ見た目に任せる
             window.overrideUserInterfaceStyle = .unspecified
@@ -622,7 +625,7 @@ final class DesignSnapshotTests: XCTestCase {
             let own = [item?.standardAppearance, item?.scrollEdgeAppearance, item?.compactAppearance, bar.scrollEdgeAppearance, bar.compactAppearance]
                 .map { $0 == nil ? "-" : "o" }.joined()
             let letters = labels(in: bar).map { "\($0.text ?? "") \($0.font.fontName) \($0.font.pointSize)" }.joined(separator: ", ")
-            return "[\(own) \(letters)]"
+            return "[\(own) \(letters) \(bar.convert(bar.bounds, to: view)) 画面の上 \(view.safeAreaInsets.top)]"
         }.joined(separator: " ")
     }
 

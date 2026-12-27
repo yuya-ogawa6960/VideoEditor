@@ -74,6 +74,15 @@ final class AutoEditChatTests: XCTestCase {
         }
     }
 
+    /// 大きな問いかけは、言葉の途中で 2 行に分かれない
+    func testBreaksTheQuestionBetweenWords() {
+        XCTAssertEqual(AutoEditChat.twoLines("どんな動画にしますか？"), "どんな動画に\nしますか？")
+        XCTAssertEqual(AutoEditChat.twoLines("このクリップをどうしますか？"), "このクリップを\nどうしますか？")
+        XCTAssertEqual(AutoEditChat.twoLines("「カフェの日記」の型で作ります。"), "「カフェの日記」の\n型で作ります。")
+        XCTAssertNil(AutoEditChat.twoLines("What kind of video do you want?"))
+        XCTAssertNil(AutoEditChat.twoLines(""))
+    }
+
     /// クリップ 1 つのときに変えられるのは、長さ・テンポ・残す所だけ。ほかの頼みは、編集画面でできると伝える
     func testReadsWishesForOneClip() {
         let wishes = AutoEditOrder.clipExamples + [

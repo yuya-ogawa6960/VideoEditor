@@ -112,17 +112,27 @@ struct AutoEditChatGreeting: View {
         VStack(spacing: VM.Space.xl) {
             FloatingRobot(name: "robot_hero_listening", height: 150)
                 .accessibilityHidden(true)
-            Text(text)
+            question
                 .font(VM.Font.largeTitle)
                 .foregroundStyle(VM.Palette.textPrimary)
                 .multilineTextAlignment(.center)
-                .minimumScaleFactor(0.7)
                 .fixedSize(horizontal: false, vertical: true)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(text)
                 .accessibilityAddTraits(.isHeader)
             AutoEditChatStart(label: startLabel, forClip: forClip, act: act)
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, VM.Space.l)
+    }
+
+    /// 1 行に入らなければ、言葉の切れ目で 2 行にする(「どんな動画にしま」「すか？」とは切らない)
+    private var question: some View {
+        ViewThatFits(in: .horizontal) {
+            Text(text).lineLimit(1)
+            if let lines = AutoEditChat.twoLines(text) { Text(lines).lineLimit(2) }
+            Text(text)
+        }
     }
 }
 
@@ -413,17 +423,24 @@ struct AutoEditChatPriceLabel: View {
     let price: String?
 
     var body: some View {
-        HStack(spacing: VM.Space.s) {
-            Text(title)
-            if let price {
-                Text(price)
-                    .font(VM.Font.time.weight(.semibold))
-                    .opacity(0.9)
-            }
+        // 使うポイントは、文字を大きくしていても切れないようにする(1 行に入らなければ 2 段にする)
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: VM.Space.s) { words }
+            VStack(spacing: 0) { words }
+                .minimumScaleFactor(0.6)
         }
         .lineLimit(1)
-        .minimumScaleFactor(0.7)
         .frame(maxWidth: .infinity, minHeight: 26)
+    }
+
+    @ViewBuilder
+    private var words: some View {
+        Text(title)
+        if let price {
+            Text(price)
+                .font(VM.Font.time.weight(.semibold))
+                .opacity(0.9)
+        }
     }
 }
 
@@ -662,7 +679,7 @@ struct AutoEditChatInput: View {
                 .foregroundStyle(VM.Palette.textPrimary)
                 .padding(.leading, VM.Space.l)
                 .padding(.vertical, VM.Space.m)
-                .accessibilityLabel(Text("どんな動画にしたいか"))
+                .accessibilityLabel(forClip ? String(localized: "このクリップをどうしますか？") : String(localized: "どんな動画にしたいか"))
                 // キーボードの「送信」(複数行の入力欄では、改行として入ってくる)
                 .onChange(of: text) { old, new in
                     guard new == old + "\n" else { return }

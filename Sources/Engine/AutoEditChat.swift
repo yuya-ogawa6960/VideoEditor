@@ -344,6 +344,22 @@ struct AutoEditChat: Equatable {
         return !isRead && isQuestion(raw) ? String(localized: "質問には答えられません。したい編集を書いてください。") : nil
     }
 
+    /// 大きな問いかけを 2 行にするときの、日本語の切れ目(「に」「を」などの後ろの、真ん中に近い所。「」の中では切らない)。
+    /// 日本語でなければ nil(空白の所で切れるので、任せてよい)
+    static func twoLines(_ text: String) -> String? {
+        let characters = Array(text)
+        var places: [Int] = []
+        var depth = 0
+        for (index, character) in characters.enumerated() {
+            if character == "「" { depth += 1 }
+            if character == "」" { depth -= 1 }
+            if depth == 0, index > 0, index < characters.count - 1, "をにはので、".contains(character) { places.append(index + 1) }
+        }
+        let middle = Double(characters.count) / 2
+        guard let place = places.min(by: { abs(Double($0) - middle) < abs(Double($1) - middle) }) else { return nil }
+        return String(characters[..<place]) + "\n" + String(characters[place...])
+    }
+
     /// 頼みの名前を並べる(「笑っている所」「転んだ所」。英語などでは “…”, “…”)。多くても 3 つ
     static func quoted(_ names: [String]) -> String {
         let shown = names.prefix(3).map { String(localized: "「\($0)」") }
