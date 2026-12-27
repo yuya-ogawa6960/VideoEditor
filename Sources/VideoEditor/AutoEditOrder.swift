@@ -837,7 +837,8 @@ extension AutoEditOrder {
             // 直しで、長さとして使えない秒(「5秒の無音を入れて」)を、分かったことにしない
             if isChange, touched.duration, AutoEditTalk.followUpLength(wish, current: 60, footage: 600) == nil { touched.duration = false }
             if isForPart(part) {
-                result.unsupported.append(shortName(part))
+                // 「後半はテンポよく」は、場面を選び直せばできる(AI)。字幕・曲・音は、編集画面で
+                if inClip || !isPaceOfPart(part) { result.unsupported.append(shortName(part)) } else { result.others.append(shortName(part)) }
                 continue
             }
             if let refusal = refusal(in: part) {
@@ -1191,10 +1192,21 @@ extension AutoEditOrder {
     /// 「最初の5秒に字幕を入れて」「10秒から15秒は曲なしで」のような、動画の一部だけの字幕・曲・音の頼みか。
     /// 会話ではできないので、全部に付けたり、全部から外したりしない(編集画面でしてもらう)
     static func isForPart(_ part: String) -> Bool {
+        if isPaceOfPart(part) { return true }
         let text = withoutTitle(part).lowercased()
         return found(text, partOfMovie)
             && found(text, captionWords + "|" + songWords + #"|(?<![録発])音(?!読)|声(を|は|が)|\b(mute|sound|audio|volume|volumen|silencia|sonido|áudio|som)\b"#)
     }
+
+    /// 「後半はテンポよく」「最初の10秒だけゆっくり」。全部のテンポを変えない(「1分から3分くらいでテンポよく」は、長さとテンポ)
+    private static func isPaceOfPart(_ part: String) -> Bool {
+        let text = withoutTitle(part).lowercased()
+        return found(text, pacePlace) && found(text, #"テンポ|サクサク|さくさく|ゆっくり|じっくり|\b(faster|slower|snappier|pace|más (rápid[oa]|lent[oa])|mais (rápid[oa]|lent[oa]))\b"#)
+            && !found(text, captionWords + "|" + songWords)
+    }
+    private static let pacePlace = #"(前半|後半)(の|は|だけ|から|も)"#
+        + #"|((最初|冒頭|はじめ|初め|始め|最後|ラスト|終わり)の?\s*([0-9]+分)?([0-9]+秒|[0-9]+分)|([0-9]+分([0-9]+秒)?|[0-9]+秒)\s*(以降|以後|から(後|最後)))(は|だけ|から)"#
+        + #"|\b(first|second|last|primera|segunda|última|primeira) (half|mitad|metade)\b"#
 
     private static func withoutPartWishes(_ raw: String) -> String {
         let all = parts(raw)
@@ -1220,6 +1232,8 @@ extension AutoEditOrder {
     /// 「0:45に変な音がする」「45秒から音がずれてる」のような、動画の中の一点のことか
     static func namesMoment(_ text: String) -> Bool {
         if isLatin(text) { return found(text, latinMoment) && parseDuration(text) == nil }
+        // 「30秒まで切って」は、最初の 30 秒を切るのか、30 秒に縮めるのか分からない
+        if found(text, #"^(最後の|ラスト|残り)?([0-9]+分([0-9]+秒|半)?|[0-9]+秒|[0-9]{1,2}:[0-5][0-9])\s*まで\s*(切(?!り?替)|カット|削|消)"#) { return true }
         guard let time = text.range(of: #"^([0-9]+分([0-9]+秒)?|[0-9]+秒|[0-9]{1,2}:[0-5][0-9])\s*(目)?"#, options: .regularExpression) else { return false }
         let after = String(text[time.upperBound...])
         // 「10秒に1回切り替えて」は、時刻のことではない
