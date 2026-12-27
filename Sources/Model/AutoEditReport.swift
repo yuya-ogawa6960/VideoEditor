@@ -79,6 +79,11 @@ struct AutoEditReport: Equatable {
         /// 元の動画から作り直すときに、付け直す
         var looks: [String]? = nil
 
+        /// 会話で切ってもらった所(いちばん最初の作品 firstOriginal のクリップと秒)。長くしても・作り直しても、出さない
+        var askedCuts: [AutoEditShotHint]? = nil
+        /// AI が選んだ場面をもとにした動画か(そのあとに無料の直しを重ねても true)
+        var fromAI: Bool? = nil
+
         /// できあがったときの動画の印(ProjectStore.mark)。あとから手で直したかを見分ける(HandEdits)
         var finished: Data? = nil
         /// 手で直した所を残したまま、作り直してあるか
@@ -296,6 +301,10 @@ struct AutoEditReport: Equatable {
         current.restoredKeeps = AutoEditScenes.merged(
             (current.restoredKeeps ?? []) + [hint]
         )
+        // 切ってもらった所でも、自分で戻したら、もう切らない
+        if let asked = current.askedCuts, let start = original.first, let first = firstOriginal {
+            current.askedCuts = EditKeeps.subtracting(VM3Keep.rebase([hint], from: start, to: first), from: asked)
+        }
         recipe = current
     }
 
@@ -406,7 +415,7 @@ extension AutoEditReport {
         if var currentRecipe = recipe {
             if currentRecipe.automaticCuts == nil {
                 let missing = missingRanges(current: current)
-                currentRecipe.automaticCuts = missing.compactMap { part in
+                let cuts: [AutoEditShotHint] = missing.compactMap { part in
                     guard before.clips.indices.contains(part.clip) else { return nil }
                     return AutoEditShotHint(
                         clipID: before.clips[part.clip].id,
@@ -414,6 +423,8 @@ extension AutoEditReport {
                         end: part.end
                     )
                 }
+                // 頼まれて切った所は、「もう少し長く」で戻さない
+                currentRecipe.automaticCuts = EditKeeps.subtracting(askedCuts(in: before), from: cuts)
             }
             if currentRecipe.editableClipIDs == nil {
                 currentRecipe.editableClipIDs = current.map(\.id)
@@ -530,6 +541,28 @@ extension AutoEditReport {
             }
         }
         return result
+    }
+}
+
+// MARK: - 会話で切ってもらった所
+
+extension AutoEditReport {
+    /// AI が選んだ場面をもとにした動画か
+    var isFromAI: Bool { usedAI || recipe?.fromAI == true }
+
+    /// 会話で切ってもらった所 cuts(place のクリップと秒)を覚える。shown: 切ったあとのクリップ。
+    /// 始まりの見せ場などで同じ場面を 2 回使っていて、まだ映っている所は、切ったことにしない
+    mutating func rememberAskedCuts(_ cuts: [AutoEditShotHint], in place: ProjectSnapshot, shown: [Clip]) {
+        guard recipe != nil, !cuts.isEmpty, let first = firstOriginal else { return }
+        let found = EditKeeps.unseen(VM3Keep.rebase(cuts, from: place, to: first), originals: first.clips, in: shown)
+        guard !found.isEmpty else { return }
+        recipe?.askedCuts = AutoEditScenes.merged((recipe?.askedCuts ?? []) + found)
+    }
+
+    /// 会話で切ってもらった所(target のクリップと秒)
+    func askedCuts(in target: ProjectSnapshot) -> [AutoEditShotHint] {
+        guard let cuts = recipe?.askedCuts, !cuts.isEmpty, let first = firstOriginal else { return [] }
+        return VM3Keep.rebase(cuts, from: first, to: target)
     }
 }
 
@@ -713,7 +746,12 @@ extension EditorProject {
         let shownFrom = oldPlaces[scene.clipIndex].start + shown.start
         let shownTo = oldPlaces[scene.clipIndex].start + shown.end
         // おまかせ編集のあとに付けたモザイクとスタンプも、元の作品にあったものと同じに扱う(切れ目まで隠した顔が、戻した場面で映らないように)
-        before.textClips += FootageRoute(from: snapshot(), to: before, hold: max(1, shownTo - shownFrom)).hidden(beside: before.textClips)
+        let route = FootageRoute(from: snapshot(), to: before, hold: max(1, shownTo - shownFrom))
+        let known = Set(before.textClips.filter { route.following($0) == [$0] }.map(\.id))
+        /// あとから付けた・出し方を変えたスタンプ(元の作品での長さが分からない)
+        let loose = Set(textClips.filter { $0.isSticker && !known.contains($0.id) }.map(\.id))
+        before.textClips = before.textClips.flatMap(route.following)
+        before.textClips += route.hidden(beside: before.textClips)
         let oldLayout = CompositionBuilder.timelineLayout(for: snapshot())
         let oldEnd = oldLayout.last?.end ?? 0
         let edge = index > 0 && index - 1 < oldLayout.count ? oldLayout[index - 1].end : 0
@@ -770,11 +808,16 @@ extension EditorProject {
         let spanLimit = min(edge, nextStart ?? edge) - 0.05
         for i in textClips.indices {
             let item = textClips[i]
-            guard !item.isMosaic, !fullLength.contains(item.id), item.start < spanLimit, item.end > edge + 0.05,
-                  let old = before.textClips.first(where: { $0.id == item.id && $0.start < shownFrom + 0.05 && $0.end > shownTo + 0.05 }),
-                  old.duration - item.duration > 0.05 else { continue }
+            guard !item.isMosaic, !fullLength.contains(item.id), item.start < spanLimit, item.end > edge + 0.05 else { continue }
+            var growth = length
+            // 元の作品での長さが分からないスタンプは、戻した分だけのばす(後ろの場面で隠していた顔が、見えないように)
+            if !loose.contains(item.id) {
+                guard let old = before.textClips.first(where: { $0.id == item.id && $0.start < shownFrom + 0.05 && $0.end > shownTo + 0.05 }),
+                      old.duration - item.duration > 0.05 else { continue }
+                growth = min(length, old.duration - item.duration)
+            }
             if item.keyframes.isEmpty {
-                textClips[i].duration += min(length, old.duration - item.duration)
+                textClips[i].duration += growth
             } else {
                 // 動きが付いているものは切れ目で 2 つに分ける(後ろの動きが、後ろの映像に付いたままになるように)
                 var tail = item
@@ -901,6 +944,11 @@ extension EditorProject {
                 // 切れ目で短くなっていた文字は、つながるならのばす。離れているなら、この場面の分だけ別に入れる
                 if touches(textClips[i].start, textClips[i].end, moved.start), item.keyframes.isEmpty || textClips[i].end >= moved.end - 0.05 {
                     textClips[i].duration = max(textClips[i].duration, moved.end - textClips[i].start)
+                    continue
+                }
+                // この場面のすぐ後ろから出ているスタンプは、前へのばす
+                if item.isSticker, item.keyframes.isEmpty, textClips[i].keyframes.isEmpty, abs(textClips[i].start - moved.end) < 0.15 {
+                    textClips[i] = textClips[i].timed(from: moved.start, to: textClips[i].end)
                     continue
                 }
                 moved.id = UUID()

@@ -32,6 +32,12 @@ final class AutoEditReportTests: XCTestCase {
         return item
     }
 
+    private func sticker(_ start: Double, _ duration: Double) -> TextClip {
+        var item = TextClip(text: "😀", start: start, duration: duration)
+        item.isSticker = true
+        return item
+    }
+
     /// 隠れている時間(start〜end がモザイクで切れ目なく隠れているか)
     private func isCovered(_ project: EditorProject, from: Double, to: Double) -> Bool {
         var t = from + 0.02
@@ -167,6 +173,25 @@ final class AutoEditReportTests: XCTestCase {
             for (from, to) in [(0.2, hidden.0 - 0.2), (hidden.1 + 0.2, 29.8)] {
                 XCTAssertFalse(project.textClips.contains { $0.isMosaic && $0.start < to && $0.end > from }, "関係のない所にモザイクがかかった \(hidden)")
             }
+        }
+    }
+
+    /// スタンプで顔を隠す人もいる。あとから付けたスタンプも、戻した場面と後ろの場面で外れない
+    func testRestoredSceneIsHiddenByAStickerAddedLater() throws {
+        let a = clip("a", seconds: 30)
+        // できあがりの 5〜15 秒(切れ目をまたぐ)、5〜8 秒(切れ目まで)、8〜12 秒(切れ目から)、離れた所
+        for (item, from, to) in [(sticker(5, 10), 5.0, 25.0), (sticker(5, 3), 5, 18), (sticker(8, 4), 8, 22), (sticker(12, 2), 22, 24)] {
+            let project = EditorProject()
+            var head = a, tail = a.duplicated()
+            head.endTime = 8
+            tail.startTime = 18
+            project.restore(snapshot([head, tail]))
+            project.textClips = [item]
+            let scene = AutoEditScene(clipIndex: 0, clipID: a.id, start: 8, end: 18)
+            XCTAssertNotNil(project.restoreCutScene(scene, from: AutoEditReport(original: snapshot([a]))))
+            XCTAssertEqual(project.textClips.count, 1, "\(from)〜\(to)")
+            XCTAssertEqual(project.textClips.first?.start ?? 0, from, accuracy: 0.05)
+            XCTAssertEqual(project.textClips.first?.end ?? 0, to, accuracy: 0.05)
         }
     }
 
@@ -695,6 +720,58 @@ final class AutoEditReportTests: XCTestCase {
         let project = EditorProject()
         project.restore(built)
         XCTAssertTrue(isCovered(project, from: 0, to: 1.9), "逆再生の映像のモザイクが別の所に付いた")
+    }
+
+    /// 始まりを切られたスタンプも、残った所には出す(前は丸ごと消えて、隠した顔が見えていた)
+    func testAutoEditKeepsAStickerWhoseStartIsCut() async throws {
+        let urls = try await FootageLibrary.shared.shortSet()
+        let input = try await AutoEditHarness.loadInput(urls: urls, bgmURL: nil)
+        var before = input.snapshot
+        before.clips = [before.clips[0]]
+        before.subtitles = []
+        let clip = before.clips[0]
+        let length = CompositionBuilder.totalDuration(for: before)
+        before.textClips = [sticker(0.5, length - 0.5)]
+        var settings = AutoEditSettings()
+        settings.useBGMBeats = false
+        settings.targetDuration = 3
+        settings.planHints = AutoEditPlanHints(shots: [AutoEditShotHint(clipID: clip.id, start: clip.endTime - 3, end: clip.endTime)],
+                                               exclusiveShots: true)
+        let built = try await AutoEditor.build(snapshot: before, settings: settings, highlights: [], progress: nil)
+        let left = built.textClips.filter(\.isSticker)
+        XCTAssertEqual(left.count, 1)
+        XCTAssertLessThan(left.first?.start ?? 9, 0.1, "始まりを切られたスタンプが消えた")
+        XCTAssertGreaterThan(left.first?.end ?? 0, CompositionBuilder.totalDuration(for: built) - 0.1)
+    }
+
+    /// 会話で切ってもらった所は、「もう少し長く」で戻す所に入れない。自分で戻したら、もう覚えておかない
+    func testScenesCutInTheChatAreRememberedUntilPutBack() throws {
+        let a = clip("a", seconds: 30)
+        var left = a
+        left.endTime = 20
+        var report = AutoEditReport(original: snapshot([a]),
+                                    recipe: AutoEditReport.Recipe(settings: AutoEditSettings(), order: "", keeps: []))
+        report.fillReasons(current: [left])
+        XCTAssertEqual(report.recipe?.automaticCuts?.map { [$0.start, $0.end] }, [[20, 30]])
+        // できあがりの 4〜8 秒を切ってもらった
+        var head = left, tail = left.duplicated()
+        head.endTime = 4
+        tail.startTime = 8
+        report.rememberAskedCuts([AutoEditShotHint(clipID: left.id, start: 4, end: 8)], in: snapshot([left]), shown: [head, tail])
+        XCTAssertEqual(report.recipe?.askedCuts?.map { [$0.clipID.uuidString, "\($0.start)", "\($0.end)"] }, [[a.id.uuidString, "4.0", "8.0"]])
+        // まだ映っている所は、切ったことにしない(同じ場面を 2 回使っているとき)
+        var again = report
+        again.recipe?.askedCuts = nil
+        again.rememberAskedCuts([AutoEditShotHint(clipID: left.id, start: 4, end: 8)], in: snapshot([left]), shown: [head, tail, left])
+        XCTAssertNil(again.recipe?.askedCuts)
+        // 次の回でも、「もう少し長く」で戻す所には入れない
+        var next = AutoEditReport(original: snapshot([a]), recipe: report.recipe)
+        next.recipe?.automaticCuts = nil
+        next.fillReasons(current: [head, tail])
+        XCTAssertEqual(next.recipe?.automaticCuts?.map { [$0.start, $0.end] }, [[20, 30]])
+        // 自分で一部を戻した
+        report.rememberRestoredScene(AutoEditScene(clipIndex: 0, clipID: a.id, start: 4, end: 6))
+        XCTAssertEqual(report.recipe?.askedCuts?.map { [$0.start, $0.end] }, [[6, 8]])
     }
 
     func testTextAcrossWholeCutGrowsWithRestoredScene() throws {

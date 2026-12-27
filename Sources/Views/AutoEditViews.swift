@@ -57,6 +57,8 @@ struct AutoEditSheetView: View {
     /// 作っている間に「閉じる」を押したとき・AI に送ったあとで「キャンセル」を押したときに確かめる
     @State private var confirmsClosing = false
     @State private var confirmsStop = false
+    /// 使ったポイントの続きを作らずに、別のことをしてよいか確かめる
+    @State private var confirmsForgetting = false
     @State private var buildID: UUID?
     @State private var buildingWithAI = false
     /// 「BGMを選ぶ」のシート(用意された曲とファイル。AutoEditBGMPickerSheet)を開いているか
@@ -189,8 +191,8 @@ struct AutoEditSheetView: View {
         var current: [AutoEditShotHint] = []
         /// 元の動画から作り直すときに付け直す、前に頼まれた明るさなど(AutoEditReport.Recipe.looks)
         var looks: [String] = []
-        /// あとから付けたモザイクを、元の動画に写したか(できあがったら、位置を確かめてもらう)
-        var carriesHidden = false
+        /// あとから付けたモザイクやステッカーを、元の動画に写したとき、できあがったら出す一言
+        var checkHint: String? = nil
     }
 
     /// 頼みを読む前の設定(作らずに別のことを頼んだら、ここへ戻す)
@@ -456,14 +458,24 @@ struct AutoEditSheetView: View {
     /// テストから入れた頼みを、1 つ終わるごとに行い、会話の様子を伝える
     private func followProbe() async {
         while let probe = Self.probe, !Task.isCancelled {
-            if canAct, !probe.waiting.isEmpty {
+            if let givesUp = probe.givesUp {
+                probe.givesUp = nil
+                confirmsForgetting = false
+                if givesUp { reply(to: .no) }
+            } else if canAct, !probe.waiting.isEmpty {
                 probe.isBusy = true
-                act(probe.waiting.removeFirst())
+                let next = probe.waiting.removeFirst()
+                // 本物と同じに、入力欄に書いてから送る
+                if case .send(let text) = next { orderText = text }
+                act(next)
             } else {
                 probe.chat = chat
                 probe.offer = offer
                 probe.result = result
                 probe.retryPrice = retryPrice
+                probe.continues = canContinue
+                probe.asksToGiveUp = confirmsForgetting
+                probe.text = orderText
                 probe.isBusy = !canAct
             }
             try? await Task.sleep(for: .milliseconds(50))
@@ -612,7 +624,7 @@ struct AutoEditSheetView: View {
 
     private var conversation: some View {
         AutoEditChatView(chat: chat, text: $orderText, greeting: greeting, startLabel: startLabel, forClip: onlyClipID != nil, hint: hint,
-                         picks: picks, work: work, offer: offer, result: result, retryPrice: retryPrice,
+                         picks: picks, work: work, offer: offer, result: result, retryPrice: retryPrice, continues: canContinue,
                          player: player, canSendEmpty: !picks.isEmpty, act: act)
             #if DEBUG
             .task { await followProbe() }
@@ -629,6 +641,12 @@ struct AutoEditSheetView: View {
                 Button("続ける", role: .cancel) {}
             } message: {
                 Text("送ったあとに止めても、ポイントは使われます。")
+            }
+            .alert("続きを作らなくていいですか？", isPresented: $confirmsForgetting) {
+                Button("作らない", role: .destructive) { reply(to: .no) }
+                Button("戻る", role: .cancel) {}
+            } message: {
+                Text("使ったポイントの続きは、作れなくなります。")
             }
     }
 
@@ -737,7 +755,7 @@ struct AutoEditSheetView: View {
             stop()
             return
         }
-        guard canAct else { return }
+        guard canAct, !waitsForRest(action) else { return }
         switch action {
         case .stop: break
         // 「この型で作る」を押したときに、入力欄に書いてあった文を捨てない
@@ -771,6 +789,32 @@ struct AutoEditSheetView: View {
         }
     }
 
+    /// 引かれたポイントの続きが残っている間は、ほかのことを始めない(始めると、続きが消える)。
+    /// 続きを作るか、「キャンセル」で確かめてから捨てる。戻り値: ここで止めたか
+    private func waitsForRest(_ action: AutoEditChatAction) -> Bool {
+        guard canContinue, isPending else { return false }
+        var leaves = false
+        switch action {
+        case .stop, .retry, .makeWithAI, .addPoints, .report, .cuts, .doubts, .export: return false
+        case .forget: leaves = true
+        case .send(let text):
+            switch AutoEditChat.answer(text.isEmpty ? orderText : text) {
+            case .again, .yes, .ai: return false
+            case .no: leaves = true
+            default: break
+            }
+        default: break
+        }
+        if leaves {
+            orderText = ""
+            confirmsForgetting = true
+        } else {
+            // 書いた文は、入力欄に残しておく
+            chat.say(String(localized: "先に、続きを作ってください。ポイントはかかりません。"))
+        }
+        return true
+    }
+
     /// 入力欄の文を送る。startsNew: 作り方のシートの「この作り方で作る」(同じ作り方でも、新しく作る)
     private func send(_ text: String, startsNew: Bool = false) {
         guard canAct else { return }
@@ -802,7 +846,8 @@ struct AutoEditSheetView: View {
             makeFree()
         case (.ai, .offer) where offer.price != nil:
             makeWithAI()
-        case (.again, .trouble(.retry, _)):
+        case (.again, .trouble(.retry, _)) where retryPrice == nil, (.yes, .trouble(.retry, _)) where canContinue,
+             (.ai, .trouble(.retry, _)) where usesAI:
             act(.retry)
         default:
             chat.say(String(localized: "下のボタンで選んでください。"))
@@ -1378,7 +1423,7 @@ struct AutoEditSheetView: View {
     private func rebuild(from base: ProjectSnapshot, settings: AutoEditSettings, present: ProjectSnapshot) -> Job {
         let source = first.map { MosaicCarry.keepHidden(in: base, original: $0, present: present) } ?? base
         return Job(source: source, settings: settings, keeps: VM3Keep.rebase(keeps, from: present, to: source),
-                   carriesHidden: source.textClips.count > base.textClips.count)
+                   checkHint: MosaicCarry.checkHint(before: base.textClips, after: source.textClips))
     }
 
     // MARK: できあがり
@@ -1597,8 +1642,12 @@ struct AutoEditSheetView: View {
             player.seek(to: made.seekTime)
             EditorHaptics.success()
             chat.say(wish == nil ? AutoEditChat.done(change) : String(localized: "切りました。"))
-            if change.addsFootage, made.snapshot.textClips.contains(where: { $0.isMosaic }) {
-                chat.say(String(localized: "モザイクの位置を確かめてください。"))
+            if change.addsFootage {
+                if made.snapshot.textClips.contains(where: { $0.isMosaic }) {
+                    chat.say(String(localized: "モザイクの位置を確かめてください。"))
+                } else if let hint = MosaicCarry.checkHint(before: before.textClips, after: made.snapshot.textClips) {
+                    chat.say(hint)
+                }
             }
             if seconds != nil, let stated = round.stated {
                 round.stated = nil
@@ -1615,7 +1664,7 @@ struct AutoEditSheetView: View {
 
     /// 頼まれた長さに届かないまま、戻せていない場面が残っているか
     private func fallsShort(_ made: AutoEditQuickEditor.Result, asked: Double?, from present: Double, whole: Double) -> Bool {
-        guard let asked, !hasHandEdits, project.autoEditReport?.usedAI != true else { return false }
+        guard let asked, !hasHandEdits, project.autoEditReport?.isFromAI != true else { return false }
         let left = (made.snapshot.autoEditReport?.recipe?.automaticCuts ?? []).reduce(0) { $0 + $1.end - $1.start }
         let goal = min(asked, whole - present)
         return left > 1 && CompositionBuilder.totalDuration(for: made.snapshot) - present < goal - max(1, goal * 0.1)
@@ -1706,6 +1755,7 @@ struct AutoEditSheetView: View {
         }
         if var report = project.autoEditReport {
             report.recipe?.followSplits(in: project.clips, before: Set(before.clips.map(\.id)))
+            report.rememberAskedCuts(AutoEditChat.hints(for: [cut], in: before), in: before, shown: project.clips)
             report.fillReasons(current: project.clips)
             project.autoEditReport = report
         }
@@ -1820,6 +1870,7 @@ struct AutoEditSheetView: View {
         }
         history.record(project)
         var next = EditMusic.copyTracks(from: songBefore, into: present)
+        if present.audio.bgmURL != nil { next.audio.bgmVolume = present.audio.bgmVolume }
         next.autoEditReport?.additions?.song = songBefore.autoEditReport?.additions?.song
         project.restore(next)
         settings.wantsMusic = true
@@ -1858,7 +1909,9 @@ struct AutoEditSheetView: View {
             if length <= 0 || length > present + 1 {
                 let reach = project.autoEditReport?.original.first.map { CompositionBuilder.totalDuration(for: $0) } ?? present
                 let whole = first.map { CompositionBuilder.totalDuration(for: $0) } ?? reach
-                if (length <= 0 ? whole : min(length, whole)) <= reach + 1 {
+                // 「全部使って」は、前に切ってもらった所も使う(その場では戻さない所なので、元の動画から作り直す)
+                let bringsAll = length <= 0 && first != nil && project.autoEditReport?.recipe?.askedCuts?.isEmpty == false
+                if !bringsAll, (length <= 0 ? whole : min(length, whole)) <= reach + 1 {
                     putBack(upTo: length, from: present)
                     return
                 }
@@ -1890,12 +1943,14 @@ struct AutoEditSheetView: View {
         }
     }
 
-    /// 直しを、元の動画から作り直す(無料)。手で直した所があれば、消えることを先に伝えて、選んでもらう
+    /// 直しを、元の動画から作り直す(無料)。手で直した所・ポイントを使って AI が選んだ場面があれば、消えることを先に伝えて、選んでもらう
     private func remakeFromFirst() {
-        if hasHandEdits, !round.knowsLoss {
+        let losesChoice = project.autoEditReport?.isFromAI == true
+        if hasHandEdits || losesChoice, !round.knowsLoss {
             round.knowsLoss = true
-            chat.say(String(localized: "手で直した所は、作り直しになります。"))
-            refreshOffer(withAI: false)
+            if hasHandEdits { chat.say(String(localized: "手で直した所は、作り直しになります。")) }
+            if losesChoice { chat.say(String(localized: "AIが選んだ場面は、選び直しになります。")) }
+            refreshOffer(withAI: losesChoice)
             chat.stage = .offer
             return
         }
@@ -2063,11 +2118,12 @@ struct AutoEditSheetView: View {
         if chat.stage == .result { chat.showResult() }
     }
 
-    /// AI に頼んで止まったとき: ポイントが使われたかも、確かめて伝える
-    private func tellAI(_ text: String, fix: AutoEditChat.Fix = .retry) {
+    /// AI に頼んで止まったとき: ポイントが使われたかも、確かめて伝える。forgets: 届いた答えからは作れないので捨てる
+    private func tellAI(_ text: String, fix: AutoEditChat.Fix = .retry, forgets: Bool = false) {
         let before = balanceBefore
-        let hasAnswer = answer != nil
         let wasPaid = isPaid
+        if forgets { forgetAnswer() }
+        let hasAnswer = answer != nil
         let continues = canContinue
         balanceBefore = nil
         tell(text, fix: fix, offersFree: offer.canMakeFree)
@@ -2708,7 +2764,11 @@ struct AutoEditSheetView: View {
         let wishes = cutWishes(requested, snapshot: original, current: job.current)
         /// 切ってほしいと言われた時刻の所(直しのときは、いまの動画の時刻)
         let seen = job.protected == nil && submittedTalk.isFollowUp ? beforeBuilding : original
-        let unasked = VM3Keep.rebase(AutoEditChat.hints(for: submittedReading.cuts, in: seen), from: seen, to: original)
+        let askedCuts = AutoEditChat.hints(for: submittedReading.cuts, in: seen)
+        /// 前に切ってもらった所の記録(直しでは、また出さない。「全部使って」と言われたら忘れる)
+        let cutBefore = submittedTalk.isFollowUp && !AutoEditOrder.requestsAllFootage(submittedRound.wish) ? beforeBuilding.autoEditReport : nil
+        let unasked = VM3Keep.rebase(askedCuts, from: seen, to: original)
+            + (job.protected == nil ? EditKeeps.subtracting(jobKeeps, from: cutBefore?.askedCuts(in: original) ?? []) : [])
         let firstOrder = submittedTalk.isFollowUp
             ? beforeBuilding.autoEditReport?.recipe?.initialOrder ?? submittedTalk.initialRequest
             : submittedTalk.request
@@ -2823,8 +2883,7 @@ struct AutoEditSheetView: View {
                     try Task.checkCancellation()
                     report(0.4)
                     guard let applied = AICutEditor.hints(from: received.plan, clips: snapshot.clips, base: current.planHints) else {
-                        forgetAnswer()
-                        tellAI(String(localized: "使える場面が見つかりませんでした。"))
+                        tellAI(String(localized: "使える場面が見つかりませんでした。"), forgets: true)
                         return
                     }
                     current.planHints = applied.hints
@@ -3029,16 +3088,14 @@ struct AutoEditSheetView: View {
             guard !completedSnapshot.clips.isEmpty, finalLength.isFinite, finalLength > 0.05 else {
                 let text = String(localized: "残せる場面がなかったので、変えていません。")
                 if aiCut {
-                    // この答えからは作れないので捨てて、使ったポイントも言う
-                    forgetAnswer()
-                    tellAI(text, fix: .none)
+                    tellAI(text, fix: .none, forgets: true)
                 } else {
                     tell(text, fix: .none)
                 }
                 return
             }
             // 「もう少し短く」なのに短くならないようなときは、何も変えない
-            if let quick = submittedRound.quick {
+            if !aiCut, let quick = submittedRound.quick {
                 let difference = finalLength - CompositionBuilder.totalDuration(for: beforeBuilding)
                 guard quick.addsFootage ? difference > 0.4 : difference < -0.4 else {
                     tell(AutoEditChat.cannot(quick), fix: .none)
@@ -3140,6 +3197,12 @@ struct AutoEditSheetView: View {
             if usesTrend { edit.recipe?.trendPick = recordedTrend }
             edit.additions = AutoEditReport.Additions.merged(added, addedBefore, in: completedSnapshot)
             edit.inheritFirst(from: beforeBuilding.autoEditReport)
+            if let cutBefore, let first = cutBefore.firstOriginal {
+                edit.rememberAskedCuts(cutBefore.recipe?.askedCuts ?? [], in: first, shown: completedSnapshot.clips)
+            }
+            edit.rememberAskedCuts(askedCuts, in: seen, shown: completedSnapshot.clips)
+            // 手直しを守る作り直しは、いまの動画から選ぶだけなので、AI が選んだ場面のまま
+            if aiCut || (job.protected != nil && beforeBuilding.autoEditReport?.isFromAI == true) { edit.recipe?.fromAI = true }
             edit.doubts = doubts.isEmpty ? nil : doubts
             edit.fillReasons(current: completedSnapshot.clips)
             VideoPatternRules.stamp(&edit, pattern: appliedPattern,
@@ -3165,8 +3228,7 @@ struct AutoEditSheetView: View {
             }
             player.seek(to: 0)
             meter.completed = true
-            finishRound(before: beforeBuilding, remarks: remarks,
-                        hint: job.carriesHidden ? String(localized: "モザイクの位置を確かめてください。") : nil)
+            finishRound(before: beforeBuilding, remarks: remarks, hint: job.checkHint)
             onApplied(nil)
         } onError: { _ in
             if aiCut {
@@ -3190,7 +3252,7 @@ struct AutoEditSheetView: View {
     /// できあがりを会話に出して、直したい所を聞けるようにする。remarks: うまくいかなかったこと。hint: 見てほしいこと
     private func finishRound(before: ProjectSnapshot, remarks: [String], hint: String? = nil) {
         let wasChange = round.isChange && !round.isRedo
-        let quick = round.quick
+        let quick = usesAI ? nil : round.quick
         showsMade = true
         startsFromFirst = false
         round = Round()
@@ -3337,6 +3399,14 @@ final class AutoEditChatProbe {
     fileprivate(set) var result: AutoEditChatResult?
     /// 「もう一度」に出ているポイント
     fileprivate(set) var retryPrice: String?
+    /// 引かれたポイントの続きがあるか
+    fileprivate(set) var continues = false
+    /// 「続きを作らなくていいですか？」と聞いているか
+    fileprivate(set) var asksToGiveUp = false
+    /// それへの答え(true: 作らない)
+    var givesUp: Bool?
+    /// 入力欄に残っている文
+    fileprivate(set) var text = ""
 }
 #endif
 

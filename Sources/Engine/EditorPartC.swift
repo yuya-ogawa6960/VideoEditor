@@ -23,6 +23,26 @@ enum EditKeeps {
         }
         return AutoEditScenes.merged(result)
     }
+
+    /// shots から、removed の所を除いたもの
+    static func subtracting(_ removed: [Shot], from shots: [Shot]) -> [Shot] {
+        guard !removed.isEmpty else { return shots }
+        return shots.flatMap { shot -> [Shot] in
+            let same = removed.filter { $0.clipID == shot.clipID }.map { (start: $0.start, end: $0.end) }
+            return EditorProject.subtracting(same, from: [(start: shot.start, end: shot.end)], minimumLength: 0.05)
+                .map { Shot(clipID: shot.clipID, start: $0.start, end: $0.end) }
+        }
+    }
+
+    /// shots(originals のクリップと秒)のうち、いまのクリップ shown に映っていない所。写真は、まるごと無くなったときだけ
+    static func unseen(_ shots: [Shot], originals: [Clip], in shown: [Clip]) -> [Shot] {
+        shots.flatMap { shot -> [Shot] in
+            guard let home = originals.first(where: { $0.id == shot.clipID }) else { return [] }
+            let same = shown.filter { ClipOrigin.key($0) == ClipOrigin.key(home) }
+            if home.isStill { return same.isEmpty ? [shot] : [] }
+            return subtracting(same.map { Shot(clipID: shot.clipID, start: $0.startTime, end: $0.endTime) }, from: [shot])
+        }
+    }
 }
 
 enum EditMusic {

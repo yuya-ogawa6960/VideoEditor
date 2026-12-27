@@ -472,7 +472,7 @@ struct AutoEditChat: Equatable {
             + "|^(no|nope|stop|cancel|never ?mind|forget it|no thanks|leave it|keep it|leave it as it is|cancelar|cancela|para|déjalo|deixa|deixa pra lá|não|nao)$"),
         (.free, "^(無料|タダ|ただ)(で|の(方|ほう)(で)?)?(が)?(いい|良い|作って|作る|作り直して|作り直す|それで)?$|^(make it )?(for )?free$|^gratis$|^grátis$|^de graça$"),
         (.ai, "^ai(で|に|の方|のほう)?(が)?(いい|良い|作って|作る|作り直して|作り直す|頼んで|頼む|任せる|まかせる|まかせて|任せて)?$|^(with|use) (the )?ai$|^con (la )?ia$|^com (a )?ia$"),
-        (.again, "^(もう一度|もう一回|もっかい|再度|再試行|リトライ|やり直し?(て)?|やってみて|試して)(やって|試して|作って|頼んで|送って|お願い)?$|^(try )?again$|^retry$|^otra vez$|^de novo$|^tentar de novo$|^reintentar$"),
+        (.again, "^(もう一度|もう一回|もっかい|再度|再試行|リトライ|やり直し?(て)?|やってみて|試して)(やって|試して|作って|頼んで|送って|お願い)?$|^続き(を|から)?(作って|作る|やって|お願い)?$|^(try )?again$|^retry$|^otra vez$|^de novo$|^tentar de novo$|^reintentar$"),
         (.yes, "^(はい|うん|ええ|それで(いい|良い|ok|おk)?|(それ)?お願いします|おねがいします|お願い|いいから(作って|やって)?|構わない|かまわない|構いません|かまいません|問題ない|問題なし|了解|わかった|分かった|わかりました|分かりました"
             + "|作って|作って(いい|良い)|作り直して(いい|良い)?|作り直す|作る|進めて|進める|続けて|続ける|やって|ok|okay|オッケー|オーケー|おk|yes|yeah|yep|sure|go ahead|do it|make it|sí|si|vale|claro|adelante|hazlo|sim|pode|pode fazer|faça)$"),
         (.unclear, "^(いい|良い|よい|大丈夫|よし|うーん|どっちでも(いい)?|どちらでも(いい)?|どうしよう(かな)?)$"),

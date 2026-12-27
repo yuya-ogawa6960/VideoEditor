@@ -494,6 +494,15 @@ enum AutoEditor {
                 textClips.append(contentsOf: mosaicPieces(item, snapshot: snapshot, mapper: mapper, overlayShifts: overlayShifts))
                 continue
             }
+            // スタンプ(ステッカー)で顔を隠す人もいるので、残ったどの区間でも出す(前は始まりがカットされると丸ごと消えていた)。
+            // 続いている所は 1 つにまとめる
+            if item.isSticker {
+                let parts = mapper.fragments(from: item.start, to: item.end).filter { $0.newEnd - $0.newStart > 0.05 }.map { part in
+                    item.mosaicSlice(from: part.oldStart, to: part.oldEnd, newStart: part.newStart, newEnd: part.newEnd, map: part.map)
+                }
+                textClips.append(contentsOf: TextClip.separated(TextClip.joined(parts)))
+                continue
+            }
             // 長さも移す(章の全長のテキストが、縮んだ章の次の章へはみ出さないように)
             guard let time = mapper.map(item.start),
                   let end = mapper.mapEnd(start: item.start, end: item.end),
