@@ -286,10 +286,11 @@ struct FootageRoute {
         if item.start > 0.05 || item.end < total - 0.05 {
             guard let a = home(of: item.start + 0.001) else { return nil }
             start = a
-            if let b = home(of: last - 0.001), b > a + 0.05 {
+            // 切れ目でちょうど終わるときに、次のクリップの頭を見ない
+            if let b = home(of: last - 0.002), b > a + 0.05 {
                 end = b
             } else if let place = places.last(where: { $0.start <= item.start + 0.001 }),
-                      let b = home(of: min(place.end, last) - 0.001), b > a + 0.05 {
+                      let b = home(of: min(place.end, last) - 0.002), b > a + 0.05 {
                 // 並びが変わっていて、終わりのほうが前に来るとき: 始まりのクリップの分だけ
                 end = b
             } else {

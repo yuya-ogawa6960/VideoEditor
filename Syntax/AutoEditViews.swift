@@ -3027,7 +3027,14 @@ struct AutoEditSheetView: View {
             }
             let finalLength = CompositionBuilder.totalDuration(for: completedSnapshot)
             guard !completedSnapshot.clips.isEmpty, finalLength.isFinite, finalLength > 0.05 else {
-                tell(String(localized: "残せる場面がなかったので、変えていません。"), fix: .none)
+                let text = String(localized: "残せる場面がなかったので、変えていません。")
+                if aiCut {
+                    // この答えからは作れないので捨てて、使ったポイントも言う
+                    forgetAnswer()
+                    tellAI(text, fix: .none)
+                } else {
+                    tell(text, fix: .none)
+                }
                 return
             }
             // 「もう少し短く」なのに短くならないようなときは、何も変えない

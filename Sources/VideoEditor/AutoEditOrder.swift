@@ -186,17 +186,27 @@ enum AutoEditOrder {
 
     /// 「静かな所を切って」「remove ums and uhs」
     private static let quietPlaces = #"(静かな|音の(ない|無い)|音が(ない|無い))(所|ところ|とこ|部分|場面|シーン)(を|は|も)?(全部|すべて)?(切|カット|削|消|飛ば|なくし|いらな|要らな)"#
-        + #"|\b(u+mm?s?|u+hm?s?|erm+s?)\b"#
+        + #"|\b(u+mm+s?|ums|u+hm?s?|erm+s?)\b|\b(every|all the|the|my|those|these|saying) um\b"#
 
     /// 「切り替えを速く」「展開が早い動画に」「カット多めで」と、その反対
     private static let fastCuts = #"(切り?替え|展開|カット|場面転換)(を|が|は|も)?(もっと|もう少し|少し)?(速|早)(く|め|い)|カット(の数)?(を|は|が)?(もっと|もう少し|少し)?(多め|多く|増や)"#
     private static let slowCuts = #"(切り?替え|展開|カット|場面転換)(を|が|は|も)?(もっと|もう少し|少し)?(遅く|長め|長く)|カット(の数)?(を|は|が)?(もっと|もう少し|少し)?(少な|減ら)|余韻"#
+    /// 「展開が早いから」「切り替えが速くて見づらい」「カットを増やしすぎ」: 速くて困っている(ゆっくりにする)。tooSlow は、その反対
+    private static let tooFast = cutsAre + #"((速|早|多|細か)く?し?(すぎ|過ぎ)|(増やし|上げ)(すぎ|過ぎ)|(速|早|多|細か)い(から|ので|し|けど|んで|んだ)|(速|早|多|細か)(くて|いと|い(の|ん)[はがで])[^、。\n]{0,12}"#
+        + #"(づら|にく|疲|つかれ|目が回|酔|落ち着か|忙し|せわし|しんど|きつ|ついて(い)?け|苦手|嫌|いや|だめ|ダメ|わからな|分からな|頭に入))|(サクサク|さくさく|テンポが?(良|よ))し?(すぎ|過ぎ)"#
+    private static let tooSlow = cutsAre + #"((遅|おそ|長|少な)く?し?(すぎ|過ぎ)|(減らし|落とし|下げ)(すぎ|過ぎ)|(遅|おそ|長|少な)い(から|ので|し|けど|んで|んだ)|(遅|おそ|長|少な)(くて|いと|い(の|ん)[はがで])[^、。\n]{0,12}"#
+        + #"(退屈|眠|飽き|だる|つまら|疲|間延び|見てられ|もたつ|イライラ|いらいら|苦手|嫌|いや|だめ|ダメ))|(ゆっくり|ゆったり|じっくり)し?(すぎ|過ぎ)"#
+    private static let cutsAre = #"(切り?替え|展開|カット|場面転換|テンポ|スピード)(の数)?(を|が|は|も)?(ちょっと|少し|すこし|かなり|けっこう|結構|もう)?"#
+    /// 「間を詰めすぎて聞きづらい」「間が消えてる」: 間を残してほしい
+    private static let tooTight = #"(無音|無言|沈黙|(?<![時人期瞬])間|静かな(所|ところ|とこ|部分))[^、。\n]{0,4}((詰め|つめ|切り|カットし|削り|消し|なくし|減らし)(すぎ|過ぎ)|(消え|(な|無)くなっ|切られ|カットされ|削られ|消され|詰まりすぎ))"#
 
     /// 場面のつなぎ方(「場面の切り替えを速く」は、テンポのこと)
     private static let joinWords = #"トランジション|\btransitions?\b|\btransici[oó]n(es)?\b|\btransiç(ão|ões)\b"#
         + #"|切り?替え(?!て|る|た|ない|(を|が|は)?(もっと|もう少し|ちょっと)?(速|早|遅|おそ|ゆっ|テンポ))"#
-    private static let fewerJoins = #"なし|無し|いらな|要らな|不要|減ら|少な|控えめ|多い|多すぎ|多過ぎ|うるさ|邪魔|しつこ|やめ|外し|消し|なくし|シンプル|地味"#
-        + #"|\b(no|without|remove|fewer|less|sin|sem|quita\w*|tira\w*|menos)\b"#
+    private static let fewerJoins = #"(トランジション|切り?替え)((?!付け(?!ない)|つけ(?!ない)|付き|つき|入れ(?!ない)|いれ(?!ない)|入り|あり|有り|字幕|テロップ|曲|bgm|音楽|タイトル|題名|文字|効果音)[^、。\n]){0,10}"#
+        + #"(なし|無し|いらな|要らな|不要|減ら|少な|控えめ|多い|多すぎ|多過ぎ|派手(すぎ|過ぎ|じゃな)|うるさ|邪魔|しつこ|やめ|外し|消し|なくし|シンプル|地味)"#
+        + #"|(少ない|控えめな|シンプルな|地味な)(トランジション|切り?替え)"#
+        + #"|\b(no|without|remove|delete|drop|skip|fewer|less|sin|sem|quita\w*|elimina\w*|tir[ae]\w*|menos)( more| the| any| all| so many| las| los| as| os)* (transitions?|transici\w+|transiç\w+)\b|\btransitions?( are| is)? too (much|many)\b"#
 
     /// 顔を見せたくない頼み(「顔を隠して」「顔が分からないように」「blur the faces」)
     private static let hiddenFaces = #"顔[^、。\n]{0,8}(隠(?!れて)|ぼか|モザイク|スタンプ|伏せ|塗|(見え|写ら|映ら|(わか|分か|判)ら)な(いよう|い形|い感じ|く)|ばれ|バレ)|(隠(?!れて)|ぼか|モザイク)[^、。\n]{0,6}顔"#
@@ -322,7 +332,10 @@ enum AutoEditOrder {
             s.preferSpeech = true
             t.speech = true
         }
-        if contains(text, silenceWords) || found(text, quietPlaces) {
+        if found(text, tooTight) {
+            s.cutNonSpeech = false
+            t.cutSilence = true
+        } else if contains(text, silenceWords) || found(text, quietPlaces) {
             s.cutNonSpeech = true
             t.cutSilence = true
         }
@@ -357,12 +370,13 @@ enum AutoEditOrder {
         // テンポ: 「テンポよく」「サクサク」は 1 カットを短く・つなぎ無しのカットを多めに。「ゆっくり」「じっくり」は長めに。
         // 「曲のテンポを上げて」は、曲のこと
         let pace = text.replacingOccurrences(of: #"(曲|bgm|音楽)のテンポ[^、。\n]{0,10}"#, with: "", options: [.regularExpression, .caseInsensitive])
-        if contains(pace, ["テンポよく", "テンポ良く", "テンポいい", "テンポのいい", "テンポの良い", "テンポ速め", "テンポ早め",
+        let isTooFast = found(pace, tooFast)
+        if !isTooFast, found(pace, tooSlow) || contains(pace, ["テンポよく", "テンポ良く", "テンポいい", "テンポのいい", "テンポの良い", "テンポ速め", "テンポ早め",
                            "テンポを速", "テンポを早", "サクサク", "さくさく", "短めのカット", "短いカット", "カットは短",
                            "スピーディ", "スピード感", "fast", "speed it up", "speed up", "pick up the pace", "snappy", "quick cut", "fast-paced", "rápido", "rapido", "dinámico", "dinâmico", "ágil"]) || found(pace, fastCuts) {
             s.pace = .fast
             t.pace = true
-        } else if contains(pace, ["ゆっくり", "じっくり", "ゆったり", "長めのカット", "カットは長", "slow", "relaxed", "lento", "devagar"]) || found(pace, slowCuts) {
+        } else if isTooFast || contains(pace, ["ゆっくり", "じっくり", "ゆったり", "長めのカット", "カットは長", "slow", "relaxed", "lento", "devagar"]) || found(pace, slowCuts) {
             s.pace = .slow
             t.pace = true
         }
@@ -415,7 +429,7 @@ enum AutoEditOrder {
             #"全部\s*(使|つか)(って|う|いたい|い切|え)"#,
             #"^(動画|映像|場面)?(は|を)?全部\s*(残し|のこし)"#,
             #"フル尺"#,
-            #"ノーカット|カット(は)?(なし|無し)"#,
+            #"ノーカット|(?<!ジャンプ)カット(は)?(なし|無し)"#,
             #"\bfull length\b"#,
             #"\b(use|keep) everything\b"#,
             #"\busar todo\b"#,
@@ -522,8 +536,15 @@ enum AutoEditOrder {
 
             if after.hasPrefix("目") { return false }
 
-            // 「cut from 10 to 15 seconds」「corta de 10 a 15 segundos」は、動画の一部のこと(「between 30 and 60 seconds」だけなら長さ)。
-            if found(before, #"\b(cut|remove|trim|drop|delete|skip|keep|corta|quita|elimina|recorta|deja|conserva|corte|tire|remova|deixe|mantenha)\b"#),
+            // 「45秒に変な音がする」「remove the cough at 0:45」は、動画の中の一点
+            if found(after, momentAfter) || found(before, #"\b(at|after|before|since|until|near|from)$"#) || found(after, #"^in\s*($|[,.!?\n])"#) { return false }
+            // 「en 0:45」「around 0:45」(clockAsWords で「分」「秒」になっている)は、短くする言葉があるときだけ長さ
+            if found(before, #"\b(en|em|on|by|around|about|no|na|a las?|às?|del?|do)$"#), found(ns.substring(with: match.range), "分"), !found(before, shortens) { return false }
+
+            // 「cut from 10 to 15 seconds」「corta de 10 a 15 segundos」「the part between 10 and 20 seconds」は、動画の一部のこと
+            // (「between 30 and 60 seconds」だけなら長さ)。
+            if found(before, #"\b(cut|remove|trim|drop|delete|skip|keep|corta|quita|elimina|recorta|deja|conserva|corte|tire|remova|deixe|mantenha"#
+                     + #"|parts?|bits?|scenes?|sections?|moments?|shots?|partes?|trozos?|escenas?|momentos?|cenas?|trechos?)\b"#),
                found(before, #"\b(from|between|de|desde|entre)\s+[\d:.]+\s*(s|secs?|seconds?|segundos?)?\s*(to|until|and|a|al|hasta|y|até|e|-)$"#)
                 || (found(before, #"\b(from|between|de|desde|entre)$"#) && found(after, #"^(to|until|and|a|al|hasta|y|até|e|-)\s*\d"#)) {
                 return false
@@ -587,6 +608,19 @@ enum AutoEditOrder {
         }
         return seconds > 0 ? seconds : nil
     }
+
+    /// 時刻のすぐ後ろが、動画の中の一点を言っているか(「45秒に変な音がする」「0:45で字幕がずれてる」)。「45秒にまとめて」「45秒でテンポよく」は長さ
+    static let momentAfter: String = {
+        let made = "ぴった|ピッタ|ちょうど|丁度|きっちり|きっかり|うまく|上手|いい感じ|良い感じ|いいかんじ|ぎゅっ|ギュッ|さくっ|サクッ|なるべく|できるだけ|だいたい|大体|なんとか|もっと|さらに|全部|全体|テンポ|見どころ|見所|ハイライト|要点"
+            + "|(?:この|その)?(?:動画|映像|ムービー|ビデオ|長さ|尺|時間|話|内容)(?:を|全体|全部)|これを"
+            + "|し[てたろよとなま]|する|しゅ|まと|まで|縮|ちぢ|短[くめ縮]|長[くめさ]|収|おさ|納|抑|切(?!り?替|れ|ら)|カット(?!され)|編集|仕上|調整|調節|合わせ|あわせ|揃|そろ|お?願|おね|おま|作|つく|伸|延|のば|詰|つめ|変[えわ更]"
+            + "|要約|ダイジェスト|圧縮|減ら|削|凝縮|戻し|でき|出来[たなま]|な[らり]|なる(?!と)|近づ|統一|設定|指定|制限|限定|トリミング|よろ|は|も(?=でき|し|なる)|ね|よ(?=$|[、。\\s])|[、。,.!?\\s]|$"
+        let into = "に(?!\\s*(?:\(made)))(?![^がを、。\\n]{0,10}(?:まとめ|縮め|収め|おさめ|編集|仕上げ|カット(?!され)|作って|作り|要約|[くに]して|短く|詰め))"
+        let trouble = "ずれ|ズレ|消え|切れ|途切|おかし|変(?![えわ更])|止ま|飛ん|飛び|乱れ|聞こえ|きこえ|抜け|フリーズ|固ま|真っ暗|ブレ|ぶれ|揺れ|入って|映って|写って|うるさ|鳴|出な|出て(?:い)?な"
+        let place = "で(?=(?:[^、。\\n]{1,16}?[がはも][^、。\\n]{0,10}|(?:急に|いきなり|突然|なぜか)?)(?:\(trouble)))(?![^、。\\n]{0,8}(?:所|ところ|とこ|場面|シーン|部分|動画|映像|の[をが]))|で(?:分割|分け|区切)"
+        return "^(?:くらい|ぐらい|ほど|前後|あたり|辺り|付近|頃|ごろ|ころ)*(?:\(into)|\(place))"
+    }()
+    private static let shortens = #"\b(resum|res[uú]m|acort|ac[oó]rt|reduc|reduz|encurt|shorten|condens|trim (it|this|the video)|cut (it|this|the video)|make|hazlo|haz|faça|deja(lo)?|v[ií]deos?|clips?)"#
 
     /// できあがりの長さに付くことば(「3分に」「30秒くらいがいい」「全体は45秒」「into 3 minutes」)
     private static let wantedAfter = #"^(くらい|ぐらい|ほど|程度|ちょうど)?(に(?!1回)|で|まで|以内|以下|が(いい|良い|よい)|の(長さ|尺|ショート|リール|vlog))"#
@@ -821,6 +855,13 @@ extension AutoEditOrder {
                 result.wantsSong = true
             } else if found(text, somewhere) {
                 result.unclear.append(shortName(part))
+            } else if namesMoment(text) {
+                // 「0:45に咳が入ってる」は、切る時刻を書いてもらう。「0:45にテロップを出して」は、編集画面でする
+                if found(text, notHere) || found(text, captionWords) || found(text, #"文字|テキスト|音を|画像|写真|」"#) {
+                    result.unsupported.append(shortName(part))
+                } else {
+                    result.unclear.append(shortName(part))
+                }
             } else if !keepsPlace, found(text, shakyPlaces) {
                 // 最初に作るときは、いつも避けて選んでいる
                 if isChange { result.scenes.append(sceneName(wish) ?? shortName(part)) }
@@ -859,7 +900,9 @@ extension AutoEditOrder {
         let changesCuts = touched.cutSilence || touched.cutRetakes || touched.cutLookups
         switch refusal {
         case .without:
-            if titleWish(part) != nil {
+            if let cut = AutoEditChat.cut(in: wish) {
+                if inClip { result.unsupported.append(shortName(part)) } else { result.cuts.append(cut) }
+            } else if titleWish(part) != nil {
                 if !inClip { result.title = .remove }
             } else if found(text, captionWords) {
                 if !inClip { result.captions = false }
@@ -1079,12 +1122,12 @@ extension AutoEditOrder {
         + #"|\b(change|move|fix|edit|restyle)( the| my)? (captions?|subtitles?)\b|\b(bigger|larger|smaller|different)( \w+)? (captions?|subtitles?)\b"#
         + #"|\b(captions?|subtitles?)( are| is| look)?( too| a bit)? (bigger|larger|smaller|big|small|wrong|late|early|off|hard to read|unreadable)\b|\b(caption|subtitle) (colou?r|size|position|font|style)\b"#
         + #"|\b(subtítulos|legendas)( más| mais)? (grandes?|pequeñ[oa]s|pequenas|maiores|menores)\b|\b(cambia|mueve|corrige|muda|move|corrija)( los| as)? (subtítulos|legendas)\b"#
-        + #"|モザイク|ぼかし|スロー(モーション|に|$)|早送り|早回し|倍速|倍の速さ|逆再生|タイムラプス|音量|ボリューム|読み上げ|ナレーション|翻訳|効果音|エフェクト"#
+        + #"|モザイク|ぼかし|スロー(モーション|に|$)|早送り|早回し|倍速|倍の速さ|(スピード|速度|速さ)[^、。]{0,6}倍|再生(速度|スピード)|彩度|コントラスト|逆再生|タイムラプス|音量|ボリューム|読み上げ|ナレーション|翻訳|効果音|エフェクト"#
         + #"|ズーム|キラキラ|手(ブレ|ぶれ|振れ)|画面分割|ワイプ|切り抜き(?!動画|ビデオ)|合成|グリーンバック|背景を|フォント|フェード|反転|回転(?!寿司|ずし)|ノイズ|雑音|(?<!プ)ロゴ|透かし|顔を(明る|きれい|綺麗|キレイ|白|小さ)|美肌|小顔|肌を|写真を(入れ|追加|足)|画面を|明るさ"#
         + #"|正方形|(縦|横)(向き|長)|(縦|横)に(して|する|変)|鮮やかに|白黒|モノクロ|セピア|レトロ|ビンテージ|ヴィンテージ|フィルターを|暖色|寒色|(赤|青|黄色|緑|ピンク|紫|オレンジ)(っぽ|色に)"#
         + #"|色を(変え(?!ない)|変更|替え|つけ|付け)|(色|色味)(を|は|が)?(もっと|もう少し|少し|ちょっと)?(鮮やか|濃|薄|明る|暗)"#
         + #"|(音|音楽|曲|bgm|声)(の音)?(を|は|が)?(もっと|もう少し|少し|ちょっと)?(大き|小さ|下げ|上げ|うるさ)|文字を|テキストを|スタンプ|ステッカー|絵文字|サムネ|表紙|カバー(画像|写真|を作)"#
-        + #"|(字幕|テロップ|キャプション)[^、。]*(直|修正|間違|ずれ|ズレ|変え|変更|大き|小さ|色|位置|見にく|見づら|読みにく|多|かわい|可愛|おしゃれ|オシャレ|かっこ|カッコ|目立|派手|デザイン|(上|下|左|右|真ん中|中央)(に|へ))"#
+        + #"|(字幕|テロップ|キャプション)[^、。]*(直|修正|間違|ずれ|ズレ|変え|変更|大き|小さ|色|位置|見にく|見づら|読みにく|多|かわい|可愛|おしゃれ|オシャレ|かっこ|カッコ|目立|派手|デザイン|倍|(上|下|左|右|真ん中|中央)(に|へ))"#
         + #"|(英語|中国語|韓国語|スペイン語|ポルトガル語)(の)?(字幕|テロップ)"#
         + #"|\b(mosaic|blur|slow motion|slow-mo|fast forward|reverse|volume|voice-?over|narration|translate|sound effects?|split screen|green screen|background|fade|rotate|flip|logo|watermark|font)\b"#
         + #"|\b(mosaico|desenfo\w+|desfo\w+|cámara lenta|câmera lenta|volumen|voz en off|narración|narração|traduc\w+|traduz\w*|efectos? de sonido|efeitos? sonoros?|pantalla dividida|tela dividida|fondo|fundo)\b"#
@@ -1094,7 +1137,7 @@ extension AutoEditOrder {
     /// 何秒かが書いていない所(「最初」「最後の場面」「2番目のクリップ」「1分20秒の所」)
     private static let vaguePlaces = #"(一番)?(最初|冒頭|はじめ|初め|始め|頭|出だし|オープニング|最後|終わり|おわり|ラスト|末尾|エンディング|真ん中|途中|前半|後半)(の(所|ところ|とこ|部分|場面|シーン|方|ほう|辺|へん|あたり|クリップ|カット|動画))?"#
         + #"|([0-9]+|[一二三四五六七八九十]+)(番目|つ目|個目|本目|枚目|シーン目|カット目)(の(所|ところ|部分|場面|シーン|クリップ|カット|動画|写真))?"#
-        + #"|([0-9]+分([0-9]+秒)?|[0-9]+秒)(目|くらい|ぐらい|あたり|ごろ|頃)*の?(所|ところ|とこ|場面|シーン|部分|あたり|辺|へん)"#
+        + #"|([0-9]+分([0-9]+秒)?|[0-9]+秒|[0-9]{1,2}:[0-5][0-9])(目|くらい|ぐらい|あたり|ごろ|頃)*の?(所|ところ|とこ|場面|シーン|部分|あたり|辺|へん)"#
 
     /// どこのことか、文だけでは分からない(「ここを切って」「最初を切って」)
     private static let somewhere = pointer + #"(だけ)?(を|は|が|も|の|いらない|要らない|切|カット|消|残|長|短|$)"#
@@ -1104,6 +1147,13 @@ extension AutoEditOrder {
         + #"|^(no|não|nao) (cortes?|quites?|recortes?|tires?|remova)( el| la| o| a)? (principio|inicio|comienzo|final|intro|início|começo|fim)$"#
         + #"|^(corta|quita|recorta|corte|tire|remova)( el| la| o| a)? (principio|inicio|comienzo|final|intro|início|começo|fim)$"#
         + #"|^(this|that) (part|scene|bit|moment)\b|^(cut|remove|delete|trim) (this|that|it|here)( part| scene| bit)?$|^(corta|quita|elimina|corte|tire|remova) (esto|esta parte|isto|isso|aqu[ií])\b"#
+
+    /// 「0:45に変な音がする」「45秒から音がずれてる」のような、動画の中の一点のことか
+    static func namesMoment(_ text: String) -> Bool {
+        guard let time = text.range(of: #"^([0-9]+分([0-9]+秒)?|[0-9]+秒|[0-9]{1,2}:[0-5][0-9])\s*(目)?"#, options: .regularExpression) else { return false }
+        let after = String(text[time.upperBound...])
+        return found(after, momentAfter) || found(after, #"^(くらい|ぐらい|あたり|辺り|頃|ごろ)?(から|の時|のとき)[^、。\n]{0,16}(ずれ|ズレ|消え|切れ|途切|おかし|止ま|飛ん|乱れ|聞こえ|うるさ|変(?![えわ更]))"#)
+    }
 
     /// 手ぶれ・ピンぼけ・暗すぎる所
     private static let shakyPlaces = #"(手?(ぶれ|ブレ|振れ)(て|た|の|し)|真っ暗|暗い|暗すぎ|ピンボケ|ピンぼけ|ボケ(て|た)|ぼけ(て|た)|ピントが)[^、。]{0,8}(所|ところ|とこ|部分|場面|シーン)|\b(blurry|shaky|out of focus) (parts?|bits?|scenes?|moments?|shots?|footage)\b"#
