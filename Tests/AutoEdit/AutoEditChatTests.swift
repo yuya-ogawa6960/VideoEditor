@@ -864,6 +864,20 @@ final class AutoEditChatTests: XCTestCase {
                      "最後の30秒まで切って", "30秒まで切って", "30秒までカットして", "cut 1 to 2 minutes", "cut 1 minute and 30 seconds", "make the second half faster"] {
             XCTAssertNil(AutoEditChat.cut(in: wish), wish)
         }
+        // どちらとも取れるので、時刻で書いてもらう(AI に頼むことではない)
+        for wish in ["30秒まで切って", "30秒までカットして", "最後の30秒まで切って"] {
+            let reading = AutoEditOrder.reading(wish)
+            XCTAssertEqual(reading.unclear, [wish])
+            XCTAssertEqual(reading.others, [], wish)
+        }
+        for wish in ["1分まで切り詰めて", "1分まで縮めて", "1分までに切って"] { XCTAssertEqual(AutoEditOrder.parseDuration(wish), 60, wish) }
+        // 一部だけのテンポは、全部に効かせない。場面を選び直すこと(AI)として出す
+        for wish in ["後半はテンポよく", "前半はゆっくり見せて", "最後の10秒だけテンポよく", "1分以降はテンポよく", "make the second half faster", "slow down the first half"] {
+            let reading = AutoEditOrder.reading(wish, isChange: true)
+            XCTAssertEqual(reading.others.count, 1, wish)
+            XCTAssertFalse(reading.changesSettings, wish)
+            XCTAssertNil(AutoEditChat.actions(in: wish), wish)
+        }
         // 切る所の時刻を、できあがりの長さとは読まない
         for wish in ["1分以降を切って", "30秒より前を切って", "30秒までは切って", "開始から30秒までを削って", "1分から最後まで切って", "cut everything after 1 minute", "cut everything before 30 seconds",
                      "cut from 1 minute to the end", "corta de 1 minuto hasta el final", "corta todo después de 1 minuto", "cut from the start to 0:30"] {
