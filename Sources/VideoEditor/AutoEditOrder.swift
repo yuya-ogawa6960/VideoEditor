@@ -387,10 +387,11 @@ enum AutoEditOrder {
 
             if after.hasPrefix("目") { return false }
 
-            // 「cut from 10 to 15 seconds」「corta de 10 a 15 segundos」は、動画の一部のこと(「between 30 and 60 seconds」だけなら長さ)
+            // 「cut from 10 to 15 seconds」「corta de 10 a 15 segundos」は、動画の一部のこと(「between 30 and 60 seconds」だけなら長さ)。
+            // seconds は sec までで読み取っているので、後ろに onds が残る
             if found(before, #"\b(cut|remove|trim|drop|delete|skip|keep|corta|quita|elimina|recorta|deja|conserva|corte|tire|remova|deixe|mantenha)\b"#),
                found(before, #"\b(from|between|de|desde|entre)\s+[\d:.]+\s*(s|secs?|seconds?|segundos?)?\s*(to|until|and|a|al|hasta|y|até|e|-)$"#)
-                || (found(before, #"\b(from|between|de|desde|entre)$"#) && found(after, #"^(to|until|and|a|al|hasta|y|até|e|-)\s*\d"#)) {
+                || (found(before, #"\b(from|between|de|desde|entre)$"#) && found(after, #"^(onds?|utes?)?\s*(to|until|and|a|al|hasta|y|até|e|-)\s*\d"#)) {
                 return false
             }
 

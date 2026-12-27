@@ -484,20 +484,22 @@ final class DesignSnapshotTests: XCTestCase {
     /// switchedTo: look で開いてスクロールした後、画面を閉じずにこの見た目へ順に変えてから描く(設定で選んだときと同じ)
     /// opened: iPhone Duo を開いたときの、縦横とも広い画面として描く
     /// act: 描く前にすること(画面を進める・見た目を変えるなど)
+    /// title: 上のバーの題名。ほかの部品の下に隠れたり、地と同じ色になったりしていないことを確かめる
     @MainActor @discardableResult
     func render(name: String, wait: TimeInterval = 1.0, size: CGSize = DesignSnapshotTests.size, scale: CGFloat = 3,
                 ignoresSafeArea: Bool = false, scrolled: CGFloat = 0, look: AppSkin = DesignSnapshotTests.look,
-                switchedTo: [AppSkin] = [], opened: Bool = false, act: (() -> Void)? = nil, view make: () -> AnyView) throws -> SmallPicture {
+                switchedTo: [AppSkin] = [], opened: Bool = false, act: (() -> Void)? = nil, title: String? = nil,
+                view make: () -> AnyView) throws -> SmallPicture {
         // 何十枚も続けて描くので、1 枚ごとに絵のメモリを空ける(ためると Mac のメモリが足りなくなって止まる)
         try autoreleasepool {
             try SmallPicture(draw(name: name, wait: wait, size: size, scale: scale, ignoresSafeArea: ignoresSafeArea, scrolled: scrolled,
-                                  look: look, switchedTo: switchedTo, opened: opened, act: act, view: make))
+                                  look: look, switchedTo: switchedTo, opened: opened, act: act, title: title, view: make))
         }
     }
 
     @MainActor
     private func draw(name: String, wait: TimeInterval, size: CGSize, scale: CGFloat, ignoresSafeArea: Bool, scrolled: CGFloat, look: AppSkin,
-                      switchedTo: [AppSkin], opened: Bool, act: (() -> Void)?, view make: () -> AnyView) throws -> UIImage {
+                      switchedTo: [AppSkin], opened: Bool, act: (() -> Void)?, title: String?, view make: () -> AnyView) throws -> UIImage {
         guard let directory = outputDirectory else {
             throw XCTSkip("AUTO_EDIT_OUTPUT_DIR が無いので書き出さない")
         }
@@ -534,8 +536,9 @@ final class DesignSnapshotTests: XCTestCase {
         }
         func scrollDown() throws {
             let scroller = try XCTUnwrap(Self.firstScrollView(in: host.view), "スクロールする所が無い")
-            // 一覧の高さは、下の行が出るまで見積もりなので、何度か合わせる
-            for _ in 0..<3 {
+            // 一覧の高さは、下の行が出るまで見積もりなので、何度か合わせる。大きな題名(52pt)が縮む途中の絵は、
+            // 縮んだ分だけ上の余白も変わるので 1 回だけ動かす
+            for _ in 0..<(scrolled < 52 ? 1 : 3) {
                 let top = -scroller.adjustedContentInset.top
                 let end = scroller.contentSize.height + scroller.adjustedContentInset.bottom - scroller.bounds.height
                 scroller.setContentOffset(CGPoint(x: 0, y: scrolled.isInfinite ? max(top, end) : top + scrolled), animated: false)
@@ -573,6 +576,11 @@ final class DesignSnapshotTests: XCTestCase {
             context.fill(CGRect(origin: .zero, size: size))
             _ = window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
         }
+        if let title {
+            let places = Self.labels(in: window).filter { $0.text == title }.map { $0.convert($0.bounds, to: window) }
+            let contrast = places.map { Self.contrast(of: image, in: $0) }.max() ?? 0
+            XCTAssertGreaterThan(contrast, 0.4, "\(name): 題名「\(title)」が見えない \(places)")
+        }
         let data = try XCTUnwrap(image.pngData(), "\(name) を PNG にできなかった")
         let url = directory.appendingPathComponent(name)
         try data.write(to: url)
@@ -603,17 +611,34 @@ final class DesignSnapshotTests: XCTestCase {
             if let bar = view as? UINavigationBar { return [bar] }
             return view.subviews.flatMap { bars($0) }
         }
-        func labels(_ view: UIView) -> [UILabel] {
-            if let label = view as? UILabel { return [label] }
-            return view.subviews.flatMap { labels($0) }
-        }
         return bars(view).map { bar in
             let item = bar.topItem
             let own = [item?.standardAppearance, item?.scrollEdgeAppearance, item?.compactAppearance, bar.scrollEdgeAppearance, bar.compactAppearance]
                 .map { $0 == nil ? "-" : "o" }.joined()
-            let letters = labels(bar).map { "\($0.text ?? "") \($0.font.fontName) \($0.font.pointSize)" }.joined(separator: ", ")
+            let letters = labels(in: bar).map { "\($0.text ?? "") \($0.font.fontName) \($0.font.pointSize)" }.joined(separator: ", ")
             return "[\(own) \(letters)]"
         }.joined(separator: " ")
+    }
+
+    @MainActor
+    private static func labels(in view: UIView) -> [UILabel] {
+        if let label = view as? UILabel { return [label] }
+        return view.subviews.flatMap { labels(in: $0) }
+    }
+
+    /// 絵のその場所の、いちばん明るい所と暗い所の差(0…1)。文字が見えていれば大きく、地だけなら小さい
+    private static func contrast(of image: UIImage, in place: CGRect) -> Double {
+        let area = place.applying(CGAffineTransform(scaleX: image.scale, y: image.scale)).integral
+        guard let part = image.cgImage?.cropping(to: area), part.width > 0, part.height > 0 else { return 0 }
+        var grays = [UInt8](repeating: 0, count: part.width * part.height)
+        let isDrawn = grays.withUnsafeMutableBytes { raw -> Bool in
+            guard let context = CGContext(data: raw.baseAddress, width: part.width, height: part.height, bitsPerComponent: 8, bytesPerRow: part.width,
+                                          space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return false }
+            context.draw(part, in: CGRect(x: 0, y: 0, width: part.width, height: part.height))
+            return true
+        }
+        guard isDrawn, let low = grays.min(), let high = grays.max() else { return 0 }
+        return Double(high - low) / 255
     }
 
     /// 縦に動く、いちばん外側の一覧

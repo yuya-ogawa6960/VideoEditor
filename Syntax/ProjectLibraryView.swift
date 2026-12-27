@@ -344,7 +344,7 @@ struct ProjectLibraryView: View {
                     }
                 }
             }
-            .vmHomeBarEdge()
+            .vmHomeBarBackground()
             .sheet(isPresented: $showAspectPicker, onDismiss: {
                 // シートが閉じ終わってから開く(閉じる途中で画面を切り替えない)
                 guard let aspect = pickedAspect else { return }
@@ -426,7 +426,6 @@ struct ProjectLibraryView: View {
                 ExportProgressBanner()
                     .frame(maxWidth: .infinity)
             }
-            .vmHomeBarBackground(isDimmed: isLoadingDrop || isSavingTakesBeforeDelete)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     // ポイントのサーバーが無いビルド(準備中)では出さない

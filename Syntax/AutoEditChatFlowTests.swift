@@ -21,6 +21,8 @@ final class AutoEditChatFlowTests: XCTestCase {
         let probe = AutoEditChatProbe()
         private(set) var exports = 0
         private var window: UIWindow?
+        /// 一度終わらなかったら、そのあとは待たない(検査全体が何時間もかからないように)
+        private var isStuck = false
 
         init(_ snapshot: ProjectSnapshot, id: UUID? = nil, file: StaticString = #filePath, line: UInt = #line) throws {
             let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first, "画面が無い")
@@ -45,9 +47,10 @@ final class AutoEditChatFlowTests: XCTestCase {
 
         /// 作り終わる・直し終わるまで待つ
         func wait(file: StaticString = #filePath, line: UInt = #line) {
-            let limit = Date().addingTimeInterval(300)
+            let limit = Date().addingTimeInterval(isStuck ? 1 : 300)
             while !probe.waiting.isEmpty || probe.isBusy, Date() < limit { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
-            XCTAssertTrue(probe.waiting.isEmpty && !probe.isBusy, "終わらない: \(probe.chat.stage)", file: file, line: line)
+            isStuck = !probe.waiting.isEmpty || probe.isBusy
+            XCTAssertFalse(isStuck, "終わらない: \(probe.chat.stage)", file: file, line: line)
         }
 
         func act(_ action: AutoEditChatAction, file: StaticString = #filePath, line: UInt = #line) {
