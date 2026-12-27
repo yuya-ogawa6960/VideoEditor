@@ -20,19 +20,19 @@ extension DesignSnapshotTests {
         let others = (1...9).map { ProjectLibrary.shared.create(name: "サンプル \($0)", mediaMode: .appCopy) }
         defer { ([meta] + others).forEach { ProjectLibrary.shared.delete(id: $0.id) } }
         // 名前の番号(初めからその見た目で開いた絵・開いたまま変えた絵)、待つ秒、スクロール、画面。
-        // same: 開いたまま変えても、同じ絵になるはず(編集画面は、映像の出る早さで変わるので確かめない)
-        typealias Screen = (first: String, switched: String, wait: TimeInterval, scrolled: CGFloat, same: Bool, make: () -> AnyView)
+        // same: 開いたまま変えても、同じ絵になるはず(編集画面は、映像の出る早さで変わるので確かめない)。title: 絵の中で読めるはずの題名
+        typealias Screen = (first: String, switched: String, wait: TimeInterval, scrolled: CGFloat, same: Bool, title: String?, make: () -> AnyView)
         let home = { AnyView(ProjectLibraryView(openedPackageURL: .constant(nil), onOpen: { _, _, _ in }).vmSkinRoot()) }
         let settings = { AnyView(NavigationStack { AppSettingsView() }.vmSkinRoot()) }
         let screens: [Screen] = [
-            ("1-home", "6-switched-home", 1.5, 0, true, home),
+            ("1-home", "6-switched-home", 1.5, 0, true, Self.homeTitle, home),
             // スクロールしたときの題名
-            ("5-scrolled", "9-switched-scrolled", 1.5, 90, true, home),
-            ("3-settings", "7-switched-settings", 1, 0, true, settings),
-            ("10-settings-end", "11-switched-settings-end", 1, .infinity, true, settings),
+            ("5-scrolled", "9-switched-scrolled", 1.5, 90, true, Self.homeTitle, home),
+            ("3-settings", "7-switched-settings", 1, 0, true, nil, settings),
+            ("10-settings-end", "11-switched-settings-end", 1, .infinity, true, nil, settings),
             // 一覧の「その他」から開くシート(起動して最初のシートは、止まるまでに時間がかかる)
-            ("12-sheet", "13-switched-sheet", 3.5, 0, true, { AnyView(LookSheetSample().vmSkinRoot()) }),
-            ("2-editor", "8-switched-editor", 2.5, 0, false,
+            ("12-sheet", "13-switched-sheet", 3.5, 0, true, nil, { AnyView(LookSheetSample().vmSkinRoot()) }),
+            ("2-editor", "8-switched-editor", 2.5, 0, false, nil,
              { AnyView(ContentView(projectID: meta.id, onClose: { _ in }).vmSkinRoot()) }),
         ]
         // 画面を開いたまま変えたとき。後ろの 2 つは、変えてから元に戻す。
@@ -43,20 +43,22 @@ extension DesignSnapshotTests {
             var opened: [AppSkin: SmallPicture] = [:]
             for look in Self.drawnLooks {
                 opened[look] = try render(name: "look-\(look.rawValue)-\(screen.first).png", wait: screen.wait, scrolled: screen.scrolled,
-                                          look: look, view: screen.make)
+                                          look: look, title: screen.title, view: screen.make)
             }
             for way in ways {
                 let look = way.through.last ?? way.from
                 let isBack = look == way.from
                 if isBack && !screen.same { continue }
                 let picture = try render(name: "look-\(look.rawValue)-\(screen.switched)\(isBack ? "-back" : "").png", wait: screen.wait,
-                                         scrolled: screen.scrolled, look: way.from, switchedTo: way.through, view: screen.make)
+                                         scrolled: screen.scrolled, look: way.from, switchedTo: way.through, title: screen.title, view: screen.make)
                 guard screen.same, let first = opened[look] else { continue }
                 let gap = Self.difference(screen.scrolled == .infinity ? picture.nudged : [picture], first)
                 XCTAssertLessThan(gap, Self.sameLimit,
                                   "\(screen.switched): \(way.from.rawValue) から \(look.rawValue) に変えた画面が、初めからの絵と違う")
             }
         }
+        // 大きな題名が、上のアイコンの下に入っていく途中
+        for look in Self.drawnLooks { try render(name: "look-\(look.rawValue)-14-half.png", wait: 1.5, scrolled: 26, look: look, view: home) }
         // 素材をまだ入れていない編集画面(ロボットと大きなボタン)
         let empty = ProjectLibrary.shared.create(mediaMode: .appCopy)
         defer { ProjectLibrary.shared.delete(id: empty.id) }
@@ -66,6 +68,9 @@ extension DesignSnapshotTests {
             }
         }
     }
+
+    /// プロジェクト一覧の題名
+    private static var homeTitle: String { String(localized: "プロジェクト") }
 
     /// 同じはずの 2 枚の絵で、違ってよい割合(題名の 1 文字が違う色でも、これより大きい)
     private static var sameLimit: Double { 0.0002 }
@@ -89,7 +94,7 @@ extension DesignSnapshotTests {
                         route.showsSheet = false
                     }
                     run(1.2)
-                }) { AnyView(LookRouteSample(route: route).vmSkinRoot()) }
+                }, title: back ? Self.homeTitle : nil) { AnyView(LookRouteSample(route: route).vmSkinRoot()) }
             }
             for (screen, back, sheet) in [("settings", false, false), ("home", true, false), ("sheet-closed", true, true)] {
                 let share = Self.difference(try picture(screen + "-first", look: to, change: false, back: back, sheet: sheet),
@@ -129,7 +134,7 @@ extension DesignSnapshotTests {
 
         let isDuo = (ProcessInfo.processInfo.environment["SIMULATOR_DEVICE_NAME"] ?? "").contains("Duo")
         for look in Self.drawnLooks {
-            try render(name: "full-\(look.rawValue)-1-home.png", wait: 2, size: screen, look: look) {
+            try render(name: "full-\(look.rawValue)-1-home.png", wait: 2, size: screen, look: look, title: Self.homeTitle) {
                 AnyView(ProjectLibraryView(openedPackageURL: .constant(nil), onOpen: { _, _, _ in }).vmSkinRoot())
             }
             try render(name: "full-\(look.rawValue)-2-editor.png", wait: 2.5, size: screen, look: look) {
@@ -578,10 +583,9 @@ private struct LookRouteSample: View {
                 }
                 .padding(VM.Space.l)
             }
-            .vmHomeBarEdge()
+            .vmHomeBarBackground()
             .vmScreenBackground()
             .navigationTitle("プロジェクト")
-            .vmHomeBarBackground()
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {} label: { Label("設定", systemImage: "gearshape").vmBarIcon() }

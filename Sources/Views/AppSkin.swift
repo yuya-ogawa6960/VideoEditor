@@ -583,40 +583,45 @@ private struct SkinBarModifier: ViewModifier {
     }
 }
 
-/// プロジェクト一覧のバーの地。バーの後ろに、画面の地と同じ絵の帯を置いて、下を通る中身を隠す。
+/// プロジェクト一覧のバーの地。一覧がバーの下まで動いたら、画面の地と同じ絵の帯を敷いて、下を通る中身を隠す。
+/// いちばん上にいる間は敷かない(iOS 26 からの大きな題名は一覧といっしょに動くので、帯の下に隠れてしまう)。
 /// この画面は見た目を選ぶときに開いている。SkinBarModifier のように塗ると、変えたあとも題名が前の見た目の文字で残る
 private struct SkinHomeBarModifier: ViewModifier {
-    let isDimmed: Bool
+    @State private var isUnderBar = false
 
     func body(content: Content) -> some View {
-        content.overlay(alignment: .top) {
-            GeometryReader { space in
-                let insets = space.safeAreaInsets
-                ZStack {
-                    SkinBackdrop()
-                    VM.Palette.preview.opacity(isDimmed ? 0.5 : 0)
-                }
-                // 画面全体の大きさで描いてからバーの高さに切ると、柄が後ろの地とつながる
+        edge(content)
+            .onScrollGeometryChange(for: Bool.self) { space in
+                // 大きな題名が縮んでいる間は 0 のまま。一覧のいちばん上の余白(8pt)が隠れるまでは、下を通る中身は無い
+                space.contentOffset.y + space.contentInsets.top > 6
+            } action: { _, isUnder in
+                isUnderBar = isUnder
+            }
+            .overlay(alignment: .top) { band.opacity(isUnderBar ? 1 : 0) }
+    }
+
+    /// 一覧がバーの下を通るときの、iPhone のぼかし(iOS 26 から)は、帯で隠すので要らない
+    @ViewBuilder private func edge(_ content: Content) -> some View {
+        if #available(iOS 26.0, *) {
+            content.scrollEdgeEffectHidden(isUnderBar, for: .top)
+        } else {
+            content
+        }
+    }
+
+    private var band: some View {
+        GeometryReader { space in
+            let insets = space.safeAreaInsets
+            // 画面全体の大きさで描いてからバーの高さに切ると、柄が後ろの地とつながる
+            SkinBackdrop()
                 .frame(width: space.size.width + insets.leading + insets.trailing,
                        height: space.size.height + insets.top + insets.bottom)
                 .frame(height: insets.top, alignment: .top)
                 .clipped()
                 .offset(x: -insets.leading, y: -insets.top)
-            }
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
         }
-    }
-}
-
-/// 一覧がバーの下を通るときの、iPhone のぼかし(iOS 26 から)を止める。SkinHomeBarModifier の帯で隠すので要らない
-private struct SkinHomeEdgeModifier: ViewModifier {
-    func body(content: Content) -> some View {
-        if #available(iOS 26.0, *) {
-            content.scrollEdgeEffectHidden(true, for: .top)
-        } else {
-            content
-        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }
 
@@ -635,12 +640,9 @@ extension View {
     /// 画面の上のバーの地(標準の見た目は画面の地と同じ色。ほかの見た目は塗らず、後ろの地を見せる)
     func vmBarBackground() -> some View { modifier(SkinBarModifier()) }
 
-    /// プロジェクト一覧のバーの地(画面の地と同じ絵。開いたまま見た目を変えても、中身も題名も崩れない)
-    /// isDimmed: 画面を半分暗くして触れないようにしている間は true(バーの後ろも同じ暗さにする)
-    func vmHomeBarBackground(isDimmed: Bool = false) -> some View { modifier(SkinHomeBarModifier(isDimmed: isDimmed)) }
-
-    /// vmHomeBarBackground と組で、プロジェクト一覧の ScrollView そのものに付ける(外側に付けると、そこから開くシートにも効く)
-    func vmHomeBarEdge() -> some View { modifier(SkinHomeEdgeModifier()) }
+    /// プロジェクト一覧のバーの地(画面の地と同じ絵。開いたまま見た目を変えても、中身も題名も崩れない)。
+    /// ScrollView そのものに付ける(外側に付けると、そこから開くシートにも効く)
+    func vmHomeBarBackground() -> some View { modifier(SkinHomeBarModifier()) }
 
     /// 上のバーに並ぶアイコンの色を、星のアイコンとそろえる(標準の見た目では iPhone の標準のまま)。
     /// 決めずにおくと、ガラスの上のアイコンだけ iPhone が明るい別の色にすることがある
