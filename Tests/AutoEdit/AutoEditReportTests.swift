@@ -990,8 +990,12 @@ final class AutoEditReportTests: XCTestCase {
         }
         // 保存形式が変わる前の印とは比べない(アプリを新しくしただけで、手で直したことにしない)
         var older = opened
+        older.autoEditReport?.recipe?.manualBaseline = VM4Baseline.capture(opened)
         older.autoEditReport?.recipe?.finished = Data([ProjectStore.markFormat &- 1]) + Data(repeating: 0, count: 32)
         XCTAssertFalse(HandEdits.exist(in: older))
+        // そのときは、字幕・文字・切れ目だけを見る
+        older.subtitles[0].text = "直した"
+        XCTAssertTrue(HandEdits.exist(in: older))
     }
 
     /// 会話で頼んだ直しは、手で直したことにしない。先に手で直してあったら、そのあとも覚えている
