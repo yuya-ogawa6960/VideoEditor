@@ -6,7 +6,7 @@ import Observation
 
 // =====================================================================
 // 第4弾: ワンタップ編集
-//   - AutoEditSheetView           : おまかせ編集(スタイル・長さ・BGM・タイトル・ハイライト解析 → AutoEditor.build)
+//   - AutoEditSheetView           : おまかせ編集(会話で頼む → AutoEditor.build → できあがりを会話で直す。会話の見た目は AutoEditChatViews)
 //   - EditorAutoEditTemplatePanel : テンプレート一覧(AutoEditor.templates → いまのクリップに適用)
 //   - SlideshowSheetView          : 写真からスライドショー(AutoEditor.slideshow)
 // 作成した ProjectSnapshot は history.record の後に project.restore で置き換える(「元に戻す」で戻せる)。
@@ -26,42 +26,27 @@ private let autoEditAudioTypes: [UTType] = [.audio, .mp3, .mpeg4Audio, .wav, .ai
 
 // MARK: - おまかせ編集
 
-/// できあがりの画面で頼まれた直し
-struct AutoEditFollowUp: Equatable {
-    var text: String
-    /// 文で依頼した場合だけ、この型を使う。
-}
-
-/// 作品全体のときは会話(AutoEditTalkView)で決めて作る。クリップ 1 つのときは設定の画面
+/// 作品全体のときは会話(AutoEditChatView)で頼んで作る。クリップ 1 つのときは設定の画面
 struct AutoEditSheetView: View {
     @Bindable var project: EditorProject
     let player: PlayerController
     let history: EditorHistory
-    /// クリップを選んで開いたときは、このクリップだけを編集する(見どころを残してほかを詰める。BGM・タイトル・色は変えない)。
-    /// nil ならプロジェクト全体を作り直す
+    /// 作り直す前の控えと、手直しの記録を付ける作品
     var recoveryProjectID: UUID? = nil
+    /// クリップを選んで開いたときは、このクリップだけを編集する(見どころを残してほかを詰める。BGM・タイトル・色は変えない)。
+    /// nil ならプロジェクト全体を作る
     var onlyClipID: UUID? = nil
-    /// できあがりの画面から、直しを頼まれて開いた
-    var followUp: AutoEditFollowUp? = nil
-    /// 置き換えが終わった後に呼ぶ(サムネイルの読み直しなど)。話の整理をした結果の一言があれば渡す
+    /// 保存した型で作るとき
     var videoPattern: VideoPattern? = nil
+    /// できあがりの「書き出す」(nil なら、この画面を閉じるだけ)
+    var onExport: (() -> Void)? = nil
+    /// 置き換えが終わった後に呼ぶ(サムネイルの読み直しなど)。クリップ 1 つのときは、編集画面に出す一言を渡す
     let onApplied: (String?) -> Void
-
-    private var activeVideoPattern: VideoPattern? {
-        guard VideoPatternRules.shouldUse(
-            pattern: videoPattern,
-            onlyClipID: onlyClipID,
-            isFollowUp: talk.isFollowUp
-        ) else {
-            return nil
-        }
-        return videoPattern
-    }
 
     @Environment(\.dismiss) private var dismiss
 
     /// 初期値は、長さもスタイルも「おまかせ」(長さの目安は開いたときに素材から入れる。スタイルは AutoEditor.inferStyle)
-    @State private var settings: AutoEditSettings = {
+    private static let freshSettings: AutoEditSettings = {
         var s = AutoEditSettings()
         s.style = .short
         s.styleIsExplicit = false
@@ -69,6 +54,8 @@ struct AutoEditSheetView: View {
         s.automaticLength = true
         return s
     }()
+
+    @State private var settings = AutoEditSheetView.freshSettings
     @State private var highlights: [HighlightSegment]? = nil
     /// タイトル・オプション・見どころをまとめた「詳細」を開いているか
     @State private var showsMore = false
@@ -77,8 +64,9 @@ struct AutoEditSheetView: View {
     @State private var analysis = EditorAnalysisRunner()
     @State private var errorText: String?
     @State private var showBuildConfirm = false
-    @State private var confirmStop = false
-    @State private var showFailurePoints = false
+    /// 作っている間に「閉じる」を押したとき・AI に送ったあとで「キャンセル」を押したときに確かめる
+    @State private var confirmsClosing = false
+    @State private var confirmsStop = false
     @State private var buildID: UUID?
     @State private var buildingWithAI = false
     /// 「BGMを選ぶ」のシート(用意された曲とファイル。AutoEditBGMPickerSheet)を開いているか
@@ -87,119 +75,172 @@ struct AutoEditSheetView: View {
     @State private var pickedBGMFile: Result<[URL], Error>?
     /// シートを開いたときの BGM(用意された曲に変えたかを閉じたときに見る)
     @State private var bgmURLBeforePicker: URL?
-    /// オーダー(やりたいことを文章で)と、読み取った内容
+    /// 入力欄の文(やりたいこと・直したい所)と、読み取った内容
     @State private var orderText = ""
     @State private var orderSummary: [String] = []
     @State private var isReadingOrder = false
     /// 最後に読み取ったオーダー(同じ文のままなら、手で変えた項目を読み取りで上書きしない)
     @State private var lastReadOrder = ""
     @FocusState private var orderFocused: Bool
-    /// 入力欄に見せている入力例の番号(数秒ごとに進む)
+    /// 入力欄に見せている入力例の番号(クリップ 1 つのときは、数秒ごとに進む)
     @State private var exampleIndex = 0
     /// 長さを人(長さのボタン・オーダーの言葉)が決めたか。AI のオーダー読み取りの長さで上書きしないように
     @State private var lengthIsExplicit = false
     /// 長さを画面で選んだか(オーダーの文章に別の長さがあっても、選んだ長さを使う)
     @State private var lengthPickedByHand = false
-    /// 送り先の同意を出している間(「これで作る」を二重に押せないように)
-    @State private var isConfirming = false
-    /// 会話の中身
+
+    // 会話
+
+    /// 全画面広告のあとにも onAppear が呼ばれるので、最初の 1 回だけ用意する
+    @State private var hasOpened = false
+    @State private var chat = AutoEditChat()
+    /// いまの頼みと、その中身(AI に渡す文・記録に残す文)
+    @State private var round = Round()
     @State private var talk = AutoEditTalk()
+    @State private var reading = AutoEditOrder.Reading()
+    @State private var beforeWish: Checkpoint?
+    /// 前の回に使った設定(入力欄の上には、そこから変えたものだけを出す)
+    @State private var used = Used()
+    /// できあがった動画を直しているところか(false なら、これから作る)
+    @State private var showsMade = false
+    /// 「はじめから作り直す」を選んだか(いまの動画ではなく、元の動画から作る)
+    @State private var startsFromFirst = false
+    /// 会話に出ているできあがり
+    @State private var result: AutoEditChatResult?
+    /// AI に頼むか、このまま作るか
+    @State private var offer = AutoEditChatOffer()
+    /// ボタンに出しているポイント(これより多くは使わない)
+    @State private var offerPoints = 0
+    @State private var redoPoints = 0
+    /// 最後に AI で作ろうとしたか(「もう一度」で同じ作り方をする)
+    @State private var usesAI = false
+    /// 確かめた残りのポイントと、送る前のポイント(うまくいかなかったときに、使ったかを確かめる)
+    @State private var balance: Int?
+    @State private var balanceBefore: Int?
+    @State private var answer: CutAnswer?
+    /// 動画を送れなかったので、写真と言葉で頼むことにしたか
+    @State private var photosOnly = false
+    /// 元の動画のファイルが見つからないか(いまの動画から作る)
+    @State private var lostFirst = false
+    /// 送り先の確認やポイントの確認をしている間(二重に押せないように)
+    @State private var isConfirming = false
     @State private var talkTask: Task<Void, Never>?
-    /// AI に頼んだ質問(同じ依頼で戻って進み直しても、もう一度ポイントを使わないように取っておく)
-    @State private var asked: AskedQuestions?
-    @State private var proposal: AutoEditTalk.Proposal?
-    @State private var proposalText = ""
-    @State private var choices: [String: ProposalChoice] = [:]
-    /// 話した言葉から、提案の候補を探している間
-    @State private var voiceTask: Task<Void, Never>?
-    @State private var voiceGeneration = UUID()
-    /// 探し終えたか(と、伝えること)
-    @State private var voiceIsDone = false
-    @State private var voiceNotice: String?
-    /// 提案の「この設定にする」「この長さにする」を押す前の様子(元に戻すとき・作り方の選び直しに使う)
-    @State private var beforeAdvice: AutoEditSettings?
-    @State private var beforeProposedLength: Checkpoint?
-    /// できあがりを作品に入れて閉じるところ(クリップが変わっても、提案を作り直さない)
-    @State private var isFinishing = false
-    /// 依頼の前と、答える前ごとの設定(戻ったときに、取り消した答えが残らないように)
-    @State private var checkpoints: [Checkpoint] = []
-    /// 会話に出す一言(質問を作れなかった理由・読み取れなかったことなど)
-    @State private var talkNotice: String?
-    /// 依頼の文から、かんたん自動の設定に入れられるものが無かったか
-    @State private var isUnread = false
-    /// 「こだわり設定」を開いているか
-    @State private var showsDetails = false
-    /// 作り直しのときの元の作品(前に作る前のもの)。nil ならいまの作品から作る
-    @State private var protectedBase: ProjectSnapshot?
-    @State private var redoBase: ProjectSnapshot?
+    /// その場で終わる直し(短く・字幕・曲など)
+    @State private var quickTask: Task<Void, Never>?
+    @State private var quickWork: AutoEditChatWork?
+    /// 言葉を文字にしているなど、いま時間のかかっていること
+    @State private var readingTitle: String?
+    /// この画面を開いたときの、元に戻せる回数(この画面でしたことだけを戻す)
+    @State private var stepsAtOpening = 0
+
     /// 「流行りの作り方」で選んだこと
     @State private var trend = TrendPick()
-    /// 前に作った作品で作り方を選んだときの、元の作品(切ったあとの動画に、もう一度別の作り方を重ねない)
-    @State private var trendBase: ProjectSnapshot?
-    /// trendBase が、どの回もかける前の作品から作ったものか(いまの作品から作ったものなら false)
-    @State private var trendBaseIsFirst = false
-    /// 切る前の動画を読み込んでいる間だけ入る(読み込み終わる前に進むと、切ったあとの動画から作ることになる)
-    @State private var loadingFirst: UUID?
-    private struct AskedQuestions {
-        var order: String
-        var snapshot: ProjectSnapshot
-        var owner: String
-        var task: Task<AutoEditTalk.Consultation, Error>
+    /// おまかせ編集をかけた動画の、かける前のもの(無い・使えないときは nil)
+    @State private var firstBase: ProjectSnapshot?
+    /// 必ず残す場面(いまの動画のクリップ・元素材上の秒)
+    @State private var keeps: [AutoEditShotHint] = []
+    @State private var detailsBefore: AutoEditSettings?
+    /// 「こだわり設定」で変えた所(古い順)
+    @State private var manualChanges: [ManualChange] = []
 
-        @MainActor func matches(_ input: ProjectSnapshot) -> Bool {
-            owner == String(describing: AccountService.shared.userID) &&
-            snapshot.clips == input.clips && snapshot.subtitles == input.subtitles
-        }
+    @State private var showsStyles = false
+    /// 作り方のシートを閉じたら、作り始めるか
+    @State private var makesAfterStyles = false
+    @State private var showsDetails = false
+    @State private var showsKeepPicker = false
+    @State private var showsSponsor = false
+    @State private var showsReport = false
+    /// 「くわしい結果」を開いたときの動画(閉じたとき、変わったかを見る)
+    @State private var beforeReport: ProjectSnapshot?
+    @State private var showsPoints = false
+
+    /// AI に見せるもの(「こだわり設定」で選ぶ)
+    @AppStorage(AICutSource.key) private var cutSourceRaw = AICutSource.quick.rawValue
+
+    /// いま頼まれていること
+    private struct Round {
+        /// 書いた文
+        var wish = ""
+        /// できあがりへの直しか
+        var isChange = false
+        /// 元の動画から作り直すか
+        var startsOver = false
+        /// できあがりを、同じ頼みのまま AI に作り直してもらうところか
+        var isRedo = false
+        /// 直しで頼まれた長さ(秒。0 = 全部使う)
+        var length: Double? = nil
     }
 
+    /// 作る元の動画と、その設定
+    private struct Job {
+        var source: ProjectSnapshot
+        var settings: AutoEditSettings
+        /// 必ず残す場面(source のクリップ・元素材上の秒)
+        var keeps: [AutoEditShotHint] = []
+        /// 手で直した所を守るときの、いまの動画
+        var protected: ProjectSnapshot? = nil
+        /// AI に見せる、いまの並び(直しのとき)
+        var current: [AutoEditShotHint] = []
+        /// 元の動画から作り直すときに付け直す、前に頼まれた明るさなど(AutoEditReport.Recipe.looks)
+        var looks: [String] = []
+    }
+
+    /// 頼みを読む前の設定(作らずに別のことを頼んだら、ここへ戻す)
     private struct Checkpoint {
         var settings: AutoEditSettings
         var orderSummary: [String]
-        var isUnread: Bool
         var lengthIsExplicit: Bool
         var lengthPickedByHand: Bool
     }
 
-    /// 前回の有料選択を、新しい依頼に自動で適用しない。
-    @State private var cutEngine = "standard"
+    private struct Used {
+        var trend = TrendPick()
+        var keeps: [AutoEditShotHint] = []
+        var settings = AutoEditSheetView.freshSettings
+    }
 
-    @State private var methodGeneration = UUID()
-    @State private var detailsBefore: AutoEditSettings?
-    /// 「こだわり設定」で変えた所(古い順)。最初の画面に戻って作り方を選び直しても、そのまま使う
-    @State private var manualChanges: [ManualChange] = []
     private struct ManualChange {
         var previous: AutoEditSettings
         var current: AutoEditSettings
-        /// 変えたときの依頼の文
-        var wish: String
-    }
-    @State private var approvedCutMaximum = 0
-    @State private var selectedAnswerKeeps: [AutoEditShotHint] = []
-    @State private var choosingAnswerScenes = false
-    /// 必ず残す場面(元素材上の秒)
-    @State private var keeps: [AutoEditShotHint] = []
-    @State private var showsKeepPicker = false
-    @State private var showsSponsor = false
-    @State private var showsReport = false
 
-    /// AI カットができなかった理由(いつもの自動で作るかを聞く)
-    @State private var aiCutFailure: String?
-    @State private var cutRecovery: CloudAIRecovery = .none
-    /// 動画を送れずに止まった(AI にはまだ頼んでいない)ので、写真に替えて作るかを聞く
-    @State private var offersStills = false
-    /// AI カットで見せるもの("video" = 動画、"stills" = 静止画。前回の選択を覚える)
-    @AppStorage("vm.autoEdit.aiCutSource") private var aiCutSourceRaw = "video"
-
-    private var aiCutSource: AICutSource {
-        AICutSource(rawValue: aiCutSourceRaw) ?? .video
+        /// 長さのほかにも変えたか
+        var changesMore: Bool {
+            var same = current
+            same.targetDuration = previous.targetDuration
+            same.automaticLength = previous.automaticLength
+            return same != previous
+        }
     }
 
-    /// AI カットを使うか(選べる版・設定で、プロジェクト全体を作るときだけ)
-    private var canUseCutAI: Bool {
-        VM3Keep.allowsAI(protected: protectedBase != nil, available: AICutEditor.isAvailable)
+    /// AI の答え。受け取ったあとで止まっても、続きから作れるように取っておく(同じ依頼に、もう一度ポイントを使わない)
+    private struct CutAnswer {
+        /// 答えの番号が指すクリップ
+        var clips: [Clip]
+        var plan: AICutPlan
+        /// 端末の中で聞き取った言葉も渡したか
+        var usesHeard: Bool
     }
-    private var usesAICut: Bool {
-        cutEngine == "astra" && onlyClipID == nil && canUseCutAI
+
+    // MARK: いまの様子
+
+    private var activeVideoPattern: VideoPattern? {
+        // 会話の中で「流行りの作り方」を選んだら、そちらで作る
+        guard trend.style == nil,
+              VideoPatternRules.shouldUse(pattern: videoPattern, onlyClipID: onlyClipID, isFollowUp: round.isChange) else { return nil }
+        return videoPattern
+    }
+
+    /// 選んだ作り方(クリップ 1 つだけのときは使わない)
+    private var activeTrend: TrendStyle? { onlyClipID == nil ? trend.style : nil }
+
+    private var cutSource: AICutSource { AICutSource(rawValue: cutSourceRaw) ?? .quick }
+
+    /// AI に頼めるか(選べる版・設定で、プロジェクト全体を作るときだけ)
+    private var canAskAI: Bool { onlyClipID == nil && AICutEditor.isAvailable }
+
+    /// 新しいことを頼めるか(作っている間・確かめている間は待つ)
+    private var canAct: Bool {
+        !analysis.isRunning && !isConfirming && quickTask == nil && chat.stage != .reading && chat.stage != .working
     }
 
     /// このクリップだけを編集するときのクリップ(まだプロジェクトにあれば)
@@ -207,12 +248,10 @@ struct AutoEditSheetView: View {
         onlyClipID.flatMap { id in project.clips.first { $0.id == id } }
     }
 
-    /// 作る元の作品
-    private var source: ProjectSnapshot { redoBase ?? trendBase ?? project.snapshot() }
-
-    /// 選んだ作り方(クリップ 1 つだけのとき・保存した型で作るときは使わない)
-    private var activeTrend: TrendStyle? {
-        onlyClipID == nil && activeVideoPattern == nil ? trend.style : nil
+    /// 次に作るときの、元の動画(長さの目安などに使う)
+    private var source: ProjectSnapshot {
+        let startsOver = round.startsOver || (!round.isChange && (showsMade || startsFromFirst || activeTrend != nil))
+        return (onlyClipID == nil && startsOver ? firstBase : nil) ?? project.snapshot()
     }
 
     private var sourceTotal: Double {
@@ -246,58 +285,38 @@ struct AutoEditSheetView: View {
         return window.active ? min(seconds, target) : target
     }
 
+    private var screenTitle: String {
+        if onlyClipID != nil { return String(localized: "このクリップをおまかせ編集") }
+        return showsDetails ? String(localized: "こだわり設定") : String(localized: "おまかせ編集")
+    }
+
     var body: some View {
-        NavigationStack {
-            ZStack {
-                Group {
-                    if onlyClipID != nil {
-                        clipSettings
-                    } else if showsDetails {
-                        details
-                    } else {
-                        conversation
-                    }
-                }
-                .vmScreenBackground()
-                if let progress = analysis.progress {
-                    ClipFXProgressOverlay(progress: Self.displayProgress(progress, ai: buildingWithAI)) {
-                        if buildID != nil {
-                            stopBuild(close: false)
-                        } else {
-                            analysis.cancel()
-                        }
-                    }
-                }
+        NavigationStack { page }
+        .vmScheme()
+        .onAppear(perform: open)
+        .sheet(isPresented: $showsPoints, onDismiss: checkBalance) { AccountPointsSheet() }
+        .onChange(of: analysis.isRunning) { _, running in
+            guard !running else { return }
+            confirmsClosing = false
+            confirmsStop = false
+            // 正常終了・通常のエラーでは、run の終了前に ID を消してある。
+            if buildID != nil { stoppedNotice() }
+        }
+        // 閉じたら途中の作成を止める(閉じたあとにプロジェクトを置き換えないように)。
+        // 全画面広告がシートの上に出たときにも呼ばれるので、そのときは止めない(広告のあと黙って何も起きないように)
+        .onDisappear {
+            if !AdsManager.shared.isShowing {
+                buildID = nil
+                analysis.cancel()
+                cancelTalk()
+                isConfirming = false
             }
-            .navigationTitle(onlyClipID != nil ? String(localized: "このクリップをおまかせ編集")
-                             : (showsDetails ? String(localized: "こだわり設定") : String(localized: "おまかせ編集")))
-            .navigationBarTitleDisplayMode(.inline)
-            .vmBarBackground()
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    if showsDetails {
-                        Button("戻る") { showsDetails = false }
-                    } else {
-                        Button("閉じる") {
-                            if buildID != nil && analysis.isRunning {
-                                confirmStop = true
-                            } else {
-                                closeEditor()
-                            }
-                        }
-                        .alert("作成を止めて閉じますか?", isPresented: $confirmStop) {
-                            Button("止めて閉じる", role: .destructive) { stopBuild(close: true) }
-                            Button("続ける", role: .cancel) {}
-                        } message: {
-                            if buildingWithAI {
-                                Text("送ったあとに止めても、ポイントは使われます。")
-                            }
-                        }
-                    }
-                }
-            }
-            // 作成中はスワイプで閉じられないようにする(閉じたあとに結果がプロジェクトに入らないように)
-            .interactiveDismissDisabled(analysis.isRunning || isConfirming)
+        }
+    }
+
+    /// 画面の中身と、ここから開くシート
+    private var page: some View {
+        screen
             // 「BGMを選ぶ」: 用意された曲(BGMLibrarySection)と、ファイルから選ぶ(前はファイルアプリしか開かなかった)
             .sheet(isPresented: $isBGMImporterPresented, onDismiss: finishBGMPicker) {
                 AutoEditBGMPickerSheet(project: project) { result in
@@ -326,163 +345,174 @@ struct AutoEditSheetView: View {
             } message: {
                 Text(errorText ?? "")
             }
-            // AI カットができなかったときは、黙って別の作り方にせずに聞く
-            .alert("「中身を見て編集」を完了できませんでした", isPresented: aiCutFailureIsPresented) {
-                if cutRecovery == .points || cutRecovery == .signIn {
-                    Button(cutRecovery.accountButtonTitle) { showFailurePoints = true }
-                } else if offersStills {
-                    Button("写真を送って作る") {
-                        guard !analysis.isRunning, !isConfirming else { return }
-                        aiCutSourceRaw = AICutSource.stills.rawValue
-                        build()
-                    }
-                } else {
-                    Button("残高を確認") { showFailurePoints = true }
-                }
-                Button("かんたん自動(無料)で作る") {
-                    guard !analysis.isRunning, !isConfirming else { return }
-                    // 無料に切り替える前に選択した保護区間を手動分に移す。
-                    keeps = AutoEditScenes.merged(keeps + suggestionKeeps)
-                    clearProposal()
-                    cutEngine = "standard"
-                    startBuild()
-                }
-                Button("やめる", role: .cancel) {}
-            } message: {
-                Text(aiCutFailure ?? "")
+            .sheet(isPresented: $showsKeepPicker) {
+                AutoEditKeepPickerView(snapshot: pickerSnapshot, keeps: $keeps, sponsorKeeps: requiredKeeps)
             }
-                .sheet(isPresented: $showsKeepPicker, onDismiss: finishSceneSelection) {
-                if choosingAnswerScenes {
-                    AutoEditKeepPickerView(
-                        snapshot: pickerSnapshot,
-                        keeps: $selectedAnswerKeeps,
-                        sponsorKeeps: requiredKeeps
-                    )
-                } else {
-                    AutoEditKeepPickerView(
-                        snapshot: pickerSnapshot,
-                        keeps: combinedKeeps,
-                        sponsorKeeps: requiredKeeps
-                    )
-                }
-            }
-            .sheet(isPresented: $showsSponsor) {
+            .sheet(isPresented: $showsSponsor, onDismiss: { if showsMade { refreshResult() } }) {
                 SponsorCheckView(project: project, history: history)
             }
-            .sheet(isPresented: $showsReport, onDismiss: refreshTrendBase) {
-                AutoEditReportView(project: project, player: player, history: history, onFollowUp: { wish in
-                    showsReport = false
-                    beginFollowUp(wish)
-                }, onEdit: { dismiss() })
+            .sheet(isPresented: $showsReport, onDismiss: refreshAfterReport) {
+                AutoEditReportView(project: project, player: player, history: history, returnsToChat: true)
             }
-                .onChange(of: keeps) { _, value in AutoEditDraft.keeps = value }
-                .onChange(of: showsDetails) { _, showing in
+            .sheet(isPresented: $showsStyles, onDismiss: makeAfterStyles) {
+                AutoEditChatStyleSheet(pick: $trend, captionWork: .init(firstBase ?? project.snapshot()), restarts: firstBase != nil) {
+                    makesAfterStyles = true
+                }
+            }
+            .onChange(of: keeps) { _, value in AutoEditDraft.keeps = value }
+            .onChange(of: showsDetails) { _, showing in
                 if showing {
                     detailsBefore = settings
                 } else if let previous = detailsBefore {
-                    preserveManualChanges(from: previous, to: settings)
                     detailsBefore = nil
+                    preserveManualChanges(from: previous, to: settings)
+                    if chat.stage == .offer { refreshOffer() }
+                    if showsMade, chat.stage == .result { refreshResult() }
                 }
             }
             .onChange(of: orderText) { _, _ in saveDraft() }
             .onChange(of: trend) { _, _ in
+                if !showsMade { refreshFirstBase() }
                 // おまかせの長さは作り方で変わる(選ぶのをやめたら、ふだんの目安に戻す)
-                if !talk.isStarted, settings.automaticLength { settings.targetDuration = automaticTarget }
-                // 直しのときに入る値(前に作ったときの選び方)は、書きかけとして残さない
-                if !talk.isFollowUp { saveDraft() }
+                if canAct, chat.stage == .start, settings.automaticLength { settings.targetDuration = automaticTarget }
+                saveDraft()
             }
-            .task(id: trend.style == nil) { await loadFirstVideos() }
-        }
-        .vmScheme()
-        .onAppear {
-            // 閉じて開き直した・「元に戻す」で作る前に戻したときは、選んだ場面とオーダーを残しておく
-            if let followUp, !talk.isStarted {
-                beginFollowUp(followUp)
-                return
+    }
+
+    private var screen: some View {
+        ZStack {
+            Group {
+                if onlyClipID != nil {
+                    clipSettings
+                } else if showsDetails {
+                    details
+                } else {
+                    conversation
+                }
             }
-            // 全画面広告のあとにも呼ばれるので、会話の途中なら何もしない
-            guard !talk.isStarted else { return }
-            if let pattern = activeVideoPattern, followUp == nil {
-                cutEngine = "standard"
-                approvedCutMaximum = 0
-                highlights = nil
-                keeps = []
-                orderText = ""
-                orderSummary = []
-                isUnread = false
-
-                settings = VideoPatternRules.settings(
-                    pattern: pattern,
-                    footage: sourceTotal,
-                    vertical: isVerticalProject
-                )
-
-                lengthIsExplicit = !settings.automaticLength
-                lengthPickedByHand = false
-
-                checkpoints = []
-                addCheckpoint()
-                addCheckpoint()
-
-                var initial = AutoEditTalk()
-                initial.isStarted = true
-                initial.isSkipped = true
-                initial.isReading = false
-                initial.isThinking = false
-                initial.isChoosingMethod = false
-
-                talk = initial
-                talkNotice = String(localized: "保存したいつもの型を使います。今回だけ設定を変えることもできます。")
-                return
-            }
-
-            if keeps.isEmpty {
-                keeps = AutoEditDraft.keeps.filter { keep in
-                    project.clips.contains {
-                        $0.id == keep.clipID && $0.startTime <= keep.start + 0.05 && $0.endTime >= keep.end - 0.05
+            .vmScreenBackground()
+            // 会話の画面では、作っている様子も会話の中に出す
+            if let progress = analysis.progress, onlyClipID != nil || showsDetails {
+                ClipFXProgressOverlay(progress: progress) {
+                    if buildID != nil {
+                        stopBuild(close: false)
+                    } else {
+                        analysis.cancel()
                     }
                 }
             }
-            loadDraft()
-            if settings.automaticLength { settings.targetDuration = automaticTarget }
-            // タイトルが空ならスタイルの既定のタイトル(「ある日の記録」など)を使う。
-            // クリップ名は写真アプリの元のファイル名(IMG_1234 など)なので、初期値には入れない
-            if project.audio.bgmURL == nil {
-                settings.useBGMBeats = false
+        }
+        .navigationTitle(screenTitle)
+        .navigationBarTitleDisplayMode(.inline)
+        .vmBarBackground()
+        .toolbar {
+            ToolbarItem(placement: .cancellationAction) {
+                if showsDetails {
+                    Button("戻る") { showsDetails = false }
+                } else {
+                    Button(result == nil ? String(localized: "閉じる") : String(localized: "完了")) {
+                        if buildID != nil && analysis.isRunning {
+                            confirmsClosing = true
+                        } else {
+                            closeEditor()
+                        }
+                    }
+                    .alert("作成を止めて閉じますか?", isPresented: $confirmsClosing) {
+                        Button("止めて閉じる", role: .destructive) { stopBuild(close: true) }
+                        Button("続ける", role: .cancel) {}
+                    } message: {
+                        if buildingWithAI {
+                            Text("送ったあとに止めても、ポイントは使われます。")
+                        }
+                    }
+                }
             }
         }
-        .sheet(isPresented: $showFailurePoints) { AccountPointsSheet() }
-        .onChange(of: analysis.isRunning) { _, running in
-            guard !running else { return }
-            confirmStop = false
-            // 正常終了・通常のエラーでは、run の終了前に ID を消してある。
-            if buildID != nil { stoppedNotice() }
-        }
-        // 閉じたら途中の作成を止める(閉じたあとにプロジェクトを置き換えないように)。
-        // 全画面広告がシートの上に出たときにも呼ばれるので、そのときは止めない(広告のあと黙って何も起きないように)
-        .onDisappear {
-            if !AdsManager.shared.isShowing {
-                buildID = nil
-                analysis.cancel()
-                cancelTalk()
-                isConfirming = false
+        // 作成中はスワイプで閉じられないようにする(閉じたあとに結果がプロジェクトに入らないように)
+        .interactiveDismissDisabled(analysis.isRunning || isConfirming || quickTask != nil)
+    }
+
+    // MARK: 開く・閉じる
+
+    #if DEBUG
+    /// 画面の絵のテスト: 「こだわり設定」を開いたところから始める
+    static var opensDetails = false
+    /// 会話を通しで動かすテスト
+    static var probe: AutoEditChatProbe?
+
+    /// テストから入れた頼みを、1 つ終わるごとに行い、会話の様子を伝える
+    private func followProbe() async {
+        while let probe = Self.probe, !Task.isCancelled {
+            if canAct, !probe.waiting.isEmpty {
+                probe.isBusy = true
+                act(probe.waiting.removeFirst())
+            } else {
+                probe.chat = chat
+                probe.offer = offer
+                probe.result = result
+                probe.isBusy = !canAct
             }
+            try? await Task.sleep(for: .milliseconds(50))
         }
     }
+    #endif
+
+    private func open() {
+        guard !hasOpened else { return }
+        hasOpened = true
+        stepsAtOpening = history.steps
+        #if DEBUG
+        if Self.opensDetails { showsDetails = true }
+        #endif
+        if onlyClipID == nil {
+            // おまかせ編集をかけた動画なら、そのできあがりから始める(あとから動画を足したときは、いまの動画から作る)
+            if videoPattern == nil, let report = project.autoEditReport, report.recipe != nil, let first = report.firstOriginal,
+               TrendFinisher.canRestart(from: first, present: project.clips) {
+                showsMade = true
+                adoptRecipe()
+                refreshFirstBase()
+                if isDraftOfThis { orderText = AutoEditDraft.order }
+                chat.say(String(localized: "直したい所はありますか？"))
+                settle()
+                return
+            }
+            if activeVideoPattern != nil {
+                settings = startSettings()
+                lengthIsExplicit = !settings.automaticLength
+                used.settings = settings
+                return
+            }
+        }
+        // 閉じて開き直した・「元に戻す」で作る前に戻したときは、選んだ場面とオーダーを残しておく
+        keeps = AutoEditDraft.keeps.filter { keep in
+            project.clips.contains {
+                $0.id == keep.clipID && $0.startTime <= keep.start + 0.05 && $0.endTime >= keep.end - 0.05
+            }
+        }
+        settings = startSettings()
+        used.settings = settings
+        loadDraft()
+        refreshFirstBase()
+        if settings.automaticLength { settings.targetDuration = automaticTarget }
+    }
+
+    /// 書きかけが、この作品のものか
+    private var isDraftOfThis: Bool { !AutoEditDraft.clipIDs.isDisjoint(with: project.clips.map(\.id)) }
 
     /// この作品の書きかけ(オーダーと作り方)を戻す
     private func loadDraft() {
-        guard orderText.isEmpty, trend == TrendPick(),
-              !AutoEditDraft.clipIDs.isDisjoint(with: project.clips.map(\.id)) else { return }
+        guard orderText.isEmpty, trend == TrendPick(), isDraftOfThis else { return }
         orderText = AutoEditDraft.order
         trend = AutoEditDraft.trend
     }
 
     private func saveDraft() {
         // 何も書いていないときに、ほかの作品の書きかけを消さない
-        if orderText.isEmpty, trend == TrendPick(), AutoEditDraft.clipIDs.isDisjoint(with: project.clips.map(\.id)) { return }
-        AutoEditDraft.order = orderText
-        AutoEditDraft.trend = trend
+        if orderText.isEmpty, trend == TrendPick(), !isDraftOfThis { return }
+        // 送ったあと、できあがる前に閉じたときは、送った文を残す
+        AutoEditDraft.order = orderText.isEmpty && !showsMade ? round.wish : orderText
+        // できあがりから続けているときに入る値(前に作ったときの選び方)は、書きかけとして残さない
+        AutoEditDraft.trend = showsMade ? TrendPick() : trend
         AutoEditDraft.clipIDs = Set(project.clips.map(\.id))
     }
 
@@ -492,6 +522,14 @@ struct AutoEditSheetView: View {
         cancelTalk()
         isConfirming = false
         dismiss()
+    }
+
+    private func cancelTalk() {
+        talkTask?.cancel()
+        talkTask = nil
+        quickTask?.cancel()
+        quickTask = nil
+        quickWork = nil
     }
 
     private func stopBuild(close: Bool) {
@@ -506,27 +544,17 @@ struct AutoEditSheetView: View {
     }
 
     private func stoppedNotice() {
+        let withAI = buildingWithAI
         buildID = nil
-        var message = String(localized: "作成が止まりました。プロジェクトは変更していません。もう一度作成できます。")
-        if buildingWithAI {
-            message += "\n" + String(localized: "送ったあとに止めても、ポイントは使われます。もう一度作る前に、ポイント数を確かめてください。")
-            Task { await AccountService.shared.refresh() }
-        }
-        errorText = message
         buildingWithAI = false
-    }
-
-    // 通信中は進捗率を推測せず、不定の表示に切り替える。
-    static func displayProgress(_ progress: ClipFXProgress, ai: Bool) -> ClipFXProgress {
-        guard ai, let fraction = progress.fraction, fraction < 0.4 else { return progress }
-        var shown = progress
-        if fraction < 0.22 {
-            shown.title = String(localized: "素材を準備しています")
+        readingTitle = nil
+        if onlyClipID != nil {
+            errorText = String(localized: "作成が止まりました。プロジェクトは変更していません。もう一度作成できます。")
+        } else if withAI {
+            tellAI(String(localized: "キャンセルしました。"))
         } else {
-            shown.title = String(localized: "いい場面を選んでいます(数分かかります)")
-            shown.fraction = nil
+            tell(String(localized: "キャンセルしました。"))
         }
-        return shown
     }
 
     private var errorIsPresented: Binding<Bool> {
@@ -538,181 +566,17 @@ struct AutoEditSheetView: View {
         )
     }
 
-    private var aiCutFailureIsPresented: Binding<Bool> {
-        Binding<Bool>(
-            get: { aiCutFailure != nil },
-            set: { newValue in
-                if !newValue { aiCutFailure = nil }
-            }
-        )
-    }
-
     /// 「必ず残す場面」に出す素材(このクリップだけのときは、そのクリップだけ)
     private var pickerSnapshot: ProjectSnapshot {
-        onlyClipID.flatMap { clipOnlySnapshot($0) } ?? source
+        onlyClipID.flatMap { clipOnlySnapshot($0) } ?? project.snapshot()
     }
 
     private var requiredKeeps: [AutoEditShotHint] {
         SponsorCheck.mustSayKeeps(project.sponsorBrief, snapshot: pickerSnapshot)
     }
 
-    // MARK: 編集の提案
-
-    private func clearProposal() {
-        stopVoices()
-        voiceIsDone = false
-        voiceNotice = nil
-        proposal = nil
-        proposalText = ""
-        choices = [:]
-        beforeAdvice = nil
-        beforeProposedLength = nil
-    }
-
-    /// 提案から入れた設定と長さを、入れる前に戻す(そのあと自分で変えた項目は、そのまま)
-    private func undoAdvice() {
-        guard let proposal else { return }
-        if let before = beforeAdvice {
-            for item in proposal.advice(allowsMusic: true) where item.isApplied(settings) {
-                item.restore(from: before, in: &settings)
-            }
-        }
-        if let before = beforeProposedLength, !settings.automaticLength,
-           settings.targetDuration == proposal.seconds.map(Double.init) {
-            settings.targetDuration = before.settings.targetDuration
-            settings.automaticLength = before.settings.automaticLength
-            lengthIsExplicit = before.lengthIsExplicit
-            lengthPickedByHand = before.lengthPickedByHand
-        }
-        beforeAdvice = nil
-        beforeProposedLength = nil
-    }
-
-    private var activeProposal: AutoEditTalk.Proposal? {
-        guard usesAICut, !talk.isFollowUp, let proposal, isFinishing || asked?.matches(source) == true else { return nil }
-        return proposal
-    }
-
-    private var suggestionKeeps: [AutoEditShotHint] {
-        activeProposal?.keeps(choices) ?? []
-    }
-
-    /// 提案のうち、選んだ分を足した会話(AI カットに渡す文の元)
-    private var proposedTalk: AutoEditTalk { proposedTalk(forDisplay: false) }
-
-    private func proposedTalk(forDisplay: Bool) -> AutoEditTalk {
-        guard let plan = activeProposal else { return talk }
-        let input = source
-        var copy = talk
-        copy.proposalNote = plan.note(text: proposalText, choices: choices, protected: userKeeps + requiredKeeps,
-                                      clips: input.clips, forDisplay: forDisplay)
-        return copy
-    }
-
-    private func stopVoices() {
-        voiceGeneration = UUID()
-        voiceTask?.cancel()
-        voiceTask = nil
-    }
-
-    /// 字幕の無い素材で、依頼に合う発言を iPhone の中で探して候補に足す。
-    /// isAutomatic: 押されていないのに始めたとき(見つからなくても何も言わず、データのダウンロードもしない)
-    private func findVoices(isAutomatic: Bool = false) {
-        let input = source
-        guard voiceTask == nil, !voiceIsDone, activeProposal != nil, input.subtitles.isEmpty,
-              !analysis.isRunning, !isConfirming else { return }
-        let generation = UUID()
-        voiceGeneration = generation
-        voiceNotice = nil
-        let request = talk.request
-        voiceTask = Task { @MainActor in
-            let scenes = AutoEditScenes.scenes(in: input, maxCount: 60)
-            let found = (try? await SpokenReader.proposalExcerpts(clips: input.clips, scenes: scenes, request: request,
-                                                                  downloads: !isAutomatic)) ?? .init(trouble: .failed)
-            guard !Task.isCancelled, generation == voiceGeneration else { return }
-            voiceTask = nil
-            // 探しきれなかったときは、もう一度押せるようにしておく
-            voiceIsDone = !found.canRetry
-            if !isAutomatic { voiceNotice = found.notice }
-            let moments = found.quotes.sorted { $0.key < $1.key }.compactMap { index, quote -> AutoEditTalk.Proposal.Moment? in
-                guard scenes.indices.contains(index), !quote.isEmpty else { return nil }
-                let scene = scenes[index]
-                return AutoEditTalk.Proposal.Moment(
-                    id: "local\(index)", hint: AutoEditShotHint(clipID: scene.clipID, start: scene.start, end: scene.end),
-                    clipIndex: scene.clipIndex, quote: quote, shorten: false, local: true)
-            }
-            if let plan = activeProposal, !moments.isEmpty { proposal = plan.adding(moments) }
-        }
-    }
-
-    private func voiceState(_ input: ProjectSnapshot) -> EditProposalCard.Voice {
-        guard input.subtitles.isEmpty, input.clips.contains(where: { $0.hasAudio && !$0.isMuted && !$0.isStill }) else { return .hidden }
-        if voiceTask != nil { return .searching }
-        guard voiceIsDone else { return .offered(voiceNotice) }
-        guard let voiceNotice else { return .hidden }
-        return .finished(voiceNotice)
-    }
-
-    private func proposalCard(_ input: ProjectSnapshot) -> EditProposalCard? {
-        guard let plan = activeProposal else { return nil }
-        return EditProposalCard(
-            plan: plan, clips: input.clips,
-            locked: AutoEditScenes.merged(keeps + talk.keeps + requiredKeeps),
-            text: $proposalText, choices: $choices, settings: $settings,
-            duration: sourceTotal,
-            allowsMusic: !removesMusic && !EditMusic.hasMusic(input),
-            voice: voiceState(input),
-            orderPreview: AutoEditTalk.withoutClipMarks(proposedTalk(forDisplay: true).completeOrderText(clipIDs: input.clips.map(\.id))),
-            onLength: { seconds in
-                if beforeProposedLength == nil { beforeProposedLength = checkpoint }
-                setLength(seconds)
-            },
-            onVoice: { findVoices() },
-            onCancelVoice: stopVoices,
-            onPreview: { player.pause() },
-            before: $beforeAdvice
-        )
-    }
-
-    private var userKeeps: [AutoEditShotHint] {
-        AutoEditScenes.merged(keeps + talk.keeps + suggestionKeeps)
-    }
-
-    private var combinedKeeps: Binding<[AutoEditShotHint]> {
-        Binding(get: { userKeeps }, set: { selected in
-                // 一覧で範囲を編集した時点で手動指定に移す。解除した候補を再び足さない。
-                choices = choices.filter { $0.value != .keep }
-                let update = EditKeeps.update(talk, manual: keeps, selected: selected)
-                keeps = update.manual
-                talk = update.talk
-            })
-    }
-
     private var removesMusic: Bool {
         onlyClipID == nil && AutoEditOrder.explicitlyRemovesMusic(talk.request)
-    }
-
-    /// AI カットに渡す注文
-    private func cutWishes(_ settings: AutoEditSettings, snapshot: ProjectSnapshot) -> AICutEditor.Wishes {
-        AICutEditor.Wishes(order: proposedTalk.orderText(clipIDs: snapshot.clips.map(\.id)), automaticLength: settings.automaticLength, keeps: settings.planHints?.keeps ?? [],
-                           must: snapshot.sponsorBrief?.mustSay ?? [], avoid: snapshot.sponsorBrief?.avoid ?? [])
-    }
-
-    /// 設定に、必ず残す場面(人が選んだ所と、案件で入れる約束の言葉がある所)を足したもの
-    private func settingsWithKeeps(_ snapshot: ProjectSnapshot) -> AutoEditSettings {
-        var result = onlyClipID == nil
-            ? EditMusic.settings(settings, for: snapshot, request: talk.request)
-            : settings
-        let protected = protectedBase.map(VM3Keep.hints) ?? []
-        let all = AutoEditScenes.merged(protected + userKeeps + SponsorCheck.mustSayKeeps(project.sponsorBrief, snapshot: snapshot))
-        guard !all.isEmpty || result.planHints != nil || activeTrend != nil || protectedBase != nil else { return result }
-        var hints = result.planHints ?? AutoEditPlanHints()
-        hints.keeps = all
-        activeTrend?.apply(to: &hints, pace: result.pace)
-        // 手直しを守る作り直しは、前に作った作品がそのまま元になる。曲の下で小さくした音を、もう一度小さくしない
-        if protectedBase != nil { hints.ambientLevel = 1 }
-        result.planHints = hints
-        return result
     }
 
     /// 「合う曲を AI が選んでつける」(BGM なしと頼まれていなければオン)
@@ -729,253 +593,1206 @@ struct AutoEditSheetView: View {
         )
     }
 
-    // MARK: セクション
+    // MARK: 会話の画面
 
     /// 会話(作品全体)
     private var conversation: some View {
-        let snapshot = source
-        let wishes = usesAICut ? cutWishes(settingsWithKeeps(snapshot), snapshot: snapshot) : nil
-        let cost = wishes.map { AICutEditor.estimate(snapshot: snapshot, source: aiCutSource, wishes: $0) }
-        return AutoEditTalkView(
-            talk: talk,
-            request: $orderText,
-            usesAI: usesAICut,
-            aiAvailable: canUseCutAI,
-            askCost: questionCost(snapshot),
-            combinedPrice: combinedPrice(snapshot),
-            totalLimit: cutEstimate(snapshot).maximum + questionCost(snapshot),
-            canSendVideo: AICutEditor.canUseVideo(snapshot),
-            sourceChoice: $aiCutSourceRaw,
-            methodWarning: methodWarning(snapshot),
-            example: currentExample,
-            clips: snapshot.clips,
-            rows: summaryRows(snapshot),
-            notice: summaryNotice ?? talkNotice,
-            disclosure: wishes.map { AICutEditor.disclosure(snapshot: snapshot, source: aiCutSource, wishes: $0) },
-            price: cost.map { String(localized: "カット分 約\($0.typical)ポイント（最大\($0.maximum)ポイント）") }
-                ?? String(localized: "無料(ポイントは使いません)"),
-            canBuild: !snapshot.clips.isEmpty && !analysis.isRunning && !isConfirming && !isLoadingFirst,
-            hasReport: project.autoEditReport != nil,
-            protecting: protectedBase != nil,
-            checkingBalance: isConfirming && talk.phase == .choosingMethod,
-            onStart: startTalk,
-            onChoose: { choose($0) },
-            onMethod: selectMethod,
-            onKeeps: {
-                player.pause()
-                choosingAnswerScenes = false
-                showsKeepPicker = true
-            },
-            onSponsor: {
-                player.pause()
-                showsSponsor = true
-            },
-            onAnswer: { answerFreely($0) },
-            onBack: goBack,
-            onSkip: skipTalk,
-            onRedo: redoTalk,
-            onSettings: { showsDetails = true },
-            onReport: { showsReport = true },
-            onBuild: build,
-            suggestion: proposalCard(snapshot),
-            trends: trendPicker(snapshot)
-        )
-        .onChange(of: snapshot.clips) { _, _ in invalidateProposal() }
-        .onChange(of: snapshot.subtitles) { _, _ in invalidateProposal() }
-        .onChange(of: String(describing: AccountService.shared.userID)) { _, _ in invalidateProposal() }
+        AutoEditChatView(chat: chat, text: $orderText, greeting: greeting, startLabel: startLabel, hint: hint,
+                         picks: picks, work: work, offer: offer, result: result, retryPrice: retryPrice,
+                         player: player, canSendEmpty: !picks.isEmpty, act: act)
+            #if DEBUG
+            .task { await followProbe() }
+            #endif
             .safeAreaInset(edge: .top, spacing: 0) {
-                PatternOfferCard(pattern: followUp == nil ? activeVideoPattern : nil) { accepted in
+                PatternOfferCard(pattern: showsMade || chat.stage != .start ? nil : activeVideoPattern) { accepted in
                     accepted.apply(&settings)
                     lengthIsExplicit = !settings.automaticLength
-                    if talk.phase == .summary && !accepted.fields.isEmpty {
-                        talkNotice = String(localized: "採用した好みは今回から反映します。今回だけ「こだわり設定」で調整できます。")
-                    }
+                    used.settings = settings
                 }
             }
-            .disabled(isConfirming || analysis.isRunning)
+            .alert("作成を止めますか?", isPresented: $confirmsStop) {
+                Button("止める", role: .destructive) { stopBuild(close: false) }
+                Button("続ける", role: .cancel) {}
+            } message: {
+                Text("送ったあとに止めても、ポイントは使われます。")
+            }
     }
 
-    /// 最初の画面の「流行りの作り方」
-    private func trendPicker(_ snapshot: ProjectSnapshot) -> TrendStylePicker? {
-        guard talk.phase == .request, onlyClipID == nil, activeVideoPattern == nil else { return nil }
-        // 字幕の切り替えは、作る元の作品(前に作ったときは、切る前の動画)に字幕があるかで決まる
-        let first = trend.style == nil ? nil : trendOriginal
-        return TrendStylePicker(pick: $trend, captionWork: .init(first ?? snapshot), restarts: first != nil, isLoading: isLoadingFirst)
+    private var greeting: String {
+        guard let pattern = activeVideoPattern else { return String(localized: "どんな動画にしますか？") }
+        return String(localized: "「\(pattern.name)」の型で作ります。")
     }
 
-    /// かんたん自動で作るときに、反映できないことがあれば伝える
-    private var summaryNotice: String? {
-        guard talk.phase == .summary, !usesAICut else { return nil }
-        var messages: [String] = []
+    private var startLabel: String? {
+        activeVideoPattern == nil ? nil : String(localized: "この型で作る")
+    }
 
-        if isUnread {
-            messages.append(unreadNote)
+    /// 入力欄にうすく出す例(1 回書くたびに、次の例にする)
+    private var hint: String {
+        let examples = showsMade ? AutoEditChat.fixExamples : AutoEditOrder.examples(aiCut: canAskAI)
+        let written = chat.lines.filter { $0.speaker == .user }.count
+        return String(localized: "例: \(examples[written % examples.count])")
+    }
+
+    /// 作り方を選び直したか
+    private var changesStyle: Bool {
+        trend != used.trend && !(trend.style == nil && used.trend.style == nil)
+    }
+
+    /// 送る前に選んだもの(入力欄の上に出す)
+    private var picks: [AutoEditChatPick] {
+        var result: [AutoEditChatPick] = []
+        if changesStyle {
+            result.append(AutoEditChatPick(kind: .style, text: trend.style?.name ?? String(localized: "おまかせ")))
         }
-
-        if hasAnswersOnlyForAI {
-            messages.append(Self.aiOnlyAnswersNote)
+        if keeps != used.keeps {
+            result.append(AutoEditChatPick(kind: .keeps, text: String(localized: "残す場面 \(keeps.count)")))
         }
-
-        if AutoEditFreeVerification.hasContentRequest(talk.request) {
-            messages.append(String(localized: "特定の人物や出来事を見分ける希望には対応していません。必要な場面を自分で選んでください。"))
+        if lengthPickedByHand {
+            result.append(AutoEditChatPick(kind: .length, text: autoEditSeconds(settings.targetDuration)))
         }
-
-        return messages.isEmpty ? nil : messages.joined(separator: "\n")
+        if manualChanges.contains(where: { $0.changesMore }) {
+            result.append(AutoEditChatPick(kind: .settings, text: String(localized: "こだわり設定")))
+        }
+        return result
     }
 
-    /// かんたん自動では使えない答え(AI の質問への、「残す」と「おまかせ」以外)があるか
-    private var hasAnswersOnlyForAI: Bool {
-        talk.answers.contains { answer in
-            guard answer.question.id.hasPrefix("ai") else { return false }
-            if case .keep = answer.effect { return false }
-            return answer.text != String(localized: "おまかせ")
+    /// 選んだものを、選ぶ前に戻す
+    private func removePick(_ kind: AutoEditChatPick.Kind) {
+        let before = settings
+        switch kind {
+        case .style:
+            trend = used.trend
+        case .keeps:
+            keeps = used.keeps
+        case .length:
+            settings.automaticLength = used.settings.automaticLength
+            settings.targetDuration = settings.automaticLength ? automaticTarget : used.settings.targetDuration
+            lengthIsExplicit = !settings.automaticLength
+            lengthPickedByHand = false
+            preserveManualChanges(from: before, to: settings)
+        case .settings:
+            var plain = manualChanges.reversed().reduce(settings) { $0.takingChanges(from: $1.current, to: $1.previous) }
+            plain.targetDuration = settings.targetDuration
+            plain.automaticLength = settings.automaticLength
+            settings = plain
+            preserveManualChanges(from: before, to: plain)
+            var length = plain
+            length.targetDuration = used.settings.targetDuration
+            length.automaticLength = used.settings.automaticLength
+            manualChanges = lengthPickedByHand ? [ManualChange(previous: length, current: plain)] : []
+        }
+        if chat.stage == .offer { refreshOffer() }
+    }
+
+    /// 作っている間に出すこと
+    private var work: AutoEditChatWork? {
+        if let quickWork { return quickWork }
+        guard let progress = analysis.progress else { return nil }
+        return AutoEditChatWork(
+            text: AutoEditChat.workingText(fraction: progress.fraction, usesAI: buildingWithAI, title: readingTitle),
+            fraction: AutoEditChat.shownFraction(progress.fraction, usesAI: buildingWithAI)
+        )
+    }
+
+    /// 「もう一度」で使うポイント(答えを受け取ったあとなら使わない)
+    private var retryPrice: String? { usesAI && answer == nil ? offer.price : nil }
+
+    // MARK: 会話で押したこと
+
+    private func act(_ action: AutoEditChatAction) {
+        if action == .stop {
+            stop()
+            return
+        }
+        guard canAct else { return }
+        switch action {
+        case .stop: break
+        // 「この型で作る」を押したときに、入力欄に書いてあった文を捨てない
+        case .send(let text): send(text.isEmpty ? orderText : text)
+        case .suggest(let suggestion): suggest(suggestion)
+        case .makeWithAI:
+            if chat.stage == .result { redoWithAI() } else { makeWithAI() }
+        case .makeFree: makeFree()
+        case .retry:
+            if usesAI { makeWithAI() } else { makeFree() }
+        case .addPoints: showsPoints = true
+        case .pickStyle: showsStyles = true
+        case .pickKeeps:
+            player.pause()
+            showsKeepPicker = true
+        case .sponsor:
+            player.pause()
+            showsSponsor = true
+        case .details: showsDetails = true
+        case .report, .cuts, .doubts: openReport()
+        case .restart: restart()
+        case .removePick(let kind): removePick(kind)
+        case .quick(let change):
+            chat.say(change.label, as: .user)
+            perform([.quick(change)])
+        case .undo:
+            chat.say(String(localized: "元に戻す"), as: .user)
+            perform([.undo])
+        case .export: export()
+        case .forget: forgetWish()
         }
     }
 
-    private static var aiOnlyAnswersNote: String {
-        String(localized: "無料の自動編集では「残す場面」だけ反映します。")
-    }
-
-    /// 「こう作ります」に並べる行
-    private func summaryRows(_ snapshot: ProjectSnapshot) -> [AutoEditTalkRow] {
-        guard talk.phase == .summary else { return [] }
-        var rows: [AutoEditTalkRow] = []
-        let wish = talk.request.trimmingCharacters(in: .whitespacesAndNewlines)
-        rows.append(AutoEditTalkRow(title: talk.isFollowUp ? String(localized: "直す所") : String(localized: "内容"),
-                                    value: wish.isEmpty ? String(localized: "おまかせ") : wish))
-        let length: String
-        if settings.automaticLength {
-            length = usesAICut ? String(localized: "おまかせ(中身を見て決めます)")
-                               : String(localized: "おまかせ(約 \(autoEditSeconds(settings.targetDuration)))")
-        } else if talk.isFollowUp, settings.targetDuration > 0 {
-            length = "\(autoEditSeconds(project.totalDuration)) → \(autoEditSeconds(settings.targetDuration))"
+    /// 入力欄の文を送る。startsNew: 作り方のシートの「この作り方で作る」(同じ作り方でも、新しく作る)
+    private func send(_ text: String, startsNew: Bool = false) {
+        guard canAct else { return }
+        let wish = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let isNew = startsNew || !showsMade || changesStyle
+        chat.say(wish.isEmpty ? emptyWish(isNew: isNew) : wish, as: .user)
+        orderText = ""
+        if isNew {
+            begin(wish)
         } else {
-            length = autoEditSeconds(settings.targetDuration)
+            change(wish)
         }
-        let sponsor = SponsorCheck.mustSayKeeps(
-            project.sponsorBrief,
-            snapshot: snapshot
-        )
+    }
 
-        let kept = userKeeps
+    /// 何も書かずに送ったときの、吹き出しの文
+    private func emptyWish(isNew: Bool) -> String {
+        if let style = activeTrend, isNew { return String(localized: "「\(style.name)」で") }
+        if isNew, activeVideoPattern != nil { return String(localized: "この型で作る") }
+        let names = picks.map(\.text)
+        return isNew || names.isEmpty ? String(localized: "おまかせで") : names.joined(separator: "・")
+    }
 
-        var description: [String] = []
-
-        if !wish.isEmpty {
-            description.append(wish)
+    /// 押すだけの頼み。設定は文を読み取らずに入れる(どの言語でも同じに効くように)
+    private func suggest(_ suggestion: AutoEditChatSuggestion) {
+        switch suggestion {
+        case .automatic:
+            send(orderText)
+        case .trend:
+            showsStyles = true
+        case .short:
+            chat.say(suggestion.label, as: .user)
+            begin(suggestion.label) { settings in
+                settings.targetDuration = 30
+                settings.automaticLength = false
+            }
+        case .snappy:
+            chat.say(suggestion.label, as: .user)
+            begin(suggestion.label) { $0.pace = .fast }
         }
+    }
 
-        if let style = activeTrend {
-            description.append(String(localized: "「\(style.name)」の作り方"))
+    private func makeAfterStyles() {
+        guard makesAfterStyles else { return }
+        makesAfterStyles = false
+        send(orderText, startsNew: true)
+    }
+
+    private func export() {
+        player.pause()
+        if let onExport { onExport() } else { dismiss() }
+    }
+
+    /// 「はじめから作り直す」。作るまでは、いまの動画のまま
+    private func restart() {
+        cancelTalk()
+        player.pause()
+        leaveMade()
+        startsFromFirst = true
+        chat = AutoEditChat()
+        refreshFirstBase()
+        settings = startSettings()
+        used.settings = settings
+    }
+
+    /// 「キャンセル」
+    private func stop() {
+        if quickTask != nil {
+            cancelTalk()
+            chat.say(String(localized: "キャンセルしました。"))
+            settle()
+        } else if buildID != nil, analysis.isRunning {
+            // AI が答える前に止めると、使ったポイントが無駄になる
+            if balanceBefore != nil, answer == nil {
+                confirmsStop = true
+            } else {
+                stopBuild(close: false)
+            }
         }
+    }
 
-        if let purpose = talk.selectedPurpose, purpose != .automatic {
-            description.append(purpose.label)
+    // MARK: 頼みを読む
+
+    /// 送った頼みが、まだ動画になっていないか(続けて書いたら、前の頼みに足す)
+    private var isPending: Bool {
+        switch chat.stage {
+        case .offer, .trouble: return true
+        case .start, .reading, .working, .result: return false
         }
+    }
 
-        if usesAICut {
-            for answer in talk.answers where answer.question.id.hasPrefix("ai") {
-                if answer.text != String(localized: "おまかせ") {
-                    description.append(answer.text)
+    private var checkpoint: Checkpoint {
+        Checkpoint(settings: settings, orderSummary: orderSummary,
+                   lengthIsExplicit: lengthIsExplicit, lengthPickedByHand: lengthPickedByHand)
+    }
+
+    /// 作らずに終わった頼みの分を、設定から外す
+    private func dropPending() {
+        answer = nil
+        photosOnly = false
+        guard let point = beforeWish else { return }
+        beforeWish = nil
+        settings = point.settings
+        orderSummary = point.orderSummary
+        lengthIsExplicit = point.lengthIsExplicit
+        lengthPickedByHand = point.lengthPickedByHand
+    }
+
+    /// 何も頼んでいないときの設定
+    private func startSettings() -> AutoEditSettings {
+        if let pattern = activeVideoPattern {
+            return VideoPatternRules.settings(pattern: pattern, footage: sourceTotal, vertical: isVerticalProject)
+        }
+        var plain = Self.freshSettings
+        // タイトルが空ならスタイルの既定のタイトル(「ある日の記録」など)を使う。
+        // クリップ名は写真アプリの元のファイル名(IMG_1234 など)なので、初期値には入れない
+        if project.audio.bgmURL == nil { plain.useBGMBeats = false }
+        plain.targetDuration = automaticTarget
+        return plain
+    }
+
+    /// 新しく作る(最初・作り方を選び直したとき・はじめから作り直すとき)。
+    /// preset: 押すだけの頼みの設定(文としては読み取らない)
+    private func begin(_ wish: String, preset: ((inout AutoEditSettings) -> Void)? = nil) {
+        let adds = isPending && !round.isChange
+        cancelTalk()
+        player.pause()
+        usesAI = false
+        if adds {
+            answer = nil
+            round.wish = [round.wish, wish].filter { !$0.isEmpty }.joined(separator: "\n")
+        } else {
+            dropPending()
+            if showsMade {
+                // できあがりの設定ではなく、何も頼んでいないときの設定から(「こだわり設定」で変えた所はそのまま)
+                settings = manualChanges.reduce(startSettings()) { $0.takingChanges(from: $1.previous, to: $1.current) }
+                lengthIsExplicit = !settings.automaticLength
+            }
+            beforeWish = checkpoint
+            round = Round(wish: wish)
+            reading = AutoEditOrder.Reading()
+            orderSummary = []
+        }
+        round.startsOver = showsMade || startsFromFirst || activeTrend != nil
+        talk = AutoEditTalk(request: round.wish)
+        talk.trend = activeTrend
+        talk.initialRequest = round.wish
+        chat.stage = .reading
+        talkTask = Task { @MainActor in
+            if round.startsOver { await loadFirst() }
+            guard !Task.isCancelled else { return }
+            if !adds, let style = activeTrend {
+                // 先に作り方の設定を入れて、書いてくれた文で上書きする
+                settings = style.applying(to: settings, keeping: manualChanges.map { (previous: $0.previous, current: $0.current) })
+            }
+            if settings.automaticLength { settings.targetDuration = automaticTarget }
+            var found = AutoEditOrder.Reading()
+            if let preset {
+                preset(&settings)
+                lengthIsExplicit = !settings.automaticLength
+            } else if !wish.isEmpty {
+                found = await read(wish)
+                // 「短めに」「半分に」: 数字で言っていなければ、おまかせの長さから決める
+                if settings.automaticLength, let length = AutoEditTalk.firstLength(wish, automatic: automaticTarget, footage: sourceTotal) {
+                    settings.targetDuration = length
+                    settings.automaticLength = false
+                    lengthIsExplicit = true
                 }
             }
+            guard !Task.isCancelled else { return }
+            decide(found)
         }
-
-        rows[0] = AutoEditTalkRow(
-            title: String(localized: "内容"),
-            value: description.isEmpty
-                ? String(localized: "おまかせ")
-                : description.joined(separator: "\n")
-        )
-
-        rows.append(AutoEditTalkRow(
-                title: String(localized: "残す場面"),
-                value: kept.isEmpty
-                    ? String(localized: "おまかせ")
-                        : String(localized: "\(kept.count) か所")
-                ))
-            if !sponsor.isEmpty {
-                rows.append(AutoEditTalkRow(title: String(localized: "案件の約束で自動選択"),
-                        value: String(localized: "\(AutoEditScenes.merged(sponsor).count) か所")))
-            }
-            if removesMusic {
-                rows.append(AutoEditTalkRow(title: String(localized: "音楽"), value: String(localized: "BGM なし")))
-            }
-
-        rows.append(AutoEditTalkRow(
-                title: String(localized: "長さ"),
-                value: length
-            ))
-
-        if let style = activeTrend {
-            rows += trendRows(style, snapshot: snapshot)
-        } else if activeProposal != nil {
-            if settings.styleIsExplicit {
-                rows.append(AutoEditTalkRow(title: String(localized: "スタイル"), value: settings.style.displayName))
-            }
-            rows.append(AutoEditTalkRow(title: String(localized: "テンポ"), value: AutoEditTalk.Proposal.Advice.pace(settings.pace).label))
-            if !removesMusic {
-                let music = EditMusic.hasMusic(snapshot) ? String(localized: "今の曲を使う")
-                    : settings.wantsMusic == false ? String(localized: "BGM なし") : String(localized: "自動選曲")
-                rows.append(AutoEditTalkRow(title: String(localized: "音楽"), value: music))
-            }
-        }
-
-        rows.append(AutoEditTalkRow(
-                title: String(localized: "作り方"),
-                value: usesAICut
-                    ? String(localized: "中身を見て編集")
-                    : String(localized: "かんたん自動")
-            ))
-
-        return rows
     }
 
-    /// 作り方を選んだときに「こう作ります」に足す行
-    private func trendRows(_ style: TrendStyle, snapshot: ProjectSnapshot) -> [AutoEditTalkRow] {
-        // 直しで手直しを守るときは、文字と字幕はいまの作品のまま
-        guard protectedBase == nil else { return [] }
-        var rows: [AutoEditTalkRow] = []
-        let title = trend.title.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !title.isEmpty {
-            rows.append(AutoEditTalkRow(title: String(localized: "最初の文字"), value: title))
+    /// できあがりを直す。その場で終わる直しは先に済ませて、残りだけを作り直しに回す
+    private func change(_ wish: String) {
+        let split = AutoEditChat.split(wish)
+        if !split.actions.isEmpty {
+            dropPending()
+            perform(split.actions, next: split.rest.isEmpty ? nil : { change(split.rest) })
+            return
         }
-        if trend.captions {
-            switch TrendFinisher.CaptionWork(snapshot) {
-            case .make: rows.append(AutoEditTalkRow(title: String(localized: "字幕"), value: String(localized: "話した言葉から作る")))
-            case .align: rows.append(AutoEditTalkRow(title: String(localized: "字幕"), value: String(localized: "見た目をそろえる")))
-            case .hidden: break
+        let adds = isPending && round.isChange && !round.isRedo
+        cancelTalk()
+        usesAI = false
+        let present = project.snapshot()
+        let current = CompositionBuilder.totalDuration(for: present)
+        let footage = max(current, firstBase.map { CompositionBuilder.totalDuration(for: $0) } ?? 0)
+        let length = wish.isEmpty ? nil : AutoEditTalk.followUpLength(wish, current: current, footage: footage)
+        if adds {
+            answer = nil
+            round.wish = [round.wish, wish].filter { !$0.isEmpty }.joined(separator: "\n")
+            if let length { round.length = length }
+        } else {
+            dropPending()
+            beforeWish = checkpoint
+            round = Round(wish: wish, isChange: true, length: length ?? (lengthPickedByHand ? settings.targetDuration : nil))
+            reading = AutoEditOrder.Reading()
+            orderSummary = []
+            // 前の「BGM なし」や曲の選び方を、いまの曲に当てはめない
+            settings.wantsMusic = EditMusic.hasMusic(present)
+            if present.audio.bgmURL == nil { settings.useBGMBeats = false }
+        }
+        talk = followUp(round.wish)
+        chat.stage = .reading
+        talkTask = Task { @MainActor in
+            var found = AutoEditOrder.Reading()
+            if !wish.isEmpty { found = await read(wish, length: length) }
+            guard !Task.isCancelled else { return }
+            decide(found)
+        }
+    }
+
+    /// 直しのときに AI に渡す文(前に作ったときの頼みに足す)
+    private func followUp(_ wish: String) -> AutoEditTalk {
+        let recipe = project.autoEditReport?.recipe
+        var next = AutoEditTalk(request: wish)
+        next.isFollowUp = true
+        next.previousOrder = recipe?.order ?? ""
+        next.initialRequest = recipe?.initialOrder ?? recipe?.order ?? ""
+        return next
+    }
+
+    /// 書いた文を読み取って設定に入れ、AI に頼まないと伝わらないことなどを返す。length: 直しで頼まれた長さ
+    private func read(_ wish: String, length: Double? = nil) async -> AutoEditOrder.Reading {
+        let before = orderSummary
+        await interpret(wish, keepsLength: round.isChange || lengthPickedByHand, notesLength: length == nil)
+        guard !Task.isCancelled else { return AutoEditOrder.Reading() }
+        var understood = orderSummary
+        // 作り方を選んであるときは、「話を中心に」だけを足す(並べ方と雰囲気は作り方で決まっている)
+        if !round.isChange, let purpose = AutoEditTalk.Purpose.inferred(from: wish), talk.trend == nil || purpose == .speech {
+            settings = purpose.applying(to: settings)
+            talk.inferredPurpose = purpose
+            understood.append(purpose.label)
+        }
+        var found = AutoEditOrder.reading(wish, isChange: round.isChange)
+        // 1 つだけの頼みを、端末の中の AI が読み取れたとき
+        if found.scenes.isEmpty, !understood.isEmpty || length != nil, AutoEditOrder.parts(wish).count == 1 { found.others = [] }
+        reading.scenes += found.scenes
+        reading.others += found.others
+        reading.unsupported += found.unsupported
+        if let captions = found.captions { reading.captions = captions }
+        reading.touches += found.touches
+        reading.cuts += found.cuts
+        if found.wantsAI { reading.wantsAI = true }
+        if found.changesSettings { reading.changesSettings = true }
+        if found.wantsSong {
+            reading.wantsSong = true
+            settings.wantsMusic = true
+        }
+        orderSummary = before + understood.filter { !before.contains($0) }
+        return found
+    }
+
+    /// 字幕・明るさ・切る時刻など、設定に入れない頼みがあるか
+    private var changesAfter: Bool {
+        reading.captions != nil || !reading.touches.isEmpty || !reading.cuts.isEmpty
+    }
+
+    /// 読み取った設定で作り直すことがあるか。
+    /// 「笑っている所を多めに」の「笑って」だけを拾って、頼まれていない作り直しをしない
+    private var changesSettings: Bool {
+        !orderSummary.isEmpty && (reading.changesSettings || reading.unread.isEmpty)
+    }
+
+    /// アプリだけで、頼みの一部でもかなえられるか
+    private var canDoSomething: Bool {
+        !round.isChange || changesSettings || round.length != nil || changesAfter || !picks.isEmpty
+    }
+
+    /// 読み終わったあと: アプリだけで作れるならすぐ作る。AI に頼まないと伝わらないことがあれば、選んでもらう
+    private func decide(_ found: AutoEditOrder.Reading) {
+        talkTask = nil
+        if settings != beforeWish?.settings { highlights = nil }
+        // この画面ではできないこと・どこのことか分からないこと
+        let outside = found.unsupported.count + found.unclear.count
+        let nothing = found.scenes.isEmpty && found.others.count + outside == AutoEditOrder.parts(round.wish).count
+        if outside == 0, let reply = AutoEditChat.reply(to: round.wish, isRead: !nothing) {
+            chat.say(reply)
+            forgetWish()
+            return
+        }
+        for name in found.unsupported {
+            chat.say(String(localized: "「\(name)」は、編集画面でできます。"))
+        }
+        for name in found.unclear { chat.say(AutoEditChat.unclear(name)) }
+        let missed = reading.unread
+        guard !missed.isEmpty || reading.wantsAI else {
+            if round.isChange, !canDoSomething {
+                if outside == 0 { chat.say(String(localized: "どこを直すか、もう少し書いてください。")) }
+                forgetWish()
+            } else if nothing, outside > 0, !round.isChange, !round.wish.isEmpty {
+                // できないことだけを頼まれた: 黙って作り始めない
+                refreshOffer(withAI: false)
+                chat.stage = .offer
+            } else {
+                makeFree()
+            }
+            return
+        }
+        refreshOffer()
+        let names = AutoEditChat.quoted(missed)
+        let asksScene = !reading.scenes.isEmpty
+        if offer.price != nil {
+            if missed.isEmpty {
+                chat.say(String(localized: "AIで作るときは、ポイントを使います。"))
+            } else {
+                chat.say(asksScene ? String(localized: "\(names)は、AIに頼むと探せます。") : String(localized: "\(names)は、AIに頼むと伝わります。"))
+            }
+            if round.isChange, hasHandEdits { chat.say(String(localized: "手で直した所は、作り直しになります。")) }
+            chat.stage = .offer
+            return
+        }
+        if missed.isEmpty {
+            chat.say(String(localized: "いまは、AIに頼めません。"))
+        } else {
+            chat.say(asksScene ? String(localized: "\(names)は、自動では探せません。") : String(localized: "\(names)は、自動では読み取れません。"))
+        }
+        if canAskAI, aiSource.clips.count > AICutEditor.maxClips, let reason = AICutError.tooManyClips.errorDescription { chat.say(reason) }
+        if !round.isChange {
+            chat.stage = .offer
+        } else if canDoSomething {
+            makeFree()
+        } else {
+            forgetWish()
+        }
+    }
+
+    /// 何も作らないで終わる頼み
+    private func forgetWish() {
+        dropPending()
+        round = Round()
+        talk = AutoEditTalk()
+        reading = AutoEditOrder.Reading()
+        settle()
+    }
+
+    /// 会話を、いまできることの所へ戻す
+    private func settle() {
+        if showsMade {
+            refreshResult()
+            chat.showResult()
+        } else {
+            chat.hideResult()
+            chat.stage = .start
+        }
+    }
+
+    /// できあがったあとに、手で直した・足したものがあるか(AI に元の動画から作り直してもらうと消える)
+    private var hasHandEdits: Bool {
+        let present = project.snapshot()
+        let locks = VM4Baseline.changes(present)
+        if !locks.cues.isEmpty || !locks.text.isEmpty || !locks.starts.isEmpty || !locks.ends.isEmpty { return true }
+        guard let first = project.autoEditReport?.firstOriginal else { return false }
+        return present.overlays.count > first.overlays.count || present.drawings.count > first.drawings.count
+            || present.videoEffects.count > first.videoEffects.count
+            || present.narration.filter { !$0.isMusic }.count > first.narration.filter { !$0.isMusic }.count
+    }
+
+    // MARK: 元の動画
+
+    /// おまかせ編集をかける前の動画(どの回もかける前のもの)。
+    /// あとから足した動画があるとき・ファイルが見つからないときは nil(いまの動画から作る)
+    private var first: ProjectSnapshot? {
+        guard onlyClipID == nil, !lostFirst, let original = project.autoEditReport?.firstOriginal,
+              TrendFinisher.canRestart(from: original, present: project.clips) else { return nil }
+        return original
+    }
+
+    private func refreshFirstBase() {
+        firstBase = first.map {
+            TrendFinisher.restart(from: $0, present: project.snapshot(), added: project.autoEditReport?.additions, next: trend.style)
+        }
+    }
+
+    /// 元の動画を使えるようにする。切った場面だけで使う写真ライブラリの動画は、作品を開いたときには読み込んでいない
+    private func loadFirst() async {
+        guard let original = first, let report = project.autoEditReport else {
+            refreshFirstBase()
+            return
+        }
+        let missing = AutoEditReport.videosToLoad(in: original)
+        if !missing.isEmpty, let fresh = await report.loadingVideos(missing),
+           let current = project.autoEditReport, let merged = current.replacingLoadedOriginal(from: fresh) {
+            project.autoEditReport = merged
+        }
+        guard !Task.isCancelled else { return }
+        if let loaded = first, loaded.clips.contains(where: { ProjectStore.isMissingMedia($0) }) {
+            lostFirst = true
+            chat.say(String(localized: "元の動画が見つからないので、いまの動画から作ります。"))
+        }
+        refreshFirstBase()
+    }
+
+    /// 切った場面を戻せるように、その動画を読み込む
+    private func loadCutVideos() async {
+        guard let report = project.autoEditReport, let original = report.original.first else { return }
+        let missing = AutoEditReport.videosToLoad(in: original)
+        guard !missing.isEmpty, let fresh = await report.loadingVideos(missing),
+              let current = project.autoEditReport, let merged = current.replacingLoadedOriginal(from: fresh) else { return }
+        project.autoEditReport = merged
+    }
+
+    /// AI に直してもらうときの元: 切る前の動画に、いまの曲・字幕の見た目・画面の形・案件の約束を入れたもの
+    private var firstForChange: ProjectSnapshot? {
+        guard let first else { return nil }
+        let present = project.snapshot()
+        var base = EditMusic.copyTracks(from: present, into: first)
+        base.canvas = present.canvas
+        base.subtitleStyle = present.subtitleStyle
+        base.sponsorBrief = present.sponsorBrief
+        return base
+    }
+
+    /// いまの動画から作るときの元: 前の回に足したもの(文字・色・泡の音など)を外したもの。外すものが無ければ nil
+    private var presentWithoutAdditions: ProjectSnapshot? {
+        guard let added = project.autoEditReport?.additions else { return nil }
+        let present = project.snapshot()
+        // 新しい文字を出さないなら、自分で直した文字は残す
+        let hasNoTitle = trend.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let plain = TrendFinisher.removing(added, from: present, next: trend.style, keepsEditedOpening: hasNoTitle)
+        return plain == present ? nil : plain
+    }
+
+    /// AI に見せる動画
+    private var aiSource: ProjectSnapshot {
+        if round.isChange { return firstForChange ?? project.snapshot() }
+        return source
+    }
+
+    /// これから作る元の動画と、その設定
+    private func makeJob(ai: Bool) -> Job {
+        let present = project.snapshot()
+        if !round.isChange {
+            let base = (round.startsOver ? firstBase : nil) ?? (activeTrend == nil ? nil : presentWithoutAdditions) ?? present
+            return Job(source: base, settings: settings, keeps: VM3Keep.rebase(keeps, from: present, to: base))
+        }
+        var wanted = settings
+        if !round.isRedo {
+            // 言われたこと以外は変えない(長さも、いまの長さから始める)
+            wanted.targetDuration = round.length ?? max(5, CompositionBuilder.totalDuration(for: present).rounded())
+            wanted.automaticLength = false
+        }
+        guard ai else {
+            // 無料の直しは、いまの動画をもとに、手で直した所を守る
+            wanted.planHints = nil
+            wanted.addTitleCard = false
+            return Job(source: present, settings: wanted, keeps: keeps, protected: present)
+        }
+        let base = firstForChange ?? present
+        return Job(source: base, settings: wanted, keeps: VM3Keep.rebase(keeps, from: present, to: base),
+                   current: round.isRedo ? [] : AutoEditChat.presentCut(present.clips, in: base.clips),
+                   looks: firstForChange == nil ? [] : project.autoEditReport?.recipe?.looks ?? [])
+    }
+
+    // MARK: できあがり
+
+    /// できあがりの設定から続ける
+    private func adoptRecipe() {
+        guard let report = project.autoEditReport, let recipe = report.recipe else { return }
+        settings = recipe.settings
+        trend = recipe.trendPick
+        let scenes = AutoEditScenes.merged(recipe.keeps + (recipe.restoredKeeps ?? []))
+        keeps = report.original.first.map { VM3Keep.rebase(scenes, from: $0, to: project.snapshot()) } ?? []
+        manualChanges = []
+        orderSummary = []
+        highlights = nil
+        beforeWish = nil
+        lengthIsExplicit = !settings.automaticLength
+        lengthPickedByHand = false
+        used = Used(trend: trend, keeps: keeps, settings: settings)
+    }
+
+    /// 作る前の動画に戻ったとき: また最初から頼めるようにする
+    private func leaveMade() {
+        showsMade = false
+        startsFromFirst = false
+        result = nil
+        answer = nil
+        beforeWish = nil
+        round = Round()
+        talk = AutoEditTalk()
+        reading = AutoEditOrder.Reading()
+        trend = TrendPick()
+        keeps = []
+        manualChanges = []
+        orderSummary = []
+        highlights = nil
+        lengthIsExplicit = false
+        lengthPickedByHand = false
+        refreshFirstBase()
+        settings = startSettings()
+        used = Used(settings: settings)
+    }
+
+    private func refreshResult() {
+        let present = project.snapshot()
+        let report = project.autoEditReport
+        let after = CompositionBuilder.totalDuration(for: present)
+        let original = report?.firstOriginal ?? report?.original.first
+        var card = AutoEditChatResult(before: original.map { CompositionBuilder.totalDuration(for: $0) } ?? after, after: after)
+        card.rows = AutoEditChat.rows(report?.requests ?? [])
+        card.cuts = report?.cutScenes(current: present.clips).count ?? 0
+        card.doubts = report?.openDoubts(in: present).count ?? 0
+        card.canUndo = history.canUndo && history.steps > stepsAtOpening
+        if canAskAI, report?.usedAI == false {
+            let base = firstForChange ?? present
+            if base.clips.count <= AICutEditor.maxClips {
+                redoPoints = points(for: base, settings: settings)
+                card.aiPrice = priceText(redoPoints, for: base)
             }
         }
-        if !removesMusic {
-            let music = EditMusic.hasMusic(snapshot) ? String(localized: "今の曲を使う")
-                : settings.wantsMusic == false ? String(localized: "BGM なし") : String(localized: "自動選曲")
-            rows.append(AutoEditTalkRow(title: String(localized: "音楽"), value: music))
-        }
-        // 「BGM なし」でも鳴る音なので、作る前に見えるようにする
-        if snapshot.audio.bed != nil || (style.bed != nil && !talk.isFollowUp) {
-            rows.append(AutoEditTalkRow(title: String(localized: "泡の音"), value: String(localized: "小さくずっと流す")))
-        }
-        return rows
+        result = card
     }
+
+    /// その場の直しや「くわしい結果」での変更のあと、残す場面などを、いまの動画に合わせる
+    private func follow(from before: ProjectSnapshot) {
+        let now = project.snapshot()
+        keeps = VM3Keep.rebase(keeps, from: before, to: now)
+        used.keeps = VM3Keep.rebase(used.keeps, from: before, to: now)
+        refreshFirstBase()
+        onApplied(nil)
+    }
+
+    private func openReport() {
+        player.pause()
+        beforeReport = project.snapshot()
+        showsReport = true
+    }
+
+    private func refreshAfterReport() {
+        guard let before = beforeReport else { return }
+        beforeReport = nil
+        guard project.snapshot() != before else { return }
+        follow(from: before)
+        if showsMade { refreshResult() }
+    }
+
+    // MARK: その場で終わる直し
+
+    /// 順に行う(どれも無料で、「元に戻す」で 1 つずつ戻せる)。seconds: 長くする秒数。next: そのあとに続けて作り直すとき
+    private func perform(_ actions: [AutoEditChat.Action], seconds: Double? = nil, next: (() -> Void)? = nil) {
+        guard quickTask == nil, !analysis.isRunning else { return }
+        player.pause()
+        chat.stage = .reading
+        quickTask = Task { @MainActor in
+            for action in actions {
+                guard !Task.isCancelled else { return }
+                switch action {
+                case .undo: undo()
+                case .quick(let change): await adjust(change, seconds: seconds)
+                case .captions: await addCaptions()
+                case .noCaptions: removeCaptions()
+                case .cut(let cut): cutOut(cut)
+                case .touch(let touch): change(touch)
+                case .title(let wish): changeTitle(wish)
+                case .song(let mood): await changeSong(mood)
+                case .noSong: removeSong()
+                case .thanks: chat.say(String(localized: "ありがとうございます。"))
+                case .cuts, .export, .restart: break
+                }
+            }
+            guard !Task.isCancelled else { return }
+            quickTask = nil
+            quickWork = nil
+            if let next {
+                next()
+                return
+            }
+            settle()
+            // ほかの画面へ移る頼みは、最後に
+            if actions.contains(.export) {
+                export()
+            } else if actions.contains(.restart) {
+                restart()
+            } else if actions.contains(.cuts) {
+                openReport()
+            }
+        }
+    }
+
+    private func undo() {
+        guard history.canUndo, history.steps > stepsAtOpening else {
+            chat.say(String(localized: "これ以上は戻せません。"), as: .trouble)
+            return
+        }
+        history.undo(project)
+        onApplied(nil)
+        player.seek(to: 0)
+        chat.say(String(localized: "元に戻しました。"))
+        if project.autoEditReport?.recipe == nil {
+            leaveMade()
+        } else {
+            adoptRecipe()
+            refreshFirstBase()
+        }
+    }
+
+    private func adjust(_ change: AutoEditTalk.QuickChange, seconds: Double?) async {
+        if change.addsFootage { await loadCutVideos() }
+        let before = project.snapshot()
+        do {
+            guard var made = try await AutoEditQuickEditor.make(change: change, snapshot: before, seconds: seconds) else {
+                if !Task.isCancelled { chat.say(AutoEditChat.cannot(change), as: .trouble) }
+                return
+            }
+            // 元動画の読み込みだけが先に終わった場合は、その情報を維持する。
+            if let latest = project.autoEditReport, let edited = made.snapshot.autoEditReport, latest.id == edited.id,
+               let merged = edited.replacingLoadedOriginal(from: latest) {
+                made.snapshot.autoEditReport = merged
+            }
+            guard AutoEditQuickEditor.commit(made, replacing: before, project: project, history: history) else {
+                if !Task.isCancelled { chat.say(String(localized: "直せませんでした。"), as: .trouble) }
+                return
+            }
+            follow(from: before)
+            player.seek(to: made.seekTime)
+            EditorHaptics.success()
+            chat.say(AutoEditChat.done(change))
+        } catch {
+            guard !(error is CancellationError), !Task.isCancelled else { return }
+            chat.say(String(localized: "直せませんでした。"), as: .trouble)
+        }
+    }
+
+    /// 話した言葉を iPhone の中で文字にして、字幕を付ける
+    private func addCaptions() async {
+        let present = project.snapshot()
+        switch TrendFinisher.CaptionWork(present) {
+        case .make: break
+        case .align:
+            chat.say(String(localized: "字幕は、もう付いています。"))
+            return
+        case .hidden:
+            chat.say(String(localized: "字幕にできる声がありません。"), as: .trouble)
+            return
+        }
+        let making = String(localized: "字幕を作っています。")
+        quickWork = AutoEditChatWork(text: making)
+        chat.stage = .working
+        defer {
+            if !Task.isCancelled {
+                quickWork = nil
+                chat.stage = .reading
+            }
+        }
+        let reader = SpokenReader(originals: present.clips, captions: [],
+                                  options: SpokenTidy.Options(retakes: false, fillers: false)) { title in
+            if quickWork != nil { quickWork?.text = title ?? making }
+        }
+        do {
+            let scopes = CaptionScopes(project: recoveryProjectID, hasBrief: project.sponsorBrief != nil)
+            let made = try await TrendFinisher.captions(for: present, reader: reader, scopes: scopes, started: {
+                if quickWork != nil { quickWork?.text = making }
+            }, progress: { fraction in
+                if quickWork != nil { quickWork?.fraction = fraction }
+            })
+            guard !Task.isCancelled else { return }
+            guard !made.cues.isEmpty, project.snapshot() == present else {
+                chat.say((made.trouble ?? .failed).shortText, as: .trouble)
+                return
+            }
+            history.record(project)
+            project.subtitles = made.cues
+            project.canvas.burnInSubtitles = true
+            VM4Baseline.register(made.cues, in: project)
+            follow(from: present)
+            EditorHaptics.success()
+            chat.say(String(localized: "字幕を付けました。"))
+            if made.trouble == .partial { chat.say(TrendFinisher.CaptionTrouble.partial.shortText) }
+        } catch {
+            guard !(error is CancellationError), !Task.isCancelled else { return }
+            chat.say(TrendFinisher.CaptionTrouble.failed.shortText, as: .trouble)
+        }
+    }
+
+    private func removeCaptions() {
+        let present = project.snapshot()
+        guard !present.subtitles.isEmpty else {
+            chat.say(String(localized: "字幕は付いていません。"))
+            return
+        }
+        history.record(project)
+        project.subtitles.removeAll()
+        follow(from: present)
+        chat.say(String(localized: "字幕を消しました。"))
+    }
+
+    /// 言われた時刻の所を切る(「切った場面」から戻せる)
+    private func cutOut(_ cut: AutoEditChat.Cut) {
+        let before = project.snapshot()
+        guard let range = cut.range(in: CompositionBuilder.totalDuration(for: before)) else {
+            chat.say(String(localized: "そこは切れません。"), as: .trouble)
+            return
+        }
+        history.record(project)
+        guard project.removeOutputRanges([range]) > 0.05 else {
+            history.discardLastIfUnchanged(project)
+            chat.say(String(localized: "そこは切れません。"), as: .trouble)
+            return
+        }
+        if var report = project.autoEditReport {
+            report.recipe?.followSplits(in: project.clips, before: Set(before.clips.map(\.id)))
+            report.fillReasons(current: project.clips)
+            project.autoEditReport = report
+        }
+        // 始まりを切っても、おまかせ編集で出した「最初の文字」は最初に出す
+        let now = project.snapshot()
+        let opened = TrendFinisher.keepingOpening(before.autoEditReport?.additions, of: before, in: now)
+        if opened.textClips != now.textClips { project.textClips = opened.textClips }
+        follow(from: before)
+        player.seek(to: max(0, range.start - 0.5))
+        EditorHaptics.success()
+        chat.say(String(localized: "切りました。"))
+    }
+
+    /// 明るさ・色・曲と声の大きさ・画面の向きを変える
+    private func change(_ touch: AutoEditChat.Touch) {
+        let before = project.snapshot()
+        var after = touch.apply(to: before)
+        guard after != before else {
+            chat.say(touch.unchanged(hasMusic: EditMusic.hasMusic(before)))
+            return
+        }
+        if let name = touch.recordName { after.autoEditReport?.recipe?.looks = (before.autoEditReport?.recipe?.looks ?? []) + [name] }
+        history.record(project)
+        project.restore(after)
+        follow(from: before)
+        chat.say(touch.done(hasMusic: EditMusic.hasMusic(before)))
+    }
+
+    /// 始まりに出るタイトルを、付ける・替える・消す
+    private func changeTitle(_ wish: AutoEditChat.TitleWish) {
+        guard wish != .unclear else {
+            chat.say(String(localized: "出す文字も書いてください。例: タイトルは「夏の思い出」"))
+            return
+        }
+        let before = project.snapshot()
+        var after = AutoEditChat.titled(before, wish, settings: settings)
+        guard after != before else {
+            chat.say(wish == .remove ? String(localized: "タイトルは付いていません。") : String(localized: "もう、そのタイトルです。"))
+            return
+        }
+        // 元の動画から作り直しても、このタイトルで作る
+        var title = ""
+        if case .set(let text) = wish { title = text }
+        let isOpening = before.autoEditReport?.additions?.opening.map { id in before.textClips.contains { $0.id == id } } ?? false
+        settings.titleText = isOpening ? "" : title
+        settings.addTitleCard = !isOpening && wish != .remove
+        if isOpening || wish == .remove {
+            trend.title = title
+            used.trend.title = title
+        }
+        after.autoEditReport?.recipe?.settings.titleText = settings.titleText
+        after.autoEditReport?.recipe?.settings.addTitleCard = settings.addTitleCard
+        after.autoEditReport?.recipe?.trendPick = trend
+        history.record(project)
+        project.restore(after)
+        follow(from: before)
+        player.seek(to: 0)
+        chat.say(wish == .remove ? String(localized: "タイトルを消しました。") : String(localized: "タイトルを出しました。"))
+    }
+
+    /// 曲を替える。mood: 頼まれた雰囲気
+    private func changeSong(_ mood: BGMMood?) async {
+        let present = project.snapshot()
+        let hadMusic = EditMusic.hasMusic(present)
+        var wanted = settings
+        var hints = wanted.planHints ?? AutoEditPlanHints()
+        activeTrend?.apply(to: &hints, pace: wanted.pace)
+        if let mood { hints.musicMood = mood.rawValue }
+        wanted.planHints = hints
+        do {
+            let length = CompositionBuilder.totalDuration(for: present)
+            guard let picked = try await AutoEditMusicPicker.pick(settings: wanted, length: length, avoiding: present.audio.bgmName),
+                  !Task.isCancelled, project.snapshot() == present else {
+                if !Task.isCancelled { chat.say(String(localized: "合う曲が見つかりませんでした。"), as: .trouble) }
+                return
+            }
+            history.record(project)
+            var next = EditMusic.removed(from: present)
+            next.audio.bgmURL = picked.url
+            next.audio.bgmName = picked.name
+            next.audio.bgmSourceStart = 0
+            var additions = next.autoEditReport?.additions ?? AutoEditReport.Additions()
+            additions.song = picked.url.lastPathComponent
+            next.autoEditReport?.additions = additions
+            project.restore(next)
+            settings.wantsMusic = true
+            follow(from: present)
+            player.seek(to: 0)
+            EditorHaptics.success()
+            chat.say(hadMusic ? String(localized: "曲を変えました。") : String(localized: "曲を付けました。"))
+        } catch {
+            guard !(error is CancellationError), !Task.isCancelled else { return }
+            chat.say(String(localized: "曲を読み込めませんでした。"), as: .trouble)
+        }
+    }
+
+    private func removeSong() {
+        let present = project.snapshot()
+        guard EditMusic.hasMusic(present) else {
+            chat.say(String(localized: "曲は入っていません。"))
+            return
+        }
+        history.record(project)
+        project.restore(EditMusic.removed(from: present))
+        settings.wantsMusic = false
+        follow(from: present)
+        chat.say(String(localized: "曲を外しました。"))
+    }
+
+    // MARK: 作る
+
+    /// アプリだけで作る(無料)
+    private func makeFree() {
+        guard !analysis.isRunning, !isConfirming else { return }
+        usesAI = false
+        let present = CompositionBuilder.totalDuration(for: project.snapshot())
+        if round.isChange, let length = round.length, length <= 0 || length > present + 1 {
+            // 長くするときは、切った場面を戻す(いまの動画から作り直しても、長くはならない)
+            let more = changesSettings || changesAfter || manualChanges.contains { $0.changesMore } || keeps != used.keeps
+            round.length = nil
+            perform([.quick(.longer)], seconds: length <= 0 ? .infinity : length - present,
+                    next: more ? { startBuild(makeJob(ai: false)) } : nil)
+            return
+        }
+        startBuild(makeJob(ai: false))
+    }
+
+    /// AI に見せるもの(動画を送れなかったら、写真と言葉にする)
+    private func look(_ snapshot: ProjectSnapshot) -> AICutSource {
+        cutSource == .video && !photosOnly && AICutEditor.canUseVideo(snapshot) ? .video : .quick
+    }
+
+    /// AI に頼むときのポイント。写真と言葉なら決まった数、動画まるごとなら多くてもこの数
+    private func points(for snapshot: ProjectSnapshot, settings: AutoEditSettings) -> Int {
+        let source = look(snapshot)
+        guard source == .video else { return AICutEditor.price(snapshot) }
+        let wishes = cutWishes(settings, snapshot: snapshot, current: [])
+        return AICutEditor.estimate(snapshot: snapshot, source: source, wishes: wishes).maximum
+    }
+
+    private func priceText(_ points: Int, for snapshot: ProjectSnapshot) -> String {
+        look(snapshot) == .video ? String(localized: "最大\(points.formatted())ポイント") : String(localized: "\(points.formatted())ポイント")
+    }
+
+    /// 「AI で作る」と「無料で作る」のボタンを、いまの頼みに合わせる
+    private func refreshOffer(withAI: Bool = true) {
+        var next = AutoEditChatOffer(canMakeFree: canDoSomething && !round.isRedo, canPickKeeps: !reading.scenes.isEmpty)
+        offerPoints = 0
+        if withAI, canAskAI {
+            let job = makeJob(ai: true)
+            if job.source.clips.count <= AICutEditor.maxClips {
+                let wanted = adding(job.keeps, to: job.settings, for: job.source)
+                offerPoints = points(for: job.source, settings: wanted)
+                next.price = priceText(offerPoints, for: job.source)
+                next.note = look(job.source) == .video
+                    ? String(localized: "小さくした動画をAIに送ります。使った分だけ引きます。")
+                    : String(localized: "写真と話した言葉をAIに送ります。")
+            }
+        }
+        offer = next
+    }
+
+    /// できあがりの「AIで作り直す」: 同じ頼みのまま、元の動画から AI に作り直してもらう
+    private func redoWithAI() {
+        guard canAskAI else { return }
+        let shown = redoPoints
+        dropPending()
+        beforeWish = checkpoint
+        round = Round(isChange: true, startsOver: true, isRedo: true)
+        reading = AutoEditOrder.Reading()
+        orderSummary = []
+        settings.wantsMusic = EditMusic.hasMusic(project.snapshot())
+        talk = followUp("")
+        chat.say(String(localized: "AIで作り直す"), as: .user)
+        refreshOffer()
+        // 押したボタンに出ていた数より、多くは使わない
+        offerPoints = min(offerPoints, shown)
+        if hasHandEdits {
+            chat.say(String(localized: "手で直した所は、作り直しになります。"))
+            chat.stage = .offer
+        } else {
+            makeWithAI()
+        }
+    }
+
+    /// AI に頼んで作る。押したボタンに出ていたポイントより多くは使わない
+    private func makeWithAI() {
+        guard canAskAI, !analysis.isRunning, !isConfirming else { return }
+        player.pause()
+        usesAI = true
+        // 答えを受け取ったあとで止まったときは、その答えの続きから作る(もう一度ポイントを使わない)
+        if answer != nil {
+            startBuild(makeJob(ai: true), points: offerPoints)
+            return
+        }
+        let shown = offerPoints
+        let before = chat.stage
+        isConfirming = true
+        chat.stage = .reading
+        talkTask = Task { @MainActor in
+            defer { isConfirming = false }
+            if round.isChange || round.startsOver { await loadFirst() }
+            guard !Task.isCancelled else { return }
+            guard await CloudAIGateway.ensureCutConsent(video: look(aiSource) == .video) else {
+                guard !Task.isCancelled else { return }
+                if before == .result { forgetWish() } else { chat.stage = before }
+                return
+            }
+            let known = await AICutEditor.balance()
+            guard !Task.isCancelled else { return }
+            refreshOffer()
+            guard case .points(let points) = known else {
+                if known == .signedOut {
+                    tell(String(localized: "サインインが必要です。"), fix: .signIn, offersFree: offer.canMakeFree)
+                } else {
+                    tell(String(localized: "残りのポイントを確認できませんでした。"), offersFree: offer.canMakeFree)
+                }
+                return
+            }
+            guard offerPoints <= shown else {
+                chat.say(String(localized: "必要なポイントが変わりました。"))
+                chat.stage = .offer
+                return
+            }
+            guard points >= offerPoints else {
+                GrowthRules.blocked(.cut)
+                tell(String(localized: "あと\((offerPoints - points).formatted())ポイント必要です。"), fix: .points, offersFree: offer.canMakeFree)
+                return
+            }
+            balance = points
+            startBuild(makeJob(ai: true), points: offerPoints)
+        }
+    }
+
+    /// ポイントの画面を閉じたとき: 足りるようになっていたら、選ぶ所へ戻す
+    private func checkBalance() {
+        guard case .trouble(let fix, _) = chat.stage, fix == .points || fix == .signIn, canAskAI,
+              let balance = AccountService.shared.points else { return }
+        refreshOffer()
+        if balance >= offerPoints {
+            chat.stage = .offer
+        } else {
+            tell(String(localized: "あと\((offerPoints - balance).formatted())ポイント必要です。"), fix: .points, offersFree: offer.canMakeFree)
+        }
+    }
+
+    // MARK: うまくいかなかったとき
+
+    private func tell(_ text: String, fix: AutoEditChat.Fix = .retry, offersFree: Bool = false) {
+        guard onlyClipID == nil else {
+            errorText = text
+            return
+        }
+        chat.say(text, as: .trouble)
+        if fix == .none, !offersFree {
+            // 押せるものが無いときは、いまのできあがり(まだ無ければ、最初のボタン)をもう一度出す
+            forgetWish()
+        } else {
+            chat.stage = .trouble(fix, offersFree: offersFree)
+        }
+    }
+
+    /// 止まったあとの、ポイントのことの一言(できあがりのカードは、いつもいちばん下に置く)
+    private func addNote(_ text: String) {
+        chat.say(text)
+        if chat.stage == .result { chat.showResult() }
+    }
+
+    /// AI に頼んで止まったとき: ポイントが使われたかも、確かめて伝える
+    private func tellAI(_ text: String, fix: AutoEditChat.Fix = .retry) {
+        let before = balanceBefore
+        let hasAnswer = answer != nil
+        balanceBefore = nil
+        tell(text, fix: fix, offersFree: offer.canMakeFree)
+        guard let before else {
+            // 送る前に止まった
+            addNote(hasAnswer ? String(localized: "続きは、ポイントなしで作れます。") : String(localized: "ポイントは使っていません。"))
+            return
+        }
+        guard !hasAnswer else {
+            addNote(String(localized: "続きは、ポイントなしで作れます。"))
+            return
+        }
+        Task { @MainActor in
+            let known = await AICutEditor.balance()
+            // 待っている間に次のことを始めていたら、何も言わない
+            guard !analysis.isRunning, quickTask == nil, chat.stage != .reading else { return }
+            guard case .points(let now) = known else {
+                addNote(String(localized: "残りのポイントを確認できませんでした。"))
+                return
+            }
+            addNote(now >= before ? String(localized: "ポイントは使っていません。")
+                    : String(localized: "\((before - now).formatted())ポイント使いました。"))
+        }
+    }
+
+    /// AI に送れなかった・答えが返らなかったとき。別の作り方に黙って変えない
+    private func fail(_ error: Error, sendingVideo: Bool) {
+        if case AICutError.priceChanged = error {
+            // 1 ポイントも引かれていない。新しい値段を見せて、もう一度選んでもらう
+            balanceBefore = nil
+            chat.say(String(localized: "必要なポイントが変わりました。"))
+            isConfirming = true
+            chat.stage = .reading
+            Task { @MainActor in
+                await AccountService.shared.refresh()
+                isConfirming = false
+                refreshOffer()
+                chat.stage = .offer
+            }
+            return
+        }
+        if sendingVideo, balanceBefore == nil, AICutEditor.mayWorkWithStills(error) {
+            photosOnly = true
+            chat.say(String(localized: "動画を送れませんでした。写真と言葉なら頼めます。"), as: .trouble)
+            refreshOffer()
+            chat.stage = .offer
+            return
+        }
+        switch CloudAIGateway.recovery(for: error) {
+        case .points: tellAI(String(localized: "ポイントが足りません。"), fix: .points)
+        case .signIn: tellAI(String(localized: "サインインが必要です。"), fix: .signIn)
+        default:
+            let cut = error as? AICutError
+            tellAI(cut?.errorDescription ?? String(localized: "AIで編集できませんでした。"), fix: cut?.canRetry == false ? .none : .retry)
+        }
+    }
+
+    // MARK: こだわり設定
 
     /// 「こだわり設定」: 決めなくても作れるもの
     private var details: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: VM.Space.xl) {
                 lengthSection
-                if usesAICut { aiCutSourcePicker }
+                // 動画まるごとは、送れる長さのときだけ選べる
+                if canAskAI, AICutEditor.canUseVideo(aiSource) {
+                    AutoEditAISourceCard(source: $cutSourceRaw, price: AICutEditor.price(aiSource),
+                                         whole: AICutEditor.estimate(snapshot: aiSource, source: .video).maximum,
+                                         megabytes: AICutEditor.videoUploadMB(aiSource))
+                }
                 if let style = activeTrend {
                     TrendStyleNote(style: style)
                 } else {
                     styleSection
                 }
                 // 作り直しのときの曲は、前に作ったときのものをそのまま使う(選び直すといまの作品の曲が変わるため)
-                if redoBase == nil, trendBase == nil, !removesMusic {
+                if !showsMade, !startsFromFirst, !removesMusic {
                     bgmSection
                 }
                 abilitiesSection
-                if redoBase == nil, trendBase == nil, !usesAICut {
+                if !showsMade, !startsFromFirst {
                     highlightsSection
                 }
             }
@@ -996,8 +1813,336 @@ struct AutoEditSheetView: View {
         }
     }
 
-    /// クリップ 1 つのときの設定
+    private var styleSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Label("スタイル", systemImage: "paintpalette.fill")
+                .font(VM.Font.heading)
+                .foregroundStyle(VM.Palette.textPrimary)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: VM.Space.m) {
+                    // おまかせ: 縦の動画はショート、話が中心なら解説、それ以外は Vlog に(作るときに素材を見て決める)
+                    AutoEditAutoStyleCard(isSelected: !settings.styleIsExplicit) {
+                        withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) {
+                            settings.styleIsExplicit = false
+                        }
+                        UISelectionFeedbackGenerator().selectionChanged()
+                    }
+                    ForEach(AutoEditStyle.allCases) { style in
+                        AutoEditStyleCard(style: style, isSelected: settings.styleIsExplicit && settings.style == style) {
+                            withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) {
+                                settings.style = style
+                                settings.styleIsExplicit = true
+                            }
+                            UISelectionFeedbackGenerator().selectionChanged()
+                        }
+                    }
+                }
+                .padding(.vertical, 6)
+                .padding(.horizontal, 2)
+            }
+        }
+    }
+
+    private var lengthSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Label("長さ", systemImage: "timer")
+                .font(VM.Font.heading)
+                .foregroundStyle(VM.Palette.textPrimary)
+            // 3 つとも横に流さずに見えるようにする(前は「自由に決める」が右端に隠れていた)
+            Picker("長さ", selection: lengthModeBinding) {
+                Text("おまかせ").tag(LengthMode.automatic)
+                Text("長さ調整").tag(LengthMode.custom)
+                if onlyClipID == nil { Text("全部使う").tag(LengthMode.all) }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            if lengthMode == .custom {
+                customLengthPicker
+                EditorChipFlow {
+                    ForEach(quickLengths, id: \.self) { option in
+                        EditorChip(title: autoEditSeconds(option), isSelected: abs(settings.targetDuration - option) < 0.5) {
+                            setLength(option)
+                        }
+                    }
+                }
+            }
+            Text(lengthCaption)
+                .font(VM.Font.caption)
+                .foregroundStyle(VM.Palette.textSecondary)
+        }
+    }
+
+    private func setLength(_ seconds: Double, automatic: Bool = false) {
+        withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) {
+            settings.targetDuration = seconds
+            settings.automaticLength = automatic
+        }
+        lengthIsExplicit = !automatic
+        lengthPickedByHand = !automatic
+        UISelectionFeedbackGenerator().selectionChanged()
+    }
+
+    private var lengthModeBinding: Binding<LengthMode> {
+        Binding<LengthMode>(
+            get: { lengthMode },
+            set: { mode in
+                guard mode != lengthMode else { return }
+                switch mode {
+                case .automatic: setLength(automaticTarget, automatic: true)
+                // 素材から決めた目安から始めて、分と秒を変えてもらう
+                case .custom: setLength(max(5, automaticTarget.rounded()))
+                case .all: setLength(0)
+                }
+            }
+        )
+    }
+
+    /// 分と秒を回して決める
+    private var customLengthPicker: some View {
+        let total = Int(settings.targetDuration.rounded())
+        let minutes = Binding<Int>(get: { min(60, total / 60) },
+                                   set: { value in setCustomLength(value * 60 + total % 60) })
+        let seconds = Binding<Int>(get: { total % 60 },
+                                   set: { value in setCustomLength(total / 60 * 60 + value) })
+        return HStack(spacing: 0) {
+            Picker("分", selection: minutes) {
+                ForEach(0...60, id: \.self) { Text("\($0) 分").tag($0) }
+            }
+            Picker("秒", selection: seconds) {
+                ForEach(0..<60, id: \.self) { Text("\($0) 秒").tag($0) }
+            }
+        }
+        .pickerStyle(.wheel)
+        .frame(height: 110)
+        .clipped()
+    }
+
+    private func setCustomLength(_ seconds: Int) {
+        settings.targetDuration = Double(min(max(seconds, 5), 3600))
+        settings.automaticLength = false
+        lengthIsExplicit = true
+        lengthPickedByHand = true
+    }
+
+    /// 長さの下の一言(何を選ぶのか)
+    private var lengthCaption: String {
+        let target = settings.targetDuration
+        if settings.automaticLength {
+            return String(localized: "素材の長さから決めます(約 \(autoEditSeconds(target)))")
+        }
+        if target <= 0 { return String(localized: "素材をすべて使い、間だけ詰めます") }
+        if target >= sourceTotal { return String(localized: "素材より長いので、ほぼすべて使います") }
+        return String(localized: "\(MediaTimeText.precise(sourceTotal)) の素材から、いちばん良い \(autoEditSeconds(target)) を選びます")
+    }
+
+    private var bgmSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Label("音楽", systemImage: "music.note")
+                .font(VM.Font.heading)
+                .foregroundStyle(VM.Palette.textPrimary)
+            if let storedName = project.audio.bgmName, project.audio.bgmURL != nil {
+                let name = BGMTrack.displayName(forStoredName: storedName)
+                HStack(spacing: VM.Space.m) {
+                    Image(systemName: "music.note")
+                        .font(VM.Font.title)
+                        .foregroundStyle(VM.Palette.accent)
+                        .frame(width: 44, height: 44)
+                        .background(VM.Palette.accentSoft, in: RoundedRectangle(cornerRadius: VM.Radius.small, style: .continuous))
+                    Text(name)
+                        .font(VM.Font.body.weight(.semibold))
+                        .foregroundStyle(VM.Palette.textPrimary)
+                        .lineLimit(2)
+                    Spacer(minLength: 8)
+                    Button {
+                        isBGMImporterPresented = true
+                    } label: {
+                        Text("別の曲に変更")
+                            .font(VM.Font.caption.weight(.semibold))
+                    }
+                    .buttonStyle(.bordered)
+                    .tint(VM.Palette.accent)
+                }
+                .vmCard(padding: VM.Space.m)
+            } else {
+                Button {
+                    isBGMImporterPresented = true
+                } label: {
+                    HStack(spacing: VM.Space.m) {
+                        Image(systemName: "music.note.list")
+                            .font(VM.Font.title)
+                            .foregroundStyle(VM.Palette.accent)
+                            .frame(width: 44, height: 44)
+                            .background(VM.Palette.accentSoft, in: RoundedRectangle(cornerRadius: VM.Radius.small, style: .continuous))
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("BGMを選ぶ")
+                                .font(VM.Font.body.weight(.semibold))
+                                .foregroundStyle(VM.Palette.textPrimary)
+                            Text(settings.wantsMusic == false || EditMusic.hasMusic(source)
+                                 ? String(localized: "曲を入れると、ビートに合わせて切り替えます")
+                                 : String(localized: "選ばなければ、動画に合う曲を選んでビートに合わせます"))
+                                .font(VM.Font.caption)
+                                .foregroundStyle(VM.Palette.textSecondary)
+                        }
+                        Spacer(minLength: 0)
+                        Image(systemName: "chevron.right")
+                            .foregroundStyle(VM.Palette.textSecondary)
+                    }
+                    .vmCard(padding: VM.Space.m)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+
+    /// AI がやること(タップでオン・オフ)。前は「詳細」に畳んでいたスイッチを、何をするかが見える形で並べる
+    private var abilitiesSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .firstTextBaseline) {
+                Label("自動でやること", systemImage: "sparkles")
+                    .font(VM.Font.heading)
+                    .foregroundStyle(VM.Palette.textPrimary)
+                Spacer()
+                Text("タップでオン・オフ")
+                    .font(VM.Font.caption)
+                    .foregroundStyle(VM.Palette.textSecondary)
+            }
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 10)], spacing: 10) {
+                AutoEditAbilityTile(icon: "face.smiling", title: String(localized: "顔が映っている場面を優先"),
+                                    isOn: $settings.preferFaces)
+                AutoEditAbilityTile(icon: "waveform", title: String(localized: "話している場面を優先"),
+                                    isOn: $settings.preferSpeech)
+                if onlyClipID == nil {
+                    AutoEditAbilityTile(icon: "scissors", title: String(localized: "話していない所を切る"),
+                                    detail: String(localized: "声の無い間と「えー」「あのー」を詰めます"),
+                                    isOn: $settings.cutNonSpeech)
+                AutoEditAbilityTile(icon: "arrow.uturn.backward", title: String(localized: "言い直しは最後だけ残す"),
+                                    detail: String(localized: "同じ出だしをすぐ話し直した所は、前の回を切ります"),
+                                    isOn: $settings.cutRetakes)
+                if settings.cutRetakes { VM3SpeakerPicker() }
+                if settings.cutRetakes { DoubtTasteTile() }
+                AutoEditAbilityTile(icon: "magnifyingglass", title: String(localized: "調べ物の場面を切る"),
+                                    detail: String(localized: "黙って手元を見ている 2 秒以上の所を切ります。切った所にはマーカーが付きます"),
+                                    isOn: $settings.cutLookups)
+                AutoEditAbilityTile(icon: "square.on.square", title: String(localized: "トランジションを入れる"),
+                                    isOn: $settings.addTransitions)
+                AutoEditAbilityTile(icon: "camera.filters", title: String(localized: "スタイルに合った色味にする"),
+                                    isOn: $settings.applyLook)
+                AutoEditAbilityTile(icon: "textformat", title: String(localized: "最初にタイトルを入れる"),
+                                    isOn: $settings.addTitleCard)
+                            }
+                if removesMusic {
+                    Text("BGM なし")
+                } else if project.audio.bgmURL != nil {
+                    AutoEditAbilityTile(icon: "metronome", title: String(localized: "BGM のビートに合わせて切り替える"),
+                                        isOn: $settings.useBGMBeats)
+            } else if onlyClipID == nil, !EditMusic.hasMusic(source) {
+                // 曲が無いときは、用意された曲から AI が選ぶ(オフなら BGM なしで作る)
+                    AutoEditAbilityTile(icon: "music.note", title: String(localized: "合う曲を選んでつける"),
+                                        detail: String(localized: "用意された曲から選び、ビートに合わせて切り替えます"),
+                                        isOn: autoMusicBinding)
+                }
+            }
+            if onlyClipID == nil, settings.cutNonSpeech || settings.cutRetakes {
+                Text("話のある動画では、iPhone の中で声を文字にして、「えー」や言い直しを探します。この文字起こしにポイントは使いません。長い動画では少し時間がかかります。")
+                    .font(VM.Font.caption)
+                    .foregroundStyle(VM.Palette.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if onlyClipID == nil, settings.addTitleCard {
+                TextField("タイトル", text: $settings.titleText)
+                    .textFieldStyle(.plain)
+                    .vmCard(padding: VM.Space.m)
+            }
+        }
+    }
+
+    /// 先に見どころを見てみる(探した見どころは「動画を作る」でそのまま使う)
+    private var highlightsSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Button {
+                analyzeHighlights()
+            } label: {
+                Label(highlights == nil ? String(localized: "見どころを先に見てみる") : String(localized: "もう一度探す"),
+                      systemImage: "sparkle.magnifyingglass")
+            }
+            .buttonStyle(VMSecondaryButtonStyle(fullWidth: true))
+            .disabled(project.isEmpty || analysis.isRunning)
+
+            if let highlights {
+                if highlights.isEmpty {
+                    Text("見どころは見つかりませんでした")
+                        .font(VM.Font.caption)
+                        .foregroundStyle(VM.Palette.textSecondary)
+                } else {
+                    // 一覧は閉じておく(開くと長くなるため)。行を押すとその場面へ移る
+                    DisclosureGroup(isExpanded: $showsHighlights) {
+                        VStack(spacing: 10) {
+                            ForEach(highlights) { segment in
+                                highlightRow(segment)
+                            }
+                        }
+                        .padding(.top, 6)
+                    } label: {
+                        Text(String(localized: "\(highlights.count) 件の見どころ"))
+                            .font(VM.Font.body)
+                    }
+                    .vmCard(padding: VM.Space.m)
+                }
+            }
+        }
+    }
+
+    private func clipName(for clipID: UUID) -> String {
+        project.clips.first(where: { $0.id == clipID })?.name ?? String(localized: "クリップ")
+    }
+
+    private func highlightRow(_ segment: HighlightSegment) -> some View {
+        Button {
+            seek(to: segment)
+        } label: {
+            VStack(alignment: .leading, spacing: VM.Space.xs) {
+                HStack {
+                    Text(clipName(for: segment.clipID))
+                        .font(VM.Font.body)
+                        .lineLimit(1)
+                    Spacer()
+                    Text("\(MediaTimeText.precise(segment.start)) – \(MediaTimeText.precise(segment.end))")
+                        .font(VM.Font.time)
+                        .foregroundStyle(VM.Palette.textSecondary)
+                }
+                HStack(spacing: VM.Space.s) {
+                    ProgressView(value: min(max(segment.score, 0), 1))
+                        .tint(scoreColor(segment.score))
+                    Text(autoEditPercent(segment.score))
+                        .font(VM.Font.time)
+                        .foregroundStyle(VM.Palette.textSecondary)
+                        .frame(width: 44, alignment: .trailing)
+                }
+                if !segment.reason.isEmpty {
+                    Text(segment.reason)
+                        .font(VM.Font.toolLabel)
+                        .foregroundStyle(VM.Palette.textSecondary)
+                        .lineLimit(2)
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func scoreColor(_ score: Double) -> Color {
+        if score >= 0.7 { return VM.Palette.success }
+        if score >= 0.4 { return VM.Palette.warning }
+        return VM.Palette.textSecondary
+    }
+
+    // MARK: クリップ 1 つのとき
+
+    /// クリップの中で編集する区間
     @State private var window = VM3Window()
+
+    /// クリップ 1 つのときの設定
     private var clipSettings: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: VM.Space.xl) {
@@ -1159,156 +2304,8 @@ struct AutoEditSheetView: View {
     }
 
     private var currentExample: String {
-        let examples = onlyClipID == nil ? AutoEditOrder.examples(aiCut: usesAICut) : [
-            String(localized: "笑顔の場面を中心に、テンポよく"),
-            String(localized: "商品の使い心地を話している所を多めに")
-        ]
-        guard !examples.isEmpty else { return "" }
+        let examples = [String(localized: "笑顔の場面を中心に、テンポよく"), String(localized: "商品の使い心地を話している所を多めに")]
         return examples[exampleIndex % examples.count]
-    }
-
-    /// AI カットで 送る素材: 動画(精度重視)か静止画(安い)
-    private var aiCutSourcePicker: some View {
-        let snapshot = source
-        let videoOK = AICutEditor.canUseVideo(snapshot)
-        let video = AICutEditor.estimate(snapshot: snapshot, source: .video)
-        let stills = AICutEditor.estimate(snapshot: snapshot, source: .stills)
-        return VStack(alignment: .leading, spacing: VM.Space.s) {
-            Text("送る素材")
-                .font(VM.Font.body.weight(.semibold))
-                .foregroundStyle(VM.Palette.textPrimary)
-            Picker("送る素材", selection: $aiCutSourceRaw) {
-                Text("動画(仕上がり重視)").tag(AICutSource.video.rawValue)
-                Text("写真(ポイント少なめ)").tag(AICutSource.stills.rawValue)
-            }
-            .pickerStyle(.segmented)
-            Group {
-                if aiCutSource == .video {
-                    if videoOK {
-                        Text(String(localized: "動きと音まで見て決めます。約 \(video.typical)ポイント(多くても \(video.maximum)ポイント)・送る量 約 \(AICutEditor.videoUploadMB(snapshot))MB。Wi-Fi をおすすめします"))
-                    } else {
-                        Text(String(localized: "動画の代わりに写真を送ります。約\(stills.typical)ポイント（最大\(stills.maximum)ポイント）"))
-                    }
-                } else {
-                    Text(String(localized: "動画から抜き出した写真と字幕で決めます。約 \(stills.typical)ポイント(多くても \(stills.maximum)ポイント)"))
-                }
-            }
-            .font(VM.Font.caption)
-            .foregroundStyle(VM.Palette.textSecondary)
-            .fixedSize(horizontal: false, vertical: true)
-        }
-        .vmCard(padding: VM.Space.m)
-    }
-
-    private var styleSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Label("スタイル", systemImage: "paintpalette.fill")
-                .font(VM.Font.heading)
-                .foregroundStyle(VM.Palette.textPrimary)
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: VM.Space.m) {
-                    // おまかせ: 縦の動画はショート、話が中心なら解説、それ以外は Vlog に(作るときに素材を見て決める)
-                    AutoEditAutoStyleCard(isSelected: !settings.styleIsExplicit) {
-                        withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) {
-                            settings.styleIsExplicit = false
-                        }
-                        UISelectionFeedbackGenerator().selectionChanged()
-                    }
-                    ForEach(AutoEditStyle.allCases) { style in
-                        AutoEditStyleCard(style: style, isSelected: settings.styleIsExplicit && settings.style == style) {
-                            withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) {
-                                settings.style = style
-                                settings.styleIsExplicit = true
-                            }
-                            UISelectionFeedbackGenerator().selectionChanged()
-                        }
-                    }
-                }
-                .padding(.vertical, 6)
-                .padding(.horizontal, 2)
-            }
-        }
-    }
-
-    private var lengthSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Label("長さ", systemImage: "timer")
-                .font(VM.Font.heading)
-                .foregroundStyle(VM.Palette.textPrimary)
-            // 3 つとも横に流さずに見えるようにする(前は「自由に決める」が右端に隠れていた)
-            Picker("長さ", selection: lengthModeBinding) {
-                Text("おまかせ").tag(LengthMode.automatic)
-                Text("長さ調整").tag(LengthMode.custom)
-                if onlyClipID == nil { Text("全部使う").tag(LengthMode.all) }
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            if lengthMode == .custom {
-                customLengthPicker
-                EditorChipFlow {
-                    ForEach(quickLengths, id: \.self) { option in
-                        EditorChip(title: autoEditSeconds(option), isSelected: abs(settings.targetDuration - option) < 0.5) {
-                            setLength(option)
-                        }
-                    }
-                }
-            }
-            Text(lengthCaption)
-                .font(VM.Font.caption)
-                .foregroundStyle(VM.Palette.textSecondary)
-        }
-    }
-
-    private func setLength(_ seconds: Double, automatic: Bool = false) {
-        withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) {
-            settings.targetDuration = seconds
-            settings.automaticLength = automatic
-        }
-        lengthIsExplicit = !automatic
-        lengthPickedByHand = !automatic
-        UISelectionFeedbackGenerator().selectionChanged()
-    }
-
-    private var lengthModeBinding: Binding<LengthMode> {
-        Binding<LengthMode>(
-            get: { lengthMode },
-            set: { mode in
-                guard mode != lengthMode else { return }
-                switch mode {
-                case .automatic: setLength(automaticTarget, automatic: true)
-                // 素材から決めた目安から始めて、分と秒を変えてもらう
-                case .custom: setLength(max(5, automaticTarget.rounded()))
-                case .all: setLength(0)
-                }
-            }
-        )
-    }
-
-    /// 分と秒を回して決める
-    private var customLengthPicker: some View {
-        let total = Int(settings.targetDuration.rounded())
-        let minutes = Binding<Int>(get: { min(60, total / 60) },
-                                   set: { value in setCustomLength(value * 60 + total % 60) })
-        let seconds = Binding<Int>(get: { total % 60 },
-                                   set: { value in setCustomLength(total / 60 * 60 + value) })
-        return HStack(spacing: 0) {
-            Picker("分", selection: minutes) {
-                ForEach(0...60, id: \.self) { Text("\($0) 分").tag($0) }
-            }
-            Picker("秒", selection: seconds) {
-                ForEach(0..<60, id: \.self) { Text("\($0) 秒").tag($0) }
-            }
-        }
-        .pickerStyle(.wheel)
-        .frame(height: 110)
-        .clipped()
-    }
-
-    private func setCustomLength(_ seconds: Int) {
-        settings.targetDuration = Double(min(max(seconds, 5), 3600))
-        settings.automaticLength = false
-        lengthIsExplicit = true
-        lengthPickedByHand = true
     }
 
     /// 守ってほしいこと: 必ず残す場面と、案件の約束
@@ -1323,7 +2320,7 @@ struct AutoEditSheetView: View {
                     showsKeepPicker = true
                 } label: {
                     HStack(spacing: VM.Space.m) {
-                        Image(systemName: userKeeps.isEmpty ? "pin" : "pin.fill")
+                        Image(systemName: keeps.isEmpty ? "pin" : "pin.fill")
                             .foregroundStyle(VM.Palette.accent)
                             .frame(width: 26)
                         VStack(alignment: .leading, spacing: 2) {
@@ -1362,238 +2359,12 @@ struct AutoEditSheetView: View {
     }
 
     private var keepCaption: String {
-        let keeps = userKeeps
         let seconds = keeps.reduce(0) { $0 + ($1.end - $1.start) }
         if keeps.isEmpty { return String(localized: "選んだ場面は、どちらの作り方でも切りません") }
         if settings.targetDuration > 0, !settings.automaticLength, seconds > settings.targetDuration {
             return String(localized: "合計 \(SponsorCheck.seconds(seconds))。選んだ長さより長いので、できあがりも長くなります")
         }
         return String(localized: "\(keeps.count) か所・合計 \(SponsorCheck.seconds(seconds))")
-    }
-
-    /// 長さの下の一言(何を選ぶのか)
-    private var lengthCaption: String {
-        let target = settings.targetDuration
-        if settings.automaticLength {
-            return usesAICut ? String(localized: "素材の中身を見て、ちょうどよい長さにします")
-                             : String(localized: "素材の長さから決めます(約 \(autoEditSeconds(target)))")
-        }
-        if target <= 0, usesAICut { return String(localized: "場面はすべて残し、間・言い直し・失敗した所だけを削ります") }
-        if target <= 0 { return String(localized: "素材をすべて使い、間だけ詰めます") }
-        if target >= sourceTotal { return String(localized: "素材より長いので、ほぼすべて使います") }
-        return String(localized: "\(MediaTimeText.precise(sourceTotal)) の素材から、いちばん良い \(autoEditSeconds(target)) を選びます")
-    }
-
-    private var bgmSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Label("音楽", systemImage: "music.note")
-                .font(VM.Font.heading)
-                .foregroundStyle(VM.Palette.textPrimary)
-            if let storedName = project.audio.bgmName, project.audio.bgmURL != nil {
-                let name = BGMTrack.displayName(forStoredName: storedName)
-                HStack(spacing: VM.Space.m) {
-                    Image(systemName: "music.note")
-                        .font(VM.Font.title)
-                        .foregroundStyle(VM.Palette.accent)
-                        .frame(width: 44, height: 44)
-                        .background(VM.Palette.accentSoft, in: RoundedRectangle(cornerRadius: VM.Radius.small, style: .continuous))
-                    Text(name)
-                        .font(VM.Font.body.weight(.semibold))
-                        .foregroundStyle(VM.Palette.textPrimary)
-                        .lineLimit(2)
-                    Spacer(minLength: 8)
-                    Button {
-                        isBGMImporterPresented = true
-                    } label: {
-                        Text("別の曲に変更")
-                            .font(VM.Font.caption.weight(.semibold))
-                    }
-                    .buttonStyle(.bordered)
-                    .tint(VM.Palette.accent)
-                }
-                .vmCard(padding: VM.Space.m)
-            } else {
-                Button {
-                    isBGMImporterPresented = true
-                } label: {
-                    HStack(spacing: VM.Space.m) {
-                        Image(systemName: "music.note.list")
-                            .font(VM.Font.title)
-                            .foregroundStyle(VM.Palette.accent)
-                            .frame(width: 44, height: 44)
-                            .background(VM.Palette.accentSoft, in: RoundedRectangle(cornerRadius: VM.Radius.small, style: .continuous))
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("BGMを選ぶ")
-                                .font(VM.Font.body.weight(.semibold))
-                                .foregroundStyle(VM.Palette.textPrimary)
-                            Text(settings.wantsMusic == false || EditMusic.hasMusic(source)
-                                 ? String(localized: "曲を入れると、ビートに合わせて切り替えます")
-                                 : String(localized: "選ばなければ、動画に合う曲を選んでビートに合わせます"))
-                                .font(VM.Font.caption)
-                                .foregroundStyle(VM.Palette.textSecondary)
-                        }
-                        Spacer(minLength: 0)
-                        Image(systemName: "chevron.right")
-                            .foregroundStyle(VM.Palette.textSecondary)
-                    }
-                    .vmCard(padding: VM.Space.m)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-            }
-        }
-    }
-
-    /// AI がやること(タップでオン・オフ)。前は「詳細」に畳んでいたスイッチを、何をするかが見える形で並べる
-    private var abilitiesSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .firstTextBaseline) {
-                Label("自動でやること", systemImage: "sparkles")
-                    .font(VM.Font.heading)
-                    .foregroundStyle(VM.Palette.textPrimary)
-                Spacer()
-                Text("タップでオン・オフ")
-                    .font(VM.Font.caption)
-                    .foregroundStyle(VM.Palette.textSecondary)
-            }
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 10)], spacing: 10) {
-                AutoEditAbilityTile(icon: "face.smiling", title: String(localized: "顔が映っている場面を優先"),
-                                    isOn: $settings.preferFaces)
-                AutoEditAbilityTile(icon: "waveform", title: String(localized: "話している場面を優先"),
-                                    isOn: $settings.preferSpeech)
-                if onlyClipID == nil {
-                    AutoEditAbilityTile(icon: "scissors", title: String(localized: "話していない所を切る"),
-                                    detail: String(localized: "声の無い間と「えー」「あのー」を詰めます"),
-                                    isOn: $settings.cutNonSpeech)
-                AutoEditAbilityTile(icon: "arrow.uturn.backward", title: String(localized: "言い直しは最後だけ残す"),
-                                    detail: String(localized: "同じ出だしをすぐ話し直した所は、前の回を切ります"),
-                                    isOn: $settings.cutRetakes)
-                if settings.cutRetakes && !usesAICut { VM3SpeakerPicker() }
-                if settings.cutRetakes { DoubtTasteTile() }
-                AutoEditAbilityTile(icon: "magnifyingglass", title: String(localized: "調べ物の場面を切る"),
-                                    detail: String(localized: "黙って手元を見ている 2 秒以上の所を切ります。切った所にはマーカーが付きます"),
-                                    isOn: $settings.cutLookups)
-                AutoEditAbilityTile(icon: "square.on.square", title: String(localized: "トランジションを入れる"),
-                                    isOn: $settings.addTransitions)
-                AutoEditAbilityTile(icon: "camera.filters", title: String(localized: "スタイルに合った色味にする"),
-                                    isOn: $settings.applyLook)
-                AutoEditAbilityTile(icon: "textformat", title: String(localized: "最初にタイトルを入れる"),
-                                    isOn: $settings.addTitleCard)
-                            }
-                if removesMusic {
-                    Text("BGM なし")
-                } else if project.audio.bgmURL != nil {
-                    AutoEditAbilityTile(icon: "metronome", title: String(localized: "BGM のビートに合わせて切り替える"),
-                                        isOn: $settings.useBGMBeats)
-            } else if onlyClipID == nil, !EditMusic.hasMusic(source) {
-                // 曲が無いときは、用意された曲から AI が選ぶ(オフなら BGM なしで作る)
-                    AutoEditAbilityTile(icon: "music.note", title: String(localized: "合う曲を選んでつける"),
-                                        detail: String(localized: "用意された曲から選び、ビートに合わせて切り替えます"),
-                                        isOn: autoMusicBinding)
-                }
-            }
-            if onlyClipID == nil, settings.cutNonSpeech || settings.cutRetakes {
-                Text("話のある動画では、iPhone の中で声を文字にして、「えー」や言い直しを探します。この文字起こしにポイントは使いません。長い動画では少し時間がかかります。")
-                    .font(VM.Font.caption)
-                    .foregroundStyle(VM.Palette.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            if onlyClipID == nil, settings.addTitleCard {
-                TextField("タイトル", text: $settings.titleText)
-                    .textFieldStyle(.plain)
-                    .vmCard(padding: VM.Space.m)
-            }
-        }
-    }
-
-    /// 先に見どころを見てみる(探した見どころは「動画を作る」でそのまま使う)
-    private var highlightsSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Button {
-                analyzeHighlights()
-            } label: {
-                Label(highlights == nil ? String(localized: "見どころを先に見てみる") : String(localized: "もう一度探す"),
-                      systemImage: "sparkle.magnifyingglass")
-            }
-            .buttonStyle(VMSecondaryButtonStyle(fullWidth: true))
-            .disabled(project.isEmpty || analysis.isRunning)
-
-            if let highlights {
-                if highlights.isEmpty {
-                    Text("見どころは見つかりませんでした")
-                        .font(VM.Font.caption)
-                        .foregroundStyle(VM.Palette.textSecondary)
-                } else {
-                    // 一覧は閉じておく(開くと長くなるため)。行を押すとその場面へ移る
-                    DisclosureGroup(isExpanded: $showsHighlights) {
-                        VStack(spacing: 10) {
-                            ForEach(highlights) { segment in
-                                highlightRow(segment)
-                            }
-                        }
-                        .padding(.top, 6)
-                    } label: {
-                        Text(String(localized: "\(highlights.count) 件の見どころ"))
-                            .font(VM.Font.body)
-                    }
-                    .vmCard(padding: VM.Space.m)
-                }
-            }
-        }
-    }
-
-    /// スイッチの下に一行の説明を付ける
-    private func talkCleanupToggle(_ title: LocalizedStringKey, isOn: Binding<Bool>, footer: String) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Toggle(title, isOn: isOn)
-            Text(footer)
-                .font(VM.Font.caption)
-                .foregroundStyle(VM.Palette.textSecondary)
-        }
-    }
-
-    private func clipName(for clipID: UUID) -> String {
-        project.clips.first(where: { $0.id == clipID })?.name ?? String(localized: "クリップ")
-    }
-
-    private func highlightRow(_ segment: HighlightSegment) -> some View {
-        Button {
-            seek(to: segment)
-        } label: {
-            VStack(alignment: .leading, spacing: VM.Space.xs) {
-                HStack {
-                    Text(clipName(for: segment.clipID))
-                        .font(VM.Font.body)
-                        .lineLimit(1)
-                    Spacer()
-                    Text("\(MediaTimeText.precise(segment.start)) – \(MediaTimeText.precise(segment.end))")
-                        .font(VM.Font.time)
-                        .foregroundStyle(VM.Palette.textSecondary)
-                }
-                HStack(spacing: VM.Space.s) {
-                    ProgressView(value: min(max(segment.score, 0), 1))
-                        .tint(scoreColor(segment.score))
-                    Text(autoEditPercent(segment.score))
-                        .font(VM.Font.time)
-                        .foregroundStyle(VM.Palette.textSecondary)
-                        .frame(width: 44, alignment: .trailing)
-                }
-                if !segment.reason.isEmpty {
-                    Text(segment.reason)
-                        .font(VM.Font.toolLabel)
-                        .foregroundStyle(VM.Palette.textSecondary)
-                        .lineLimit(2)
-                }
-            }
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-    }
-
-    private func scoreColor(_ score: Double) -> Color {
-        if score >= 0.7 { return VM.Palette.success }
-        if score >= 0.4 { return VM.Palette.warning }
-        return VM.Palette.textSecondary
     }
 
     /// 画面下に固定した「このクリップを編集」(オーダーがあれば、先に読み取って設定に入れてから確かめる)
@@ -1642,7 +2413,7 @@ struct AutoEditSheetView: View {
         orderFocused = false
         isReadingOrder = true
         Task { @MainActor in
-            await interpret(order)
+            await interpret(order, keepsLength: lengthPickedByHand)
             isReadingOrder = false
             lastReadOrder = order.trimmingCharacters(in: .whitespacesAndNewlines)
             if thenBuild {
@@ -1653,9 +2424,9 @@ struct AutoEditSheetView: View {
 
     /// 文章を読み取って設定に入れる(読み取った内容は orderSummary)
     @MainActor
-    private func interpret(_ order: String, notesLength: Bool = true) async {
+    private func interpret(_ order: String, keepsLength: Bool, notesLength: Bool = true) async {
         let result = await AutoEditOrder.interpret(
-            order, current: settings, keepsLength: lengthPickedByHand, notesLength: notesLength,
+            order, current: settings, keepsLength: keepsLength, notesLength: notesLength,
             clipHasBGM: onlyClipID == nil ? nil : (source.audio.bgmURL != nil)
         )
         guard !Task.isCancelled else { return }
@@ -1675,776 +2446,7 @@ struct AutoEditSheetView: View {
         }
     }
 
-    // MARK: 会話
-
-    private var checkpoint: Checkpoint {
-        Checkpoint(settings: settings, orderSummary: orderSummary, isUnread: isUnread,
-                   lengthIsExplicit: lengthIsExplicit, lengthPickedByHand: lengthPickedByHand)
-    }
-
-    private func addCheckpoint() {
-        checkpoints.append(checkpoint)
-    }
-
-    /// index 番目の記録まで戻す(それより後の記録は捨てる)
-    private func restoreCheckpoint(_ index: Int) {
-        guard checkpoints.indices.contains(index) else { return }
-        let point = checkpoints[index]
-        settings = point.settings
-        orderSummary = point.orderSummary
-        isUnread = point.isUnread
-        lengthIsExplicit = point.lengthIsExplicit
-        lengthPickedByHand = point.lengthPickedByHand
-        checkpoints.removeSubrange(index...)
-    }
-
-    private func invalidateProposal() {
-        guard !isFinishing, let asked, !asked.matches(source) else { return }
-        asked.task.cancel()
-        self.asked = nil
-        guard !analysis.isRunning, !talk.isFollowUp, cutEngine == "astra" else { return }
-        isConfirming = false
-        returnToMethods()
-        talkNotice = String(localized: "素材・字幕またはアカウントが変わりました。作り方をもう一度選んでください。")
-    }
-
-    private func cancelTalk() {
-        clearProposal()
-        methodGeneration = UUID()
-        talkTask?.cancel()
-        talkTask = nil
-        asked?.task.cancel()
-        asked = nil
-        approvedCutMaximum = 0
-        choosingAnswerScenes = false
-        selectedAnswerKeeps = []
-    }
-
-    private func questionCost(_ snapshot: ProjectSnapshot) -> Int {
-        if talk.isFollowUp { return 0 }
-
-        let same = asked?.order == talk.askOrder
-            && asked?.matches(snapshot) == true
-
-        return same ? 0 : AutoEditPlanner.cost
-    }
-
-    private func cutEstimate(
-        _ snapshot: ProjectSnapshot
-    ) -> (typical: Int, maximum: Int) {
-        let wishes = cutWishes(
-            settingsWithKeeps(snapshot),
-            snapshot: snapshot
-        )
-
-        let known = AICutEditor.estimate(
-            snapshot: snapshot,
-            source: aiCutSource,
-            wishes: wishes
-        )
-
-        let conservative = AICutEditor.estimate(
-            snapshot: snapshot,
-            source: aiCutSource,
-            wishes: nil
-        )
-
-        return (
-            typical: known.typical,
-            maximum: max(known.maximum, conservative.maximum)
-        )
-    }
-
-    private func combinedPrice(_ snapshot: ProjectSnapshot) -> String {
-        let estimate = cutEstimate(snapshot)
-        let question = questionCost(snapshot)
-        let typical = estimate.typical + question
-        let maximum = estimate.maximum + question
-
-        return String(localized: "合計 約\(typical)ポイント（最大\(maximum)ポイント）")
-    }
-
-    private func methodWarning(_ snapshot: ProjectSnapshot) -> String? {
-        guard talk.phase == .choosingMethod else { return nil }
-
-        if snapshot.clips.isEmpty {
-            return String(localized: "動画を追加してください。")
-        }
-
-        if snapshot.clips.count > AICutEditor.maxClips {
-            return AICutError.tooManyClips.errorDescription
-                ?? String(localized: "動画の数が多すぎます。")
-        }
-
-        if snapshot.clips.contains(where: { ProjectStore.isMissingMedia($0) }) {
-            return String(localized: "見つからない動画があるため、「中身を見て編集」を始められません。")
-        }
-
-        if !talk.isFollowUp && talk.request.count > 500 {
-            return String(localized: "「中身を見て編集」の依頼は 500 文字以内にしてください。")
-        }
-
-        return nil
-    }
-
-    private func preserveManualChanges(
-        from previous: AutoEditSettings,
-        to current: AutoEditSettings
-    ) {
-        guard previous != current else { return }
-
-        manualChanges.append(ManualChange(previous: previous, current: current,
-                                          wish: orderText.trimmingCharacters(in: .whitespacesAndNewlines)))
-
-        for index in checkpoints.indices {
-            checkpoints[index].settings = checkpoints[index].settings.takingChanges(from: previous, to: current)
-
-            if previous.targetDuration != current.targetDuration
-                || previous.automaticLength != current.automaticLength {
-                checkpoints[index].lengthIsExplicit = !current.automaticLength
-                checkpoints[index].lengthPickedByHand = !current.automaticLength
-            }
-        }
-
-        highlights = nil
-    }
-
-    private func finishSceneSelection() {
-        guard choosingAnswerScenes else { return }
-
-        choosingAnswerScenes = false
-
-        guard talk.phase == .asking,
-        let question = talk.current,
-        question.id == AutoEditTalk.keepID else {
-            selectedAnswerKeeps = []
-            return
-        }
-
-        let picked = AutoEditScenes.merged(selectedAnswerKeeps)
-        selectedAnswerKeeps = []
-
-        guard !picked.isEmpty else { return }
-
-        addCheckpoint()
-
-        talk.answers.append(
-            AutoEditTalk.Answer(
-                question: question,
-                text: String(localized: "\(picked.count) か所"),
-                effect: .keep(picked)
-            )
-        )
-    }
-
-    private func returnToMethods() {
-        undoAdvice()
-        clearProposal()
-        methodGeneration = UUID()
-
-        talkTask?.cancel()
-        talkTask = nil
-
-        if talk.skipMethodSelection(aiAvailable: canUseCutAI) {
-            restoreCheckpoint(0)
-            leaveTrendBase()
-            talk = AutoEditTalk()
-            talkNotice = nil
-            approvedCutMaximum = 0
-            cutEngine = "standard"
-            highlights = nil
-            return
-        }
-
-        if checkpoints.indices.contains(1) {
-            restoreCheckpoint(1)
-        }
-
-        talk.answers = []
-        talk.questions = []
-        talk.isSkipped = false
-        talk.isThinking = false
-        talk.isReading = false
-        talk.isChoosingMethod = true
-
-        talkNotice = nil
-        approvedCutMaximum = 0
-        cutEngine = "standard"
-        highlights = nil
-    }
-
-    /// おまかせ編集をかけた作品で作り方を選んだとき、作り直す元の作品(どの回もかける前のもの)。
-    /// あとから足したクリップがあるとき・元の動画が見つからないときは nil(いまの作品から作る)
-    private var trendOriginal: ProjectSnapshot? {
-        guard let report = project.autoEditReport, let original = report.firstOriginal,
-              TrendFinisher.canRestart(from: original, present: project.clips),
-              !original.clips.contains(where: { ProjectStore.isMissingMedia($0) }) else { return nil }
-        return TrendFinisher.restart(from: original, present: project.snapshot(), added: report.additions, next: trend.style)
-    }
-
-    /// いまの作品から作るときの元: 前の回に足したもの(文字・色・泡の音など)を外したもの。外すものが無ければ nil
-    private var presentWithoutAdditions: ProjectSnapshot? {
-        guard let report = project.autoEditReport, let added = report.additions else { return nil }
-        let present = project.snapshot()
-        // 新しい文字を出さないなら、自分で直した文字は残す
-        let plain = TrendFinisher.removing(added, from: present, next: trend.style, keepsEditedOpening: hasNoOpeningTitle)
-        return plain == present ? nil : plain
-    }
-
-    private var hasNoOpeningTitle: Bool { trend.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
-
-    /// 切った場面だけで使う写真ライブラリの動画は、作品を開いたときには読み込んでいない。
-    /// 作り方を選んだら読み込んで、切る前の動画から作り直せるようにする
-    private func loadFirstVideos() async {
-        guard trend.style != nil, !talk.isStarted, let report = project.autoEditReport, let first = report.firstOriginal,
-              // 動画を足したあとは、いまの作品から作る。読み込んでも使わないので、待たせない
-              TrendFinisher.canRestart(from: first, present: project.clips) else {
-            loadingFirst = nil
-            return
-        }
-        let missing = AutoEditReport.videosToLoad(in: first)
-        guard !missing.isEmpty else { return }
-        let token = UUID()
-        loadingFirst = token
-        defer { if loadingFirst == token { loadingFirst = nil } }
-        guard let fresh = await report.loadingVideos(missing),
-              let current = project.autoEditReport, let merged = current.replacingLoadedOriginal(from: fresh) else { return }
-        project.autoEditReport = merged
-    }
-
-    /// 切る前の動画を待っているか(「おまかせ」を選べば、待たずに進める)
-    private var isLoadingFirst: Bool { loadingFirst != nil && trend.style != nil && !talk.isStarted }
-
-    private func enterTrendBase() {
-        let first = trendOriginal
-        guard let base = first ?? presentWithoutAdditions else { return }
-        trendBaseIsFirst = first != nil
-        keeps = VM3Keep.rebase(keeps, from: project.snapshot(), to: base)
-        trendBase = base
-    }
-
-    /// 会話の途中で結果の画面を開いて、場面を戻すなどしたとき。作り直す元の作品を、いまの作品に合わせる
-    private func refreshTrendBase() {
-        guard let old = trendBase else { return }
-        // いまの作品から作ると決めたあとで元の動画が読めても、切る前の作品には替えない(手で直した所が、知らせずに消えるため)
-        let fresh = (trendBaseIsFirst ? trendOriginal : nil) ?? presentWithoutAdditions ?? project.snapshot()
-        guard fresh != old else { return }
-        keeps = VM3Keep.rebase(keeps, from: old, to: fresh)
-        for i in talk.answers.indices {
-            guard case .keep(let shots) = talk.answers[i].effect else { continue }
-            let left = VM3Keep.rebase(shots, from: old, to: fresh)
-            talk.answers[i].effect = left.isEmpty ? .none : .keep(left)
-        }
-        trendBase = fresh
-    }
-
-    private func leaveTrendBase() {
-        guard let base = trendBase else { return }
-        keeps = VM3Keep.rebase(keeps, from: base, to: project.snapshot())
-        trendBase = nil
-    }
-
-    /// 同じ依頼のまま進み直したときは、その依頼を読んだあとに「こだわり設定」で変えた所を先にする
-    /// (依頼の文をもう一度読むので、そのままだと、変えた所が文の内容に戻ってしまう)
-    private func keepLaterChanges(for wish: String) {
-        let later = manualChanges.filter { $0.wish == wish }
-        guard !later.isEmpty else { return }
-        let before = settings
-        settings = later.reduce(settings) { $0.takingChanges(from: $1.previous, to: $1.current) }
-        // スタイルは、選んだ作り方で決まる
-        if talk.trend != nil {
-            settings.style = before.style
-            settings.styleIsExplicit = before.styleIsExplicit
-        }
-        if settings.automaticLength != before.automaticLength { lengthIsExplicit = !settings.automaticLength }
-        // 「おまかせ」の長さは、変えたときの作り方の目安ではなく、いまの作り方の目安にする
-        if settings.automaticLength { settings.targetDuration = automaticTarget }
-    }
-
-    /// 依頼を受け取って質問を始める
-    private func startTalk() {
-        guard talk.phase == .request else { return }
-
-        clearProposal()
-        let wish = orderText.trimmingCharacters(in: .whitespacesAndNewlines)
-
-        methodGeneration = UUID()
-        let generation = methodGeneration
-
-        cutEngine = "standard"
-        approvedCutMaximum = 0
-        highlights = nil
-        talkTask?.cancel()
-        talkNotice = nil
-        orderSummary = []
-        isUnread = false
-        checkpoints = []
-        addCheckpoint()
-        if let style = activeTrend {
-            enterTrendBase()
-            // 先に作り方の設定を入れて、書いてくれた文(このあとの interpret)で上書きする
-            settings = style.applying(to: settings, keeping: manualChanges.map { (previous: $0.previous, current: $0.current) })
-            if settings.automaticLength { settings.targetDuration = automaticTarget }
-        }
-        var next = AutoEditTalk(request: wish)
-        next.trend = activeTrend
-        next.isStarted = true
-        next.isReading = true
-        next.isThinking = false
-        next.initialRequest = wish
-        talk = next
-
-        talkTask = Task { @MainActor in
-            if !wish.isEmpty {
-                await interpret(wish)
-            }
-
-            guard !Task.isCancelled,
-            generation == methodGeneration else {
-                return
-            }
-
-            // 作り方を選んであるときは、「話を中心に」だけを足す(並べ方と雰囲気は作り方で決まっている)
-            let inferred = AutoEditTalk.Purpose.inferred(from: wish)
-            let purpose = talk.trend == nil || inferred == .speech ? inferred : nil
-
-            if let purpose {
-                settings = purpose.applying(to: settings)
-
-                if !orderSummary.contains(purpose.label) {
-                    orderSummary.append(purpose.label)
-                }
-            }
-            keepLaterChanges(for: wish)
-
-            isUnread = !wish.isEmpty && orderSummary.isEmpty
-
-            talk.inferredPurpose = purpose
-            talk.understood = orderSummary
-            talk.isReading = false
-            talk.isChoosingMethod = true
-            if talk.skipMethodSelection(aiAvailable: canUseCutAI) {
-                beginMethod(false)
-                talkNotice = talk.understandingText
-            }
-        }
-    }
-
-    private func selectMethod(_ ai: Bool) {
-        guard ai else { beginMethod(false); return }
-        guard talk.phase == .choosingMethod, !isConfirming, !analysis.isRunning,
-        canUseCutAI, methodWarning(source) == nil else { return }
-        let account = AccountService.shared
-        let owner = account.userID
-        let snapshot = source
-        let limit = cutEstimate(snapshot).maximum
-        let fee = questionCost(snapshot)
-        let choice = aiCutSource
-        let generation = UUID()
-        methodGeneration = generation
-        talkNotice = String(localized: "ポイント数を確認しています")
-        isConfirming = true
-        talkTask = Task { @MainActor in
-            await account.refresh()
-            guard !Task.isCancelled, methodGeneration == generation else { return }
-            isConfirming = false
-            guard talk.phase == .choosingMethod else { return }
-            guard owner == account.userID, canUseCutAI,
-            account.lastError == nil, let balance = account.points else {
-                talkNotice = String(localized: "ポイント数を確認できませんでした。ポイントは使っていません。")
-                return
-            }
-            let cost = cutEstimate(source).maximum
-            let ask = questionCost(source)
-            guard snapshot == source, choice == aiCutSource, cost <= limit, ask <= fee else {
-                talkNotice = String(localized: "必要なポイントまたは素材が変わりました。もう一度確認してください。")
-                return
-            }
-            guard EditBudget.allows(balance, question: ask, cut: cost) else {
-                talkNotice = String(localized: "今回はポイントを使っていません。「無料で進む」も選べます。")
-                return
-            }
-            beginMethod(true)
-        }
-    }
-
-    private func beginMethod(_ ai: Bool) {
-        guard talk.phase == .choosingMethod,
-        !analysis.isRunning,
-        !isConfirming else {
-            return
-        }
-
-        let snapshot = source
-
-        if ai {
-            guard canUseCutAI else { return }
-
-            if let warning = methodWarning(snapshot) {
-                talkNotice = warning
-                return
-            }
-        }
-
-        clearProposal()
-        let owner = String(describing: AccountService.shared.userID)
-        methodGeneration = UUID()
-        let generation = methodGeneration
-
-        talkTask?.cancel()
-        talkNotice = nil
-
-        approvedCutMaximum = ai ? cutEstimate(snapshot).maximum : 0
-        cutEngine = ai ? "astra" : "standard"
-
-        talk.isChoosingMethod = false
-        talk.isSkipped = false
-        talk.isThinking = false
-        talk.answers = []
-
-        if talk.isFollowUp {
-            talk.questions = []
-            return
-        }
-
-        let fallback = AutoEditTalk.fixedQuestions(
-            footage: sourceTotal,
-            vertical: isVerticalProject,
-            usesAI: ai,
-            automaticTarget: automaticTarget,
-            // 作り方を選んであれば、雰囲気と長さはそれで決まる
-            knowsPurpose: talk.inferredPurpose != nil || activeTrend != nil,
-            knowsLength: lengthIsExplicit || activeTrend != nil,
-            knowsKeeps: !keeps.isEmpty
-        )
-
-        talk.questions = ai ? [] : fallback
-        guard ai else { return }
-
-        talk.isThinking = true
-
-        talkTask = Task { @MainActor in
-            let consent = await CloudAIGateway.ensureConsent()
-
-            guard !Task.isCancelled,
-            generation == methodGeneration else {
-                return
-            }
-
-            guard consent else {
-                returnToMethods()
-                talkNotice = String(localized: "送信をキャンセルしました。ポイントは使っていません。")
-                return
-            }
-
-            guard usesAICut else {
-                returnToMethods()
-                return
-            }
-
-            guard owner == String(describing: AccountService.shared.userID), snapshot == source else {
-                returnToMethods()
-                talkNotice = String(localized: "素材またはアカウントが変わりました。送信前にもう一度確認してください。")
-                return
-            }
-            let order = talk.askOrder
-            let isAsked = asked?.order == order && asked?.matches(snapshot) == true
-            guard !Task.isCancelled,
-            generation == methodGeneration,
-            usesAICut else {
-                return
-            }
-            if !isAsked {
-                let cut = cutEstimate(source).maximum
-                guard cut <= approvedCutMaximum,
-                EditBudget.allows(AccountService.shared.points,
-                    question: questionCost(snapshot), cut: cut) else {
-                    returnToMethods()
-                    talkNotice = String(localized: "必要なポイントと、今のポイント数を確かめてください。")
-                    return
-                }
-                asked?.task.cancel()
-                asked = AskedQuestions(order: order, snapshot: snapshot, owner: owner, task: Task {
-                    try await AutoEditTalk.consult(order: order, snapshot: snapshot)
-                })
-            }
-            do {
-                guard let result = try await asked?.task.value,
-                      !Task.isCancelled, generation == methodGeneration else { return }
-                guard usesAICut, asked?.matches(source) == true else {
-                    returnToMethods()
-                    talkNotice = String(localized: "素材またはアカウントが変わったため、編集の提案を閉じました。")
-                    return
-                }
-                if let plan = result.proposal {
-                    proposal = activeTrend == nil ? plan : plan.keepingTrend()
-                    proposalText = plan.summary
-                    // 探す手がかりになる言葉が無い依頼(「いい感じにまとめて」など)では、声から探すボタンを出さない
-                    voiceIsDone = SpokenReader.searchTerms(talk.request).isEmpty
-                    talk.appendAIQuestions(Array(result.questions.prefix(1)))
-                    // もう許可されていれば、押されるのを待たずに探し始める(読んだ言葉は、作るときにも使い回す)
-                    if SpokenReader.isAllowed { findVoices(isAutomatic: true) }
-                } else {
-                    talk.questions = fallback
-                    talk.appendAIQuestions(result.questions)
-                    talkNotice = String(localized: "今回は編集の提案を作れなかったため、質問で決めます。")
-                }
-            } catch {
-                guard !Task.isCancelled, generation == methodGeneration else { return }
-                asked = nil
-                talk.questions = fallback
-                talkNotice = String(localized: "編集の提案を受け取れなかったため、質問で決めます。") + " " + Self.aiCutFailureNote(error)
-            }
-            talk.isThinking = false
-        }
-    }
-
-    /// 「あとはおまかせ」
-    private func skipTalk() {
-        if talk.isThinking {
-            // 提案を待つのをやめる。あとから届いた提案で、確かめている画面を変えない
-            // (頼んだ答えは asked に取ってあるので、作り方を選び直すと、もう一度ポイントを使わずに出せる)
-            methodGeneration = UUID()
-            talkTask?.cancel()
-            talkTask = nil
-            talk.isThinking = false
-        }
-        talk.isSkipped = true
-    }
-
-    /// かんたん自動では読み取れない依頼だったとき
-    private var unreadNote: String {
-        canUseCutAI
-            ? String(localized: "この希望を反映するには「中身を見て編集」を選んでください。")
-            : String(localized: "この依頼は、かんたん自動では反映できません。長さや雰囲気は選べます。")
-    }
-
-    private func choose(_ choice: AutoEditTalk.Choice) {
-        guard talk.phase == .asking,
-        let question = talk.current,
-        question.choices.contains(choice) else {
-            return
-        }
-
-        talkNotice = nil
-
-        if case .chooseScenes = choice.effect {
-            selectedAnswerKeeps = []
-            choosingAnswerScenes = true
-            player.pause()
-            showsKeepPicker = true
-            return
-        }
-
-        addCheckpoint()
-        switch choice.effect {
-        case .length(let seconds): setLength(seconds)
-        case .automaticLength: setLength(automaticTarget, automatic: true)
-        case .purpose(let purpose):
-        settings = purpose.applying(to: settings)
-        highlights = nil
-        case .chooseScenes:
-        break
-        case .none, .keep, .drop: break
-        }
-        talk.answers.append(AutoEditTalk.Answer(question: question, text: choice.label, effect: choice.effect))
-    }
-
-    /// 選ばずに文で答えた
-    private func answerFreely(_ text: String) {
-        guard talk.phase == .asking,
-        let question = talk.current,
-        question.id != AutoEditTalk.purposeID,
-        question.id != AutoEditTalk.keepID else {
-            return
-        }
-
-        if question.id == AutoEditTalk.lengthID {
-            if AutoEditOrder.requestsAllFootage(text) {
-                talkNotice = nil
-                addCheckpoint()
-                setLength(0)
-                talk.answers.append(
-                    AutoEditTalk.Answer(
-                        question: question,
-                        text: text,
-                        effect: .length(0)
-                    )
-                )
-                return
-            }
-            guard let seconds = AutoEditOrder.parseDuration(text.precomposedStringWithCompatibilityMapping) else {
-                talkNotice = String(localized: "長さは「1分30秒」のように書いてください")
-                return
-            }
-            talkNotice = nil
-            addCheckpoint()
-            setLength(min(max(seconds, 5), 3600))
-            talk.answers.append(AutoEditTalk.Answer(question: question, text: text))
-            return
-        }
-        guard usesAICut,
-        question.id.hasPrefix("ai") else {
-            return
-        }
-
-        talkNotice = nil
-        addCheckpoint()
-
-        talk.answers.append(
-            AutoEditTalk.Answer(
-                question: question,
-                text: text
-            )
-        )
-    }
-
-    private func goBack() {
-        talkNotice = nil
-        if talk.phase == .choosingMethod {
-            if talk.isFollowUp {
-                dismissFollowUp()
-                return
-            }
-
-            methodGeneration = UUID()
-            talkTask?.cancel()
-            restoreCheckpoint(0)
-            leaveTrendBase()
-            cutEngine = "standard"
-            talk = AutoEditTalk()
-            return
-        }
-
-        if talk.phase == .summary || talk.answers.isEmpty {
-            returnToMethods()
-        } else {
-            talk.answers.removeLast()
-            restoreCheckpoint(talk.answers.count + 1)
-        }
-    }
-
-    /// 答え直す(質問が無かったときは、依頼から書き直す)
-    private func redoTalk() {
-        talkNotice = nil
-        if talk.isFollowUp {
-            dismissFollowUp()
-    } else if talk.questions.isEmpty {
-        returnToMethods()
-        } else {
-            // 答える前まで戻すので、答えたあとに入れた提案の設定も戻す
-            undoAdvice()
-            talk.isSkipped = false
-            talk.answers = []
-            // 1 つも答えずに飛ばしていたら、戻すものは無い
-            restoreCheckpoint(1)
-        }
-    }
-
-    /// 直しをやめて、できあがりの画面に戻る
-    private func dismissFollowUp() {
-        talkTask?.cancel()
-        restoreCheckpoint(0)
-        protectedBase = nil
-        redoBase = nil
-        manualChanges = []
-        trend = TrendPick()
-        orderText = ""
-        loadDraft()
-        keeps = []
-        if project.audio.bgmURL == nil { settings.useBGMBeats = false }
-        setLength(automaticTarget, automatic: true)
-        talk = AutoEditTalk()
-        clearProposal()
-        showsReport = true
-    }
-
-    /// 文で頼まれた新しい希望を、保存されている依頼と合わせて作り直す。
-    private func beginFollowUp(_ wish: AutoEditFollowUp) {
-        guard let report = project.autoEditReport, let recipe = report.recipe, var base = report.original.first else { return }
-        talkTask?.cancel()
-        talkNotice = nil
-        orderSummary = []
-        highlights = nil
-        isUnread = false
-        checkpoints = []
-        addCheckpoint()
-        settings = recipe.settings
-        manualChanges = []
-        trend = recipe.trendPick
-        trendBase = nil
-        // もう一度仕上げるので、作り始めの作品に前の回の文字や色が入っていれば外しておく(文字が 2 つ出ないように)
-        if trend.style != nil {
-            base = TrendFinisher.removing(report.additions, from: base, keepsEditedOpening: hasNoOpeningTitle)
-        }
-        keeps = AutoEditScenes.merged(recipe.keeps + (recipe.restoredKeeps ?? []))
-        cutEngine = report.usedAI ? "astra" : "standard"
-        // 案件の約束と曲は、いまのものを使う(変えた曲・外した曲を元に戻さない)
-        base.sponsorBrief = project.sponsorBrief
-        // 現在の曲、音量、開始位置、フェード、ミュートに関わる音量設定を使用する。
-        base = EditMusic.copyTracks(from: project.snapshot(), into: base)
-
-        // 前の「BGMなし」を、現在存在する曲に適用しない。
-        settings.wantsMusic = EditMusic.hasMusic(base)
-        if base.audio.bgmURL == nil { settings.useBGMBeats = false }
-        protectedBase = VM3Keep.enabled ? project.snapshot() : nil
-        if let present = protectedBase {
-            cutEngine = "standard"
-            keeps = VM3Keep.rebase(keeps, from: base, to: present)
-            base = present
-            settings.planHints = nil
-            settings.addTitleCard = false
-        }
-        redoBase = base
-        // 言われたこと以外は変えない(長さも、いまの長さから始める)
-        let current = CompositionBuilder.totalDuration(for: project.snapshot())
-        let footage = CompositionBuilder.totalDuration(for: base)
-        let newLength = AutoEditTalk.followUpLength(
-            wish.text,
-            current: current,
-            footage: footage
-        )
-        if let newLength {
-            settings.targetDuration = newLength
-        } else if settings.automaticLength {
-            settings.targetDuration = max(5, current.rounded())
-        }
-        settings.automaticLength = false
-        lengthIsExplicit = true
-        lengthPickedByHand = true
-        var next = AutoEditTalk(request: wish.text)
-        next.isFollowUp = true
-        next.isStarted = true
-        next.previousOrder = recipe.order
-        next.initialRequest = recipe.initialOrder ?? recipe.order
-        next.isChoosingMethod = true
-        approvedCutMaximum = 0
-        next.isReading = true
-        talk = next
-        talkTask = Task { @MainActor in
-            await interpret(wish.text, notesLength: newLength == nil)
-            guard !Task.isCancelled else { return }
-            isUnread = newLength == nil && orderSummary.isEmpty
-
-            talk.understood = orderSummary
-
-            if let newLength {
-                let item = newLength == 0
-                    ? String(localized: "全部使う")
-                    : AutoEditOrder.durationText(newLength)
-
-                if !talk.understood.contains(item) {
-                    talk.understood.insert(item, at: 0)
-                }
-            }
-            if let currentBase = redoBase {
-                settings = EditMusic.settings(settings, for: currentBase, request: wish.text)
-            }
-            talk.isReading = false
-        }
-    }
-
-    // MARK: 処理
+    // MARK: 曲・見どころ・クリップ 1 つの編集
 
     /// 「BGMを選ぶ」のシートを閉じたあと: ファイルで選んだ曲を取り込む。用意された曲に変えたらビート合わせをオンにする
     private func finishBGMPicker() {
@@ -2581,7 +2583,7 @@ struct AutoEditSheetView: View {
         guard let reduced = clipOnlySnapshot(id) else { return }
         let expected = project.snapshot()
         let selection = window
-        let current = settingsWithKeeps(reduced).forClipCut(hasBGM: reduced.audio.bgmURL != nil)
+        let current = adding(keeps, to: settings, for: reduced).forClipCut(hasBGM: reduced.audio.bgmURL != nil)
         let musicStart = songStart(inClip: id)
         let chosen = highlights
         player.pause()
@@ -2670,116 +2672,83 @@ struct AutoEditSheetView: View {
         }
     }
 
-    /// 「これで作る」。ポイントはボタンに出してあるので、確かめるのは初めてのときの送り先の同意だけ
-    private func build() {
-        guard talk.phase == .summary,
-        !talk.isReading,
-        !analysis.isRunning,
-        !isConfirming else {
-            return
-        }
+    // MARK: 組み立て
 
-        guard proposal == nil || activeProposal != nil else {
-            returnToMethods()
-            talkNotice = String(localized: "編集の提案をもう一度確認してください。")
-            return
+    private func preserveManualChanges(from previous: AutoEditSettings, to current: AutoEditSettings) {
+        guard previous != current else { return }
+        manualChanges.append(ManualChange(previous: previous, current: current))
+        if var point = beforeWish {
+            point.settings = point.settings.takingChanges(from: previous, to: current)
+            if previous.targetDuration != current.targetDuration || previous.automaticLength != current.automaticLength {
+                point.lengthIsExplicit = !current.automaticLength
+                point.lengthPickedByHand = !current.automaticLength
+            }
+            beforeWish = point
         }
-        if activeProposal != nil, proposedTalk.completeOrderText(clipIDs: source.clips.map(\.id)).count > AutoEditTalk.maxOrderCharacters {
-            errorText = String(localized: "希望が長すぎます。編集の提案の文を短くしてください。")
-            return
-        }
-        guard usesAICut else {
-            startBuild()
-            return
-        }
-        let snapshot = source
-        // 送れない数のときは、先に知らせる
-        guard snapshot.clips.count <= AICutEditor.maxClips else {
-            errorText = AICutError.tooManyClips.errorDescription
-            return
-        }
-        // 先に上限のポイントを確保するので、足りなければ送る前に知らせる(前は送ってから断られていた)
-        let wishes = cutWishes(settingsWithKeeps(snapshot), snapshot: snapshot)
-        let maximum = AICutEditor.estimate(
-            snapshot: snapshot,
-            source: aiCutSource,
-            wishes: wishes
-        ).maximum
-
-        if approvedCutMaximum > 0 && maximum > approvedCutMaximum {
-            approvedCutMaximum = maximum
-            let action = talk.isFollowUp ? String(localized: "これで作り直す") : String(localized: "これで作る")
-            errorText = String(localized: "設定の変更で使うポイントの上限が変わりました。表示されたポイントを確認して、もう一度「\(action)」を押してください。")
-            return
-        }
-
-        if let have = AccountService.shared.points, have < maximum {
-            GrowthRules.blocked(.cut)
-            cutRecovery = .points
-            offersStills = false
-            aiCutFailure = String(localized: "カットには最大\(maximum)ポイントが必要です。残高は\(have)ポイントで、あと\(maximum - have)ポイント必要です。今回のカット分は引いていません。")
-            return
-        }
-        isConfirming = true
-        Task { @MainActor in
-            let accepted = await CloudAIGateway.ensureConsent()
-            // 確認の間にシートを閉じたときは作らない
-            guard isConfirming else { return }
-            isConfirming = false
-            if accepted { startBuild(aiCut: true) }
-        }
+        highlights = nil
+        answer = nil
     }
 
-    /// aiCut: AI カット(GPT-6.3 Astra)で残す所を決める
-    private func startBuild(aiCut: Bool = false) {
+    /// AI カットに渡す注文
+    private func cutWishes(_ settings: AutoEditSettings, snapshot: ProjectSnapshot, current: [AutoEditShotHint]) -> AICutEditor.Wishes {
+        AICutEditor.Wishes(order: talk.orderText, automaticLength: settings.automaticLength, keeps: settings.planHints?.keeps ?? [],
+                           must: snapshot.sponsorBrief?.mustSay ?? [], avoid: snapshot.sponsorBrief?.avoid ?? [], current: current)
+    }
+
+    /// 設定に、必ず残す場面(人が選んだ所・手で直した所・案件で入れる約束の言葉がある所)と、作り方や文で頼まれた目安を足したもの
+    private func adding(_ scenes: [AutoEditShotHint], to settings: AutoEditSettings, protected: ProjectSnapshot? = nil,
+                        for snapshot: ProjectSnapshot) -> AutoEditSettings {
+        let handmade = protected.map(VM3Keep.hints) ?? []
+        let all = AutoEditScenes.merged(handmade + scenes + SponsorCheck.mustSayKeeps(project.sponsorBrief, snapshot: snapshot))
+        let mood = onlyClipID == nil ? AutoEditOrder.musicMood(talk.request) : nil
+        let subject = onlyClipID == nil ? AutoEditOrder.subject(in: talk.request) : nil
+        guard !all.isEmpty || settings.planHints != nil || activeTrend != nil || protected != nil || mood != nil || subject != nil else {
+            return settings
+        }
+        var hints = settings.planHints ?? AutoEditPlanHints()
+        hints.keeps = all
+        activeTrend?.apply(to: &hints, pace: settings.pace)
+        if let mood { hints.musicMood = mood.rawValue }
+        if let subject { hints.subject = subject }
+        // 手直しを守る作り直しは、前に作った作品がそのまま元になる。曲の下で小さくした音を、もう一度小さくしない
+        if protected != nil { hints.ambientLevel = 1 }
+        var result = settings
+        result.planHints = hints
+        return result
+    }
+
+    /// 作って、いまの動画と置き換える。points: AI に頼むとき、ボタンに出したポイント(nil なら無料で作る)
+    private func startBuild(_ job: Job, points: Int? = nil) {
+        guard buildID == nil, !analysis.isRunning else { return }
+        let aiCut = points != nil
         let beforeBuilding = project.snapshot()
-        guard !aiCut || canUseCutAI else { return }
-        guard !aiCut || proposal == nil || activeProposal != nil else {
-            returnToMethods()
-            talkNotice = String(localized: "素材またはアカウントが変わりました。編集の提案をもう一度確認してください。")
-            return
-        }
-        if let saved = protectedBase, saved != beforeBuilding {
-            errorText = String(localized: "プロジェクトが変更されました。作り直しを開き直してください。")
-            return
-        }
-        stopVoices()
-        if redoBase != nil || (onlyClipID == nil && beforeBuilding.autoEditReport != nil) {
-            guard let id = recoveryProjectID,
-                  ProjectLibrary.shared.saveBeforeRebuild(id: id, snapshot: beforeBuilding) else {
-                errorText = String(localized: "控えを保存できなかったため、作り直しを中止しました。空き容量を確認してください。")
+        // 手で直した所が消える作り直しでは、先に控えを残す
+        if job.protected == nil, beforeBuilding.autoEditReport != nil {
+            guard let id = recoveryProjectID, ProjectLibrary.shared.saveBeforeRebuild(id: id, snapshot: beforeBuilding) else {
+                tell(String(localized: "控えを保存できませんでした。空き容量を確かめてください。"), offersFree: false)
                 return
             }
         }
-        let original = EditMusic.input(source, request: talk.request)
-        let chosenSettings = EditMusic.settings(settings, for: original, request: talk.request)
-        let recipeKeeps = userKeeps
-        // AI の質問に答えたあと、かんたん自動で作るとき
-        let ignoresAnswers = !aiCut && hasAnswersOnlyForAI
-        let cutSource = aiCutSource
-        let requested = settingsWithKeeps(original)
+        let original = reading.wantsSong ? EditMusic.removed(from: job.source) : EditMusic.input(job.source, request: talk.request)
+        /// 「曲を変えて」と頼まれたときの、いまの曲(同じ曲を選ばない)
+        let oldSong = reading.wantsSong ? job.source.audio.bgmName : nil
+        let chosenSettings = EditMusic.settings(job.settings, for: original, request: talk.request)
+        let requested = adding(job.keeps, to: chosenSettings, protected: job.protected, for: original)
         let keptScenes = requested.planHints?.keeps ?? []
-        let wishes = cutWishes(requested, snapshot: original)
-        let submittedTalk = aiCut ? proposedTalk : talk.forFreeEditing()
-        let archivedOrder = submittedTalk.completeOrderText(
-            clipIDs: original.clips.map(\.id)
-        )
-
-        let firstOrder: String
-
-        if submittedTalk.isFollowUp {
-            firstOrder = beforeBuilding.autoEditReport?.recipe?.initialOrder
-                ?? submittedTalk.initialRequest
-        } else {
-            firstOrder = submittedTalk.request
-        }
-
-        let freeWish = submittedTalk.request
-        let restored = beforeBuilding.autoEditReport?.recipe?.restoredKeeps
+        let wishes = cutWishes(requested, snapshot: original, current: job.current)
+        let submittedTalk = talk
+        let submittedReading = reading
+        /// 切ってほしいと言われた時刻の所(直しのときは、いまの動画の時刻)
+        let seen = job.protected == nil && submittedTalk.isFollowUp ? beforeBuilding : original
+        let unasked = VM3Keep.rebase(AutoEditChat.hints(for: submittedReading.cuts, in: seen), from: seen, to: original)
+        let firstOrder = submittedTalk.isFollowUp
+            ? beforeBuilding.autoEditReport?.recipe?.initialOrder ?? submittedTalk.initialRequest
+            : submittedTalk.request
         let previousRestored = submittedTalk.isFollowUp
-            ? restored.map { EditKeeps.intersection($0, recipeKeeps) }
+            ? beforeBuilding.autoEditReport?.recipe?.restoredKeeps.map { EditKeeps.intersection($0, job.keeps) }
             : nil
-        let chosen = highlights
+        let chosen = original.clips == beforeBuilding.clips ? highlights : nil
+        let sendsVideo = aiCut && look(original) == .video
         player.pause()
         let speaker = aiCut ? 0 : VM3Retake.speaker
         var cleanup = TalkCleanupOptions(settings: requested)
@@ -2789,13 +2758,22 @@ struct AutoEditSheetView: View {
         let buildEnd = cleanup.isEnabled ? 0.8 : 1.0
         let buildStart = aiCut ? 0.42 : 0.08
         // 「流行りの作り方」の仕上げ(字幕・色・音・最初の文字)。手直しを守る作り直しでは、いまの作品に付いているのでしない
-        let pick = activeTrend == nil || protectedBase != nil ? TrendPick() : trend
-        let makesCaptions = pick.style != nil && pick.captions && TrendFinisher.CaptionWork(original) == .make
+        let pick = activeTrend == nil || job.protected != nil ? TrendPick() : trend
+        // 前に付けた字幕は、元の動画から作り直しても付ける
+        let hadCaptions = submittedTalk.isFollowUp && !beforeBuilding.subtitles.isEmpty
+        let wantsCaptions = !submittedReading.removesCaptions
+            && (submittedReading.wantsCaptions || hadCaptions || (pick.style != nil && pick.captions))
+        let makesCaptions = wantsCaptions && TrendFinisher.CaptionWork(original) == .make
         let captionScopes = CaptionScopes(project: recoveryProjectID, hasBrief: project.sponsorBrief != nil)
         let usesTrend = activeTrend != nil
+        let appliedPattern = activeVideoPattern
         let idForBuild = UUID()
         buildID = idForBuild
         buildingWithAI = aiCut
+        balanceBefore = nil
+        readingTitle = nil
+        confirmsStop = false
+        chat.stage = .working
         analysis.run(title: String(localized: "おまかせ編集で作成中")) { reportAll in
             // 最後に字幕を作るときは、その分を残しておく
             let report: (Double) -> Void = { value in
@@ -2807,94 +2785,80 @@ struct AutoEditSheetView: View {
                 if buildID == idForBuild && !Task.isCancelled {
                     buildID = nil
                     buildingWithAI = false
+                    readingTitle = nil
                 }
             }
-            var snapshot = original
             // 1) スタイルが「おまかせ」なら素材から決める
-            let appliedPattern = activeVideoPattern
-
-            snapshot = VideoPatternRules.prepared(
-                snapshot,
-                pattern: appliedPattern
-            )
-
+            var snapshot = VideoPatternRules.prepared(original, pattern: appliedPattern)
             var current = try await Self.resolvedSettings(requested, snapshot: snapshot) { fraction in report(0.04 * fraction) }
             // 色は、スタイルの色味の代わりに、作り方の色を仕上げで付ける
             let colorsClips = current.applyLook
             if usesTrend { current.applyLook = false }
             var pickedSong: String? = nil
             var candidates = chosen
-            var aiNotes: [String] = ignoresAnswers ? [Self.aiOnlyAnswersNote] : []
-            // 1.5) AI カット: 静止画と字幕の言葉を送り、起承転結で残す所を受け取って planHints(shots だけを使う)に入れる。
-            //      失敗したらいつもの自動で作り、一言だけ伝える
+            var aiNotes: [String] = []
             var talkOptions = cleanup
             /// AI が「詰めずに残す」と選んだ間
             var aiPauses: [AutoEditShotHint] = []
             var requests: [AutoEditReport.Request] = []
             var reasons: [AutoEditReport.Reason] = []
-            if aiCut {
-                // AI に頼んだか(頼む前に止まったなら、カットのポイントは引かれていない)
-                var hasAsked = false
+            // 話した言葉を端末の中で文字にして、言い直し・言いよどみを探す係(ポイントは使わない)
+            let reader = SpokenReader(originals: original.clips, captions: original.subtitles,
+                                      options: SpokenTidy.Options(retakes: cleanup.cutRetakes,
+                                                                  fillers: cleanup.cutNonSpeech && cleanup.cutFillers,
+                                                                  level: cleanup.retakeLevel)) { title in
+                guard buildID == idForBuild else { return }
+                readingTitle = title
+            }
+            // 1.5) AI カット: 写真と言葉(または小さくした動画)を送り、起承転結で残す所を受け取って planHints(shots だけを使う)に入れる。
+            //      うまくいかなければ、ここで止めて伝える(黙って別の作り方にしない)
+            if let points {
                 do {
-                    let input = try await AICutEditor.collect(snapshot: snapshot, source: cutSource) { fraction in
-                        report(0.04 + 0.16 * fraction)
+                    let received: CutAnswer
+                    if let answer, answer.clips == snapshot.clips {
+                        received = answer
+                    } else {
+                        // 字幕が無ければ、端末の中で聞き取った言葉を文字で渡す(ボタンの下に、送ることを書いてある)
+                        let heard = sendsVideo ? [:] : try await reader.lines(in: snapshot) { fraction in report(0.04 + 0.1 * fraction) }
+                        let input = try await AICutEditor.collect(snapshot: snapshot, source: sendsVideo ? .video : .quick, heard: heard) { fraction in
+                            report(sendsVideo ? 0.04 + 0.16 * fraction : 0.14 + 0.06 * fraction)
+                        }
+                        try Task.checkCancellation()
+                        report(0.22)
+                        balanceBefore = balance
+                        let plan = try await AICutEditor.request(input, targetSeconds: current.targetDuration, wishes: wishes,
+                                                                 clipIDs: snapshot.clips.map(\.id), price: points)
+                        received = CutAnswer(clips: snapshot.clips, plan: plan, usesHeard: input.usesHeard)
+                        if buildID == idForBuild { answer = received }
                     }
-                    report(0.22)
-                    hasAsked = true
-                    let cutPlan = try await AICutEditor.request(input, targetSeconds: current.targetDuration,
-                                                                wishes: wishes, clipIDs: snapshot.clips.map(\.id))
                     try Task.checkCancellation()
                     report(0.4)
-                    if let applied = AICutEditor.hints(from: cutPlan, clips: snapshot.clips, base: current.planHints) {
-                        current.planHints = applied.hints
-                        current.targetDuration = max(1, applied.seconds)
-                        candidates = []
-                        // 話の中身が分かる AI が残す所を選んだときは、字幕の言葉だけでの推測では言い直しを切らない。
-                        // 端末で読んだ言葉と音の間の両方で確かめた所だけを切る(AI の選ぶ秒は粗く、前の回が残ることがある)
-                        if input.mode == "video" || !snapshot.subtitles.isEmpty { talkOptions.retakesByWordsOnly = true }
-                        aiPauses = AICutEditor.pauses(from: cutPlan, clips: snapshot.clips)
-                        requests = (cutPlan.requests ?? []).map { item in
-                            var shown = item
-                            shown.request = AutoEditTalk.withoutClipMarks(item.request)
-                            return shown
-                        }
-                        if requests.isEmpty, !wishes.order.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                            aiNotes.append(String(localized: "希望どおりに編集できたか、プレビューで確認してください。"))
-                        }
-                        reasons = (cutPlan.removed ?? []).map {
-                            AutoEditReport.Reason(
-                                clip: $0.clip,
-                                start: $0.start,
-                                end: $0.end,
-                                text: $0.reason,
-                                kind: "ai"
-                            )
-                        }
-                        let summary = AICutEditor.summary(cutPlan)
-                        if !summary.isEmpty { aiNotes.append(summary) }
-                    } else {
-                        cutRecovery = .none
-                        offersStills = false
-                        aiCutFailure = String(localized: "使える場面が見つかりませんでした。ポイントが引かれた可能性があります。作り直す前に残高を確認してください。")
+                    guard let applied = AICutEditor.hints(from: received.plan, clips: snapshot.clips, base: current.planHints) else {
+                        answer = nil
+                        tellAI(String(localized: "使える場面が見つかりませんでした。"))
                         return
                     }
+                    current.planHints = applied.hints
+                    current.targetDuration = max(1, applied.seconds)
+                    candidates = []
+                    // 話の中身が分かる AI が残す所を選んだときは、字幕の言葉だけでの推測では言い直しを切らない。
+                    // 端末で読んだ言葉と音の間の両方で確かめた所だけを切る(AI の選ぶ秒は粗く、前の回が残ることがある)
+                    if sendsVideo || received.usesHeard || !snapshot.subtitles.isEmpty { talkOptions.retakesByWordsOnly = true }
+                    aiPauses = AICutEditor.pauses(from: received.plan, clips: snapshot.clips)
+                    requests = AutoEditFreeVerification.fromAI(received.plan.requests ?? [])
+                    if requests.isEmpty, !wishes.order.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        aiNotes.append(String(localized: "希望どおりに編集できたか、プレビューで確認してください。"))
+                    }
+                    reasons = (received.plan.removed ?? []).map {
+                        AutoEditReport.Reason(clip: $0.clip, start: $0.start, end: $0.end, text: $0.reason, kind: "ai")
+                    }
+                    let summary = AICutEditor.summary(received.plan)
+                    if !summary.isEmpty { aiNotes.append(summary) }
                 } catch is CancellationError {
                     throw CancellationError()
                 } catch {
                     if Task.isCancelled { throw CancellationError() }
-                    cutRecovery = CloudAIGateway.recovery(for: error)
-                    // 動画を送れなかったら、ここで止めて聞く(前は、動画を選んでいても黙って写真で作り、ポイントも引いていた)
-                    offersStills = !hasAsked && cutSource == .video && AICutEditor.mayWorkWithStills(error)
-                    if hasAsked {
-                        aiCutFailure = Self.aiCutFailureNote(error)
-                    } else {
-                        var lines = [error.localizedDescription, String(localized: "AI に頼む前に止めたので、カットのポイントは使っていません。")]
-                        if offersStills {
-                            let cost = AICutEditor.estimate(snapshot: snapshot, source: .stills, wishes: wishes)
-                            lines.append(String(localized: "動画の代わりに写真を送って作ることもできます(約\(cost.typical)ポイント、最大\(cost.maximum)ポイント)。動きと音は AI に伝わりません。"))
-                        }
-                        aiCutFailure = lines.joined(separator: "\n")
-                    }
+                    fail(error, sendingVideo: sendsVideo)
                     return
                 }
             }
@@ -2905,16 +2869,14 @@ struct AutoEditSheetView: View {
                 report(aiCut ? 0.41 : buildStart - 0.03)
                 let length = current.targetDuration > 0 ? current.targetDuration : snapshot.totalDuration
                 do {
-                    if let picked = try await AutoEditMusicPicker.pick(settings: current, length: length) {
+                    if let picked = try await AutoEditMusicPicker.pick(settings: current, length: length, avoiding: oldSong) {
                         snapshot.audio.bgmURL = picked.url
                         snapshot.audio.bgmName = picked.name
                         snapshot.audio.bgmSourceStart = 0
                         pickedSong = picked.url.lastPathComponent
                         // 前の曲の拍のマーカーは、新しい曲には合わないので消す
                         snapshot.markers.removeAll { $0.fromBGM }
-                        current.useBGMBeats = appliedPattern == nil
-                            ? true
-                            : chosenSettings.useBGMBeats
+                        current.useBGMBeats = appliedPattern == nil ? true : chosenSettings.useBGMBeats
                         musicNote = String(localized: "BGM に「\(BGMTrack.displayName(forStoredName: picked.name))」をつけました。あとで別の曲に変えられます")
                     } else {
                         musicNote = String(localized: "合う曲を用意できなかったため、BGM なしで作りました")
@@ -2927,14 +2889,6 @@ struct AutoEditSheetView: View {
                 }
             }
             try Task.checkCancellation()
-            // 話した言葉を端末の中で文字にして、言い直し・言いよどみを探す係(どこにも送らず、ポイントも使わない)
-            let reader = SpokenReader(originals: original.clips, captions: original.subtitles,
-                                      options: SpokenTidy.Options(retakes: talkOptions.cutRetakes,
-                                                                  fillers: talkOptions.cutNonSpeech && talkOptions.cutFillers,
-                                                                  level: talkOptions.retakeLevel)) { title in
-                guard buildID == idForBuild else { return }
-                analysis.progress?.title = title ?? String(localized: "おまかせ編集で作成中")
-            }
             // 切るか迷って残した所で、前の回に選んだ答え(作り直しても、また聞かずにそのとおりにする)
             let answered = AutoEditReport.answeredDoubts(beforeBuilding.autoEditReport, originals: original.clips)
             // 詰めず、聞きもしない所: 必ず残す場面・AI が「詰めずに残す」と選んだ間・前の回に「そのまま」を選んだ所
@@ -2945,28 +2899,28 @@ struct AutoEditSheetView: View {
             let buildSettings = current
             let buildHighlights = candidates
             var missedBeats = false
-            let result = try await AutoEditor.build(snapshot: buildSnapshot,
-                                                    settings: buildSettings,
-                                                    highlights: buildHighlights,
-                                                    readSpoken: { clips in
-                                                        try await reader.plan(in: clips) { fraction in
-                                                            report(buildStart + (buildEnd - buildStart) * (0.72 + 0.13 * fraction))
-                                                        }
-                                                    },
-                                                    foundBeats: { missedBeats = !$0 },
-                                                    progress: { fraction in
-                                                        report(buildStart + (buildEnd - buildStart) * fraction)
-                                                    })
+            let made = try await AutoEditor.build(snapshot: buildSnapshot,
+                                                  settings: buildSettings,
+                                                  highlights: buildHighlights,
+                                                  readSpoken: { clips in
+                                                      try await reader.plan(in: clips) { fraction in
+                                                          report(buildStart + (buildEnd - buildStart) * (0.72 + 0.13 * fraction))
+                                                      }
+                                                  },
+                                                  foundBeats: { missedBeats = !$0 },
+                                                  progress: { fraction in
+                                                      report(buildStart + (buildEnd - buildStart) * fraction)
+                                                  })
             if Task.isCancelled { return }
             // 話の整理(声の無い所・言い直し・調べ物)。「全部使う」でも同じようにかける。
             // 整理に失敗しても作った動画はそのまま使う(途中で止めたときだけ何もしない)
             var plan = TalkCleanupPlan()
             if talkOptions.isEnabled {
                 do {
-                    let spoken = try await reader.dropsForCleanup(in: result.clips, share: talkOptions.minimumSpeechShare) { fraction in
+                    let spoken = try await reader.dropsForCleanup(in: made.clips, share: talkOptions.minimumSpeechShare) { fraction in
                         report(0.8 + 0.1 * fraction)
                     }
-                    plan = try await TalkCleanup.plan(snapshot: result, subtitles: result.subtitles, options: talkOptions,
+                    plan = try await TalkCleanup.plan(snapshot: made, subtitles: made.subtitles, options: talkOptions,
                                                       spoken: spoken) { fraction in
                         report(0.9 + 0.1 * fraction)
                     }
@@ -2976,44 +2930,37 @@ struct AutoEditSheetView: View {
                     plan = TalkCleanupPlan()
                 }
                 if Task.isCancelled { return }
-                let safe = AutoEditScenes.outputRanges(of: untouched, originals: original.clips, in: result)
+                let safe = AutoEditScenes.outputRanges(of: untouched, originals: original.clips, in: made)
                 plan.protect(safe)
                 func isFree(_ item: (start: Double, end: Double)) -> Bool {
                     !safe.contains { $0.start < item.end && $0.end > item.start }
                 }
                 if talkOptions.cutRetakes {
                     // 詰めたあとの並びで聞き直して、続けて聞こえてしまう言い直しの前の回を外す
-                    let again = try await reader.retakes(in: result, cuts: plan.cuts.map { (start: $0.start, end: $0.end) })
+                    let again = try await reader.retakes(in: made, cuts: plan.cuts.map { (start: $0.start, end: $0.end) })
                     plan.add(again.filter(isFree), reason: .retake)
                 }
                 // 前の回に「外す」を選んだ所
-                plan.add(AutoEditScenes.outputRanges(of: unwanted, originals: original.clips, in: result).filter(isFree), reason: .chosen)
+                plan.add(AutoEditScenes.outputRanges(of: unwanted, originals: original.clips, in: made).filter(isFree), reason: .chosen)
                 // 整理で、頼んだ長さから大きく縮まないようにする
                 if current.targetDuration > 0 {
-                    plan.limit(to: CompositionBuilder.timelineLayout(for: result).last?.end ?? 0)
+                    plan.limit(to: CompositionBuilder.timelineLayout(for: made).last?.end ?? 0)
                 }
             }
             // 残す話を決めるときに外した、言い直し・言いよどみ(お知らせの数と、カットした場面の理由に入れる)
-            let dropped = AutoEditReport.droppedTalk(reader.planned, originals: original.clips, built: result.clips)
+            let dropped = AutoEditReport.droppedTalk(reader.planned, originals: original.clips, built: made.clips)
             plan.count(dropped)
             // 作品のコピーにすべての変更を適用する。
             // 失敗、中止、解析中の別編集では現在の作品を置き換えない。
-            guard !Task.isCancelled,
-            project.snapshot() == beforeBuilding,
-            !result.clips.isEmpty else {
-                if !Task.isCancelled {
-                    errorText = String(localized: "作成中にプロジェクトが変更されたため、元のプロジェクトを残しました。")
-                }
+            guard !Task.isCancelled, project.snapshot() == beforeBuilding, !made.clips.isEmpty else {
+                if !Task.isCancelled { tellFailure() }
                 return
             }
 
             let completed = EditorProject()
-            completed.restore(result)
-            TalkCleanup.mark(dropped, built: result, on: completed)
-
-            if !plan.isEmpty {
-                TalkCleanup.apply(plan, to: completed)
-            }
+            completed.restore(made)
+            TalkCleanup.mark(dropped, built: made, on: completed)
+            if !plan.isEmpty { TalkCleanup.apply(plan, to: completed) }
 
             // 切ってよいか決めきれない所は、切らずに結果の画面で選んでもらう(DoubtTaste で、聞かないことも選べる)
             var doubts = answered
@@ -3033,32 +2980,35 @@ struct AutoEditSheetView: View {
             }
 
             let builtCopy = completed.snapshot()
-            let mergedCopy = EditMusic.hasMusic(original)
-                ? EditMusic.copyTracks(from: original, into: builtCopy)
-                : builtCopy
-            var completedSnapshot = VideoPatternRules.finished(
-                mergedCopy,
-                pattern: appliedPattern,
-                settings: chosenSettings
-            )
+            let mergedCopy = EditMusic.hasMusic(original) ? EditMusic.copyTracks(from: original, into: builtCopy) : builtCopy
+            var completedSnapshot = VideoPatternRules.finished(mergedCopy, pattern: appliedPattern, settings: chosenSettings)
             let preferences = appliedPattern.map { PatternChoice.read($0.id).accepted }
             preferences?.applyPreferredVolume(to: &completedSnapshot, settings: chosenSettings)
-            if let saved = protectedBase {
+            if let saved = job.protected {
                 completedSnapshot.subtitleStyle = saved.subtitleStyle
                 guard VM3Keep.valid(saved, completedSnapshot) else {
-                    errorText = String(localized: "手直しを保護できないため、元のプロジェクトを残しました。")
+                    tell(String(localized: "手で直した所を守れないので、変えていません。"), fix: .none)
                     return
                 }
             }
-            // 「流行りの作り方」の仕上げ。字幕は、切り終わった動画の言葉から作る(作れなくても動画は出す)
+            if submittedReading.removesCaptions { completedSnapshot.subtitles = [] }
+            // 「最初の5秒を切って」: 選んだ場面に、まだ残っていれば外す
+            let leftovers = AutoEditScenes.outputRanges(of: unasked, originals: original.clips, in: completedSnapshot)
+            if !leftovers.isEmpty {
+                let trimmed = EditorProject()
+                trimmed.restore(completedSnapshot)
+                if trimmed.removeOutputRanges(leftovers) > 0.05, !trimmed.clips.isEmpty { completedSnapshot = trimmed.snapshot() }
+            }
+            // 字幕は、切り終わった動画の言葉から作る(作れなくても動画は出す)
             var captionTrouble: TrendFinisher.CaptionTrouble? = nil
             if makesCaptions {
                 let captions = try await TrendFinisher.captions(for: completedSnapshot, reader: reader, scopes: captionScopes, started: {
-                    if buildID == idForBuild { analysis.progress?.title = String(localized: "字幕を作っています") }
+                    if buildID == idForBuild { readingTitle = String(localized: "字幕を作っています。") }
                 }, progress: { fraction in
                     reportAll(0.88 + 0.12 * fraction)
                 })
                 completedSnapshot.subtitles = captions.cues
+                if !captions.cues.isEmpty { completedSnapshot.canvas.burnInSubtitles = true }
                 captionTrouble = captions.trouble
             }
             let finished = TrendFinisher.finish(completedSnapshot, pick: pick, colors: colorsClips,
@@ -3069,23 +3019,25 @@ struct AutoEditSheetView: View {
             if pick.style == nil {
                 completedSnapshot = TrendFinisher.keepingOpening(beforeBuilding.autoEditReport?.additions, of: original, in: completedSnapshot)
             }
-            let completedDuration = CompositionBuilder.totalDuration(
-                for: completedSnapshot
-            )
-
-            guard !completedSnapshot.clips.isEmpty,
-            completedDuration.isFinite,
-            completedDuration > 0.05 else {
-                errorText = String(localized: "残せる場面がなかったため、元のプロジェクトを残しました。")
+            for look in job.looks.compactMap(AutoEditChat.Touch.init(recorded:)) {
+                completedSnapshot = look.apply(to: completedSnapshot, onlyClips: true)
+            }
+            for touch in submittedReading.touches { completedSnapshot = touch.apply(to: completedSnapshot) }
+            let finalLength = CompositionBuilder.totalDuration(for: completedSnapshot)
+            guard !completedSnapshot.clips.isEmpty, finalLength.isFinite, finalLength > 0.05 else {
+                tell(String(localized: "残せる場面がなかったので、変えていません。"), fix: .none)
                 return
             }
             // 素材が頼んだ長さに足りないときは、そう伝える(黙って短い動画になると、長さを無視したように見える)
             var notes: [String] = aiNotes
+            /// 会話に出す一言(ほかの細かいことは「くわしい結果」に)
+            var remark: String? = nil
             if let style = pick.style { notes.insert(String(localized: "「\(style.name)」の作り方で仕上げました"), at: 0) }
-            let finalLength = completedDuration
-            if protectedBase != nil, VM3Keep.missed(target: requested.targetDuration, actual: finalLength, automatic: requested.automaticLength) {
+            if job.protected != nil, VM3Keep.missed(target: requested.targetDuration, actual: finalLength, automatic: requested.automaticLength),
+               finalLength > requested.targetDuration * 1.1 {
                 let seconds = Int(finalLength.rounded(.up))
-                notes.append(String(localized: "手直しを守った結果、仕上がりは約\(seconds)秒です。もっと短くするには「手直しを守る」をオフにしてください。"))
+                notes.append(String(localized: "手で直した所を守った結果、仕上がりは約\(seconds)秒です。もっと短くするには「はじめから作り直す」を選んでください。"))
+                remark = String(localized: "これ以上は短くできません。")
             } else if !aiCut, !keptScenes.isEmpty, requested.targetDuration > 0, !requested.automaticLength,
                finalLength > requested.targetDuration * 1.15 {
                 notes.append(String(localized: "必ず残す場面を優先したため、選んだ長さより長くなりました"))
@@ -3099,7 +3051,12 @@ struct AutoEditSheetView: View {
             }
             // 同じ理由(許可が無いなど)で言い直しも調べられなかったときは、字幕のほうの一言だけにする
             if let trouble = reader.troubleText, captionTrouble?.isAboutReading != true { notes.append(trouble) }
-            if let captionTrouble { notes.append(captionTrouble.text) }
+            if let captionTrouble {
+                notes.append(captionTrouble.text)
+                remark = captionTrouble.shortText
+            } else if submittedReading.wantsCaptions, completedSnapshot.subtitles.isEmpty {
+                remark = String(localized: "字幕にできる声がありません。")
+            }
             if let musicNote { notes.append(musicNote) }
             if missedBeats { notes.append(Self.missedBeatsNote) }
             if let preferences {
@@ -3110,108 +3067,119 @@ struct AutoEditSheetView: View {
             }
 
             if !aiCut {
-                requests = AutoEditFreeVerification.evaluate(
-                    original: original,
-                    output: completedSnapshot,
-                    settings: requested,
-                    keeps: keptScenes,
-                    wish: freeWish,
-                    wasUnread: isUnread,
-                    ignoredAIAnswers: ignoresAnswers
-                )
+                requests = AutoEditFreeVerification.evaluate(original: original, output: completedSnapshot, settings: requested,
+                                                             keeps: keptScenes, wish: submittedTalk.request, reading: submittedReading)
             } else {
-                // AI の自己申告とは別に、完成したタイムライン上でも保護区間を照合する。
+                // AI の自己申告とは別に、完成したタイムライン上でも長さと保護区間を照合する。
+                if !requested.automaticLength, !submittedTalk.isFollowUp || job.settings.targetDuration != settings.targetDuration {
+                    requests.insert(AutoEditFreeVerification.lengthResult(
+                        original: original, output: completedSnapshot, settings: requested, actual: finalLength,
+                        originalSeconds: CompositionBuilder.totalDuration(for: original), wish: submittedTalk.request
+                    ), at: 0)
+                }
                 requests += keptScenes.map {
                     AutoEditFreeVerification.keepResult(hint: $0, original: original, output: completedSnapshot)
                 }
             }
+            if submittedReading.wantsCaptions {
+                requests.append(AutoEditFreeVerification.captionResult(output: completedSnapshot))
+            }
             // 何をカットしたかの記録(結果の画面と、あとから「戻す」ため)
             reasons += AutoEditReport.reasons(for: dropped)
-            reasons += AutoEditReport.reasons(for: plan, built: result, originals: original.clips)
+            reasons += AutoEditReport.reasons(for: plan, built: made, originals: original.clips)
             reasons += removedUnasked.map(\.reason)
-            var made = chosenSettings
-            made.useBGMBeats = current.useBGMBeats
-            let patternOriginal = VideoPatternRules.prepared(
-                original,
-                pattern: appliedPattern
+            var recorded = chosenSettings
+            recorded.useBGMBeats = current.useBGMBeats
+            var edit = AutoEditReport(
+                original: VideoPatternRules.prepared(original, pattern: appliedPattern),
+                reasons: reasons, requests: requests, notes: notes, usedAI: aiCut,
+                recipe: AutoEditReport.Recipe(settings: recorded, order: submittedTalk.completeOrderText,
+                                              keeps: AutoEditScenes.merged(job.keeps), initialOrder: firstOrder,
+                                              restoredKeeps: previousRestored)
             )
+            edit.recipe?.retakeSpeaker = speaker
+            let looks = (submittedTalk.isFollowUp ? beforeBuilding.autoEditReport?.recipe?.looks ?? [] : [])
+                + submittedReading.touches.compactMap(\.recordName)
+            edit.recipe?.looks = looks.isEmpty ? nil : looks
+            if usesTrend { edit.recipe?.trendPick = trend }
+            edit.additions = AutoEditReport.Additions.merged(added, beforeBuilding.autoEditReport?.additions, in: completedSnapshot)
+            edit.inheritFirst(from: beforeBuilding.autoEditReport)
+            edit.doubts = doubts.isEmpty ? nil : doubts
+            edit.fillReasons(current: completedSnapshot.clips)
+            VideoPatternRules.stamp(&edit, pattern: appliedPattern,
+                                    previousID: original.autoEditReport?.recipe?.patternID ?? beforeBuilding.autoEditReport?.recipe?.patternID,
+                                    result: completedSnapshot)
+            edit.recipe?.manualBaseline = VM4Baseline.capture(completedSnapshot, carrying: job.protected)
+            var finalSnapshot = completedSnapshot
+            finalSnapshot.autoEditReport = edit
 
-            var edit = AutoEditReport(original: patternOriginal,
-                                      reasons: reasons,
-                                      requests: requests, notes: notes, usedAI: aiCut,
-                                      recipe: AutoEditReport.Recipe(
-                                          settings: made,
-                                          order: archivedOrder,
-                                          keeps: AutoEditScenes.merged(recipeKeeps),
-                                          initialOrder: firstOrder,
-                                          restoredKeeps: previousRestored
-                                      ))
-                                  edit.recipe?.retakeSpeaker = speaker
-                                  if usesTrend { edit.recipe?.trendPick = trend }
-                                  edit.additions = AutoEditReport.Additions.merged(added, beforeBuilding.autoEditReport?.additions,
-                                                                                   in: completedSnapshot)
-                                  edit.inheritFirst(from: beforeBuilding.autoEditReport)
-                                  edit.doubts = doubts.isEmpty ? nil : doubts
-                                  edit.fillReasons(current: completedSnapshot.clips)
-                                  VideoPatternRules.stamp(&edit, pattern: appliedPattern,
-                                                          previousID: original.autoEditReport?.recipe?.patternID ?? project.autoEditReport?.recipe?.patternID,
-                                                          result: completedSnapshot)
-
-                                  edit.recipe?.manualBaseline = VM4Baseline.capture(completedSnapshot, carrying: protectedBase)
-                                  var finalSnapshot = completedSnapshot
-                                  finalSnapshot.autoEditReport = edit
-
-                                  guard !Task.isCancelled,
-                                  project.snapshot() == beforeBuilding else {
-                                      if !Task.isCancelled {
-                                          errorText = String(localized: "作成中にプロジェクトが変更されたため、元のプロジェクトを残しました。")
-                                      }
-                                      return
-                                  }
-
-                                  // 一度だけ記録する。作り直し前の手動編集と編集記録をまとめて戻せる。
-                                  history.record(project)
-                                  isFinishing = true
-                                  project.restore(finalSnapshot)
-                                  if let id = recoveryProjectID {
-                                      CorrectionMeter.begin(id, finalSnapshot, retry: redoBase != nil)
-                                  }
-
-                                  if appliedPattern != nil {
-                                      Analytics.shared.track(
-                                          "style_apply",
-                                          ["mode": aiCut ? "ai" : "free"]
-                                      )
-                                  }
-                                  player.seek(to: 0)
-                                  dismiss()
+            guard !Task.isCancelled, project.snapshot() == beforeBuilding else {
+                if !Task.isCancelled { tellFailure() }
+                return
+            }
+            // 一度だけ記録する。作り直し前の手動編集と編集記録をまとめて戻せる。
+            history.record(project)
+            project.restore(finalSnapshot)
+            if let id = recoveryProjectID {
+                CorrectionMeter.begin(id, finalSnapshot, retry: submittedTalk.isFollowUp)
+            }
+            if appliedPattern != nil {
+                Analytics.shared.track("style_apply", ["mode": aiCut ? "ai" : "free"])
+            }
+            player.seek(to: 0)
             meter.completed = true
-            onApplied(notes.isEmpty ? nil : notes.joined(separator: "\n"))
-        } onError: { error in
-            let action = talk.isFollowUp ? String(localized: "これで作り直す") : String(localized: "これで作る")
-            let guidance = String(localized: "もう一度「\(action)」を押してください。続くときは、長さを変えるかクリップを減らしてお試しください。")
-            errorText = guidance + "\n\n" + error.localizedDescription
+            finishRound(before: beforeBuilding, remark: remark)
+            onApplied(nil)
+        } onError: { _ in
+            if aiCut {
+                tellAI(String(localized: "動画を作れませんでした。"))
+            } else {
+                tell(String(localized: "動画を作れませんでした。"))
+            }
         }
+    }
+
+    private func tellFailure() {
+        if usesAI {
+            tellAI(String(localized: "動画を作れませんでした。"))
+        } else {
+            tell(String(localized: "動画を作れませんでした。"))
+        }
+    }
+
+    /// できあがりを会話に出して、直したい所を聞けるようにする
+    private func finishRound(before: ProjectSnapshot, remark: String?) {
+        let wasChange = round.isChange && !round.isRedo
+        showsMade = true
+        startsFromFirst = false
+        round = Round()
+        talk = AutoEditTalk()
+        reading = AutoEditOrder.Reading()
+        answer = nil
+        balanceBefore = nil
+        photosOnly = false
+        AutoEditDraft.order = ""
+        AutoEditDraft.trend = TrendPick()
+        adoptRecipe()
+        refreshFirstBase()
+        refreshResult()
+        let after = project.snapshot()
+        let seconds = CompositionBuilder.totalDuration(for: after)
+        if !wasChange {
+            chat.say(AutoEditChat.headline(seconds: seconds, original: result?.before ?? seconds))
+        } else if AutoEditChat.looksSame(before, after) {
+            chat.say(String(localized: "変わった所はありませんでした。"))
+        } else {
+            chat.say(String(localized: "直しました。"))
+        }
+        if let remark { chat.say(remark, as: .trouble) }
+        chat.showResult()
+        EditorHaptics.success()
     }
 
     /// ビートに合わせると選んであるのに、曲のビートを読み取れなかったときの一言
     static var missedBeatsNote: String {
         String(localized: "曲のビートを読み取れなかったので、カットはビートに合わせていません")
-    }
-
-    /// AI に送れなかったときの一言
-    private static func aiCutFailureNote(_ error: Error) -> String {
-        if let script = error as? ScriptWriterError {
-            switch script {
-            case .insufficientPoints:
-                return String(localized: "ポイントが足りません。残高を確認してください。")
-            case .sessionExpired:
-                return String(localized: "ログインの期限が切れました。もう一度サインインしてください。")
-            default:
-                break
-            }
-        }
-        return error.localizedDescription + "\n" + String(localized: "ポイントが使われたか確認できませんでした。もう一度作る前に、ポイント数を確かめてください。")
     }
 }
 
@@ -3313,6 +3281,19 @@ private struct AutoEditBGMPickerSheet: View {
         .vmScheme()
     }
 }
+
+#if DEBUG
+/// 会話を通しで動かすテスト(AutoEditChatFlowTests)の手と目。書く・押す代わりに頼みを入れ、会話の様子を受け取る
+@MainActor
+final class AutoEditChatProbe {
+    /// これから行うこと(1 つ終わるごとに、次へ進む)
+    var waiting: [AutoEditChatAction] = []
+    fileprivate(set) var isBusy = true
+    fileprivate(set) var chat = AutoEditChat()
+    fileprivate(set) var offer = AutoEditChatOffer()
+    fileprivate(set) var result: AutoEditChatResult?
+}
+#endif
 
 /// おまかせ編集の書きかけ(アプリを閉じるまで覚えておく。別の作品では使わない)
 @MainActor

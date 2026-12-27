@@ -1,7 +1,7 @@
 import SwiftUI
 
 // =====================================================================
-// おまかせ編集の最初の画面の「流行りの作り方」(中身は TrendStyle、仕上げは TrendFinisher)
+// おまかせ編集の「流行りの作り方」(中身は TrendStyle、仕上げは TrendFinisher)
 //   カードを押して選ぶ → できあがりの説明・最初に出す文字・字幕の入り切りが下に出る。選ばなくても作れる
 // =====================================================================
 
@@ -10,8 +10,6 @@ struct TrendStylePicker: View {
     let captionWork: TrendFinisher.CaptionWork
     /// 前に作った作品を、元の動画から作り直すことになるか
     let restarts: Bool
-    /// 元の動画を写真ライブラリから読み込んでいるか(終わるまで先に進めない)
-    var isLoading = false
     /// 選んで、説明が下に開いたとき
     var onOpen: () -> Void = {}
 
@@ -21,7 +19,7 @@ struct TrendStylePicker: View {
                 Text("流行りの作り方")
                     .font(VM.Font.heading)
                     .foregroundStyle(VM.Palette.textPrimary)
-                Text("カットの長さ・曲・字幕・音を、まとめて合わせます。上に書いたことが優先です。")
+                Text("カットの長さ・曲・字幕・音を、まとめて合わせます。")
                     .font(VM.Font.caption)
                     .foregroundStyle(VM.Palette.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -48,7 +46,7 @@ struct TrendStylePicker: View {
                 }
             }
             if let style = pick.style {
-                TrendStyleOptions(style: style, pick: $pick, captionWork: captionWork, restarts: restarts, isLoading: isLoading)
+                TrendStyleOptions(style: style, pick: $pick, captionWork: captionWork, restarts: restarts)
             }
         }
     }
@@ -67,7 +65,6 @@ private struct TrendStyleOptions: View {
     @Binding var pick: TrendPick
     let captionWork: TrendFinisher.CaptionWork
     let restarts: Bool
-    let isLoading: Bool
 
     @FocusState private var isTyping: Bool
 
@@ -79,16 +76,7 @@ private struct TrendStyleOptions: View {
                 .fixedSize(horizontal: false, vertical: true)
             titleField
             if captionWork != .hidden { captionSwitch }
-            if isLoading {
-                HStack(spacing: VM.Space.s) {
-                    ProgressView()
-                        .controlSize(.small)
-                        .tint(VM.Palette.textSecondary)
-                    note("元の動画を読み込んでいます…")
-                        .foregroundStyle(VM.Palette.textSecondary)
-                }
-                .accessibilityElement(children: .combine)
-            } else if restarts {
+            if restarts {
                 note("おまかせ編集をかける前の動画から作り直します。手で直した所は消えますが、「元に戻す」で戻せます。")
                     .foregroundStyle(VM.Palette.warning)
             }
@@ -153,7 +141,7 @@ struct TrendStyleNote: View {
                 Text("流行りの作り方「\(style.name)」")
                     .font(VM.Font.body.weight(.semibold))
                     .foregroundStyle(VM.Palette.textPrimary)
-                Text("変えるときは、最初の画面に戻って選び直してください。")
+                Text("変えるときは、会話の「＋」の「作り方を選ぶ」から選び直してください。")
                     .font(VM.Font.caption)
                     .foregroundStyle(VM.Palette.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)

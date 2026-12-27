@@ -254,6 +254,10 @@ final class EditorHistory {
     /// 元に戻したあとにパネルを開いて閉じただけで「やり直す」が消えていた
     @ObservationIgnored private var stashedRedo: (record: ProjectSnapshot, redo: [ProjectSnapshot])?
 
+    /// いままでに積んだ回数(戻すと減る)。どこまで戻せばよいかの目印に使う。
+    /// undoStack の数は、上限(limit)に届くと増えなくなるので使えない
+    private(set) var steps = 0
+
     var canUndo: Bool { !undoStack.isEmpty }
     var canRedo: Bool { !redoStack.isEmpty }
 
@@ -264,6 +268,7 @@ final class EditorHistory {
         let snap = project.snapshot()
         if let last = undoStack.last, last == snap { return false }
         undoStack.append(snap)
+        steps += 1
         if undoStack.count > limit { undoStack.removeFirst(undoStack.count - limit) }
         stashedRedo = redoStack.isEmpty ? nil : (record: snap, redo: redoStack)
         redoStack.removeAll()
@@ -276,8 +281,10 @@ final class EditorHistory {
         // 今と同じ状態の記録(パネルを開いただけで何も変えなかったときなど)は飛ばす
         while let last = undoStack.last, last == current {
             undoStack.removeLast()
+            steps -= 1
         }
         guard let previous = undoStack.popLast() else { return }
+        steps -= 1
         stashedRedo = nil
         redoStack.append(current)
         project.restore(previous)
@@ -288,6 +295,7 @@ final class EditorHistory {
     func discardLastIfUnchanged(_ project: EditorProject) {
         guard let last = undoStack.last, last == project.snapshot() else { return }
         undoStack.removeLast()
+        steps -= 1
         if let stash = stashedRedo, redoStack.isEmpty, stash.record == last {
             redoStack = stash.redo
         }
@@ -306,6 +314,7 @@ final class EditorHistory {
         guard let next = redoStack.popLast() else { return }
         stashedRedo = nil
         undoStack.append(project.snapshot())
+        steps += 1
         project.restore(next)
     }
 
@@ -314,6 +323,7 @@ final class EditorHistory {
         undoStack.removeAll()
         redoStack.removeAll()
         stashedRedo = nil
+        steps = 0
     }
 }
 

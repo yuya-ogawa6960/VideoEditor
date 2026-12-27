@@ -429,6 +429,9 @@ struct RobotAnimation: Sendable, Equatable {
 
     static let workshop = RobotAnimation(prefix: "robot_anim", frameCount: 60, fps: 12,
                                          size: CGSize(width: 720, height: 218), height: nil)
+    /// 会話の吹き出しの中(おまかせ編集)
+    static let chat = RobotAnimation(prefix: "robot_anim", frameCount: 60, fps: 12,
+                                     size: CGSize(width: 720, height: 218), height: 64)
     static let subtitles = RobotAnimation(prefix: "robot_sub", frameCount: 72, fps: 12,
                                           size: CGSize(width: 514, height: 330), height: 130)
     static let modelDownload = RobotAnimation(prefix: "robot_mail", frameCount: 60, fps: 12,

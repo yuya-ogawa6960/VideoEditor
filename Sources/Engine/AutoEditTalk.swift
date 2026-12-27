@@ -1,52 +1,11 @@
 import Foundation
 
 // =====================================================================
-// おまかせ編集の会話(依頼 → 選んで答える質問(多くても 3 つ)→ まとめ → 作る)の中身。画面は AutoEditTalkViews。
-//   - かんたん自動(無料): 長さ・テンポ・並べ方の決まった質問。依頼の文から読み取れたものは聞かない
-//   - 中身を見て編集: 編集の提案(EditProposal)と、必要なときだけ質問を 1 つ受け取る。提案が無ければ決まった質問で進む
-//   - できあがったあとの「もう少し短く」などの直し(followUp)
+// おまかせ編集で頼んだこと(書いた文・選んだ作り方・前の回の依頼)と、AI に渡す文・直しの長さの読み取り。
+// 会話の画面は AutoEditChat / AutoEditChatViews
 // =====================================================================
 
 struct AutoEditTalk: Equatable {
-    /// 答えを選ぶと何が変わるか
-    enum Effect: Equatable {
-        case none
-        /// 長さ(秒。0 = 全部使う)
-        case length(Double)
-        case automaticLength
-        case purpose(Purpose)
-        case chooseScenes
-        /// 必ず残す場面
-        case keep([AutoEditShotHint])
-        /// 使わない場面(AI カットに文で伝える)
-        case drop([AutoEditShotHint])
-    }
-
-    struct Choice: Identifiable, Equatable {
-        var label: String
-        var detail: String = ""
-        var effect: Effect = .none
-        var id: String { label }
-    }
-
-    struct Question: Identifiable, Equatable {
-        var id: String
-        var text: String
-        var choices: [Choice]
-        /// 絵で見せる場面
-        var scene: AutoEditShotHint? = nil
-    }
-
-    struct Answer: Equatable {
-        var question: Question
-        var text: String
-        var effect: Effect = .none
-    }
-
-    static let lengthID = "length"
-    static let purposeID = "purpose"
-    static let keepID = "keep"
-
     enum Purpose: String, CaseIterable, Identifiable, Equatable {
         case speech
         case memories
@@ -151,8 +110,10 @@ struct AutoEditTalk: Equatable {
             let memoryWords = [
                 "旅行", "思い出", "家族の記録",
                 "日常の記録", "旅の記録", "旅行記",
-                "運動会", "結婚式", "travel vlog",
-                "family memories", "trip video"
+                "運動会", "結婚式", "誕生日", "卒業", "入学", "発表会", "文化祭", "七五三", "成人式",
+                "記念日", "クリスマス", "お正月", "お祭り", "花火", "デート", "キャンプ", "遠足",
+                "travel vlog", "family memories", "trip video", "birthday", "wedding", "graduation",
+                "cumpleaños", "boda", "aniversário", "casamento"
             ]
 
             let highlightWords = [
@@ -175,7 +136,9 @@ struct AutoEditTalk: Equatable {
                 return .highlights
             }
 
-            let speech = speechWords.contains { text.contains($0) }
+            // 「プレゼント」は「プレゼン」ではない
+            let talk = text.replacingOccurrences(of: "プレゼント", with: "")
+            let speech = speechWords.contains { talk.contains($0) }
             let memories = memoryWords.contains { text.contains($0) }
 
             if speech && !memories { return .speech }
@@ -185,218 +148,24 @@ struct AutoEditTalk: Equatable {
         }
     }
 
-    var isChoosingMethod = false
-    var understood: [String] = []
     var inferredPurpose: Purpose? = nil
     /// 選んだ「流行りの作り方」
     var trend: TrendStyle? = nil
     var initialRequest = ""
-
-    var selectedPurpose: Purpose? {
-        for answer in answers.reversed() {
-            if case .purpose(let purpose) = answer.effect {
-                return purpose
-            }
-        }
-        return inferredPurpose
-    }
-
-    func skipMethodSelection(aiAvailable: Bool) -> Bool {
-        !aiAvailable && !isFollowUp
-    }
-
-    static func rebuildNotice(protecting: Bool) -> String {
-        protecting
-            ? String(localized: "今の編集をもとに、直した字幕・テロップ・カット位置を守ります。削った場面は戻りません。")
-            : String(localized: "元の動画から作り直します。手動の編集は消えます。作り直したあとも1回の「元に戻す」で前の版に戻せます。")
-    }
-
-    var understandingText: String {
-        let wish = request.trimmingCharacters(in: .whitespacesAndNewlines)
-        let lead = trend.map { String(localized: "「\($0.name)」の作り方で作ります。") }
-
-        if wish.isEmpty {
-            return lead ?? String(localized: "希望はまだ指定されていません。いくつか質問して決めます。")
-        }
-
-        let items = Array(understood.prefix(4))
-
-        guard !items.isEmpty else {
-            let note = String(localized: "この依頼は、かんたん自動では反映できません。長さや雰囲気を選ぶか、依頼を書き直してください。")
-            return [lead, note].compactMap { $0 }.joined(separator: "\n")
-        }
-
-        let description = items.joined(separator: "・")
-        let note = String(localized: "読み取れたのは「\(description)」です。ほかの希望はまだ確認できていません。")
-
-        return [lead, note].compactMap { $0 }.joined(separator: "\n")
-    }
-
-    /// 編集の提案を頼むときの文(依頼と、選んだ作り方)。サーバーで受け取れる長さを超えるときは依頼だけにする
-    var askOrder: String {
-        guard let trend else {
-            return request.isEmpty ? String(localized: "見どころを残して、見やすくまとめて") : request
-        }
-        let joined = request.isEmpty ? trend.instruction : request + "\n" + trend.instruction
-        return joined.count <= Self.maxAskCharacters ? joined : request
-    }
-
-    mutating func appendAIQuestions(_ incoming: [Question]) {
-        var known = Set(questions.map(\.id))
-
-        for question in incoming {
-            if questions.count >= 3 { break }
-
-            guard !known.contains(question.id),
-            !question.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-            question.choices.count >= 2 else {
-                continue
-            }
-
-            known.insert(question.id)
-            questions.append(question)
-        }
-    }
-
-    /// 無料編集に切り替えたとき、AI専用の回答を次の作り直しへ持ち越さない。
-    func forFreeEditing() -> AutoEditTalk {
-        var copy = self
-
-        copy.answers = answers.filter { answer in
-            guard answer.question.id.hasPrefix("ai") else {
-                return true
-            }
-
-            if case .keep = answer.effect {
-                return true
-            }
-
-            return false
-        }
-
-        return copy
-    }
-
     /// 依頼の文(できあがったあとの直しのときは、直しの文)
     var request = ""
-    /// 確認画面で採用した方針と区間指定だけ。端末内で読んだ発話は含めない。
-    var proposalNote = ""
     /// 直しのとき: 前に作ったときに AI に渡した文
     var previousOrder = ""
     var isFollowUp = false
-    var isStarted = false
-    /// 書いた文を読み取っている間(終わるまで答え・作るを受け付けない)
-    var isReading = false
-    /// AI が質問を考えている間
-    var isThinking = false
-    /// 「あとはおまかせ」を押した
-    var isSkipped = false
-    var questions: [Question] = []
-    var answers: [Answer] = []
-
-    enum Phase: Equatable {
-        case request, reading, choosingMethod, asking, thinking, summary
-    }
-
-    var current: Question? { answers.count < questions.count ? questions[answers.count] : nil }
-
-    var phase: Phase {
-        if !isStarted { return .request }
-        if isReading { return .reading }
-        if isChoosingMethod { return .choosingMethod }
-        if isSkipped { return .summary }
-        if current != nil { return .asking }
-        return isThinking ? .thinking : .summary
-    }
-
-    /// 答えで決まった、必ず残す場面
-    var keeps: [AutoEditShotHint] {
-        answers.flatMap { answer -> [AutoEditShotHint] in
-            if case .keep(let shots) = answer.effect { return shots }
-            return []
-        }
-    }
-
-    // MARK: - 決まった質問
-
-    /// 無料でも聞ける質問。依頼の文で決まっているもの(knows…)は聞かない
-    static func fixedQuestions(
-        footage: Double,
-        vertical: Bool,
-        usesAI: Bool,
-        automaticTarget: Double,
-        knowsPurpose: Bool,
-        knowsLength: Bool,
-        knowsKeeps: Bool
-    ) -> [Question] {
-        var result: [Question] = []
-
-        if !knowsPurpose {
-            let choices = Purpose.allCases.map { purpose in
-                Choice(
-                    label: purpose.label,
-                    effect: .purpose(purpose)
-                )
-            }
-
-            result.append(Question(
-                    id: purposeID,
-                    text: String(localized: "どんな動画に仕上げたいですか？"),
-                    choices: choices
-                ))
-        }
-
-        if !knowsLength {
-            result.append(lengthQuestion(
-                    footage: footage,
-                    vertical: vertical,
-                    usesAI: usesAI,
-                    automaticTarget: automaticTarget
-                ))
-        }
-
-        if !usesAI && !knowsKeeps {
-            result.append(Question(
-                    id: keepID,
-                    text: String(localized: "必ず残したい場面はありますか？"),
-                    choices: [
-                        Choice(
-                            label: String(localized: "場面を見て選ぶ"),
-                            effect: .chooseScenes
-                        ),
-                        Choice(
-                            label: String(localized: "おまかせ"),
-                            effect: .none
-                        )
-                    ]
-                ))
-        }
-
-        return Array(result.prefix(3))
-    }
-
-    static func lengthQuestion(footage: Double, vertical: Bool, usesAI: Bool, automaticTarget: Double) -> Question {
-        let automatic = usesAI ? String(localized: "中身を見て、ちょうどよい長さに")
-                               : String(localized: "約 \(AutoEditOrder.durationText(automaticTarget.rounded()))")
-        var choices = [Choice(label: String(localized: "おまかせ"), detail: automatic, effect: .automaticLength)]
-        let usual: [Double] = vertical ? [15, 30, 60] : [60, 180, 600]
-        for seconds in usual where seconds < footage * 0.9 {
-            choices.append(Choice(label: AutoEditOrder.durationText(seconds), effect: .length(seconds)))
-        }
-        choices.append(Choice(label: String(localized: "全部使う"), detail: String(localized: "間や言い直しだけ詰める"), effect: .length(0)))
-        return Question(id: lengthID, text: String(localized: "長さはどれくらいにしますか?"), choices: choices)
-    }
 
     // MARK: - AI に渡す文
 
     /// AI カットに渡せる文の長さ(サーバーの aiCut.js の MAX_ORDER_CHARS と同じ)
     static let maxOrderCharacters = 1500
-    /// 編集の提案を頼むときの文の長さ(サーバーの autoEditAsk.js と同じ)
-    static let maxAskCharacters = 500
 
-    /// 依頼と、質問への答えを 1 つの文にする(長さは別に渡すので入れない)。clipIDs はスナップショットのクリップの順
-    func orderText(clipIDs: [UUID]) -> String {
-        let complete = completeOrderText(clipIDs: clipIDs)
+    /// 依頼と、選んだ作り方を 1 つの文にする(長さは別に渡すので入れない)
+    var orderText: String {
+        let complete = completeOrderText
 
         guard complete.count > Self.maxOrderCharacters else {
             return complete
@@ -439,7 +208,7 @@ struct AutoEditTalk: Equatable {
     }
 
     /// 保存用の依頼。送信時の文字数制限で保存内容を切らない。
-    func completeOrderText(clipIDs: [UUID]) -> String {
+    var completeOrderText: String {
         var lines: [String] = []
         let wish = request.trimmingCharacters(in: .whitespacesAndNewlines)
         if isFollowUp {
@@ -449,39 +218,9 @@ struct AutoEditTalk: Equatable {
             // 直しのときは、前に渡した文(previousOrder)にもう入っている
             if let trend { lines.append(trend.instruction) }
         }
-        for answer in answers where answer.question.id != Self.lengthID {
-            // 「おまかせ」は何も決めていないので渡さない
-            if answer.text == String(localized: "おまかせ") {
-                if case .keep = answer.effect { continue }
-                if answer.effect == .none { continue }
-            }
-            if case .purpose(let purpose) = answer.effect {
-                if !purpose.instruction.isEmpty {
-                    lines.append(purpose.instruction)
-                }
-                continue
-            }
-
-            if case .chooseScenes = answer.effect {
-                continue
-            }
-            var line = "\(answer.question.text) → \(answer.text)"
-            if case .drop(let shots) = answer.effect {
-                let ranges = shots.compactMap { shot -> String? in
-                    guard let index = clipIDs.firstIndex(of: shot.clipID) else { return nil }
-                    return String(format: "clip %d: %.1f-%.1fs", locale: Locale(identifier: "en_US_POSIX"), index, shot.start, shot.end)
-                }
-                if !ranges.isEmpty { line += " [remove " + ranges.joined(separator: ", ") + "]" }
-            }
-            lines.append(line)
-        }
-        if let inferredPurpose,
-        !inferredPurpose.instruction.isEmpty,
-        !answers.contains(where: { $0.question.id == Self.purposeID }) {
+        if let inferredPurpose, !inferredPurpose.instruction.isEmpty {
             lines.append(inferredPurpose.instruction)
         }
-
-        if !proposalNote.isEmpty { lines.append(proposalNote) }
         let latest = lines.joined(separator: "\n")
 
         guard isFollowUp, !previousOrder.isEmpty else {
@@ -493,7 +232,7 @@ struct AutoEditTalk: Equatable {
         return previousOrder + "\n" + latest
     }
 
-    /// 結果の画面に出す前に、AI 向けの場面の番号([remove clip …])を消す
+    /// 結果の画面に出す前に、AI 向けの場面の番号([remove clip …]。1.12.140 までの依頼の記録に残っている)を消す
     static func withoutClipMarks(_ text: String) -> String {
         text.replacingOccurrences(of: #"\s*\[(?:remove clip[^\]]*|clip \d+: \d+\.\d+-\d+\.\d+s)\]?"#, with: "", options: .regularExpression)
     }
@@ -520,15 +259,33 @@ struct AutoEditTalk: Equatable {
     private static func shorter(_ current: Double) -> Double { max(5, (current * 0.7).rounded()) }
     private static func longer(_ current: Double, footage: Double) -> Double { min(max(5, footage), (current * 1.4).rounded()) }
 
+    /// 「半分にして」「半分くらいの長さに」(「前半分」「音を半分に」「半分に分けて」は別)
+    private static func wantsHalf(_ order: String) -> Bool {
+        let pattern = #"(?<![前後左右上下])(?<!(画面|映像|音量|音|曲|声|音楽|bgm|明るさ|速さ|大きさ|サイズ)[をのがは])半分(くらい|ぐらい|ほど)?(の長さ)?(に(?!分|割|切)|まで|で|$)"#
+            + #"|\bhalf (as long|the length)\b|\bin half\b|\ba la mitad\b|\b(pela|na) metade\b"#
+        return order.range(of: pattern, options: .regularExpression) != nil
+    }
+
+    /// 最初の頼みの「短めに」「長めに」「半分に」(秒)。automatic: おまかせのときの長さ。footage: 素材の長さ(「半分に」は、素材の半分)
+    static func firstLength(_ text: String, automatic: Double, footage: Double) -> Double? {
+        let halves = wantsHalf(text.precomposedStringWithCompatibilityMapping.lowercased())
+        return followUpLength(text, current: halves ? footage : automatic, footage: footage)
+    }
+
     /// 直しの文から、新しい長さ(秒。0 = 全部使う)を決める。長さのことを言っていなければ nil
     static func followUpLength(_ text: String, current: Double, footage: Double) -> Double? {
+        // 「短くしすぎないで」は、短くする頼みではない
         let order = text.precomposedStringWithCompatibilityMapping.lowercased()
+            .replacingOccurrences(of: #"(短く|長く)[^、。]{0,4}(すぎ|過ぎ)ない(で|ように?)"#, with: "", options: .regularExpression)
         func has(_ words: [String]) -> Bool { words.contains { order.contains($0) } }
         // 「カットを短く」はテンポのこと
         let aboutCuts = has(["短めのカット", "短いカット", "カットは短", "カットを短", "長めのカット", "長いカット", "カットは長", "カットを長",
                              "shorter cut", "longer cut"])
-        let shorter = !aboutCuts && has(["短く", "短め", "短か", "shorter", "más corto", "más corta", "mais curto", "mais curta"])
-        let longer = !aboutCuts && has(["長く", "長め", "longer", "más largo", "más larga", "mais longo", "mais longa"])
+        // 「短くしすぎ」は、長くしてほしい
+        let tooShort = order.range(of: #"短く(し|なり)?(すぎ|過ぎ)|短(すぎ|過ぎ)"#, options: .regularExpression) != nil
+        let tooLong = order.range(of: #"長く(し|なり)?(すぎ|過ぎ)|長(すぎ|過ぎ)"#, options: .regularExpression) != nil
+        let shorter = !aboutCuts && !tooShort && (tooLong || has(["短く", "短め", "短か", "shorter", "más corto", "más corta", "mais curto", "mais curta"]))
+        let longer = !aboutCuts && !tooLong && (tooShort || has(["長く", "長め", "longer", "más largo", "más larga", "mais longo", "mais longa"]))
         let limit = max(5, footage)
         if AutoEditOrder.requestsAllFootage(order) { return 0 }
         if let seconds = AutoEditOrder.parseDuration(order) {
@@ -542,73 +299,12 @@ struct AutoEditTalk: Equatable {
                 || order.range(of: #"\b(to|under|a|para|em)\s+\d"#, options: .regularExpression) != nil
             if absolute { return min(limit, max(5, seconds)) }
         }
+        // 「半分にして」「半分くらいの長さに」
+        if wantsHalf(order) {
+            return min(limit, max(5, (current / 2).rounded()))
+        }
         if shorter { return Self.shorter(current) }
         if longer { return Self.longer(current, footage: footage) }
         return nil
-    }
-
-    // MARK: - AI の質問
-
-    private struct AskedQuestions: Decodable {
-        struct Item: Decodable {
-            struct Choice: Decodable {
-                var label: String
-                var shots: [String]
-                var effect: String
-            }
-            var question: String
-            var shot: String?
-            var choices: [Choice]
-        }
-        var questions: [Item]
-    }
-
-    /// 依頼と場面の一覧(写っているものの言葉・話している言葉)を AI に送り、質問を受け取る。動画・画像は送らない
-    static func askAI(order: String, snapshot: ProjectSnapshot) async throws -> [Question] {
-        let result = try await consult(order: order, snapshot: snapshot, wantsProposal: false)
-        return result.questions
-    }
-
-    static func consult(order: String, snapshot: ProjectSnapshot, wantsProposal: Bool = true) async throws -> Consultation {
-        let scenes = Array(AutoEditScenes.scenes(in: snapshot, maxCount: 60).prefix(150))
-        let sources = scenes.enumerated().map { index, scene -> AutoEditPlanner.ShotSource in
-            let clip = snapshot.clips[scene.clipIndex]
-            return AutoEditPlanner.ShotSource(id: AutoEditPlanner.shotID(forIndex: index), clipIndex: scene.clipIndex,
-                                              url: clip.stillImageURL ?? clip.url, isStill: clip.isStill,
-                                              start: scene.start, end: scene.end, score: 0.5,
-                                              speech: scene.text.isEmpty ? nil : scene.text)
-        }
-        let shots = try await AutoEditPlanner.describeShots(sources)
-        try Task.checkCancellation()
-        let data = try await AutoEditPlanner.send(
-            path: "v1/autoedit/ask",
-            order: order,
-            shots: shots,
-            askAssets: snapshot.clips.map(\.id),
-            wantsProposal: wantsProposal
-        )
-        let questions = try Self.questions(from: data, scenes: scenes)
-        let proposal = wantsProposal ? Proposal.read(data, scenes: scenes, labels: shots.map(\.labels)) : nil
-        return Consultation(questions: questions, proposal: proposal)
-    }
-
-    static func questions(from data: Data, scenes: [AutoEditScene]) throws -> [Question] {
-        guard let asked = try? JSONDecoder().decode(AskedQuestions.self, from: data) else { throw ScriptWriterError.invalidResponse }
-        func hint(_ id: String) -> AutoEditShotHint? {
-            guard id.hasPrefix("s"), let index = Int(id.dropFirst()), scenes.indices.contains(index) else { return nil }
-            return AutoEditShotHint(clipID: scenes[index].clipID, start: scenes[index].start, end: scenes[index].end)
-        }
-        let leave = String(localized: "おまかせ")
-        return asked.questions.prefix(2).enumerated().map { index, item in
-            var choices: [Choice] = item.choices.filter { $0.label != leave }.map { choice in
-                let shots = AutoEditScenes.merged(choice.shots.compactMap(hint))
-                var effect = Effect.none
-                if !shots.isEmpty, choice.effect == "keep" { effect = .keep(shots) }
-                if !shots.isEmpty, choice.effect == "drop" { effect = .drop(shots) }
-                return Choice(label: choice.label, effect: effect)
-            }
-            choices.append(Choice(label: leave))
-            return Question(id: "ai\(index)", text: item.question, choices: choices, scene: item.shot.flatMap(hint))
-        }
     }
 }

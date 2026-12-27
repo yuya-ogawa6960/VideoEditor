@@ -1,0 +1,337 @@
+import SwiftUI
+import UIKit
+import XCTest
+@testable import VideoEditor
+
+/// おまかせ編集の会話を、本物の画面で最初から最後まで動かす(書く → できる → 直す → 元に戻す、AI に頼む)。
+/// 動画は合成した短いもの(声なし。音声認識の許可を聞かれないように)。曲は付けない(通信しないように)。
+/// AI のサーバーの代わりは AICutEditor.testServer(どこにも送らず、ポイントも使わない)
+final class AutoEditChatFlowTests: XCTestCase {
+    private static var files: [URL] = []
+
+    private final class Found {
+        var value: Result<ProjectSnapshot, Error>?
+    }
+
+    /// 開いているおまかせ編集の画面と、その手と目
+    @MainActor
+    private final class Talk {
+        let project = EditorProject()
+        let history = EditorHistory()
+        let probe = AutoEditChatProbe()
+        private(set) var exports = 0
+        private var window: UIWindow?
+        /// 一度終わらなかったら、そのあとは待たない(検査全体が何時間もかからないように)
+        private var isStuck = false
+
+        init(_ snapshot: ProjectSnapshot, id: UUID? = nil, file: StaticString = #filePath, line: UInt = #line) throws {
+            let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first, "画面が無い")
+            project.restore(snapshot)
+            AutoEditSheetView.probe = probe
+            let sheet = AutoEditSheetView(project: project, player: PlayerController(), history: history, recoveryProjectID: id,
+                                          onExport: { [weak self] in self?.exports += 1 }, onApplied: { _ in })
+            let window = UIWindow(windowScene: scene)
+            window.frame = CGRect(x: 0, y: 0, width: 393, height: 852)
+            window.rootViewController = UIHostingController(rootView: sheet.vmSkinRoot())
+            window.isHidden = false
+            self.window = window
+            wait(file: file, line: line)
+        }
+
+        func close() {
+            AutoEditSheetView.probe = nil
+            window?.isHidden = true
+            window?.rootViewController = nil
+            window = nil
+        }
+
+        /// 作り終わる・直し終わるまで待つ
+        func wait(file: StaticString = #filePath, line: UInt = #line) {
+            let limit = Date().addingTimeInterval(isStuck ? 1 : 300)
+            while !probe.waiting.isEmpty || probe.isBusy, Date() < limit { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
+            isStuck = !probe.waiting.isEmpty || probe.isBusy
+            XCTAssertFalse(isStuck, "終わらない: \(probe.chat.stage)", file: file, line: line)
+        }
+
+        func act(_ action: AutoEditChatAction, file: StaticString = #filePath, line: UInt = #line) {
+            probe.waiting.append(action)
+            wait(file: file, line: line)
+            print("CHAT \(action) → \(probe.chat.stage) \(answers) \(String(format: "%.1f", seconds)) 秒")
+        }
+
+        func send(_ text: String, file: StaticString = #filePath, line: UInt = #line) {
+            act(.send(text), file: file, line: line)
+        }
+
+        /// 最後に頼んだあとに、アプリが言ったこと
+        var answers: [String] {
+            let lines = probe.chat.lines
+            let last = lines.lastIndex { $0.speaker == .user } ?? -1
+            return lines[(last + 1)...].filter { $0.speaker == .app || $0.speaker == .trouble }.map(\.text)
+        }
+
+        var seconds: Double { CompositionBuilder.totalDuration(for: project.snapshot()) }
+        var stage: AutoEditChat.Stage { probe.chat.stage }
+    }
+
+    /// 縦の動画 2 本(14 秒と 16 秒)
+    @MainActor
+    private func sample() throws -> ProjectSnapshot {
+        let found = Found()
+        Task { @MainActor in
+            do {
+                found.value = .success(try await AutoEditHarness.loadInput(urls: try await Self.footage(), bgmURL: nil).snapshot)
+            } catch {
+                found.value = .failure(error)
+            }
+        }
+        let limit = Date().addingTimeInterval(300)
+        while found.value == nil, Date() < limit { RunLoop.main.run(until: Date().addingTimeInterval(0.1)) }
+        return try XCTUnwrap(found.value, "合成した動画を用意できなかった").get()
+    }
+
+    @MainActor
+    private static func footage() async throws -> [URL] {
+        if files.count == 2 { return files }
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("AutoEditChatFlow", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        var made: [URL] = []
+        for (index, seconds) in [14.0, 16.0].enumerated() {
+            let url = folder.appendingPathComponent("chat\(index).mov")
+            let spec = SyntheticClipSpec(name: "chat\(index)", width: 360, height: 640, duration: seconds,
+                                         visuals: [(.moving, 5), (.cuts, 6), (.moving, 4)],
+                                         sounds: [(.silence, 4), (.tones, 3), (.silence, 3)], seed: UInt64(40 + index))
+            try await SyntheticFootage.writeClip(spec, to: url)
+            made.append(url)
+        }
+        files = made
+        return made
+    }
+
+    @MainActor
+    private func forgetDraft() {
+        AutoEditDraft.order = ""
+        AutoEditDraft.keeps = []
+        AutoEditDraft.trend = TrendPick()
+        AutoEditDraft.clipIDs = []
+    }
+
+    /// 吹き出しは短く(「文字が多い」と言われたので)
+    @MainActor
+    private func checkLinesAreShort(_ talk: Talk, file: StaticString = #filePath, line: UInt = #line) {
+        let limit = Locale.preferredLanguages.first?.hasPrefix("ja") == true ? 40 : 90
+        for item in talk.probe.chat.lines where item.speaker != .user {
+            XCTAssertLessThanOrEqual(item.text.count, limit, item.text, file: file, line: line)
+        }
+    }
+
+    // MARK: 無料で
+
+    @MainActor
+    func testMakesFixesAndUndoesInOneConversation() throws {
+        forgetDraft()
+        let talk = try Talk(sample())
+        defer { talk.close() }
+        let original = talk.project.snapshot()
+        XCTAssertEqual(talk.stage, .start)
+        XCTAssertTrue(talk.probe.chat.lines.isEmpty)
+
+        // できないことだけを頼まれたら、黙って作り始めない
+        talk.send("ズームを入れて")
+        XCTAssertEqual(talk.stage, .offer)
+        XCTAssertEqual(talk.answers.count, 1)
+        XCTAssertTrue(talk.answers[0].contains("ズーム"), talk.answers[0])
+        XCTAssertNil(talk.probe.offer.price)
+        XCTAssertEqual(talk.project.snapshot(), original)
+
+        // 続けて書いたら、質問なしですぐできる
+        talk.send("BGMなしで、もっと明るく")
+        XCTAssertEqual(talk.stage, .result)
+        XCTAssertEqual(talk.answers.count, 1)
+        XCTAssertNotNil(talk.project.autoEditReport?.recipe)
+        XCTAssertFalse(EditMusic.hasMusic(talk.project.snapshot()))
+        XCTAssertTrue(talk.project.clips.allSatisfy { abs($0.filter.adjustments.exposure - 0.3) < 0.01 })
+        XCTAssertEqual(talk.project.autoEditReport?.recipe?.looks, ["brighter"])
+        XCTAssertNil(talk.probe.result?.aiPrice)
+        XCTAssertEqual(talk.probe.result?.canUndo, true)
+        XCTAssertEqual(talk.probe.result?.after ?? 0, talk.seconds, accuracy: 0.01)
+        XCTAssertEqual(talk.probe.result?.before ?? 0, CompositionBuilder.totalDuration(for: original), accuracy: 0.1)
+
+        // その場で終わる直し
+        let made = talk.seconds
+        talk.send("最初の1秒を切って")
+        XCTAssertEqual(talk.answers, [String(localized: "切りました。")])
+        XCTAssertEqual(talk.seconds, made - 1, accuracy: 0.15)
+        talk.send("元に戻して")
+        XCTAssertEqual(talk.answers, [String(localized: "元に戻しました。")])
+        XCTAssertEqual(talk.seconds, made, accuracy: 0.01)
+
+        talk.send("正方形にして、タイトルは「夏の思い出」")
+        XCTAssertEqual(talk.project.canvas.aspect, .square)
+        XCTAssertEqual(talk.project.titleCards.first { $0.start < 0.5 }?.title, "夏の思い出")
+        XCTAssertEqual(talk.answers.count, 2)
+
+        talk.send("もう少し短くして")
+        XCTAssertEqual(talk.answers, [String(localized: "短くしました。")])
+        XCTAssertLessThan(talk.seconds, made - 0.4)
+
+        // AI にしか分からない頼み: 正直に言って、何も変えない
+        let present = talk.project.snapshot()
+        let laughing = AutoEditChat.quoted(AutoEditOrder.reading("笑っている所を多めに").scenes)
+        talk.send("笑っている所を多めに")
+        XCTAssertEqual(talk.stage, .result)
+        XCTAssertEqual(talk.answers, [String(localized: "\(laughing)は、自動では探せません。")])
+        XCTAssertEqual(talk.project.snapshot(), present)
+
+        // 混ざっていたら、できることだけ先にする
+        talk.send("もっと暗く。あと、笑っている所を多めに")
+        XCTAssertEqual(talk.answers, [String(localized: "暗くしました。"), String(localized: "\(laughing)は、自動では探せません。")])
+        XCTAssertTrue(talk.project.clips.allSatisfy { abs($0.filter.adjustments.exposure) < 0.01 })
+
+        talk.send("どうやって保存するの?")
+        XCTAssertEqual(talk.answers, [String(localized: "質問には答えられません。したい編集を書いてください。")])
+        talk.send("ありがとう")
+        XCTAssertEqual(talk.stage, .result)
+        XCTAssertEqual(talk.exports, 0)
+        talk.send("書き出して")
+        XCTAssertEqual(talk.exports, 1)
+        checkLinesAreShort(talk)
+
+        // この画面でしたことは、作る前まで 1 つずつ戻せる
+        for _ in 0..<12 where talk.stage == .result { talk.act(.undo) }
+        XCTAssertEqual(talk.stage, .start)
+        XCTAssertEqual(talk.project.snapshot(), original)
+        talk.act(.undo)
+        XCTAssertEqual(talk.answers, [String(localized: "これ以上は戻せません。")])
+        XCTAssertEqual(talk.project.snapshot(), original)
+    }
+
+    // MARK: AI で
+
+    /// ボタンに出したポイントだけで頼む。足りない・通信が切れたときは、何も変えずに理由と使ったポイントを言う
+    @MainActor
+    func testAsksTheAIForTheShownPriceAndSurvivesFailures() throws {
+        forgetDraft()
+        let consent = "cloudAI.consent.cutPhotos"
+        let agreed = UserDefaults.standard.bool(forKey: consent)
+        UserDefaults.standard.set(true, forKey: consent)
+        let known = Set(ProjectLibrary.shared.projects.map(\.id))
+        let meta = ProjectLibrary.shared.create(name: "会話のテスト")
+        defer {
+            AICutEditor.testServer = nil
+            UserDefaults.standard.set(agreed, forKey: consent)
+            for item in ProjectLibrary.shared.projects where !known.contains(item.id) { ProjectLibrary.shared.delete(id: item.id) }
+        }
+        var sent: [[String: Any]] = []
+        let plan = AICutPlan(keep: [.init(clip: 0, start: 2, end: 7, part: "intro", reason: ""),
+                                    .init(clip: 1, start: 3, end: 9, part: "ending", reason: "")])
+        AICutEditor.testServer = AICutEditor.FakeServer(points: 40) { body in
+            sent.append(body)
+            return plan
+        }
+        let talk = try Talk(sample(), id: meta.id)
+        defer { talk.close() }
+        let original = talk.project.snapshot()
+        let price = String(localized: "\(50.formatted())ポイント")
+        let laughing = AutoEditChat.quoted(AutoEditOrder.reading("笑っている所を多めに").scenes)
+
+        // 値段を見せて、選んでもらう
+        talk.send("BGMなしで、笑っている所を多めに")
+        XCTAssertEqual(talk.stage, .offer)
+        XCTAssertEqual(talk.answers, [String(localized: "\(laughing)は、AIに頼むと探せます。")])
+        XCTAssertEqual(talk.probe.offer.price, price)
+        XCTAssertTrue(talk.probe.offer.canMakeFree)
+        XCTAssertTrue(sent.isEmpty)
+
+        // ポイントが足りない: 送らない
+        talk.act(.makeWithAI)
+        XCTAssertEqual(talk.stage, .trouble(.points, offersFree: true))
+        XCTAssertEqual(talk.answers.last, String(localized: "あと\(10.formatted())ポイント必要です。"))
+        XCTAssertTrue(sent.isEmpty)
+        XCTAssertEqual(talk.project.snapshot(), original)
+
+        // 足りるようになった
+        AICutEditor.testServer?.points = 500
+        talk.act(.retry)
+        XCTAssertEqual(talk.stage, .result)
+        XCTAssertEqual(sent.count, 1)
+        XCTAssertEqual(sent.first?["price"] as? Int, 50)
+        XCTAssertEqual(sent.first?["plan"] as? String, "quick")
+        XCTAssertNil(sent.first?["current"])
+        XCTAssertGreaterThanOrEqual((sent.first?["frames"] as? [[String: Any]])?.count ?? 0, 6)
+        XCTAssertEqual(talk.project.autoEditReport?.usedAI, true)
+        XCTAssertEqual(talk.seconds, 11, accuracy: 3)
+        XCTAssertNil(talk.probe.result?.aiPrice)
+
+        // その場で終わる直しは、AI に頼まない
+        talk.send("もっと明るく")
+        XCTAssertEqual(talk.answers, [String(localized: "明るくしました。")])
+        XCTAssertEqual(sent.count, 1)
+
+        // 通信が切れた: 何も変えず、ポイントのことも言う
+        let present = talk.project.snapshot()
+        AICutEditor.testServer?.answer = { _ in throw AICutError.connectionLost }
+        talk.send("笑っている所を多めに")
+        XCTAssertEqual(talk.stage, .offer)
+        XCTAssertFalse(talk.probe.offer.canMakeFree)
+        talk.act(.makeWithAI)
+        XCTAssertEqual(talk.stage, .trouble(.retry, offersFree: false))
+        XCTAssertEqual(talk.answers.first { $0 == AICutError.connectionLost.errorDescription }, AICutError.connectionLost.errorDescription)
+        XCTAssertTrue(says(String(localized: "ポイントは使っていません。"), in: talk))
+        XCTAssertEqual(talk.project.snapshot(), present)
+
+        // 頼むのをやめると、いまのできあがりに戻る
+        talk.act(.forget)
+        XCTAssertEqual(talk.stage, .result)
+        XCTAssertEqual(talk.project.snapshot(), present)
+
+        // AI の直しは元の動画から作り直すが、前に頼んだ明るさは消えない。作り直す前の控えも残る
+        AICutEditor.testServer?.answer = { body in
+            sent.append(body)
+            return plan
+        }
+        talk.send("笑っている所を多めに")
+        talk.act(.makeWithAI)
+        XCTAssertEqual(talk.stage, .result)
+        XCTAssertEqual(sent.count, 2)
+        XCTAssertFalse((sent.last?["current"] as? [[Double]] ?? []).isEmpty)
+        XCTAssertTrue(talk.project.clips.allSatisfy { abs($0.filter.adjustments.exposure - 0.3) < 0.01 })
+        XCTAssertGreaterThan(ProjectLibrary.shared.projects.filter { !known.contains($0.id) }.count, 1)
+        XCTAssertEqual(talk.project.autoEditReport?.firstOriginal?.clips.count, original.clips.count)
+        checkLinesAreShort(talk)
+    }
+
+    /// 遅れて出る一言(残りのポイントを確かめたあと)を待つ
+    @MainActor
+    private func says(_ text: String, in talk: Talk) -> Bool {
+        let limit = Date().addingTimeInterval(10)
+        while !talk.answers.contains(text), Date() < limit { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
+        return talk.answers.contains(text)
+    }
+
+    // MARK: 開き直す
+
+    /// できあがった動画で開くと、そのできあがりから始まる。「はじめから作り直す」は、作るまで何も変えない
+    @MainActor
+    func testReopeningStartsFromTheResult() throws {
+        forgetDraft()
+        let first = try Talk(sample())
+        first.send("BGMなしで")
+        XCTAssertEqual(first.stage, .result)
+        let made = first.project.snapshot()
+        first.close()
+
+        let again = try Talk(made)
+        defer { again.close() }
+        XCTAssertEqual(again.stage, .result)
+        XCTAssertEqual(again.answers, [String(localized: "直したい所はありますか？")])
+        // 開く前にしたことは、ここでは戻せない
+        XCTAssertEqual(again.probe.result?.canUndo, false)
+        XCTAssertEqual(again.project.snapshot(), made)
+
+        again.act(.restart)
+        XCTAssertEqual(again.stage, .start)
+        XCTAssertTrue(again.probe.chat.lines.isEmpty)
+        XCTAssertEqual(again.project.snapshot(), made)
+    }
+}

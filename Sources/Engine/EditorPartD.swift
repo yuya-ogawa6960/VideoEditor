@@ -61,10 +61,3 @@ enum CutCaption {
         return c
     }
 }
-
-enum EditBudget {
-    static func allows(_ balance: Int?, question: Int, cut: Int) -> Bool {
-        guard let balance, question >= 0, cut >= 0, balance >= question else { return false }
-        return balance - question >= cut
-    }
-}

@@ -22,12 +22,13 @@ enum AutoEditMusicPicker {
         let bpm: Double
     }
 
-    /// length: できあがりの目安の長さ(秒)。曲がこれより短いとくり返しになるので少し下げる
-    static func pick(settings: AutoEditSettings, length: Double) async throws -> Picked? {
+    /// length: できあがりの目安の長さ(秒)。曲がこれより短いとくり返しになるので少し下げる。
+    /// avoiding: いまの曲(「曲を変えて」と頼まれたのに、同じ曲を選ばないように)
+    static func pick(settings: AutoEditSettings, length: Double, avoiding present: String? = nil) async throws -> Picked? {
         let store = BGMTrackStore.shared
         await store.loadCatalog()
         try Task.checkCancellation()
-        let ranked = rank(store.tracks, settings: settings, length: length, downloaded: store.downloaded)
+        let ranked = rank(store.tracks.filter { $0.name != present }, settings: settings, length: length, downloaded: store.downloaded)
         // 上から順に、使える曲が見つかるまで(ダウンロードに失敗したら次の曲)
         for track in ranked.prefix(4) {
             try Task.checkCancellation()

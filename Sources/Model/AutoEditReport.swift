@@ -75,6 +75,10 @@ struct AutoEditReport: Equatable {
         var trendTitle: String? = nil
         var trendCaptions: Bool? = nil
 
+        /// 会話で頼まれた、明るさ・声の大きさなど(AutoEditChat.Touch.recordName。頼まれた順)。
+        /// 元の動画から作り直すときに、付け直す
+        var looks: [String]? = nil
+
         /// クリップの途中を外すと、うしろ側は新しいクリップになる。分ける前に自動で短くしてよかったものは、うしろ側も同じにする。
         /// before: 外す前にあったクリップの ID
         mutating func followSplits(in clips: [Clip], before: Set<UUID>) {

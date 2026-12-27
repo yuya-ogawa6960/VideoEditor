@@ -827,29 +827,48 @@ extension CloudAIGateway {
         }
     }
 
+    /// おまかせ編集で、写真と話した言葉(video なら小さくした動画)を AI に送る前の、それぞれ 1 回だけの確認。
+    /// 音声・文章の確認(ensureConsent)とは送るものが違うので、別に聞く
+    @MainActor
+    static func ensureCutConsent(video: Bool) async -> Bool {
+        let key = video ? "cloudAI.consent.cutVideo" : "cloudAI.consent.cutPhotos"
+        if UserDefaults.standard.bool(forKey: key) { return true }
+        guard AdsManager.presentingViewController() != nil else { return false }
+        let message = video
+            ? String(localized: "小さくした動画(音も)と、話した言葉の文字、書いた希望を、OpenAI(米国)に送ります。動画は、処理が終わったらすぐに消します(通信が切れたときも 1 時間以内に消えます)。モザイクの所は塗りつぶし、音を消したクリップは音を抜いて送ります。開発者のサーバーには保存しません。OpenAI は送った内容を不正利用の確認のため最大 30 日保管することがありますが、AI の学習には使いません。")
+            : String(localized: "動画から取った小さな写真と、話した言葉の文字、書いた希望を、OpenAI(米国)に送ります。動画そのものと音は送りません。モザイクの所は塗りつぶして送ります。開発者のサーバーには保存しません。OpenAI は送った内容を不正利用の確認のため最大 30 日保管することがありますが、AI の学習には使いません。")
+        return await withCheckedContinuation { (continuation: CheckedContinuation<Bool, Never>) in
+            presentConsentAlert(continuation, message: message, key: key)
+        }
+    }
+
     /// 同意の確認を最前面に出す。「プライバシーポリシー」はアラートが閉じてしまうので、出し直してから Safari を開く
     /// (ボタンの handler はアラートが閉じたあと、まだ前面が .foregroundActive のうちに呼ばれる。Safari を開いたあとに
     /// 出し直すと presentingViewController() が nil になって false で終わってしまう)
     @MainActor
-    private static func presentConsentAlert(_ continuation: CheckedContinuation<Bool, Never>) {
+    private static func presentConsentAlert(
+        _ continuation: CheckedContinuation<Bool, Never>,
+        message: String = String(localized: "音声と文章を外部の AI に送ります。文字起こしの音声は OpenAI(米国)か Cloudflare に、文章は OpenAI に、読み上げの文章は Google にも送ります。開発者のサーバーには保存しません。OpenAI は送った内容を不正利用の確認のため最大 30 日保管することがありますが、AI の学習には使いません。"),
+        key: String = consentKey
+    ) {
         guard let presenter = AdsManager.presentingViewController() else {
             continuation.resume(returning: false)
             return
         }
         let alert = UIAlertController(
             title: String(localized: "クラウド AI に送ります"),
-            message: String(localized: "音声と文章を外部の AI に送ります。文字起こしの音声は OpenAI(米国)か Cloudflare に、文章は OpenAI に、読み上げの文章は Google にも送ります。開発者のサーバーには保存しません。OpenAI は送った内容を不正利用の確認のため最大 30 日保管することがありますが、AI の学習には使いません。"),
+            message: message,
             preferredStyle: .alert
         )
         alert.addAction(UIAlertAction(title: String(localized: "プライバシーポリシー"), style: .default) { _ in
-            presentConsentAlert(continuation)
+            presentConsentAlert(continuation, message: message, key: key)
             UIApplication.shared.open(privacyPolicyURL)
         })
         alert.addAction(UIAlertAction(title: String(localized: "キャンセル"), style: .cancel) { _ in
             continuation.resume(returning: false)
         })
         let proceed = UIAlertAction(title: String(localized: "続ける"), style: .default) { _ in
-            UserDefaults.standard.set(true, forKey: consentKey)
+            UserDefaults.standard.set(true, forKey: key)
             continuation.resume(returning: true)
         }
         alert.addAction(proceed)

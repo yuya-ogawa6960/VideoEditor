@@ -97,11 +97,4 @@ final class EditorPartDTests: XCTestCase {
         XCTAssertEqual(try JSONDecoder().decode(SponsorBrief.self, from: JSONEncoder().encode(b)), b)
     }
 
-    func testQuestionAndCutBudget() {
-        XCTAssertFalse(EditBudget.allows(nil, question: 20, cut: 100))
-        XCTAssertFalse(EditBudget.allows(119, question: 20, cut: 100))
-        XCTAssertTrue(EditBudget.allows(120, question: 20, cut: 100))
-        XCTAssertTrue(EditBudget.allows(100, question: 0, cut: 100))
-        XCTAssertFalse(EditBudget.allows(99, question: 0, cut: 100))
-    }
 }

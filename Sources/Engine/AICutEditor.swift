@@ -4,18 +4,19 @@ import ImageIO
 import UIKit
 
 // =====================================================================
-// おまかせ編集の「AI カット」(GPT-6.3 Astra。サーバーの POST /v1/autoedit/cut。server/src/aiCut.js)。
+// おまかせ編集の「AI で作る」(サーバーの POST /v1/autoedit/cut。server/src/aiCut.js)。
 //   人の編集者がするカット編集を AI に任せる: 素材の中身を見て、起承転結の流れで必要な所を残し、いらない所を削る。
-//   見せ方は 2 つ(画面で選ぶ。AICutSource):
+//   見せ方は 2 つ(AICutSource。ふだんは写真。動画は「こだわり設定」で選んだときだけ):
+//   - 写真: 2 秒おきの小さな静止画(長い辺 320px の JPEG)と、話している言葉。安いモデル(GPT-6.2 Sol)。
+//     値段は素材の長さだけで決まり(price)、ボタンに出た数のまま引かれる
 //   - 動画: クリップごとに小さくした動画(360p ほど)をサーバー経由で OpenAI に預け(POST /v1/autoedit/video)、
-//     Astra が動きと音を見て・聞いて決める。精度重視。動画の合計が 12 分まで(長いときは静止画にする)
-//   - 静止画: 1 秒おきの小さな静止画(長い辺 320px の JPEG)。安い
-//   1. collect: クリップごとの話している言葉(字幕から。元素材上の秒)と、静止画(動画のときは写真のクリップだけ)を集め、
-//      動画のときは小さくした動画を預けて印を受け取る
+//     GPT-6.3 Astra が動きと音を見て・聞いて決める。動画の合計が 12 分まで(長いときは写真にする)
+//   1. collect: クリップごとの話している言葉(字幕から。無ければ端末の中で聞き取ったもの。元素材上の秒)と、
+//      静止画(動画のときは写真のクリップだけ)を集め、動画のときは小さくした動画を預けて印を受け取る
 //   2. request: サーバーに送り、残す所(クリップ番号・元素材上の秒・起承転結のどこか・理由)を受け取る
 //   3. 呼ぶ側(AutoEditViews)が planHints.shots + exclusiveShots に入れて AutoEditor.build で組み立てる
 //      (話の途中で切らない・揺れている所で切らない、の手直しは AutoEditor がする)
-// - 値段は実際に使った AI の費用で決まる(原価 30%。サーバーの POINTS.aiCutPerDollar)。先に上限を確保し、使わなかった分は戻る
+// - 動画で見せるときの値段は、実際に使った AI の費用で決まる(原価 30%。サーバーの POINTS.aiCutPerDollar)。先に上限を確保し、使わなかった分は戻る
 // - ポイントで使う設定(サインイン済み)かつ TestFlight 版だけ(サーバーの AI_CUT が "test" の間)
 // =====================================================================
 
@@ -74,11 +75,23 @@ enum AICutError: LocalizedError {
     case videoTooLarge
     /// クリップの数が多すぎる(サーバーが受け取れる数を超えた)
     case tooManyClips
+    /// ボタンに出ていた値段と、サーバーの値段が違った(1 ポイントも引かれていない)
+    case priceChanged
+    /// ネットにつながっていない
+    case offline
+    /// 途中で通信が切れた・時間切れ
+    case connectionLost
+    /// 続けて頼みすぎた(429)
+    case busy
+    /// 話の内容が、AI で扱えないと判定された
+    case blocked
+    /// サーバーでうまくいかなかった(HTTP の番号)
+    case server(Int)
 
     var errorDescription: String? {
         switch self {
         case .unavailable:
-            return String(localized: "「中身を見て編集」は、まだ使えません。")
+            return String(localized: "AIでの編集は、まだ使えません。")
         case .noFrames:
             return String(localized: "動画から静止画を取り出せませんでした。")
         case .videoExportFailed:
@@ -86,17 +99,55 @@ enum AICutError: LocalizedError {
         case .videoTooLarge:
             return String(localized: "クリップが長すぎて、動画では送れませんでした。")
         case .tooManyClips:
-            return String(localized: "「中身を見て編集」は、クリップが \(AICutEditor.maxClips) 個までのプロジェクトで使えます。クリップを減らすか、かんたん自動(無料)を使ってください。")
+            return String(localized: "AIで編集できるのは、クリップ \(AICutEditor.maxClips) 個までです。")
+        case .priceChanged:
+            return String(localized: "必要なポイントが変わりました。")
+        case .offline:
+            return String(localized: "ネットにつながっていません。")
+        case .connectionLost:
+            return String(localized: "通信が途切れました。")
+        case .busy:
+            return String(localized: "混み合っています。少し待ってください。")
+        case .blocked:
+            return String(localized: "この動画の内容は、AIで扱えません。")
+        case .server:
+            return String(localized: "AIで編集できませんでした。")
+        }
+    }
+
+    /// もう一度頼めば、うまくいくことがあるか
+    var canRetry: Bool {
+        switch self {
+        case .unavailable, .tooManyClips, .blocked: return false
+        default: return true
+        }
+    }
+
+    /// 通信の失敗を、画面に出せる短いものにする
+    static func network(_ error: Error) -> AICutError {
+        switch (error as? URLError)?.code {
+        case .notConnectedToInternet, .dataNotAllowed, .internationalRoamingOff: return .offline
+        default: return .connectionLost
         }
     }
 }
 
-/// AI カットで AI に見せるもの
+/// AI に見せるもの
 enum AICutSource: String {
-    /// 小さくした動画(動きと音までわかる)
+    /// 小さな写真と、話している言葉(ふだんはこちら。値段は素材の長さだけで決まる)
+    case quick
+    /// 小さくした動画(動きと音までわかる。GPT-6.3 Astra。使った分だけ引く)
     case video
-    /// 1 秒おきの静止画
-    case stills
+
+    /// 「こだわり設定」で選んだもの
+    static let key = "vm.autoEdit.aiLook"
+}
+
+/// 話している言葉の 1 行(元素材上の秒)
+struct SpokenLine: Equatable {
+    var start: Double
+    var end: Double
+    var text: String
 }
 
 enum AICutEditor {
@@ -106,7 +157,42 @@ enum AICutEditor {
     /// AI カットを選べるか(ポイントで使う設定でサインイン済み、かつ TestFlight 版。
     /// サーバーの AI_CUT を "1" にしたら、AdsManager.usesTestAds の条件を外す)
     static var isAvailable: Bool {
-        CloudAIGateway.usesPoints && AdsManager.usesTestAds
+        #if DEBUG
+        if fakeServer != nil { return true }
+        #endif
+        return CloudAIGateway.usesPoints && AdsManager.usesTestAds
+    }
+
+    #if DEBUG
+    /// 会話を通しで動かすテストで、サーバーの代わりに答えるもの(どこにも送らず、ポイントも使わない)
+    struct FakeServer {
+        var points: Int
+        var answer: @MainActor ([String: Any]) throws -> AICutPlan
+    }
+    @MainActor static var testServer: FakeServer? {
+        get { fakeServer }
+        set { fakeServer = newValue }
+    }
+    nonisolated(unsafe) private static var fakeServer: FakeServer?
+    #endif
+
+    enum Balance: Equatable {
+        case points(Int), signedOut
+        /// 通信できなかったなど
+        case unknown
+    }
+
+    /// 残りのポイントを、サーバーに確かめる
+    @MainActor
+    static func balance() async -> Balance {
+        #if DEBUG
+        if let fakeServer { return .points(fakeServer.points) }
+        #endif
+        let account = AccountService.shared
+        await account.refresh()
+        guard account.isSignedIn else { return .signedOut }
+        guard account.lastError == nil, let points = account.points else { return .unknown }
+        return .points(points)
     }
 
     /// AI の費用 1 ドルあたりのポイント(サーバーの prices.aiCutPerDollar)
@@ -114,9 +200,32 @@ enum AICutEditor {
         Double(AccountService.shared.price("aiCutPerDollar", default: 2040))
     }
 
-    /// 静止画を何秒おきに取るか(1 秒おき。素材が長いほど間をあけ、480 枚ほどに収める)
+    /// AI で作る値段(ポイント): 決まった分 + 素材 1 分ごと。写真のクリップは長さに数えない。
+    /// サーバーの quickCutPoints と同じ数え方で、ボタンに出したこの数のまま引かれる
+    static func price(_ snapshot: ProjectSnapshot) -> Int {
+        var seconds = 0.0
+        for clip in snapshot.clips where !clip.isStill {
+            let end = max(clip.endTime, clip.startTime + 0.1)
+            seconds += round1(end) - round1(clip.startTime)
+        }
+        let base = AccountService.shared.price("aiCutBase", default: 30)
+        let perMinute = AccountService.shared.price("aiCutPerMinute", default: 20)
+        return price(seconds: seconds, base: base, perMinute: perMinute)
+    }
+
+    /// 1 秒までの端数は切り捨てる(1 分 0.4 秒は 1 分)
+    static func price(seconds: Double, base: Int, perMinute: Int) -> Int {
+        base + perMinute * max(1, Int(((seconds - 1) / 60).rounded(.up)))
+    }
+
+    /// 写真を何秒おきに取るか(2 秒おき。素材が長いほど間をあけ、480 枚ほどに収める)
     static func frameInterval(footageSeconds: Double) -> Double {
-        max(1.0, footageSeconds / 480)
+        max(2.0, footageSeconds / 480)
+    }
+
+    /// そのクリップの写真の間(短いクリップからも 3 枚は取る)
+    static func frameStep(_ interval: Double, clipSeconds: Double) -> Double {
+        min(interval, max(0.5, clipSeconds / 3))
     }
 
     /// 送る静止画の枚数の上限(サーバーの CUT_MAX_FRAMES より少し少なく)
@@ -144,25 +253,19 @@ enum AICutEditor {
         max(1, Int((videoSeconds(snapshot) / 60 * 5).rounded(.up)))
     }
 
-    /// 使うポイントの目安と上限(作る前の確認に出す)。サーバーと同じ値段(1M トークンで入力 8 ドル・答え 40 ドル)で見積もる。
-    /// 動画は 1 秒あたり、目安 150・上限 330 トークン(サーバーの VIDEO_TOKENS_PER_SECOND_MAX)
-    static func estimate(snapshot: ProjectSnapshot, source: AICutSource = .stills,
+    /// 使うポイントの目安と上限。写真で見せるときは決まった値段(目安 = 上限)。
+    /// 動画で見せるときは、サーバーと同じ値段(1M トークンで入力 8 ドル・答え 40 ドル)で見積もる:
+    /// 1 秒あたり、目安 150・上限 330 トークン(サーバーの VIDEO_TOKENS_PER_SECOND_MAX)
+    static func estimate(snapshot: ProjectSnapshot, source: AICutSource = .quick,
                          wishes: Wishes? = nil) -> (typical: Int, maximum: Int) {
-        let useVideo = source == .video && canUseVideo(snapshot)
-        let footage = videoSeconds(snapshot)
-        let interval = frameInterval(footageSeconds: footage)
-        var frames = 0
-        for clip in snapshot.clips {
-            if clip.isStill {
-                frames += 1
-            } else if !useVideo {
-                frames += max(1, Int((clip.trimmedDuration / interval).rounded(.up)))
-            }
+        guard source == .video, canUseVideo(snapshot) else {
+            let fixed = price(snapshot)
+            return (fixed, fixed)
         }
-        frames = min(frames, maxFrames)
+        let frames = min(snapshot.clips.filter { $0.isStill }.count, maxFrames)
         let speech = snapshot.subtitles.reduce(0) { $0 + $1.text.count }
         let text = Double(speech + snapshot.clips.count * 60 + frames * 20)
-        let video = useVideo ? footage : 0
+        let video = videoSeconds(snapshot)
         // 注文の文・言葉・必ず残す場面の分(サーバーの見積もりより少なく出さない)
         let typicalInput = 3000 + Double(frames) * 72 + text + video * 150
         // 送る注文が決まっているときは、その長さで数える(多く見積もって、足りるのに断らないように)
@@ -178,40 +281,22 @@ enum AICutEditor {
         return (max(1, Int(typical.rounded(.up))), max(1, Int(maximum.rounded(.up))))
     }
 
-    /// 何を送るか・ポイントの引き方の説明(「これで作る」の上に出す)
-    static func disclosure(snapshot: ProjectSnapshot, source: AICutSource, wishes: Wishes) -> String {
-        var detail: String
-        if source == .video && canUseVideo(snapshot) {
-            detail = String(localized: "圧縮した動画（約\(videoUploadMB(snapshot))MB）と字幕をOpenAIのGPT-6.3 Astraに送ります。処理が終わったらすぐに動画を削除します（通信が切れたときなども、1時間以内に消えます）。Wi-Fiをおすすめします。")
-        } else {
-            detail = String(localized: "場面ごとの写真と字幕をOpenAIのGPT-6.3 Astraに送ります。動画自体は送りません。")
-        }
-        if !wishes.order.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !wishes.must.isEmpty || !wishes.avoid.isEmpty {
-            detail += "\n" + String(localized: "依頼文と、案件の「必ず入れる言葉」「使わない言葉」も送ります。")
-        }
-        detail += "\n" + String(localized: "モザイクをかけた所は塗りつぶし、音を消したクリップは音を抜いて送ります。")
-        detail += "\n" + String(localized: "使った分だけポイントを引きます。")
-        if snapshot.subtitles.isEmpty && !(source == .video && canUseVideo(snapshot)) {
-            detail += "\n" + String(localized: "字幕がないため、写真だけで場面を選びます。会話も考慮するには先に字幕を作ってください。")
-        }
-        return detail
-    }
-
     // MARK: - 送る内容を集める(端末の中だけ)
 
     struct Input {
         var clips: [[String: Any]]
         var frames: [[String: Any]]
-        /// "video" か "stills"
-        var mode: String = "stills"
+        var source: AICutSource = .quick
+        /// 話している言葉に、機械が聞き取ったもの(人が直していないもの)を使ったか
+        var usesHeard = false
     }
 
     /// 動画を送れなかったとき、写真に替えれば作れそうか(サインイン切れやクリップの多すぎは、写真でも同じなので false)
     static func mayWorkWithStills(_ error: Error) -> Bool {
         if let cut = error as? AICutError {
             switch cut {
-            case .videoExportFailed, .videoTooLarge: return true
-            case .unavailable, .noFrames, .tooManyClips: return false
+            case .videoExportFailed, .videoTooLarge, .connectionLost, .server: return true
+            case .unavailable, .noFrames, .tooManyClips, .priceChanged, .offline, .busy, .blocked: return false
             }
         }
         return CloudAIGateway.recovery(for: error) == .none
@@ -223,12 +308,13 @@ enum AICutEditor {
     }
 
     /// クリップごとの言葉と、静止画を集める(動画で見せるときは、写真のクリップの静止画と、小さくした動画の印)。
+    /// heard: 端末の中で聞き取った言葉(クリップの id ごと)。字幕の無いクリップにだけ使う。
     /// 途中で失敗・中止したら、もう預けた動画は消してもらう。キャンセルされたら CancellationError
-    static func collect(snapshot: ProjectSnapshot, source: AICutSource = .stills,
+    static func collect(snapshot: ProjectSnapshot, source: AICutSource = .quick, heard: [UUID: [SpokenLine]] = [:],
                         progress: ((Double) -> Void)? = nil) async throws -> Input {
         let uploads = Uploads()
         do {
-            return try await gather(snapshot: snapshot, source: source, uploads: uploads, progress: progress)
+            return try await gather(snapshot: snapshot, source: source, heard: heard, uploads: uploads, progress: progress)
         } catch {
             discard(uploads.tokens)
             throw error
@@ -248,8 +334,8 @@ enum AICutEditor {
         URLSession.shared.dataTask(with: request).resume()
     }
 
-    private static func gather(snapshot: ProjectSnapshot, source: AICutSource, uploads: Uploads,
-                               progress: ((Double) -> Void)?) async throws -> Input {
+    private static func gather(snapshot: ProjectSnapshot, source: AICutSource, heard: [UUID: [SpokenLine]],
+                               uploads: Uploads, progress: ((Double) -> Void)?) async throws -> Input {
         // 受け取れない数は、送る前(時間もポイントも使う前)に断る
         guard snapshot.clips.count <= maxClips else { throw AICutError.tooManyClips }
         let useVideo = source == .video && canUseVideo(snapshot)
@@ -259,6 +345,7 @@ enum AICutEditor {
             AICutPrivacy(clip: clip, placement: layout.first(where: { $0.clipID == clip.id }), snapshot: snapshot)
         }
         var clips: [[String: Any]] = []
+        var usesHeard = false
         for clip in snapshot.clips {
             var lines: [[String: Any]] = []
             if let placement = layout.first(where: { $0.clipID == clip.id }) {
@@ -269,6 +356,17 @@ enum AICutEditor {
                     let from = clip.sourceTime(atOutputOffset: max(0, cue.start - placement.start))
                     let to = clip.sourceTime(atOutputOffset: max(0, min(cue.end, placement.end) - placement.start))
                     lines.append(["start": round1(from), "end": round1(max(from, to)), "text": String(text.prefix(200))])
+                }
+            }
+            // 字幕の無いクリップは、聞き取った言葉を使う(音を消したクリップの言葉は、写真と同じで見せない)
+            if lines.isEmpty, !useVideo, !clip.isStill, !clip.isMuted, let spoken = heard[clip.id] {
+                for line in spoken where line.end > clip.startTime && line.start < clip.endTime {
+                    let text = line.text.trimmingCharacters(in: .whitespacesAndNewlines)
+                    guard !text.isEmpty else { continue }
+                    let from = max(line.start, clip.startTime)
+                    lines.append(["start": round1(from), "end": round1(max(from, min(line.end, clip.endTime))),
+                                  "text": String(text.prefix(200))])
+                    usesHeard = true
                 }
             }
             let start = clip.startTime
@@ -306,17 +404,18 @@ enum AICutEditor {
                     continue
                 }
                 if useVideo { continue }
-                var t = clip.startTime + min(step / 2, clip.trimmedDuration / 2)
+                let own = frameStep(step, clipSeconds: clip.trimmedDuration)
+                var t = clip.startTime + min(own / 2, clip.trimmedDuration / 2)
                 repeat {
                     times.append((index, t))
-                    t += step
+                    t += own
                 } while t < clip.endTime - 0.05
             }
             return times
         }
         var times = plannedTimes(interval)
-        // どのクリップからも最低 1 枚は取るので、クリップの数より少なくはならない(そこで止める)
-        while times.count > max(maxFrames, snapshot.clips.count) {
+        // どのクリップからも 3〜4 枚は取るので、それより少なくはならない(そこで止める)
+        while times.count > max(maxFrames, snapshot.clips.count * 4) {
             try Task.checkCancellation()
             interval *= 1.25
             times = plannedTimes(interval)
@@ -355,7 +454,7 @@ enum AICutEditor {
             progress?(base + (1 - base) * Double(n + 1) / Double(max(1, times.count)))
         }
         guard !frames.isEmpty || useVideo else { throw AICutError.noFrames }
-        return Input(clips: clips, frames: frames, mode: useVideo ? "video" : "stills")
+        return Input(clips: clips, frames: frames, source: useVideo ? .video : .quick, usesHeard: usesHeard)
     }
 
     // MARK: - 動画を小さくして預ける
@@ -403,7 +502,7 @@ enum AICutEditor {
             (data, response) = try await URLSession.shared.upload(for: request, fromFile: file)
         } catch {
             if let urlError = error as? URLError, urlError.code == .cancelled { throw CancellationError() }
-            throw ScriptWriterError.requestFailed(String(localized: "動画を送れませんでした: \(error.localizedDescription)"))
+            throw AICutError.network(error)
         }
         progress?(1)
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
@@ -418,9 +517,7 @@ enum AICutEditor {
             case 413:
                 throw AICutError.videoTooLarge
             default:
-                let summary = String(localized: "動画を送れませんでした(\(status))")
-                let detail = errorBody.displayMessage
-                throw ScriptWriterError.requestFailed(detail.isEmpty ? summary : summary + ": " + detail)
+                throw AICutError.server(status)
             }
         }
         struct Uploaded: Decodable { var video: String }
@@ -469,36 +566,58 @@ enum AICutEditor {
         /// 案件で言う約束の言葉・使わない言葉
         var must: [String] = []
         var avoid: [String] = []
+        /// 直しのときの、今の動画の並び(元素材上の秒)。写真で見せるときだけ送る
+        var current: [AutoEditShotHint] = []
     }
 
     /// 集めた内容を送り、残す所を受け取る。targetSeconds: 頼まれた長さ(0 = 場面は全部残す。wishes.automaticLength なら AI が決める)。
+    /// price: 押したボタンに出ていたポイント(写真で見せるとき。これより多くは引かれない)。
     /// clipIDs: input.clips と同じ順のクリップの id(必ず残す場面を番号に直すため)
     /// エラー: AICutError.unavailable、ScriptWriterError(.sessionExpired・.insufficientPoints・.requestFailed・.invalidResponse)、CancellationError
     /// 使った動画はサーバーが消す。答えを受け取れずに終わったときは、こちらから消してもらう
     static func request(_ input: Input, targetSeconds: Double, wishes: Wishes = Wishes(),
-                        clipIDs: [UUID] = []) async throws -> AICutPlan {
+                        clipIDs: [UUID] = [], price: Int? = nil) async throws -> AICutPlan {
         do {
             try Task.checkCancellation()
-            return try await send(input, targetSeconds: targetSeconds, wishes: wishes, clipIDs: clipIDs)
+            return try await send(input, targetSeconds: targetSeconds, wishes: wishes, clipIDs: clipIDs, price: price)
         } catch {
             discard(input.clips.compactMap { $0["video"] as? String })
             throw error
         }
     }
 
-    private static func send(_ input: Input, targetSeconds: Double, wishes: Wishes, clipIDs: [UUID]) async throws -> AICutPlan {
-        guard CloudAIGateway.usesPoints, let base = AccountService.serverURL else { throw AICutError.unavailable }
-        let payloadClips = adding(wishes.keeps, to: input.clips, clipIDs: clipIDs)
-        var payload: [String: Any] = ["clips": payloadClips, "frames": input.frames,
+    /// サーバーに送る本文
+    static func payload(_ input: Input, targetSeconds: Double, wishes: Wishes, clipIDs: [UUID], price: Int?) -> [String: Any] {
+        var payload: [String: Any] = ["clips": adding(wishes.keeps, to: input.clips, clipIDs: clipIDs), "frames": input.frames,
                                       "seconds": wishes.automaticLength ? 0 : max(0, targetSeconds),
-                                      "mode": input.mode]
+                                      "mode": input.source == .video ? "video" : "stills"]
+        if input.source == .quick {
+            payload["plan"] = "quick"
+            if let price { payload["price"] = price }
+            if input.usesHeard { payload["heard"] = true }
+            // 動画で見せるクリップはファイルの頭が 0 秒なので、元素材の秒で書いた並びは写真のときだけ送る
+            let current = wishes.current.compactMap { shot -> [Double]? in
+                clipIDs.firstIndex(of: shot.clipID).map { [Double($0), round1(shot.start), round1(shot.end)] }
+            }
+            if !current.isEmpty { payload["current"] = current }
+        }
         if wishes.automaticLength { payload["length"] = "auto" }
         let order = Self.order(wishes.order, for: input.clips).trimmingCharacters(in: .whitespacesAndNewlines)
         if !order.isEmpty { payload["order"] = String(order.prefix(AutoEditTalk.maxOrderCharacters)) }
         if !wishes.must.isEmpty { payload["must"] = wishes.must }
         if !wishes.avoid.isEmpty { payload["avoid"] = wishes.avoid }
         if let language = Locale.preferredLanguages.first { payload["language"] = language }
-        guard let body = try? JSONSerialization.data(withJSONObject: payload) else {
+        return payload
+    }
+
+    private static func send(_ input: Input, targetSeconds: Double, wishes: Wishes, clipIDs: [UUID],
+                             price: Int?) async throws -> AICutPlan {
+        let content = Self.payload(input, targetSeconds: targetSeconds, wishes: wishes, clipIDs: clipIDs, price: price)
+        #if DEBUG
+        if let fakeServer { return try await fakeServer.answer(content) }
+        #endif
+        guard CloudAIGateway.usesPoints, let base = AccountService.serverURL else { throw AICutError.unavailable }
+        guard let body = try? JSONSerialization.data(withJSONObject: content) else {
             throw ScriptWriterError.requestFailed(String(localized: "リクエストを作成できませんでした"))
         }
 
@@ -515,7 +634,7 @@ enum AICutEditor {
         request.setValue(UUID().uuidString, forHTTPHeaderField: "x-vm-request-id")
         request.httpBody = body
         // 動画を見る・静止画が多いと AI が考える時間も長いので、長めに待つ
-        request.timeoutInterval = input.mode == "video" ? 480 : 240
+        request.timeoutInterval = input.source == .video ? 480 : 240
 
         var result: (Data, URLResponse)? = nil
         for attempt in 0..<2 {
@@ -528,11 +647,11 @@ enum AICutEditor {
                     if urlError.code == .cancelled { throw CancellationError() }
                     if attempt == 0, urlError.code == .networkConnectionLost || urlError.code == .timedOut { continue }
                 }
-                throw ScriptWriterError.requestFailed(String(localized: "通信エラー: \(error.localizedDescription)"))
+                throw AICutError.network(error)
             }
         }
         guard let received = result else {
-            throw ScriptWriterError.requestFailed(String(localized: "サーバーにつながりませんでした"))
+            throw AICutError.connectionLost
         }
         let data = received.0
         let response = received.1
@@ -548,15 +667,12 @@ enum AICutEditor {
             throw ScriptWriterError.insufficientPoints
             case 403 where errorBody.code == "ai_cut_unavailable":
                 throw AICutError.unavailable
+            case 409 where errorBody.code == "price_changed":
+                throw AICutError.priceChanged
             case 429:
-                throw ScriptWriterError.requestFailed(String(localized: "「中身を見て編集」を続けて使いすぎました。少し時間をおいてから使ってください。"))
+                throw AICutError.busy
             default:
-                if errorBody.code == "content_blocked" {
-                    throw ScriptWriterError.requestFailed(String(localized: "この字幕の内容は AI で扱えません。"))
-                }
-                let summary = String(localized: "サーバーがエラーを返しました(\(status))")
-                let detail = errorBody.displayMessage
-                throw ScriptWriterError.requestFailed(detail.isEmpty ? summary : summary + ": " + detail)
+                throw errorBody.code == "content_blocked" ? AICutError.blocked : AICutError.server(status)
             }
         }
         AccountService.shared.updatePoints(from: response)
@@ -652,7 +768,7 @@ enum AICutEditor {
             lines.append(notes.count > 120 ? String(notes.prefix(120)) + "…" : notes)
         }
         if let spent = plan.spent, spent > 0 {
-            lines.append(String(localized: "「中身を見て編集」で \(spent)ポイント使いました"))
+            lines.append(String(localized: "AIの編集に\(spent)ポイント使いました"))
         }
         return lines.joined(separator: "\n")
     }

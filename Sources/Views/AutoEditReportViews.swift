@@ -253,10 +253,10 @@ struct AutoEditReportView: View {
     @Bindable var project: EditorProject
     let player: PlayerController
     let history: EditorHistory
-    /// 文で希望を書いたときだけ、元の動画からの作り直しへ進む。
-    var onFollowUp: ((AutoEditFollowUp) -> Void)? = nil
-    /// 「編集画面に戻る」を押したとき(nil ならこの画面を閉じるだけ)
-    var onEdit: (() -> Void)? = nil
+    /// 「チャットで直す」を押したとき(nil なら出さない)
+    var onChat: (() -> Void)? = nil
+    /// おまかせ編集の会話から開いたか(閉じると会話に戻る)
+    var returnsToChat = false
 
     @Environment(\.dismiss) private var dismiss
     @State private var scenes: [AutoEditCutScene] = []
@@ -266,9 +266,6 @@ struct AutoEditReportView: View {
     @State private var quickChange: AutoEditTalk.QuickChange?
     @State private var quickMessage: String?
     @State private var quickOperationID = UUID()
-    @AppStorage(VM3Keep.key) private var protectWork = true
-    @State private var followUp = ""
-    @FocusState private var followUpFocused: Bool
     /// 最後に戻した場面・外した所の一言
     @State private var restoredNote: String?
     /// 切るか迷って残した所(まだ選んでいないもの)
@@ -299,9 +296,6 @@ struct AutoEditReportView: View {
                         if report.recipe != nil {
                             let source = quickSource
                             quickEditSection(source)
-                            if let onFollowUp {
-                                followUpSection(onFollowUp, source: source)
-                            }
                         }
                         if !report.requests.isEmpty { requestsSection(report) }
                         VideoPatternBookendsRow(project: project, history: history)
@@ -318,16 +312,14 @@ struct AutoEditReportView: View {
             .safeAreaInset(edge: .bottom) {
                 VStack(spacing: 0) {
                     if let restoredNote { restoredBar(restoredNote) }
-                    if !followUpFocused {
-                        Button {
-                            if let onEdit { onEdit() } else { dismiss() }
-                        } label: {
-                            Text("編集画面に戻る")
-                                .frame(maxWidth: .infinity, minHeight: 26)
-                        }
-                        .buttonStyle(VMPrimaryButtonStyle(fullWidth: true))
-                        .padding(.horizontal, VM.Space.l)
-                        .padding(.vertical, VM.Space.s)
+                    Button { dismiss() } label: {
+                        Text(returnsToChat ? String(localized: "チャットに戻る") : String(localized: "編集画面に戻る"))
+                            .frame(maxWidth: .infinity, minHeight: 26)
+                    }
+                    .buttonStyle(VMPrimaryButtonStyle(fullWidth: true))
+                    .padding(.horizontal, VM.Space.l)
+                    .padding(.vertical, VM.Space.s)
+                    if !returnsToChat {
                         Text("動画を保存するには、編集画面で「書き出し」を選びます。")
                             .font(VM.Font.caption)
                             .foregroundStyle(VM.Palette.textSecondary)
@@ -515,6 +507,15 @@ struct AutoEditReportView: View {
 
             quickEditButtons(source)
 
+            if let onChat {
+                Button(action: onChat) {
+                    Label("チャットで直す", systemImage: "bubble.left.and.text.bubble.right")
+                        .frame(maxWidth: .infinity, minHeight: 26)
+                }
+                .buttonStyle(VMSecondaryButtonStyle(fullWidth: true))
+                .disabled(quickChange != nil)
+            }
+
             if source == .loading {
                 ProgressView("元の動画を読み込んでいます…")
                     .font(VM.Font.caption)
@@ -667,71 +668,6 @@ struct AutoEditReportView: View {
                 quickMessage = String(localized: "動画を調整できませんでした。今のプロジェクトは変更していません。")
             }
         }
-    }
-
-    /// 文で新しい希望を頼んだ場合だけ、作り直しへ進む。
-    private func followUpSection(_ send: @escaping (AutoEditFollowUp) -> Void, source: QuickSource) -> some View {
-        let isBlocked = source != .ready || quickChange != nil
-        let text = followUp.trimmingCharacters(in: .whitespacesAndNewlines)
-
-        return VStack(alignment: .leading, spacing: VM.Space.s) {
-            Text("新しい希望を書いて作り直す")
-                .font(VM.Font.heading)
-                .foregroundStyle(VM.Palette.textPrimary)
-            Toggle("手直しを守る", isOn: $protectWork)
-                .font(VM.Font.body)
-                .foregroundStyle(VM.Palette.textPrimary)
-                .tint(VM.Palette.accent)
-            followUpExplanation(source)
-            HStack(spacing: VM.Space.s) {
-                TextField("ほかの直しを書く", text: $followUp)
-                    .focused($followUpFocused)
-                    .submitLabel(.send)
-                    .onSubmit { if !text.isEmpty, !isBlocked { send(AutoEditFollowUp(text: text)) } }
-                    .font(VM.Font.body)
-                    .foregroundStyle(VM.Palette.textPrimary)
-                    .padding(.horizontal, VM.Space.m)
-                    .frame(minHeight: 44)
-                    .background(VM.Palette.surfaceRaised, in: Capsule())
-                    .overlay(Capsule().strokeBorder(followUpFocused ? VM.Palette.accent : VM.Palette.hairline))
-                Button {
-                    send(AutoEditFollowUp(text: text))
-                } label: {
-                    Image(systemName: "arrow.up.circle.fill")
-                        .font(VM.Font.title)
-                        .frame(width: 44, height: 44)
-                        .contentShape(Rectangle())
-                }
-                .disabled(text.isEmpty)
-                .accessibilityLabel(Text("直しを送る"))
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .vmCard()
-        .disabled(isBlocked)
-    }
-
-    private func followUpExplanation(_ source: QuickSource) -> some View {
-        VStack(alignment: .leading, spacing: VM.Space.xs) {
-            if quickChange != nil {
-                Text("調整が終わるまでお待ちください。")
-            } else if source == .loading {
-                Text("元の動画を読み込んでいます…")
-            } else if source == .missing {
-                Text("元の動画の一部が見つからないため、作り直せません。")
-            } else if protectWork {
-                Text("今の編集をもとに、直した字幕・テロップ・カット位置を守ります。削った場面は戻りません。")
-                if report?.recipe?.manualBaseline == nil {
-                    Text("このプロジェクトでは手直しを判別できないため、すべての字幕・テロップ・カット位置を守ります。")
-                }
-                Text("かんたん自動（無料）で作ります。「中身を見て編集」は使えません。")
-            } else {
-                Text("元の動画から作り直すと、字幕の修正や追加したテロップは消えます。ホームに控えを残すので、元の素材は削除しないでください。ポイントを使う場合は作成前に確認できます。")
-            }
-        }
-        .font(VM.Font.caption)
-        .foregroundStyle(source == .missing || (!protectWork && source == .ready) ? VM.Palette.warning : VM.Palette.textSecondary)
-        .fixedSize(horizontal: false, vertical: true)
     }
 
     private func summaryCard(_ report: AutoEditReport) -> some View {

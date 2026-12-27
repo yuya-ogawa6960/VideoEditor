@@ -84,42 +84,13 @@ final class TrendStyleTests: XCTestCase {
     func testInstructionReachesTheOrderOnce() {
         var talk = AutoEditTalk(request: "友だちとカフェに行った日")
         talk.trend = .cafe
-        let order = talk.completeOrderText(clipIDs: [])
+        let order = talk.completeOrderText
         XCTAssertTrue(order.hasPrefix("友だちとカフェに行った日"), order)
         XCTAssertEqual(order.components(separatedBy: TrendStyle.cafe.instruction).count, 2, order)
-        XCTAssertTrue(talk.askOrder.contains(TrendStyle.cafe.instruction))
 
         // 直しのときは、前の文にもう入っているので足さない
         talk.isFollowUp = true
-        XCTAssertFalse(talk.completeOrderText(clipIDs: []).contains(TrendStyle.cafe.instruction))
-    }
-
-    func testAskOrderFitsTheServer() {
-        for style in TrendStyle.allCases {
-            var talk = AutoEditTalk(request: "")
-            talk.trend = style
-            XCTAssertEqual(talk.askOrder, style.instruction)
-            XCTAssertLessThanOrEqual(talk.askOrder.count, AutoEditTalk.maxAskCharacters)
-            XCTAssertFalse(talk.understandingText.isEmpty)
-            talk.request = String(repeating: "あ", count: 480)
-            XCTAssertEqual(talk.askOrder, talk.request, "長すぎるときは、書いてくれた文だけを送る")
-        }
-    }
-
-    /// 作り方を選んであるとき、AI の提案は文・長さ・場面だけを使う
-    func testProposalKeepsTheChosenStyle() {
-        let moment = AutoEditTalk.Proposal.Moment(id: "s0", hint: AutoEditShotHint(clipID: UUID(), start: 0, end: 3), clipIndex: 0,
-                                                 quote: "", shorten: false, local: false)
-        let plan = AutoEditTalk.Proposal(summary: "ひと口目を残す", moments: [moment], seconds: 45, style: .documentary, pace: .slow,
-                                         music: false, transitions: true, look: true).keepingTrend()
-        XCTAssertNil(plan.style)
-        XCTAssertNil(plan.pace)
-        XCTAssertNil(plan.music)
-        XCTAssertNil(plan.transitions)
-        XCTAssertNil(plan.look)
-        XCTAssertEqual(plan.seconds, 45)
-        XCTAssertEqual(plan.moments.count, 1)
-        XCTAssertEqual(plan.summary, "ひと口目を残す")
+        XCTAssertFalse(talk.completeOrderText.contains(TrendStyle.cafe.instruction))
     }
 
     // MARK: 仕上げ

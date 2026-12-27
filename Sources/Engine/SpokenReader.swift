@@ -1,5 +1,4 @@
 import Foundation
-import NaturalLanguage
 import Speech
 
 // =====================================================================
@@ -222,6 +221,52 @@ final class SpokenReader {
                     && ClipOrigin.key(previous) == ClipOrigin.key(clip) && clip.startTime >= previous.endTime - 0.05
             }
             result.append(part)
+        }
+        return result
+    }
+
+    // MARK: - AI に見せる言葉
+
+    /// 字幕の無い素材で話している言葉を、行に分けて返す(クリップの id ごと。元素材上の秒)。読めなかったクリップは入らない。
+    /// 利用者が「AI で作る」を押し、言葉の文字を送ることに同意したあとにだけ使う。
+    /// 投げるのは、途中で中止したときの CancellationError だけ
+    func lines(in snapshot: ProjectSnapshot, progress: @escaping (Double) -> Void) async throws -> [UUID: [SpokenLine]] {
+        guard !hasCaptions else { return [:] }
+        try await HighlightAnalyzer.ensureVoiceRuns(snapshot: snapshot, progress: nil)
+        let ids = TrendFinisher.talkingClips(in: snapshot, voice: SpeechGuard(snapshot: snapshot, pad: 0))
+        let talking = snapshot.clips.filter { ids.contains($0.id) }
+        guard !talking.isEmpty else { return [:] }
+        let unread = talking.filter { reading(for: $0) == nil }
+        if !unread.isEmpty {
+            defer { setTitle(nil) }
+            try await read(unread, progress: progress)
+        }
+        progress(1)
+        var result: [UUID: [SpokenLine]] = [:]
+        for clip in talking {
+            guard let known = reading(for: clip) ?? partialReading(for: clip) else { continue }
+            let lines = Self.lines(from: known.words.filter {
+                let middle = ($0.start + $0.end) / 2
+                return middle >= clip.startTime && middle <= clip.endTime
+            })
+            if !lines.isEmpty { result[clip.id] = lines }
+        }
+        return result
+    }
+
+    /// 言葉を、間(0.7 秒)や文の終わりで区切って行にする(1 行は 40 文字ほどまで)
+    nonisolated static func lines(from words: [TimedToken]) -> [SpokenLine] {
+        var result: [SpokenLine] = []
+        for word in words.sorted(by: { $0.start < $1.start }) {
+            let text = word.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !text.isEmpty, word.end >= word.start else { continue }
+            if let last = result.last, word.start - last.end <= 0.7, last.text.count < 40,
+               !"。.!?！？".contains(last.text.last ?? " ") {
+                result[result.count - 1].text = SpokenTidy.joined([last.text, text])
+                result[result.count - 1].end = max(last.end, word.end)
+            } else {
+                result.append(SpokenLine(start: word.start, end: word.end, text: text))
+            }
         }
         return result
     }
@@ -484,223 +529,4 @@ final class SpokenReader {
     private func note(_ new: Trouble) {
         if trouble == nil { trouble = new }
     }
-}
-
-// MARK: - 字幕の無い素材で、依頼に合う発言を探す(編集の提案の候補)
-
-extension SpokenReader {
-    /// 「音声認識」がもう許可されているか(許可されていれば、押さなくても探し始める)
-    nonisolated static var isAllowed: Bool { SFSpeechRecognizer.authorizationStatus() == .authorized }
-    /// 「音声認識」が断られているか
-    nonisolated static var isRefused: Bool {
-        let status = SFSpeechRecognizer.authorizationStatus()
-        return status == .denied || status == .restricted
-    }
-
-    /// 依頼に合う発言を探した結果
-    struct Excerpts {
-        /// 場面の配列の添字 → 依頼に合う発言
-        var quotes: [Int: String] = [:]
-        /// 最後まで探せなかった理由
-        var trouble: Trouble? = nil
-
-        /// もう一度押すと、続きを探せるか
-        var canRetry: Bool { trouble == .permission || trouble == .preparing || trouble == .failed }
-
-        /// 画面に出す一言(伝えることが無ければ nil)
-        var notice: String? {
-            switch trouble {
-            case .permission:
-                return String(localized: "設定アプリの Video Mania で「音声認識」をオンにすると、話した言葉から探せます。")
-            case .preparing:
-                return String(localized: "声を文字にするデータをダウンロードしています。少し待ってから、もう一度押してください。")
-            case .failed:
-                return String(localized: "声を文字にできない所があり、探しきれませんでした。もう一度探せます。")
-            case .partial:
-                return String(localized: "時間内に読み終わらなかったため、途中までの言葉から探しました。")
-            case .unsupported:
-                return String(localized: "この端末では話した言葉を文字にできないため、探せませんでした。残したい場面は、下の「必ず残す場面を選ぶ」から選べます。")
-            case nil:
-                return quotes.isEmpty
-                    ? String(localized: "依頼に合う言葉は見つかりませんでした。残したい場面は、下の「必ず残す場面を選ぶ」から選べます。") : nil
-            }
-        }
-    }
-
-    /// 場面(scenes)の中から、依頼に合う発言を探す。画面に出すだけで、字幕・場面・依頼の文には書き込まない(どこにも送らない)。
-    /// downloads: 声を文字にするデータが無ければダウンロードする(利用者が押して始めたときだけ)
-    @MainActor
-    static func proposalExcerpts(clips: [Clip], scenes: [AutoEditScene], request: String, downloads: Bool) async throws -> Excerpts {
-        try Task.checkCancellation()
-        let indices = Set(scenes.compactMap { scene -> Int? in
-            let i = scene.clipIndex
-            guard clips.indices.contains(i), clips[i].id == scene.clipID,
-                  clips[i].hasAudio, !clips[i].isMuted, clips[i].audio.volume > 0.01, !clips[i].isStill, !clips[i].isReversed,
-                  scene.start < scene.end, scene.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            else { return nil }
-            return i
-        })
-        // 探す言葉が無い依頼(「いい感じにまとめて」など)では、読まない
-        guard !indices.isEmpty, !searchTerms(request).isEmpty else { return Excerpts() }
-        let reader = SpokenReader(originals: clips, captions: [], options: .init())
-        guard indices.contains(where: { reader.spokenLanguage(of: clips[$0]) != nil }) else { return Excerpts(trouble: .unsupported) }
-        guard try await reader.askPermission() else { return Excerpts(trouble: .permission) }
-        try Task.checkCancellation()
-        reader.stage = .allowed
-
-        // 既存の Apple の記録を優先。押されていないのにデータのダウンロードは始めない。
-        var unread: [Clip] = []
-        for index in indices.sorted() {
-            try Task.checkCancellation()
-            let clip = clips[index]
-            guard reader.reading(for: clip) == nil, let language = reader.spokenLanguage(of: clip) else { continue }
-            #if compiler(>=6.2)
-            if #available(iOS 26.0, *), !downloads {
-                if reader.ready[language] == nil {
-                    // 読み取りに使う属性も含めて確認。インストール待ちには進まない。
-                    let answer = Box<Bool>()
-                    let probe = Task { @MainActor in
-                        let transcriber = SpeechTranscriber(locale: language.locale, transcriptionOptions: [],
-                            reportingOptions: [], attributeOptions: [.audioTimeRange, .transcriptionConfidence])
-                        if case .installed = await AssetInventory.status(forModules: [transcriber]) {
-                            answer.value = true
-                        } else {
-                            answer.value = false
-                        }
-                    }
-                    defer { probe.cancel() }
-                    _ = try await reader.wait(upTo: 5, until: { answer.value != nil })
-                    reader.ready[language] = answer.value == true
-                }
-                guard reader.ready[language] == true else {
-                    reader.note(.preparing)
-                    continue
-                }
-            }
-            #endif
-            unread.append(clip)
-        }
-        try Task.checkCancellation()
-        if !unread.isEmpty { try await reader.read(unread, progress: { _ in }) }
-
-        // キャッシュ照合は場面ごとでなくクリップ単位。重い抽出には時刻と単語だけを渡す。
-        var wordsByClip: [Int: [TimedToken]] = [:]
-        for index in indices {
-            try Task.checkCancellation()
-            let clip = clips[index]
-            if let found = reader.reading(for: clip) ?? reader.partialReading(for: clip) {
-                wordsByClip[index] = found.words
-            }
-        }
-        var ranges: [ProposalRange] = []
-        for (i, scene) in scenes.enumerated() where wordsByClip[scene.clipIndex] != nil {
-            let clip = clips[scene.clipIndex]
-            guard clip.id == scene.clipID, scene.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { continue }
-            let start = max(scene.start, clip.startTime)
-            let end = min(scene.end, clip.endTime)
-            if end > start { ranges.append((i, scene.clipIndex, start, end)) }
-        }
-        guard !ranges.isEmpty else { return Excerpts(trouble: reader.trouble) }
-        let job = Task.detached(priority: .userInitiated) { [wordsByClip, ranges, count = scenes.count] in
-            try Self.rankExcerpts(wordsByClip, ranges: ranges, count: count, request: request)
-        }
-        let result = try await withTaskCancellationHandler(operation: { try await job.value }, onCancel: { job.cancel() })
-        try Task.checkCancellation()
-        return Excerpts(quotes: result, trouble: reader.trouble)
-    }
-
-    private typealias ProposalRange = (index: Int, clip: Int, start: Double, end: Double)
-
-    nonisolated private static func rankExcerpts(_ wordsByClip: [Int: [TimedToken]], ranges: [ProposalRange],
-                                                 count: Int, request: String) throws -> [Int: String] {
-        try Task.checkCancellation()
-        let terms = searchTerms(request)
-        guard !terms.isEmpty else { return [:] }
-
-        var candidates: [(index: Int, quote: String, key: String, hits: Int)] = []
-        for (i, clip, start, end) in ranges {
-            try Task.checkCancellation()
-            guard let found = wordsByClip[clip] else { continue }
-            // 境目を跨った単語や長い間をつないで別の発言にしない。
-            let words = found.filter { $0.start >= start && $0.end <= end && $0.end > $0.start }
-                .sorted { $0.start < $1.start }
-            var quote = ""
-            var previous = start
-            func record() {
-                let key = SpokenTidy.normalized(quote)
-                guard key.count >= 2, !["えー", "えっと", "あのー", "うーん", "um", "uh"].contains(key) else { return }
-                let hits = terms.filter { key.contains($0) }.count
-                if hits > 0 { candidates.append((i, quote, key, hits)) }
-            }
-            for word in words {
-                let text = word.text.trimmingCharacters(in: .whitespacesAndNewlines)
-                guard !text.isEmpty else { continue }
-                let joined = SpokenTidy.joined([quote, text])
-                if word.start - previous > 0.8 || joined.count > 50 {
-                    record()
-                    quote = String(text.prefix(50))
-                } else {
-                    quote = joined
-                }
-                previous = word.end
-            }
-            record()
-        }
-
-        // よく合うものから。素材全体を 5 つに分けて、まず 1 つずつ。同じ発言は 1 回だけ
-        let ranked = candidates.sorted {
-            if $0.hits != $1.hits { return $0.hits > $1.hits }
-            let left = min(24, $0.key.count), right = min(24, $1.key.count)
-            return left != right ? left > right : $0.index < $1.index
-        }
-        var selected: [Int: String] = [:]
-        var keys = Set<String>()
-        var sections = Set<Int>()
-        for spread in [true, false] {
-            for item in ranked {
-                let section = item.index * 5 / count
-                guard selected[item.index] == nil, !keys.contains(item.key),
-                      !spread || !sections.contains(section) else { continue }
-                selected[item.index] = item.quote
-                keys.insert(item.key)
-                sections.insert(section)
-                if selected.count == 5 { return selected }
-            }
-        }
-        return selected
-    }
-
-    /// 依頼の文から、発言の中で探す言葉を取り出す。「ラーメン食べるところ」→「ラーメン」「食」
-    /// (「食べる」「食べて」「食べた」のどれでも見つかるよう、動きを表す言葉は送りがなを外す)
-    nonisolated static func searchTerms(_ request: String) -> Set<String> {
-        let order = String(request.prefix(500))
-        let tokenizer = NLTokenizer(unit: .word)
-        tokenizer.string = order
-        var terms = Set<String>()
-        for range in tokenizer.tokens(for: order.startIndex..<order.endIndex) {
-            let word = SpokenTidy.normalized(String(order[range]))
-            guard !unhelpful.contains(word) else { continue }
-            let stem = String(word.prefix { $0.unicodeScalars.allSatisfy { (0x4E00...0x9FFF).contains($0.value) } })
-            if !stem.isEmpty, stem.count < word.count, !vagueKanji.contains(stem) {
-                terms.insert(stem)
-            } else if word.count >= 2 {
-                terms.insert(word)
-            }
-        }
-        return terms
-    }
-
-    /// 依頼によく出るが、場面を選ぶ手がかりにならない言葉
-    nonisolated private static let unhelpful: Set<String> = [
-        "やつ", "ところ", "とこ", "場面", "シーン", "動画", "映像", "編集", "お願い", "して", "した", "する", "です", "ます", "ください",
-        "残し", "残す", "残して", "切って", "切る", "短く", "長く", "まとめ", "まとめて", "まとめる", "見どころ", "見やすく", "いい", "感じ",
-        "全部", "だけ", "から", "まで", "こと", "もの", "それ", "これ", "あの", "その", "この", "って", "という", "ような", "みたいな", "ほしい",
-        "the", "this", "that", "video", "clip", "please", "edit", "keep", "make", "with", "from", "and", "for", "my", "of", "to", "in", "on", "it",
-        "is", "a", "an", "me", "part", "parts", "scene", "scenes", "short", "best"
-    ]
-    /// 1 文字だけでは何にでも当てはまる漢字
-    nonisolated private static let vagueKanji: Set<String> = [
-        "見", "行", "来", "出", "入", "言", "思", "切", "残", "使", "作", "撮", "良", "大", "小", "多", "少", "長", "短", "早", "速", "明", "暗",
-        "上", "下", "中", "前", "後", "今", "何", "人", "日", "時", "分", "間", "開", "始", "終", "続", "変", "直", "選", "付", "取", "合", "新"
-    ]
 }

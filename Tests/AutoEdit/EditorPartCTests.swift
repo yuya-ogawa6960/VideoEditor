@@ -9,41 +9,9 @@ final class EditorPartCTests: XCTestCase {
             .init(clipID: id, start: a, end: b)
     }
 
-    private func answered() -> AutoEditTalk {
-        var t = AutoEditTalk()
-        let q = AutoEditTalk.Question(id: "ai1", text: "Q", choices: [])
-        t.questions = [q]
-        t.isStarted = true
-        t.answers = [.init(question: q, text: "YES", effect: .keep([shot(1, 5)]))]
-        return t
-    }
-
-    func testClearKeepsDoesNotReopenQuestions() {
-        let t = answered()
-        let result = EditKeeps.update(t, manual: [shot(7, 9)], selected: [])
-        XCTAssertTrue(result.manual.isEmpty)
-        XCTAssertTrue(result.talk.keeps.isEmpty)
-        XCTAssertEqual(result.talk.questions, t.questions)
-        XCTAssertTrue(result.talk.forFreeEditing().keeps.isEmpty)
-        XCTAssertEqual(result.talk.answers.count, 1)
-        XCTAssertNil(result.talk.current)
-        XCTAssertFalse(result.talk.completeOrderText(clipIDs: [id]).contains("YES"))
-    }
-
-    func testPartialRemovalAndAnswerAgain() {
-        let t = answered()
-        var r = EditKeeps.update(t, manual: [shot(4, 6)], selected: [shot(1, 2), shot(3, 8)])
-        XCTAssertEqual(r.talk.keeps, [shot(1, 2), shot(3, 5)])
-        XCTAssertEqual(r.manual, [shot(4, 8)])
-        r.talk.answers.removeLast()
-        XCTAssertEqual(r.talk.current?.id, "ai1")
-        XCTAssertTrue(r.talk.keeps.isEmpty)
-        XCTAssertEqual(r.manual, [shot(4, 8)])
-    }
-
     func testLockIsIndependentOfCheckmark() {
         let scene = AutoEditScene(clipIndex: 0, clipID: id, start: 4, end: 8)
-        XCTAssertTrue(EditKeeps.overlaps(scene, answered().keeps))
+        XCTAssertTrue(EditKeeps.overlaps(scene, [shot(1, 5)]))
         XCTAssertFalse(EditKeeps.overlaps(scene, [shot(0, 4)]))
         XCTAssertFalse(EditKeeps.overlaps(scene, []))
         XCTAssertTrue(EditKeeps.overlaps(scene, [shot(5, 6)]))

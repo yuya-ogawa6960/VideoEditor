@@ -5,35 +5,13 @@ enum AutoEditFreeVerification {
     typealias Request = AutoEditReport.Request
     typealias Result = AutoEditReport.Request.Result
 
-    static func hasContentRequest(_ raw: String) -> Bool {
-        let text = raw.precomposedStringWithCompatibilityMapping
-            .lowercased()
-
-        let words = [
-            "ところを残", "所を残", "場面を残",
-            "シーンを残", "絶対に残", "必ず残",
-            "だけ残", "オチ", "伏線", "結論を残",
-            "登場する", "映っている人", "写っている人",
-            "友達が", "家族が", "子供が", "子どもが",
-            "転んだ", "笑った", "泣いた",
-            "ところを削", "所を削", "場面を削",
-            "シーンを削", "ところを切", "所を切",
-            "場面を切", "シーンを切",
-            "keep the moment", "keep the scene",
-            "remove the scene", "punchline"
-        ]
-
-        return words.contains { text.contains($0) }
-    }
-
     static func evaluate(
         original: ProjectSnapshot,
         output: ProjectSnapshot,
         settings: AutoEditSettings,
         keeps: [AutoEditShotHint],
         wish: String,
-        wasUnread: Bool,
-        ignoredAIAnswers: Bool
+        reading: AutoEditOrder.Reading
     ) -> [Request] {
         var result: [Request] = []
 
@@ -126,12 +104,18 @@ enum AutoEditFreeVerification {
         let input = wish.trimmingCharacters(in: .whitespacesAndNewlines)
 
         if !input.isEmpty {
-            if hasContentRequest(input) || wasUnread {
-                result.append(Request(
-                        request: input,
+            // できなかった頼みを 1 つずつ(できたものまで「対応していません」と言わない)
+            let missed = reading.unread + reading.unsupported
+            if !missed.isEmpty {
+                result += missed.map { name in
+                    Request(
+                        request: name,
                         result: .notMine,
-                        note: String(localized: "映像や話の意味を見分ける希望には、無料編集では対応していません。")
-                    ))
+                        note: reading.unsupported.contains(name)
+                            ? String(localized: "編集画面でできます。")
+                            : String(localized: "映像や話の意味を見分ける希望には、無料編集では対応していません。")
+                    )
+                }
             } else {
                 result.append(Request(
                         request: input,
@@ -141,15 +125,33 @@ enum AutoEditFreeVerification {
             }
         }
 
-        if ignoredAIAnswers {
-            result.append(Request(
-                    request: String(localized: "質問への答え"),
-                    result: .notMine,
-                    note: String(localized: "無料の自動編集では「残す場面」だけ反映します。")
-                ))
-        }
-
         return result
+    }
+
+    /// AI の答えの「頼みはどうなったか」。曲や字幕は AI ではなくアプリがするので、「できない」と並べない
+    static func fromAI(_ requests: [Request]) -> [Request] {
+        requests.compactMap { item in
+            var shown = item
+            shown.request = AutoEditTalk.withoutClipMarks(item.request)
+            guard item.result == .notMine else { return shown }
+            let own = AutoEditOrder.reading(shown.request)
+            // 字幕は、付いたかを確かめて別に出す(captionResult)
+            if own.captions != nil { return nil }
+            if own.unread.isEmpty, own.unsupported.isEmpty { shown.result = .read }
+            return shown
+        }
+    }
+
+    /// 「字幕を付けて」の結果
+    static func captionResult(output: ProjectSnapshot) -> Request {
+        let made = !output.subtitles.isEmpty
+        return Request(
+            request: String(localized: "字幕を付ける"),
+            result: made ? .done : .notDone,
+            note: made
+                ? String(localized: "\(output.subtitles.count) 個の字幕が付いています。")
+                : String(localized: "字幕は付いていません。")
+        )
     }
 
     static func lengthResult(

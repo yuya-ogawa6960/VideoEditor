@@ -43,9 +43,11 @@ enum AutoEditQuickEditor {
     }
 
     /// 解析に時間がかかる場合も、呼び出し側の作品には触れない。
+    /// seconds: 長くする秒数(「1 分にして」と頼まれたとき。nil なら少しだけ)
     static func make(
         change: AutoEditTalk.QuickChange,
-        snapshot: ProjectSnapshot
+        snapshot: ProjectSnapshot,
+        seconds: Double? = nil
     ) async throws -> Result? {
         try Task.checkCancellation()
 
@@ -74,7 +76,8 @@ enum AutoEditQuickEditor {
             case .longer, .slower:
             return try await expand(
                 snapshot: snapshot,
-                change: change
+                change: change,
+                seconds: seconds
             )
         }
     }
@@ -502,7 +505,8 @@ enum AutoEditQuickEditor {
     /// あとから利用者が削った区間は復元しない。
     static func expand(
         snapshot: ProjectSnapshot,
-        change: AutoEditTalk.QuickChange
+        change: AutoEditTalk.QuickChange,
+        seconds: Double? = nil
     ) async throws -> Result? {
         guard change == .longer || change == .slower,
         var report = snapshot.autoEditReport,
@@ -515,9 +519,10 @@ enum AutoEditQuickEditor {
         guard !allowed.isEmpty else { return nil }
 
         let oldDuration = CompositionBuilder.totalDuration(for: snapshot)
-        let target = change == .slower
+        let little = change == .slower
             ? max(1.0, oldDuration * 0.12)
             : max(2.0, oldDuration * 0.30)
+        let target = seconds ?? little
 
         let draft = EditorProject()
         draft.restore(snapshot)
@@ -537,7 +542,7 @@ enum AutoEditQuickEditor {
 
         for item in candidates {
             try Task.checkCancellation()
-            if added >= target || restoredCount >= 12 { break }
+            if added >= target || (seconds == nil && restoredCount >= 12) { break }
             if attempted.contains(item.id) { continue }
             attempted.insert(item.id)
 
@@ -659,13 +664,13 @@ enum AutoEditQuickEditor {
         )
         report.recipe = recipe
 
-        let seconds = max(1, Int((newDuration - oldDuration).rounded()))
+        let gained = max(1, Int((newDuration - oldDuration).rounded()))
 
         var message: String
         if change == .slower {
-            message = String(localized: "場面の前後に余裕を持たせ、約 \(seconds) 秒長くしました(ポイントは使っていません)。")
+            message = String(localized: "場面の前後に余裕を持たせ、約 \(gained) 秒長くしました(ポイントは使っていません)。")
         } else {
-            message = String(localized: "\(restoredCount) か所を戻し、約 \(seconds) 秒長くしました(ポイントは使っていません)。")
+            message = String(localized: "\(restoredCount) か所を戻し、約 \(gained) 秒長くしました(ポイントは使っていません)。")
         }
 
         if snapshot.textClips.contains(where: { $0.isMosaic }) {

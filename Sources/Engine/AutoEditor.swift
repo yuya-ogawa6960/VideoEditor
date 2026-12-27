@@ -2310,6 +2310,13 @@ enum AutoEditor {
         }
     }
 
+    /// 始まりに出すタイトル(できあがったあとに付けるとき)
+    static func titleCard(_ title: String, settings: AutoEditSettings) -> TitleCard {
+        var named = settings
+        named.titleText = title
+        return makeTitleCard(settings: named)
+    }
+
     private static func makeTitleCard(settings: AutoEditSettings) -> TitleCard {
         let text = settings.titleText.trimmingCharacters(in: .whitespacesAndNewlines)
         let title = text.isEmpty ? defaultTitle(for: settings.style) : text

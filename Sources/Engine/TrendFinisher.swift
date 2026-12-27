@@ -176,6 +176,18 @@ enum TrendFinisher {
             case .partial: return String(localized: "文字にできなかった所があります。字幕を確かめてください")
             }
         }
+
+        /// 会話に出す短い文
+        var shortText: String {
+            switch self {
+            case .silent: return String(localized: "話し声がないので、字幕は付けていません。")
+            case .permission: return String(localized: "音声認識がオフなので、字幕は付けていません。")
+            case .unsupported: return String(localized: "この端末では、字幕を付けられません。")
+            case .preparing: return String(localized: "音声認識の準備中です。あとでもう一度頼んでください。")
+            case .failed: return String(localized: "話を聞き取れませんでした。")
+            case .partial: return String(localized: "聞き取れない所がありました。字幕を確かめてください。")
+            }
+        }
     }
 
     struct Captions {

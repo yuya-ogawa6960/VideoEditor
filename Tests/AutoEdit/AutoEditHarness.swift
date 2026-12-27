@@ -6,7 +6,7 @@ import AVFoundation
 // おまかせ編集の検査からアプリのコードを呼ぶのは、このファイルだけ。
 // AutoEditor / HighlightAnalyzer / TalkCleanup / AutoEditSettings の形が変わったら、ここだけ直せばよい。
 //
-// 流れは AutoEditViews.swift の AutoEditSheetView.build() と同じ:
+// 流れは AutoEditViews.swift の AutoEditSheetView.startBuild() と同じ:
 //   1. 目標が 0 より大きければ HighlightAnalyzer.analyze で見どころを探す(build の中で探すのと同じ。数を表に出すため先に呼ぶ)
 //   2. AutoEditor.build
 //   3. TalkCleanup.plan(minimumSpeechShare = 0.35)。目標があれば、縮みすぎないようにする(TalkCleanupPlan.limit)。

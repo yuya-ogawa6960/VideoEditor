@@ -1,13 +1,9 @@
 import Foundation
 
 enum VM3Keep {
-    static func allowsAI(protected: Bool, available: Bool) -> Bool { available && !protected }
     static func missed(target: Double, actual: Double, automatic: Bool) -> Bool {
         !automatic && target > 0 && actual.isFinite && actual > target + 0.04
     }
-
-    static let key = "vm.w3.protect"
-    static var enabled: Bool { UserDefaults.standard.object(forKey: key) as? Bool ?? true }
 
     static func rebase(_ old: [AutoEditShotHint], from: ProjectSnapshot, to: ProjectSnapshot) -> [AutoEditShotHint] {
         var result = [AutoEditShotHint]()

@@ -153,11 +153,10 @@ struct ContentView: View {
     @State private var showReframeAllDialog = false
     /// おまかせ編集をかけるクリップ(nil なら全体)。シートを開くときに決める
     @State private var autoEditClipID: UUID?
-    /// おまかせ編集のシートが閉じたら、結果の画面を出すか
-    @State private var showsAutoEditReportNext = false
-    /// できあがりの画面で頼まれた直し(画面が閉じたら、おまかせ編集の会話を続きから開く)
-    @State private var autoEditFollowUp: AutoEditFollowUp?
-    @State private var opensAutoEditFollowUpNext = false
+    /// おまかせ編集のできあがりで「書き出す」を押したか(シートが閉じたら、書き出しの画面を開く)
+    @State private var exportsNext = false
+    /// 結果の画面で「チャットで直す」を押したか(画面が閉じたら、おまかせ編集の会話を続きから開く)
+    @State private var opensAutoEditNext = false
     /// 文字起こし編集で出すクリップ(nil なら全体)
     @State private var transcriptEditClipID: UUID?
     /// 「調整を全クリップに適用」の確認(元になるクリップ。LookClipboard.swift)
@@ -535,18 +534,18 @@ struct ContentView: View {
     private func bodySheets(_ content: AnyView) -> AnyView {
         AnyView(content
         .sheet(item: $activeSheet, onDismiss: {
-            if opensAutoEditFollowUpNext {
-                opensAutoEditFollowUpNext = false
+            if opensAutoEditNext {
+                opensAutoEditNext = false
                 if activeSheet == nil {
                     autoEditClipID = nil
+                    patternLaunch = nil
                     activeSheet = .autoEdit
                 }
                 return
             }
-            // おまかせ編集で作ったあとは、続けて結果(カットした場面)を見せる
-            guard showsAutoEditReportNext else { return }
-            showsAutoEditReportNext = false
-            if activeSheet == nil, project.autoEditReport != nil { activeSheet = .autoEditReport }
+            guard exportsNext else { return }
+            exportsNext = false
+            if activeSheet == nil { openExport() }
         }) { sheet in
             sheetContent(for: sheet)
         }
@@ -745,7 +744,6 @@ struct ContentView: View {
 
                         player.pause()
                         autoEditClipID = nil
-                        autoEditFollowUp = nil
                         patternLaunch = current
                         activeSheet = .autoEdit
                     },
@@ -3662,7 +3660,7 @@ struct ContentView: View {
             player.pause()
             activePanel = nil
             autoEditClipID = nil
-            autoEditFollowUp = nil
+            patternLaunch = nil
             activeSheet = .autoEdit
         }
     }
@@ -3679,7 +3677,7 @@ struct ContentView: View {
             player.pause()
             activePanel = nil
             autoEditClipID = clip.id
-            autoEditFollowUp = nil
+            patternLaunch = nil
             activeSheet = .autoEdit
         }
     }
@@ -5604,21 +5602,22 @@ struct ContentView: View {
                               history: history,
                               recoveryProjectID: projectID,
                               onlyClipID: autoEditClipID,
-                              followUp: autoEditFollowUp,
                               videoPattern: patternLaunch,
+                              onExport: {
+                                  exportsNext = true
+                                  activeSheet = nil
+                              },
                               onApplied: { note in
-                                  // 作品全体を作ったときは結果の画面に詳しく出すので、お知らせは短くする
-                                  showsAutoEditReportNext = autoEditClipID == nil
                                   if patternLaunch != nil ||
                                   project.autoEditReport?.recipe?.patternID != nil {
                                       patternPending = nil
                                   }
-                                  afterProjectReplaced(note: autoEditClipID == nil ? nil : note)
+                                  // 作品全体のときは、できあがりが会話の中に出ているので、お知らせは出さない
+                                  afterProjectReplaced(note: note, notifies: autoEditClipID != nil)
                               })
         case .autoEditReport:
-            AutoEditReportView(project: project, player: player, history: history, onFollowUp: { wish in
-                autoEditFollowUp = wish
-                opensAutoEditFollowUpNext = true
+            AutoEditReportView(project: project, player: player, history: history, onChat: {
+                opensAutoEditNext = true
                 activeSheet = nil
             })
         case .slideshow:
@@ -5648,13 +5647,13 @@ struct ContentView: View {
 
     /// おまかせ編集・テンプレート・スライドショーでプロジェクトを置き換えた後の後始末。
     /// note: 話の整理の結果など、「適用しました」の代わりに出す一言
-    private func afterProjectReplaced(note: String? = nil) {
+    private func afterProjectReplaced(note: String? = nil, notifies: Bool = true) {
         selection = nil
         if activePanel != .autoEditTemplates {
             activePanel = nil
         }
         Task { await reloadThumbnails() }
-        showToast(note ?? String(localized: "適用しました"), undo: true)
+        if notifies { showToast(note ?? String(localized: "適用しました"), undo: true) }
     }
 
     /// PhotosPicker で選んだ写真をアプリ内にコピーして、スライドショーの設定シートを開く

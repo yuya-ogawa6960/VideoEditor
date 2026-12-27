@@ -41,11 +41,15 @@ final class DesignSnapshotTests: XCTestCase {
     @MainActor
     func testAutoEdit() throws {
         let (project, player) = try loadedSample()
-        try render(name: "3-autoedit.png") {
-            AnyView(AutoEditSheetView(project: project, player: player, history: EditorHistory(),
-                                      onApplied: { _ in })
+        func sheet(_ clip: UUID? = nil) -> AnyView {
+            AnyView(AutoEditSheetView(project: project, player: player, history: EditorHistory(), onlyClipID: clip, onApplied: { _ in })
                 .vmSkinRoot())
         }
+        try render(name: "3-autoedit.png") { sheet() }
+        try render(name: "3-autoedit-clip.png", size: CGSize(width: 393, height: 1300)) { sheet(project.clips.first?.id) }
+        AutoEditSheetView.opensDetails = true
+        defer { AutoEditSheetView.opensDetails = false }
+        try render(name: "3-autoedit-details.png", size: CGSize(width: 393, height: 1700)) { sheet() }
     }
 
     @MainActor
@@ -67,23 +71,101 @@ final class DesignSnapshotTests: XCTestCase {
         }
     }
 
-    /// おまかせ編集の「編集の提案」。文字を大きくしたときの並びも見る
+    /// おまかせ編集の会話の、止めて見られない様子(選ぶ所・作っている途中・うまくいかなかったとき)
     @MainActor
-    func testProposal() throws {
-        let clips = try videoSample().clips
-        func moment(_ id: String, _ clip: Int, _ start: Double, _ quote: String, shorten: Bool = false,
-                    local: Bool = false) -> AutoEditTalk.Proposal.Moment {
-            .init(id: id, hint: AutoEditShotHint(clipID: clips[clip].id, start: start, end: start + 6), clipIndex: clip,
-                  quote: quote, shorten: shorten, local: local)
+    func testAutoEditChat() throws {
+        let wish = String(localized: "笑っている所を多めに")
+        let scene = "「\(AutoEditOrder.reading(wish).scenes.first ?? wish)」"
+        let price = String(localized: "\(130.formatted())ポイント")
+        func chat(_ stage: AutoEditChat.Stage, _ lines: [(AutoEditChat.Speaker, String)]) -> AutoEditChat {
+            var chat = AutoEditChat()
+            lines.forEach { chat.say($0.1, as: $0.0) }
+            chat.stage = stage
+            return chat
         }
-        let plan = AutoEditTalk.Proposal(
-            summary: "焼き上がりを取り出す所と、ひと口目の感想は最後まで残す。材料の説明は、要点が分かる長さにまとめる。",
-            moments: [moment("s0", 0, 1, "材料はこの三つだけです", shorten: true), moment("s1", 0, 9, "見てください、この焼き色"),
-                      moment("s2", 1, 3, "")],
-            seconds: 45, style: .vlog, pace: .normal, music: true, transitions: false, look: false)
-        for (name, type, height) in [("6-proposal.png", DynamicTypeSize.large, 1500.0), ("6-proposal-large.png", DynamicTypeSize.accessibility2, 2400.0)] {
-            try render(name: name, wait: 2, size: CGSize(width: 393, height: height)) {
-                AnyView(ProposalSample(plan: plan, clips: clips, text: plan.summary, choices: ["s1": .keep])
+        let offer = AutoEditChatOffer(price: price, note: String(localized: "写真と話した言葉をAIに送ります。"), canPickKeeps: true)
+        let asks = chat(.offer, [(.user, wish), (.app, String(localized: "\(scene)は、AIに頼むと探せます。"))])
+
+        try render(chat: AutoEditChat(), name: "6-chat-pattern.png", greeting: String(localized: "「\("カフェ日記")」の型で作ります。"), startLabel: String(localized: "この型で作る"))
+        try render(chat: AutoEditChat(), name: "6-chat-picks.png", text: String(localized: "旅行の思い出を1分で"), picks: [
+            AutoEditChatPick(kind: .style, text: TrendStyle.cafe.name), AutoEditChatPick(kind: .keeps, text: String(localized: "残す場面 \(2)")),
+            AutoEditChatPick(kind: .settings, text: String(localized: "こだわり設定")),
+        ])
+        try render(chat: asks, name: "6-chat-offer.png", offer: offer)
+        try render(chat: asks, name: "6-chat-offer-large.png", offer: offer, type: .accessibility2)
+        try render(chat: chat(.offer, [(.user, wish), (.app, String(localized: "\(scene)は、自動では探せません。"))]), name: "6-chat-offer-free.png",
+                   offer: AutoEditChatOffer(canPickKeeps: true))
+        try render(chat: chat(.working, [(.user, String(localized: "旅行の思い出を1分で"))]), name: "6-chat-working.png",
+                   work: AutoEditChatWork(text: AutoEditChat.workingText(fraction: 0.3, usesAI: false), fraction: 0.3))
+        try render(chat: chat(.trouble(.retry, offersFree: true), [
+            (.user, wish), (.trouble, AICutError.connectionLost.errorDescription ?? ""), (.app, String(localized: "ポイントは使っていません。")),
+        ]), name: "6-chat-trouble.png", retryPrice: price)
+        try render(chat: chat(.trouble(.points, offersFree: true), [
+            (.user, wish), (.trouble, String(localized: "あと\(80.formatted())ポイント必要です。")),
+        ]), name: "6-chat-points.png")
+        try render(name: "6-chat-source.png", size: CGSize(width: 393, height: 380)) {
+            AnyView(VStack(spacing: VM.Space.l) {
+                ForEach([AICutSource.quick, .video], id: \.rawValue) { source in
+                    AutoEditAISourceCard(source: .constant(source.rawValue), price: 130, whole: 2342, megabytes: 25)
+                }
+            }
+            .padding(VM.Space.l)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .vmScreenBackground()
+            .vmSkinRoot())
+        }
+    }
+
+    @MainActor
+    private func render(chat: AutoEditChat, name: String, greeting: String = String(localized: "どんな動画にしますか？"), startLabel: String? = nil,
+                        text: String = "", picks: [AutoEditChatPick] = [], work: AutoEditChatWork? = nil, offer: AutoEditChatOffer = AutoEditChatOffer(),
+                        retryPrice: String? = nil, type: DynamicTypeSize = .large) throws {
+        try render(name: name, wait: 1.5) {
+            AnyView(NavigationStack {
+                AutoEditChatView(chat: chat, text: .constant(text), greeting: greeting, startLabel: startLabel,
+                                 hint: String(localized: "例: \(AutoEditOrder.examples(aiCut: false)[0])"), picks: picks, work: work, offer: offer,
+                                 retryPrice: retryPrice, canSendEmpty: !picks.isEmpty) { _ in }
+                    .vmScreenBackground()
+                    .navigationTitle(String(localized: "おまかせ編集"))
+                    .navigationBarTitleDisplayMode(.inline)
+                    .vmBarBackground()
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) { Button("閉じる") {} }
+                    }
+            }
+            .environment(\.dynamicTypeSize, type)
+            .vmSkinRoot())
+        }
+    }
+
+    /// できあがった動画で開いたおまかせ編集(縦と横の動画・文字を大きくしたとき)と、そこから開く「くわしい結果」
+    @MainActor
+    func testAutoEditResult() throws {
+        let original = try videoSample()
+        let caption = String(localized: "字幕を付ける")
+        let scene = AutoEditOrder.reading(String(localized: "笑っている所を多めに")).scenes.first ?? ""
+        for (name, aspect, type) in [("7-chat-result.png", CanvasAspect.portrait9x16, DynamicTypeSize.large),
+                                     ("7-chat-result-wide.png", CanvasAspect.landscape16x9, DynamicTypeSize.large),
+                                     ("7-chat-result-large.png", CanvasAspect.portrait9x16, DynamicTypeSize.accessibility2)] {
+            let project = EditorProject()
+            project.restore(original)
+            project.canvas.aspect = aspect
+            // うしろの半分を切ったことにする
+            project.clips = project.clips.map { clip in
+                var half = clip
+                half.endTime = clip.startTime + clip.trimmedDuration / 2
+                return half
+            }
+            var report = AutoEditReport(original: original, requests: [
+                .init(request: caption, result: .done, note: ""), .init(request: scene, result: .notMine, note: ""),
+            ], recipe: AutoEditReport.Recipe(settings: AutoEditSettings(), order: "", keeps: []))
+            report.fillReasons(current: project.clips)
+            report.doubts = [.init(clip: 0, start: project.clips[0].startTime, end: project.clips[0].endTime, kind: "again")]
+            project.autoEditReport = report
+            let player = PlayerController()
+            player.update(with: project.snapshot())
+            try render(name: name, wait: 3) {
+                AnyView(AutoEditSheetView(project: project, player: player, history: EditorHistory(), onApplied: { _ in })
                     .environment(\.dynamicTypeSize, type)
                     .vmSkinRoot())
             }
@@ -278,32 +360,22 @@ final class DesignSnapshotTests: XCTestCase {
     func testTrendStyles() throws {
         BundledFonts.registerAll()
         let snapshot = try videoSample()
-        defer {
-            AutoEditDraft.trend = TrendPick()
-            AutoEditDraft.clipIDs = []
-        }
         let chosen = TrendPick(style: .poko, title: "今日のおやつ")
-        for (name, pick, type, height) in [("9-trends.png", TrendPick(), DynamicTypeSize.large, 852.0),
-                                           ("9-trends-poko.png", chosen, DynamicTypeSize.large, 1250.0),
-                                           ("9-trends-large.png", chosen, DynamicTypeSize.accessibility2, 2100.0)] {
-            let project = EditorProject()
-            project.restore(snapshot)
-            AutoEditDraft.trend = pick
-            AutoEditDraft.clipIDs = Set(project.clips.map(\.id))
+        for (name, pick, type, height) in [("9-trends.png", TrendPick(), DynamicTypeSize.large, 700.0),
+                                           ("9-trends-poko.png", chosen, DynamicTypeSize.large, 1000.0),
+                                           ("9-trends-large.png", chosen, DynamicTypeSize.accessibility2, 1700.0)] {
             try render(name: name, wait: 1.5, size: CGSize(width: 393, height: height)) {
-                AnyView(AutoEditSheetView(project: project, player: PlayerController(), history: EditorHistory(), onApplied: { _ in })
+                AnyView(AutoEditChatStyleSheet(pick: .constant(pick), captionWork: .make, restarts: false) {}
                     .environment(\.dynamicTypeSize, type)
                     .vmSkinRoot())
             }
         }
-        for (name, loading) in [("9-trends-cards.png", false), ("9-trends-loading.png", true)] {
-            try render(name: name, size: CGSize(width: 760, height: 640)) {
-                AnyView(TrendStylePicker(pick: .constant(TrendPick(style: .cafe)), captionWork: .align, restarts: true, isLoading: loading)
-                    .padding(VM.Space.l)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                    .vmScreenBackground()
-                    .vmSkinRoot())
-            }
+        try render(name: "9-trends-cards.png", size: CGSize(width: 760, height: 640)) {
+            AnyView(TrendStylePicker(pick: .constant(TrendPick(style: .cafe)), captionWork: .align, restarts: true)
+                .padding(VM.Space.l)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                .vmScreenBackground()
+                .vmSkinRoot())
         }
         let project = EditorProject()
         project.restore(snapshot)
@@ -412,20 +484,22 @@ final class DesignSnapshotTests: XCTestCase {
     /// switchedTo: look で開いてスクロールした後、画面を閉じずにこの見た目へ順に変えてから描く(設定で選んだときと同じ)
     /// opened: iPhone Duo を開いたときの、縦横とも広い画面として描く
     /// act: 描く前にすること(画面を進める・見た目を変えるなど)
+    /// title: 上のバーの題名。ほかの部品の下に隠れたり、地と同じ色になったりしていないことを確かめる
     @MainActor @discardableResult
     func render(name: String, wait: TimeInterval = 1.0, size: CGSize = DesignSnapshotTests.size, scale: CGFloat = 3,
                 ignoresSafeArea: Bool = false, scrolled: CGFloat = 0, look: AppSkin = DesignSnapshotTests.look,
-                switchedTo: [AppSkin] = [], opened: Bool = false, act: (() -> Void)? = nil, view make: () -> AnyView) throws -> SmallPicture {
+                switchedTo: [AppSkin] = [], opened: Bool = false, act: (() -> Void)? = nil, title: String? = nil,
+                view make: () -> AnyView) throws -> SmallPicture {
         // 何十枚も続けて描くので、1 枚ごとに絵のメモリを空ける(ためると Mac のメモリが足りなくなって止まる)
         try autoreleasepool {
             try SmallPicture(draw(name: name, wait: wait, size: size, scale: scale, ignoresSafeArea: ignoresSafeArea, scrolled: scrolled,
-                                  look: look, switchedTo: switchedTo, opened: opened, act: act, view: make))
+                                  look: look, switchedTo: switchedTo, opened: opened, act: act, title: title, view: make))
         }
     }
 
     @MainActor
     private func draw(name: String, wait: TimeInterval, size: CGSize, scale: CGFloat, ignoresSafeArea: Bool, scrolled: CGFloat, look: AppSkin,
-                      switchedTo: [AppSkin], opened: Bool, act: (() -> Void)?, view make: () -> AnyView) throws -> UIImage {
+                      switchedTo: [AppSkin], opened: Bool, act: (() -> Void)?, title: String?, view make: () -> AnyView) throws -> UIImage {
         guard let directory = outputDirectory else {
             throw XCTSkip("AUTO_EDIT_OUTPUT_DIR が無いので書き出さない")
         }
@@ -462,8 +536,9 @@ final class DesignSnapshotTests: XCTestCase {
         }
         func scrollDown() throws {
             let scroller = try XCTUnwrap(Self.firstScrollView(in: host.view), "スクロールする所が無い")
-            // 一覧の高さは、下の行が出るまで見積もりなので、何度か合わせる
-            for _ in 0..<3 {
+            // 一覧の高さは、下の行が出るまで見積もりなので、何度か合わせる。大きな題名(52pt)が縮む途中の絵は、
+            // 縮んだ分だけ上の余白も変わるので 1 回だけ動かす
+            for _ in 0..<(scrolled < 52 ? 1 : 3) {
                 let top = -scroller.adjustedContentInset.top
                 let end = scroller.contentSize.height + scroller.adjustedContentInset.bottom - scroller.bounds.height
                 scroller.setContentOffset(CGPoint(x: 0, y: scrolled.isInfinite ? max(top, end) : top + scrolled), animated: false)
@@ -501,6 +576,11 @@ final class DesignSnapshotTests: XCTestCase {
             context.fill(CGRect(origin: .zero, size: size))
             _ = window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
         }
+        if let title {
+            let places = Self.labels(in: window).filter { $0.text == title }.map { $0.convert($0.bounds, to: window) }
+            let contrast = places.map { Self.contrast(of: image, in: $0) }.max() ?? 0
+            XCTAssertGreaterThan(contrast, 0.4, "\(name): 題名「\(title)」が見えない \(places)")
+        }
         let data = try XCTUnwrap(image.pngData(), "\(name) を PNG にできなかった")
         let url = directory.appendingPathComponent(name)
         try data.write(to: url)
@@ -531,17 +611,34 @@ final class DesignSnapshotTests: XCTestCase {
             if let bar = view as? UINavigationBar { return [bar] }
             return view.subviews.flatMap { bars($0) }
         }
-        func labels(_ view: UIView) -> [UILabel] {
-            if let label = view as? UILabel { return [label] }
-            return view.subviews.flatMap { labels($0) }
-        }
         return bars(view).map { bar in
             let item = bar.topItem
             let own = [item?.standardAppearance, item?.scrollEdgeAppearance, item?.compactAppearance, bar.scrollEdgeAppearance, bar.compactAppearance]
                 .map { $0 == nil ? "-" : "o" }.joined()
-            let letters = labels(bar).map { "\($0.text ?? "") \($0.font.fontName) \($0.font.pointSize)" }.joined(separator: ", ")
+            let letters = labels(in: bar).map { "\($0.text ?? "") \($0.font.fontName) \($0.font.pointSize)" }.joined(separator: ", ")
             return "[\(own) \(letters)]"
         }.joined(separator: " ")
+    }
+
+    @MainActor
+    private static func labels(in view: UIView) -> [UILabel] {
+        if let label = view as? UILabel { return [label] }
+        return view.subviews.flatMap { labels(in: $0) }
+    }
+
+    /// 絵のその場所の、いちばん明るい所と暗い所の差(0…1)。文字が見えていれば大きく、地だけなら小さい
+    private static func contrast(of image: UIImage, in place: CGRect) -> Double {
+        let area = place.applying(CGAffineTransform(scaleX: image.scale, y: image.scale)).integral
+        guard let part = image.cgImage?.cropping(to: area), part.width > 0, part.height > 0 else { return 0 }
+        var grays = [UInt8](repeating: 0, count: part.width * part.height)
+        let isDrawn = grays.withUnsafeMutableBytes { raw -> Bool in
+            guard let context = CGContext(data: raw.baseAddress, width: part.width, height: part.height, bitsPerComponent: 8, bytesPerRow: part.width,
+                                          space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return false }
+            context.draw(part, in: CGRect(x: 0, y: 0, width: part.width, height: part.height))
+            return true
+        }
+        guard isDrawn, let low = grays.min(), let high = grays.max() else { return 0 }
+        return Double(high - low) / 255
     }
 
     /// 縦に動く、いちばん外側の一覧
@@ -585,34 +682,6 @@ struct SmallPicture {
             }
         }
         pixels = data
-    }
-}
-
-/// 「編集の提案」のカードを、おまかせ編集の会話の中と同じ余白で置いたもの
-private struct ProposalSample: View {
-    let plan: AutoEditTalk.Proposal
-    let clips: [Clip]
-    @State var text: String
-    @State var choices: [String: ProposalChoice]
-    @State private var settings = AutoEditSettings()
-    @State private var before: AutoEditSettings?
-
-    init(plan: AutoEditTalk.Proposal, clips: [Clip], text: String, choices: [String: ProposalChoice]) {
-        self.plan = plan
-        self.clips = clips
-        _text = State(initialValue: text)
-        _choices = State(initialValue: choices)
-    }
-
-    var body: some View {
-        ScrollView {
-            EditProposalCard(plan: plan, clips: clips, locked: [], text: $text, choices: $choices, settings: $settings,
-                             duration: 120, allowsMusic: true, voice: .offered(nil), orderPreview: text,
-                             onLength: { _ in }, onVoice: {}, onCancelVoice: {}, onPreview: {}, before: $before)
-                .padding(VM.Space.l)
-        }
-        .vmScreenBackground()
-        .tint(VM.Palette.accent)
     }
 }
 

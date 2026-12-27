@@ -23,28 +23,6 @@ enum EditKeeps {
         }
         return AutoEditScenes.merged(result)
     }
-
-    static func update(_ talk: AutoEditTalk, manual: [Shot], selected: [Shot])
-    -> (talk: AutoEditTalk, manual: [Shot]) {
-        var copy = talk
-        let wanted = AutoEditScenes.merged(selected)
-        for i in copy.answers.indices {
-            guard case .keep(let old) = copy.answers[i].effect else { continue }
-            let left = intersection(old, wanted)
-            if left == AutoEditScenes.merged(old) { continue }
-            copy.answers[i].effect = left.isEmpty ? .none : .keep(left)
-            copy.answers[i].text = String(localized: "おまかせ")
-        }
-        // 回答の区間を手動分に複製すると、答え直しても消えない。
-        var hand = intersection(manual, wanted)
-        let answers = talk.keeps
-        for s in wanted {
-            let busy = answers.filter { $0.clipID == s.clipID }.map { ($0.start, $0.end) }
-            let parts = EditorProject.subtracting(busy, from: [(s.start, s.end)], minimumLength: 0.000001)
-            hand += parts.map { Shot(clipID: s.clipID, start: $0.start, end: $0.end) }
-        }
-        return (copy, AutoEditScenes.merged(hand))
-    }
 }
 
 enum EditMusic {
@@ -65,7 +43,11 @@ enum EditMusic {
     }
 
     static func input(_ s: ProjectSnapshot, request: String) -> ProjectSnapshot {
-        guard AutoEditOrder.explicitlyRemovesMusic(request) else { return s }
+        AutoEditOrder.explicitlyRemovesMusic(request) ? removed(from: s) : s
+    }
+
+    /// 曲(BGM と、足した曲)と、その拍のマーカーをすべて外したもの
+    static func removed(from s: ProjectSnapshot) -> ProjectSnapshot {
         var copy = s
         copy.audio.bgmURL = nil
         copy.audio.bgmName = nil

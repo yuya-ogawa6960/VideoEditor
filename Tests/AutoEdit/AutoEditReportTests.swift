@@ -927,8 +927,7 @@ final class AutoEditReportTests: XCTestCase {
             settings: settings,
             keeps: [],
             wish: "15秒にして",
-            wasUnread: false,
-            ignoredAIAnswers: false
+            reading: AutoEditOrder.reading("15秒にして")
         )
 
         XCTAssertEqual(report.first?.result, .done)
@@ -941,8 +940,7 @@ final class AutoEditReportTests: XCTestCase {
             settings: settings,
             keeps: [],
             wish: "5秒にして",
-            wasUnread: false,
-            ignoredAIAnswers: false
+            reading: AutoEditOrder.reading("5秒にして")
         )
 
         XCTAssertEqual(failed.first?.result, .notDone)
@@ -967,8 +965,7 @@ final class AutoEditReportTests: XCTestCase {
             settings: settings,
             keeps: [],
             wish: "15秒以内にして",
-            wasUnread: false,
-            ignoredAIAnswers: false
+            reading: AutoEditOrder.reading("15秒以内にして")
         )
 
         XCTAssertEqual(report.first?.result, .notDone)
@@ -1036,8 +1033,7 @@ final class AutoEditReportTests: XCTestCase {
             settings: settings,
             keeps: [],
             wish: "友達が笑っている場面を残して",
-            wasUnread: false,
-            ignoredAIAnswers: false
+            reading: AutoEditOrder.reading("友達が笑っている場面を残して")
         )
 
         XCTAssertTrue(report.contains {
@@ -1171,12 +1167,6 @@ final class AutoEditReportTests: XCTestCase {
         let open = await AutoEditOrder.interpret("30秒のショートに", current: settings)
         XCTAssertEqual(open.settings.targetDuration, 30)
         XCTAssertTrue(open.usesOrderLength)
-    }
-
-    func testExamplesDoNotAskForALength() {
-        for example in AutoEditOrder.examples(aiCut: true) + AutoEditOrder.examples(aiCut: false) {
-            XCTAssertNil(AutoEditOrder.parseDuration(example), example)
-        }
     }
 
     func testAutomaticLengthIsNotLongerThanTheFootage() {

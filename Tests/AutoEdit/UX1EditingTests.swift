@@ -43,30 +43,6 @@ final class UX1EditingTests: XCTestCase {
         XCTAssertEqual(batch.missing, 2)
     }
 
-    func testSkipOnlyTheFirstFreeMethodSelection() {
-        var talk = AutoEditTalk(request: "依頼")
-        XCTAssertTrue(talk.skipMethodSelection(aiAvailable: false))
-        XCTAssertFalse(talk.skipMethodSelection(aiAvailable: true))
-        talk.isFollowUp = true
-        XCTAssertFalse(talk.skipMethodSelection(aiAvailable: false))
-        XCTAssertFalse(talk.skipMethodSelection(aiAvailable: true))
-    }
-
-    func testProtectionAndOriginalHaveDifferentNotices() {
-        XCTAssertNotEqual(AutoEditTalk.rebuildNotice(protecting: true),
-                          AutoEditTalk.rebuildNotice(protecting: false))
-    }
-
-    @MainActor func testOnlyAIWaitHidesFraction() {
-        var p = ClipFXProgress(title: "作成", fraction: 0.22, robot: .workshop)
-        XCTAssertEqual(AutoEditSheetView.displayProgress(p, ai: false), p)
-        XCTAssertNil(AutoEditSheetView.displayProgress(p, ai: true).fraction)
-        p.fraction = 0.2
-        XCTAssertEqual(AutoEditSheetView.displayProgress(p, ai: true).fraction, 0.2)
-        p.fraction = 0.4
-        XCTAssertEqual(AutoEditSheetView.displayProgress(p, ai: true), p)
-    }
-
     func testSelectedWindowUsesOnlyItsPlaybackTime() {
         var selection = VM3Window()
         selection.lower = 0.25
