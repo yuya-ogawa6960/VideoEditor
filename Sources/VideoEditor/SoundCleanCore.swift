@@ -80,7 +80,9 @@ final class SoundCleanCore {
         var curve: [Float] = []
         var peak: Float = 0
 
-        var isEmpty: Bool { noise.isEmpty && hum.isEmpty && wind == 0 && curve.isEmpty }
+        /// 消す雑音があったか
+        var hasNoise: Bool { !noise.isEmpty || !hum.isEmpty || wind > 0 }
+        var isEmpty: Bool { !hasNoise && curve.isEmpty }
     }
 
     let rate: Double
