@@ -377,6 +377,18 @@ final class AutoEditChatTests: XCTestCase {
             (.cut(.between(10, 20)), ["remove the part from 10 to 20 seconds", "cut out the part between 10 and 20 seconds", "quita la parte de 10 a 20 segundos"]),
             (.cut(.first(60)), ["最初の1分を切って"]),
             (.cut(.last(60)), ["cut the last minute"]),
+            (.cut(.first(30)), ["開始から30秒までを削って", "最初から30秒までカットして", "最初の30秒までを切って", "30秒より前を切って", "30秒より前はいらない", "30秒までを切って",
+                                "cut everything before 30 seconds", "cut from the start to 0:30", "corta desde el principio hasta 0:30", "corte do início até 0:30"]),
+            (.cut(.first(90)), ["冒頭から1分半までを切って"]),
+            (.cut(.between(60, .infinity)), ["1分から最後まで切って", "1分以降を切って", "1分以降はいらない", "1分から後ろをカットして", "1分より後を消して", "1:00から先は全部いらない",
+                                             "cut everything after 1 minute", "cut from 1 minute to the end", "cut from 1:00 to the end", "corta todo después de 1 minuto",
+                                             "corta de 1:00 hasta el final", "corte tudo depois de 1 minuto", "corte de 1:00 até o fim"]),
+            (.cut(.allBut(.between(60, .infinity))), ["1分以降だけ使って"]),
+            (.cut(.between(60, 120)), ["cut from 1 minute to 2 minutes", "cut from 1 to 2 minutes"]),
+            (.cut(.between(90, 120)), ["1分半から2分までカット"]),
+            (.cut(.share(0.5, 1)), ["後半を切って", "後半はいらない", "最後の半分を切って", "cut the second half", "quita la segunda mitad", "corte a segunda metade"]),
+            (.cut(.share(0, 0.5)), ["前半いらない", "remove the first half"]),
+            (.cut(.allBut(.share(0, 0.5))), ["前半だけ使って", "keep only the first half"]),
             (.thanks, ["この曲いいね", "曲は気に入った", "いいじゃん", "that's perfect", "音がきれいになった", "演奏がすごくいい", "声がきれい", "声が聞きやすくなったね"]),
         ]
         for (action, wishes) in table {
@@ -725,6 +737,8 @@ final class AutoEditChatTests: XCTestCase {
         }
         XCTAssertEqual(AutoEditOrder.reading("10秒から15秒は切らないで").keepTimes, [.between(10, 15)])
         XCTAssertEqual(AutoEditOrder.reading("最後の3秒は残して").keepTimes, [.last(3)])
+        XCTAssertEqual(AutoEditOrder.reading("2分以降は切らないで").keepTimes, [.between(120, .infinity)])
+        XCTAssertEqual(AutoEditOrder.reading("後半は残して").keepTimes, [.share(0.5, 1)])
         // ほかを切る頼み
         XCTAssertEqual(AutoEditOrder.reading("最初の5秒だけ残して").keepTimes, [])
         XCTAssertEqual(AutoEditOrder.reading("最初の5秒を切って").keepTimes, [])
@@ -842,19 +856,40 @@ final class AutoEditChatTests: XCTestCase {
 
     // MARK: 切る時刻
 
+    /// 時刻や「後半」が書いてあっても、切る頼みではないもの・どちらとも取れるもの
+    func testTimesThatAreNotCuts() {
+        for wish in ["前半をもっと短く", "後半の無音を切って", "後半にテロップを入れて", "1分以降の字幕を消して", "1分以降を早送りにして", "30秒より短くして", "1分までは使って",
+                     "最後の30秒まで切って", "30秒まで切って", "30秒までカットして", "cut 1 to 2 minutes", "cut 1 minute and 30 seconds", "make the second half faster"] {
+            XCTAssertNil(AutoEditChat.cut(in: wish), wish)
+        }
+        // 切る所の時刻を、できあがりの長さとは読まない
+        for wish in ["1分以降を切って", "30秒より前を切って", "30秒までは切って", "開始から30秒までを削って", "1分から最後まで切って", "cut everything after 1 minute", "cut everything before 30 seconds",
+                     "cut from 1 minute to the end", "corta de 1 minuto hasta el final", "corta todo después de 1 minuto", "cut from the start to 0:30"] {
+            XCTAssertNil(AutoEditOrder.parseDuration(wish), wish)
+            XCTAssertNil(AutoEditTalk.followUpLength(wish, current: 200, footage: 600), wish)
+            let reading = AutoEditOrder.reading(wish)
+            XCTAssertEqual(reading.cuts.count, 1, wish)
+            XCTAssertEqual(reading.unread + reading.unsupported + reading.unclear, [], wish)
+        }
+    }
+
     func testCutRangesStayInsideTheMovie() {
         XCTAssertEqual(AutoEditChat.Cut.first(5).range(in: 30).map { [$0.start, $0.end] }, [0, 5])
         XCTAssertEqual(AutoEditChat.Cut.last(5).range(in: 30).map { [$0.start, $0.end] }, [25, 30])
         XCTAssertEqual(AutoEditChat.Cut.between(10, 60).range(in: 30).map { [$0.start, $0.end] }, [10, 30])
+        XCTAssertEqual(AutoEditChat.Cut.between(10, .infinity).range(in: 30).map { [$0.start, $0.end] }, [10, 30])
+        XCTAssertEqual(AutoEditChat.Cut.share(0.5, 1).range(in: 30).map { [$0.start, $0.end] }, [15, 30])
         // 何も残らない・もう無い所
         XCTAssertNil(AutoEditChat.Cut.first(30).range(in: 30))
         XCTAssertNil(AutoEditChat.Cut.first(29.5).range(in: 30))
         XCTAssertNil(AutoEditChat.Cut.between(40, 50).range(in: 30))
+        XCTAssertNil(AutoEditChat.Cut.between(40, .infinity).range(in: 30))
         // 「10秒から20秒だけ使って」: そこのほかを、全部切る
         func left(_ cut: AutoEditChat.Cut) -> [[Double]] { AutoEditChat.Cut.allBut(cut).ranges(in: 30).map { [$0.start, $0.end] } }
         XCTAssertEqual(left(.between(10, 20)), [[0, 10], [20, 30]])
         XCTAssertEqual(left(.first(20)), [[20, 30]])
         XCTAssertEqual(left(.last(20)), [[0, 10]])
+        XCTAssertEqual(left(.share(0, 0.5)), [[15, 30]])
         XCTAssertEqual(left(.first(60)), [])
         XCTAssertEqual(left(.between(40, 50)), [])
     }

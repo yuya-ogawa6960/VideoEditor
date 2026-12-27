@@ -562,12 +562,8 @@ enum AutoEditOrder {
                 return false
             }
 
-            if before.hasSuffix("開始から")
-                || before.hasSuffix("冒頭から")
-                || before.hasSuffix("最初から")
-                || before.hasSuffix("終わりから") {
-                return false
-            }
+            // 「30秒より前を切って」「1分までは消して」「cut from the start to 0:30」「corta de 1 minuto hasta el final」も、動画の一部
+            if found(after, partAfter) || found(before, partBefore) { return false }
 
             let clause = before.components(
                 separatedBy: CharacterSet(charactersIn: "、。,.!\n")
@@ -628,6 +624,11 @@ enum AutoEditOrder {
         return "^(?:くらい|ぐらい|ほど|前後|あたり|辺り|付近|頃|ごろ|ころ)*(?:\(into)|\(place))"
     }()
     private static let shortens = #"\b(resum|res[uú]m|acort|ac[oó]rt|reduc|reduz|encurt|shorten|condens|trim (it|this|the video)|cut (it|this|the video)|make|hazlo|haz|faça|deja(lo)?|v[ií]deos?|clips?)"#
+
+    private static let partAfter = #"^(以後|より(も)?(前|まえ|手前|後|あと|うしろ|先)|まで(は|の(間|所|ところ|とこ|部分))\s*(全部|ぜんぶ)?(切|カット|削|消|いらない|要らない|不要|飛ば))"#
+        + #"|^((to|until|till|through|hasta|até|al?|ao|-) (the |el |o )?(very )?(end|final|fin|fim)|onwards?|en adelante|em diante)\b"#
+    private static let partBefore = #"(開始|スタート|冒頭|最初|はじめ|初め|始め|頭|終わり)(から|〜|~)$"#
+        + #"|\b(start|beginning|inicio|principio|comienzo|início|começo) (to|until|till|through|up to|hasta|até|al?)$|\b(después|despues|depois|antes|a partir) (de|do|dos)$"#
 
     /// できあがりの長さに付くことば(「3分に」「30秒くらいがいい」「全体は45秒」「into 3 minutes」)
     private static let underAfter = #"^未満\s*(に|で(?!切り?替)|が(いい|良い|よい)|の(動画|映像|ムービー|ビデオ|ショート|リール|vlog|長さ|尺)|[、。,.!?\s]|$)"#

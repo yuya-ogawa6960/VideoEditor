@@ -61,3 +61,8 @@ between 30 and 60 seconds
 Fit it into 5 minutes
 Que dure 5 minutos
 Deixe em 5 minutos
+cut everything after 1 minute
+cut from 1 minute to the end
+cut the second half
+corta todo después de 1 minuto
+corte do início até 0:30

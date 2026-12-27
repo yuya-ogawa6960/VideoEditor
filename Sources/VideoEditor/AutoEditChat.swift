@@ -110,7 +110,10 @@ struct AutoEditChat: Equatable {
     /// 「最初の5秒を切って」の、切る所(できあがりの秒)
     enum Cut: Equatable {
         case first(Double), last(Double)
+        /// 終わりが .infinity なら、最後まで(「1分以降」)
         case between(Double, Double)
+        /// 「前半」「後半」。全体のうちの割合(0〜1)
+        case share(Double, Double)
         /// 「最初の30秒だけ使って」: そこのほかを、全部切る
         indirect case allBut(Cut)
 
@@ -129,6 +132,7 @@ struct AutoEditChat: Equatable {
             case .first(let seconds): range = (0, min(seconds, total))
             case .last(let seconds): range = (max(0, total - seconds), total)
             case .between(let start, let end): range = (max(0, start), min(end, total))
+            case .share(let start, let end): range = (total * start, total * end)
             }
             let length = range.end - range.start
             return length >= 0.1 && (keeps || total - length >= 1) ? range : nil
@@ -495,7 +499,11 @@ struct AutoEditChat: Equatable {
     private static func cutRange(_ raw: String, verbs: String = "切|カット|削|消|いらない|要らない|不要|飛ば|取って|なくし|\(unused)") -> Cut? {
         // 「1:10」は「1分10秒」。英語などの、打ち消したあとの形(「don't cut」「no cortes」)もそろえる
         let text = raw.replacingOccurrences(of: #"(\d+):(\d\d)"#, with: "$1分$2秒", options: .regularExpression)
+            .replacingOccurrences(of: #"(\d+)分半"#, with: "$1分30秒", options: .regularExpression)
             .replacingOccurrences(of: #"\b(first|last) (?=(minute|second)$)"#, with: "$1 1 ", options: .regularExpression)
+            // 「from 1 to 2 minutes」の 1 も、分
+            .replacingOccurrences(of: #"\b(from|between|de|desde|entre) (\d+) (to|until|and|-|a|al|hasta|y|até|e) (?=\d+ ?(m|mins?|minutes?|minutos?)\b)"#,
+                                  with: "$1 $2 minutes $3 ", options: .regularExpression)
             .replacingOccurrences(of: #"\b(el |o )?(primer|primeiro) minuto$"#, with: "primeros 1 minutos", options: .regularExpression)
             .replacingOccurrences(of: #"\b(el |o )?último minuto$"#, with: "últimos 1 minutos", options: .regularExpression)
             .replacingOccurrences(of: #"^cut (cut|remove|trim|drop|delete|skip|touch|change|cortes?|quites?|elimines?|recortes?|borres?|toques?|cambies|tires?|remova|apague)\b"#,
@@ -508,19 +516,45 @@ struct AutoEditChat: Equatable {
             return ["最後", "ラスト", "終わり", "おわり", "末尾", "後ろ", "うしろ"].contains(found[1] ?? "") ? .last(seconds) : .first(seconds)
         }
         let time = #"(?:(\d+)分)?(?:(\d+(?:\.\d+)?)秒?)?(?:目|くらい|ぐらい)?"#
+        /// 分・秒の順に入っている時刻(秒)
+        func seconds(_ times: [String?], _ first: Int) -> Double? {
+            let minutes = times[first].flatMap(Double.init), rest = times[first + 1].flatMap(Double.init)
+            return minutes == nil && rest == nil ? nil : (minutes ?? 0) * 60 + (rest ?? 0)
+        }
         /// 分・秒・分・秒の順に入っている、始まりと終わり
         func between(_ times: [String?]) -> Cut? {
-            func seconds(_ minute: Int, _ second: Int) -> Double? {
-                let minutes = times[minute].flatMap(Double.init), rest = times[second].flatMap(Double.init)
-                return minutes == nil && rest == nil ? nil : (minutes ?? 0) * 60 + (rest ?? 0)
-            }
-            guard let start = seconds(0, 1), let end = seconds(2, 3), end > start else { return nil }
+            guard let start = seconds(times, 0), let end = seconds(times, 2), end > start else { return nil }
             return .between(start, end)
         }
-        if let found = groups("^" + time + #"\s*(?:から|〜|~|-)\s*"# + time + #"(?:まで)?(?:の間|の所|のところ)?"# + removes, in: text),
+        /// 分・秒の順に入っている時刻から最後まで・最初からその時刻まで
+        func after(_ times: [String?]?) -> Cut? { times.flatMap { seconds($0, 1) }.map { .between($0, .infinity) } }
+        func before(_ times: [String?]?) -> Cut? { times.flatMap { seconds($0, 1) }.flatMap { $0 > 0 ? .first($0) : nil } }
+        let place = #"(?:の(?:間|所|ところ|とこ|部分|場面|ほう|方))?"#
+        if let found = groups("^" + time + #"\s*(?:から|〜|~|-)\s*"# + time + "(?:まで)?" + place + removes, in: text),
            let cut = between(Array(found[1...4])) { return cut }
+        // 「1分以降を切って」「1分から最後までいらない」「30秒より後ろをカット」
+        let ending = #"\s*(?:(?:から|〜|~|-)\s*(?:最後|ラスト|終わり|おわり|末尾|後ろ|うしろ|後|あと|先)(?:まで)?|以降|以後|より(?:も)?(?:後ろ|うしろ|後|あと|先))"#
+        if let cut = after(groups("^" + time + ending + place + "(?:ずっと)?" + removes, in: text)) { return cut }
+        // 「開始から30秒までを切って」「30秒より前はいらない」
+        let opening = #"^(?:最初|冒頭|はじめ|初め|始め|頭|開始|スタート)\s*(?:から|の|〜|~|-)?\s*"#
+        if let cut = before(groups(opening + time + #"\s*(?:まで)?"# + place + removes, in: text)) { return cut }
+        let untilThen = #"\s*(?:より(?:も)?(?:前|まえ|手前)|以前|まで(?=[をは]|の(?:間|所|ところ|とこ|部分|場面)))"#
+        if let cut = before(groups("^" + time + untilThen + place + removes, in: text)) { return cut }
+        // 「後半はいらない」「最初の半分を切って」
+        if let half = groups(#"^(?:(前半|(?:最初|はじめ|初め|始め|頭)の半分)|後半|(?:最後|ラスト|終わり|おわり|後ろ|うしろ)の半分)"# + place + removes, in: text) {
+            return half[1] == nil ? .share(0.5, 1) : .share(0, 0.5)
+        }
         // 「cut from 10 to 15 seconds」「corta de 0:10 a 0:15」。「cut 10 to 15 seconds」は、切る長さのことかもしれないので読まない
-        let latin = #"(?:(\d+)分)?(?:(\d+(?:\.\d+)?)\s*(?:秒|s|secs?|seconds?|segundos?)?)?"#
+        let latin = #"(?:(\d+)(?:分| ?(?:m|mins?|minutes?|minutos?)\b)\s*(?:(?:and|y|e) )?)?(?:(\d+(?:\.\d+)?)\s*(?:秒|s|secs?|seconds?|segundos?)?)?"#
+        // 「cut everything after 1 minute」「corta de 1:00 hasta el final」「corte do início até 0:30」「cut the second half」
+        let verb = #"^(?:cut|remove|trim|drop|delete|skip|corta|quita|elimina|recorta|corte|tire|remova)(?: out| off)?(?: everything| all| todo| tudo)?"#
+        if let cut = after(groups(verb + #"(?: (?:lo |o )?que (?:hay|está|viene|vem))? (?:after|past|después de|despues de|depois de|a partir de)(?: the| los| dos| el| o)? "# + latin + "(?: mark)?$", in: text)) { return cut }
+        if let cut = after(groups(verb + "(?: from| de| desde)? " + latin + #"\s*(?:(?:to|until|till|through|hasta|até|a|al|ao|-) (?:the |el |o )?(?:very )?(?:end|final|fin|fim)|on|onwards?|forward|en adelante|em diante)$"#, in: text)) { return cut }
+        if let cut = before(groups(verb + "(?: before| antes de| antes dos?)(?: the| los)? " + latin + "(?: mark)?$", in: text)) { return cut }
+        if let cut = before(groups(verb + #"(?: from| de| desde| do| del)?(?: the| el| o)? (?:start|beginning|inicio|principio|comienzo|início|começo) (?:to|until|till|through|up to|hasta|até|a|al) "# + latin + "$", in: text)) { return cut }
+        if let half = groups(verb + #"(?: the| la| a)? (?:(first|1st|primera|primeira)|second|2nd|last|other|segunda|última|otra|outra) (?:half|mitad|metade)$"#, in: text) {
+            return half[1] == nil ? .share(0.5, 1) : .share(0, 0.5)
+        }
         if let found = groups(#"^(?:cut|remove|trim|drop|delete|skip|corta|quita|elimina|recorta|corte|tire|remova)(?: out)?( from| between| de| desde| entre)?\s+"#
                               + latin + #"\s*(?:to|until|and|-|a|al|hasta|y|até|e)\s*"# + latin + "$", in: text),
            found[1] != nil || (found[2] != nil && found[4] != nil), let cut = between(Array(found[2...5])) { return cut }

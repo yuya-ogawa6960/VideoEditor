@@ -139,3 +139,31 @@ keep it under a minute with music
 no longer than 45 seconds
 30 seconds max, please
 under 2 minutes and keep the first 5 seconds
+cut everything after 1 minute
+cut after 30 seconds
+remove everything after 1:00
+trim everything after the 45 second mark
+cut from 1:00 to the end
+cut from 1 minute to the end
+cut everything before 10 seconds
+cut from the start to 0:30
+cut the beginning up to 0:10
+cut from 1 minute to 2 minutes
+cut from 1 to 2 minutes
+cut 1 to 2 minutes
+cut 10 to 15 seconds
+cut 1 minute and 30 seconds
+cut the second half
+keep only the first half
+remove the first half
+corta todo después de 1 minuto
+corta de 1:00 hasta el final
+corta desde el principio hasta 0:30
+corta todo antes de 0:10
+quita la segunda mitad
+corte tudo depois de 1 minuto
+corte de 1:00 até o fim
+corte do início até 0:30
+corte a segunda metade
+cut on 30 seconds
+make the second half faster
