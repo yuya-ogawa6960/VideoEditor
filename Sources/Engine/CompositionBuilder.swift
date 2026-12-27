@@ -1814,7 +1814,8 @@ enum CompositionBuilder {
                     if Task.isCancelled { return nil }
                     return try? await AudioEffectsRenderer.processedURL(for: url, effects: fx)
                 }
-                AudioEffectsRenderer.prepareInBackground(url, effects: fx)
+                // もう古い作品のプレビューなら、始めない
+                if !Task.isCancelled { AudioEffectsRenderer.prepareInBackground(url, effects: fx) }
                 return nil
             }
             found = (file, r)

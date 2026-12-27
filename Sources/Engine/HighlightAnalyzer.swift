@@ -434,9 +434,10 @@ enum HighlightAnalyzer {
             let bins = Int((clip.trimmedDuration * Double(binsPerSecond)).rounded(.up))
             do {
                 _ = try await analyzeAudio(clip: clip, bins: bins) { _ in }
-            } catch is CancellationError {
-                throw CancellationError()
             } catch {
+                // 止めたときの失敗は、どの形でも「止めた」にする(読めなかったことにすると、声が無いと覚えてしまう)
+                try Task.checkCancellation()
+                if error is CancellationError { throw error }
                 // 音声が読めないクリップはガードなしで続ける
             }
             progress?(Double(i + 1) / Double(pending.count))

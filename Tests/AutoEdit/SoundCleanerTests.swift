@@ -47,6 +47,12 @@ final class SoundCleanerTests: XCTestCase {
         return sound
     }
 
+    /// 1 秒の点の数(アプリで直した音は、元と違うことがある)
+    private func frameRate(_ url: URL) throws -> Double { try AVAudioFile(forReading: url).processingFormat.sampleRate }
+
+    /// はっきり聞こえる音が始まる所(秒)
+    private func onset(_ sound: [[Float]], _ rate: Double) -> Double? { sound[0].firstIndex { abs($0) > 0.05 }.map { Double($0) / rate } }
+
     /// いちばん大きい所
     private func top(_ x: [Float]) -> Int? {
         let size = x.map(abs).max() ?? 0
@@ -79,6 +85,7 @@ final class SoundCleanerTests: XCTestCase {
         let seconds = 6.0
         let music = Core.song(seconds, rests: [0...1.2]), noise = Core.hiss(seconds, dB: -46, seed: 11)
         let input = try write(Core.plus(music, noise))
+        let begins = try XCTUnwrap(onset(music, 48_000))
         var cases: [(String, AudioEffects)] = []
         for kind in SoundCleanup.Kind.allCases {
             var effects = AudioEffects()
@@ -96,14 +103,16 @@ final class SoundCleanerTests: XCTestCase {
             let start = Date()
             let url = try await AudioEffectsRenderer.processedURL(for: input, effects: effects)
             made.append(url)
-            let sound = try read(url)
-            let length = Double(sound[0].count) / 48_000
-            print("LAB cleaner \(name): \(Date().timeIntervalSince(start)) 秒、長さ \(length)、静かな所 \(Core.level(sound, 0.4, 1.1))(元 \(Core.level(noise, 0.4, 1.1)))、曲 \(Core.level(sound, 1.5, 5))(元 \(Core.level(music, 1.5, 5)))")
+            let sound = try read(url), rate = try frameRate(url)
+            let length = Double(sound[0].count) / rate
+            print("LAB cleaner \(name): \(Date().timeIntervalSince(start)) 秒、長さ \(length)、静かな所 \(Core.level(sound, 0.4, 1.1, rate: rate))(元 \(Core.level(noise, 0.4, 1.1)))、曲 \(Core.level(sound, 1.5, 5, rate: rate))(元 \(Core.level(music, 1.5, 5)))")
             XCTAssertGreaterThan(length, seconds - 0.02, name)
             XCTAssertLessThan(length, seconds + (name == "ひびき" ? 2.7 : 0.5), name)
             if name != SoundCleanup.Kind.voice.rawValue {
-                XCTAssertLessThan(Core.level(sound, 0.4, 1.1), Core.level(noise, 0.4, 1.1) - 5, name)
-                XCTAssertGreaterThan(Core.level(sound, 1.5, 5), Core.level(music, 1.5, 5) - 3, name)
+                XCTAssertLessThan(Core.level(sound, 0.4, 1.1, rate: rate), Core.level(noise, 0.4, 1.1) - 5, name)
+                XCTAssertGreaterThan(Core.level(sound, 1.5, 5, rate: rate), Core.level(music, 1.5, 5) - 3, name)
+                // 映像とずれない
+                XCTAssertEqual(try XCTUnwrap(onset(sound, rate)), begins, accuracy: 0.01, name)
             }
         }
     }
@@ -184,6 +193,55 @@ final class SoundCleanerTests: XCTestCase {
         let url = try await waited
         made.append(url)
         XCTAssertTrue(FileManager.default.fileExists(atPath: url.path))
+    }
+
+    /// 決めてすぐ「元に戻す」: 計算を始めない。また選べば始まる
+    @MainActor
+    func testAChoiceTakenBackAtOnceIsNotCalculated() async throws {
+        let tone = (0..<(48_000 * 4)).map { i -> Float in Float(0.1 * sin(Double(i) * 0.05)) }
+        let file = try write([tone]), other = try write([tone])
+        let effects = clean(.scene)
+        let project = EditorProject()
+        var sound = NarrationClip(url: file, name: "話", start: 0, duration: 4)
+        sound.effects = effects
+        project.narration = [sound]
+        let used = project.snapshot(), empty = EditorProject().snapshot()
+        AudioEffectsRenderer.prepareFirst(file, effects: effects, in: used)
+        AudioEffectsRenderer.prepareInBackground(other, effects: effects)
+        AudioEffectsRenderer.stopUnused(by: empty)
+        try await Task.sleep(for: .seconds(3))
+        for url in [file, other] {
+            XCTAssertNil(AudioEffectsRenderer.cachedProcessedURL(for: url, effects: effects))
+            XCTAssertFalse(SoundProgress.shared.isRunning(url, effects))
+        }
+        AudioEffectsRenderer.prepareFirst(file, effects: effects, in: used)
+        AudioEffectsRenderer.stopUnused(by: used)
+        let isReady = await wait(20, until: { AudioEffectsRenderer.cachedProcessedURL(for: file, effects: effects) != nil })
+        XCTAssertTrue(isReady)
+        if let ready = AudioEffectsRenderer.cachedProcessedURL(for: file, effects: effects) { made.append(ready) }
+    }
+
+    /// 書き出しをやめたら、待っていた計算も止まる。ほかに待っている人がいれば、続ける
+    func testGivingUpStopsTheCalculation() async throws {
+        let tone = (0..<(48_000 * 40)).map { i -> Float in Float(0.1 * sin(Double(i) * 0.05)) }
+        let long = try write([tone]), effects = clean(.voice)
+        func waiting() -> Task<URL, Error> { Task { try await AudioEffectsRenderer.processedURL(for: long, effects: effects) } }
+        let alone = waiting()
+        try await Task.sleep(for: .milliseconds(200))
+        alone.cancel()
+        let asked = Date()
+        let ended = await alone.result
+        print("LAB give up \(Date().timeIntervalSince(asked)) 秒")
+        if case .success = ended { XCTFail("止まっていない") }
+        XCTAssertNil(AudioEffectsRenderer.cachedProcessedURL(for: long, effects: effects))
+
+        let first = waiting(), second = waiting()
+        try await Task.sleep(for: .milliseconds(200))
+        first.cancel()
+        let url = try await second.value
+        made.append(url)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: url.path))
+        _ = await first.result
     }
 
     /// 作れなかったら 1 回だけ知らせて、くり返さない。選び直したら、もう一度試す

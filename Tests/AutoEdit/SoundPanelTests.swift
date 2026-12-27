@@ -67,6 +67,66 @@ final class SoundPanelTests: XCTestCase {
         place.effects = AudioEffects()
         work.finish()
         XCTAssertTrue(place.effects.isIdentity)
+        // 画面も作品に合わせる。そのあとに選んだものは、また入る
+        XCTAssertTrue(work.draft.isIdentity)
+        work.pick(.voice)
+        work.finish()
+        XCTAssertEqual(kind(place), .voice)
+    }
+
+    /// 作品のほうが変わったあとでも、選んだものは必ず入る(前は、選んだように見えて、ずっと入らないことがあった)
+    func testAChoiceAfterAnOutsideChangeIsKept() {
+        let place = Place(), work = open(place)
+        var outside = AudioEffects()
+        outside.clean(SoundCleanup(.scene))
+        place.effects = outside
+        work.follow()
+        XCTAssertEqual(work.draft, outside)
+        place.effects = AudioEffects()
+        work.pick(.music)
+        work.finish()
+        XCTAssertEqual(kind(place), .music)
+        // 決めかけの値があるときは、作品に合わせて消してしまわない
+        work.pick(.voice)
+        work.follow()
+        XCTAssertEqual(work.draft.shownCleanup?.kind, .voice)
+    }
+
+    /// 同じものをもう一度選ぶと、もう一度作品に入れる(作れなかった音を、もう一度作ってみる)
+    func testChoosingTheSameAgainTriesAgain() {
+        let place = Place(), work = open(place)
+        work.pick(.music)
+        work.pick(.music)
+        XCTAssertEqual(place.saves, 0)
+        work.finish()
+        work.pick(.music)
+        XCTAssertEqual(place.saves, 2)
+        XCTAssertEqual(kind(place), .music)
+        work.pick(nil)
+        work.finish()
+        work.pick(nil)
+        XCTAssertEqual(place.saves, 3)
+    }
+
+    /// 聞き分けている間に「書き出し」「一覧」を押したら、選んだものが入ってから進む。やめたら進まない
+    func testLeavingWaitsForTheAutomaticChoice() async throws {
+        let kept = Place(), dropped = Place(), unsure = Place()
+        let first = open(kept), second = open(dropped), third = open(unsure)
+        var order: [String] = []
+        for (work, found) in [(first, SoundCleanup.Kind.music), (second, .music), (third, nil)] as [(SoundPanelWork, SoundCleanup.Kind?)] {
+            work.listen {
+                try? await Task.sleep(for: .milliseconds(150))
+                return found
+            }
+        }
+        first.afterListening = { order.append("書き出し \(self.kind(kept)?.rawValue ?? "なし")") }
+        second.afterListening = { order.append("やめた") }
+        third.afterListening = { order.append("選べない") }
+        second.drop()
+        try await Task.sleep(for: .milliseconds(900))
+        XCTAssertEqual(Set(order), ["書き出し \(SoundCleanup.Kind.music.rawValue)", "選べない"])
+        XCTAssertNil(first.afterListening)
+        XCTAssertEqual(dropped.saves, 0)
     }
 
     /// 種類を替えても強さはそのまま。「なし」で外れる

@@ -930,8 +930,10 @@ struct ContentView: View {
         withAnimation(EditorToastView.hideAnimation) {
             toast = nil
         }
-        // トーストを出したあとに別の編集(トリム・移動など)をしていたら戻さない。前はその別の編集のほうを戻していた
-        if let expected = toastUndoTarget, history.undoTarget(project) != expected {
+        let sound = EditorPendingAudioWork.soundPanel
+        sound?.finish()
+        // トーストを出したあとに別の編集(トリム・移動・音の「おまかせ」など)をしていたら戻さない。前はその別の編集のほうを戻していた
+        if let expected = toastUndoTarget, sound?.isListening == true || history.undoTarget(project) != expected {
             toastUndoTarget = nil
             showToast(String(localized: "あとから別の編集をしたため、戻していません。↶ で 1 つずつ戻せます"), style: .info)
             return
@@ -940,6 +942,7 @@ struct ContentView: View {
         activePanel = nil
         Analytics.shared.trackUndo(source: "toast")
         history.undo(project)
+        AudioEffectsRenderer.stopUnused(by: project.snapshot())
     }
 
     // MARK: - 上部バー
@@ -1086,7 +1089,7 @@ struct ContentView: View {
     /// 書き出し画面を開く(上部バーの「書き出し」と、書き出し中のバナーのタップから)
     private func openExport() {
         player.pause()
-        EditorPendingAudioWork.soundPanel?.finish()
+        if waitsForSound({ openExport() }) { return }
         // 手書きの途中なら、描いた線を追加してから閉じる
         if isDrawingNew {
             finishDrawing()
@@ -1094,6 +1097,21 @@ struct ContentView: View {
             activePanel = nil
         }
         activeSheet = .export
+    }
+
+    /// 音のパネルで決めた値を作品に入れる。「おまかせ」で聞き分けている間なら true(1〜2 秒で決まってから、next をする)。
+    /// 待っている間にもう一度押したら、待たずに進む
+    private func waitsForSound(_ next: @escaping () -> Void) -> Bool {
+        guard let work = EditorPendingAudioWork.soundPanel else { return false }
+        work.finish()
+        guard work.isListening else { return false }
+        if work.afterListening != nil {
+            work.drop()
+            return false
+        }
+        work.afterListening = next
+        showToast(String(localized: "音を聞き分けています"), style: .info)
+        return true
     }
 
     // MARK: - 空の状態
@@ -1539,6 +1557,13 @@ struct ContentView: View {
             draftStrokes.removeLast()
             return
         }
+        // 音の「おまかせ」で聞き分けている間は、それだけをやめる(前は、その前の操作が戻って、あとから「おまかせ」が入っていた)
+        if let work = EditorPendingAudioWork.soundPanel, work.isListening {
+            work.drop()
+            activePanel = nil
+            showToast(String(localized: "元に戻しました"), style: .info)
+            return
+        }
         guard history.canUndo else { return }
         // キーフレームのパネルは、指で 1 手ずつ決めては戻す、を繰り返す所。戻すたびにパネルを閉じると、毎回
         // 「モーション → キーフレーム」と開き直すことになるので、パネルを開いてから変えた分を戻す間は開いたままにする
@@ -1556,6 +1581,8 @@ struct ContentView: View {
         // 決めたばかりの音の値も 1 回の変更として入れてから戻す(入れないと、その前の操作まで戻ってしまう)
         EditorPendingAudioWork.soundPanel?.finish()
         history.undo(project)
+        // 入れたばかりの値を戻したときは、作品の見た目が変わらない(onChange が来ない)ので、ここで計算をやめる
+        AudioEffectsRenderer.stopUnused(by: project.snapshot())
         // 戻した変更が画面の外にあっても、押せたことが分かるように知らせる(触覚なし)
         showToast(String(localized: "元に戻しました"), style: .info)
         // 戻した結果、パネルの相手(クリップ・テキスト・オーバーレイ)が無くなっていたら閉じる
@@ -7825,7 +7852,7 @@ struct ContentView: View {
         }
         // 録音中なら、止めてナレーションを足してから保存する(パネルが閉じたあとに足すと保存されない)
         EditorPendingAudioWork.finishRecording?()
-        EditorPendingAudioWork.soundPanel?.finish()
+        if waitsForSound({ closeProject() }) { return }
         // 取り込み中に閉じたかは、片付けの前に控えておく
         let wasImporting: Bool = isImporting || isLoadingPhotoMedia
         player.pause()

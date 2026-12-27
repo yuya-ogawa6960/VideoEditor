@@ -198,6 +198,8 @@ final class ExportManager {
     @ObservationIgnored private var cancelRequested = false
     /// いま動いている書き出しの番号。準備中にキャンセルしたら進めて、裏で続いている準備の結果を捨てる
     @ObservationIgnored private var runToken = 0
+    /// いまの書き出し(準備中にキャンセルしたら、裏の準備も止める)
+    @ObservationIgnored private var runTask: Task<Void, Never>?
     @ObservationIgnored private var expiredInBackground = false
     @ObservationIgnored private var continuedTaskExpired = false
     @ObservationIgnored private var backgroundTaskID: UIBackgroundTaskIdentifier?
@@ -445,7 +447,7 @@ final class ExportManager {
         beginContinuedProcessing(title: jobsTotal > 1 ? String(localized: "動画を書き出し中(\(jobsTotal) 本)") : String(localized: "動画を書き出し中"),
                                  wantsGPU: true)
 
-        Task.detached(priority: .userInitiated) { [weak self] in
+        runTask = Task.detached(priority: .userInitiated) { [weak self] in
             await self?.runExport(snapshot: snapshot, saveToPhotos: saveToPhotos, token: token, baseName: baseName)
         }
     }
@@ -559,7 +561,7 @@ final class ExportManager {
         beginBackgroundWork()
         beginContinuedProcessing(title: String(localized: "音声を書き出し中"), wantsGPU: false)
 
-        Task.detached(priority: .userInitiated) { [weak self] in
+        runTask = Task.detached(priority: .userInitiated) { [weak self] in
             await self?.runAudioExport(snapshot: snapshot, token: token, baseName: baseName)
         }
     }
@@ -598,9 +600,10 @@ final class ExportManager {
         cancelRequested = true
         queuedJobs = []
         if state == .preparing {
-            // 準備中(素材の読み込み・音声効果の処理・声の区間の解析)は途中で止める手段が無く、前は終わるまで
-            // 「キャンセルしています…」のまま待たせていた。ここですぐに止めたことにして、裏で続いている準備の結果は
+            // 準備中(素材の読み込み・音声効果の処理・声の区間の解析)は、すぐには止まらない所がある。前は終わるまで
+            // 「キャンセルしています…」のまま待たせていた。ここですぐに止めたことにして、裏に残った準備の結果は
             // 番号(runToken)が合わないので捨てる。まだ何も書き出していないので、消すファイルは無い
+            runTask?.cancel()
             runToken += 1
             finishCancelled(outputURL: nil)
             return
