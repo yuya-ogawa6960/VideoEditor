@@ -110049,29 +110049,6 @@
         }
       }
     },
-    "AI カットは、クリップが %lld 個までの作品で使えます。クリップを減らすか、標準のおまかせ編集を使ってください。": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "AI Cut works with projects of up to %lld clips. Remove some clips or use the standard auto edit."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "El corte con IA funciona con proyectos de hasta %lld clips. Quita algunos clips o usa la edición automática estándar."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "O corte com IA funciona com projetos de até %lld clipes. Remova alguns clipes ou use a edição automática padrão."
-          }
-        }
-      }
-    },
     "素材のファイルが見つからない項目が %lld 件ありました。映像や音は出ませんが、プロジェクトからは消さずに残しています。重ねた素材や音声が見つからないままだと書き出せないので、素材を置き換えるか、その部品をタイムラインから削除してください。": {
       "extractionState": "manual",
       "localizations": {
@@ -110206,29 +110183,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Há vídeos ou sons demais ao mesmo tempo e alguns não cabem (“%1$@”). Use no máximo %2$lld vídeos sobrepostos ao mesmo tempo e exporte novamente."
-          }
-        }
-      }
-    },
-    "AI カットができませんでした": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "AI Cut didn't work"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "El corte con IA no funcionó"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "O corte com IA não funcionou"
           }
         }
       }
@@ -110413,29 +110367,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Definida pela duração do material (cerca de %@)"
-          }
-        }
-      }
-    },
-    "AI カットには、いったん %lldpt が必要です(いま %lldpt)。使わなかった分はすぐに戻ります。静止画で見せると少なくなります。": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "AI Cut needs %1$lldpt up front (you have %2$lldpt). Unused points come back right away. Using still images takes fewer points."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "El corte con IA necesita %1$lldpt al empezar (tienes %2$lldpt). Los puntos no usados se devuelven enseguida. Con imágenes fijas se usan menos."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "O corte com IA precisa de %1$lldpt no início (você tem %2$lldpt). Os pontos não usados voltam na hora. Com imagens estáticas gasta menos."
           }
         }
       }
@@ -111862,52 +111793,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "“%1$@” aparece a partir de %2$@ por %3$@"
-          }
-        }
-      }
-    },
-    "オーダーの文と、案件の「必ず入れる言葉」「使わない言葉」も送ります。": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Your request text and the sponsor's must-include and avoid words are sent too."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "También se envían tu pedido y las palabras del patrocinio que deben aparecer o evitarse."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Seu pedido e as palavras do patrocínio que devem aparecer ou ser evitadas também são enviados."
-          }
-        }
-      }
-    },
-    "オーダーがどうなったかの答えは届きませんでした。できあがりを見て確かめてください": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "We didn't get an answer about your requests. Please check the finished video"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "No llegó la respuesta sobre tus pedidos. Comprueba el video terminado"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "A resposta sobre seus pedidos não chegou. Verifique o vídeo pronto"
           }
         }
       }
@@ -135368,29 +135253,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Criar dublagem (cerca de %lld pontos)"
-          }
-        }
-      }
-    },
-    "圧縮した動画（約%lldMB）と字幕をOpenAIのGPT-6.3 Astraに送ります。処理後すぐに動画を削除します。Wi-Fiをおすすめします。": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "A compressed video (about %lld MB) and captions are sent to OpenAI's GPT-6.3 Astra. The video is deleted right after processing. Wi-Fi is recommended."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Se envían un video comprimido (unos %lld MB) y los subtítulos a GPT-6.3 Astra de OpenAI. El video se borra justo después. Se recomienda Wi-Fi."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Um vídeo comprimido (cerca de %lld MB) e as legendas são enviados ao GPT-6.3 Astra da OpenAI. O vídeo é apagado logo após o processamento. Recomendamos Wi-Fi."
           }
         }
       }
