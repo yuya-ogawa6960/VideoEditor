@@ -213,28 +213,99 @@ final class AutoEditChatFlowTests: XCTestCase {
 
     // MARK: AI で
 
-    /// ボタンに出したポイントだけで頼む。足りない・通信が切れたときは、何も変えずに理由と使ったポイントを言う
+    private static let plan = AICutPlan(keep: [.init(clip: 0, start: 2, end: 7, part: "intro", reason: ""),
+                                               .init(clip: 1, start: 3, end: 9, part: "ending", reason: "")])
+
+    /// AI に頼めるようにした所(送ることに同意してあり、作品に名前がある)。leave で元に戻す
     @MainActor
-    func testAsksTheAIForTheShownPriceAndSurvivesFailures() throws {
-        forgetDraft()
-        let consent = "cloudAI.consent.cutPhotos"
-        let agreed = UserDefaults.standard.bool(forKey: consent)
-        UserDefaults.standard.set(true, forKey: consent)
-        let known = Set(ProjectLibrary.shared.projects.map(\.id))
-        let meta = ProjectLibrary.shared.create(name: "会話のテスト")
-        defer {
+    private final class AIPlace {
+        private let consent = "cloudAI.consent.cutPhotos"
+        private let agreed: Bool
+        /// 前からあった作品
+        let known: Set<UUID>
+        let id: UUID
+
+        init() {
+            agreed = UserDefaults.standard.bool(forKey: consent)
+            UserDefaults.standard.set(true, forKey: consent)
+            known = Set(ProjectLibrary.shared.projects.map(\.id))
+            id = ProjectLibrary.shared.create(name: "会話のテスト").id
+        }
+
+        func leave() {
             AICutEditor.testServer = nil
             UserDefaults.standard.set(agreed, forKey: consent)
             for item in ProjectLibrary.shared.projects where !known.contains(item.id) { ProjectLibrary.shared.delete(id: item.id) }
         }
+    }
+
+    /// 答えが届かないままポイントが引かれていたら、「もう一度」は無料。同じものを同じ印で送り直す(サーバーは二重に引かない)
+    @MainActor
+    func testALostAnswerIsNotPaidTwice() throws {
+        forgetDraft()
+        let place = AIPlace()
+        defer { place.leave() }
+        var marks: [String?] = []
+        AICutEditor.testServer = AICutEditor.FakeServer(points: 500) { body in
+            marks.append(body["request-id"] as? String)
+            guard marks.count == 1 else { return Self.plan }
+            AICutEditor.testServer?.points -= 50
+            throw AICutError.connectionLost
+        }
+        let talk = try Talk(sample(), id: place.id)
+        defer { talk.close() }
+        let price = String(localized: "\(50.formatted())ポイント")
+
+        talk.send("BGMなしで、笑っている所を多めに")
+        XCTAssertEqual(talk.probe.offer.price, price)
+        talk.act(.makeWithAI)
+        XCTAssertEqual(talk.stage, .trouble(.retry, offersFree: true))
+        XCTAssertTrue(says(String(localized: "続きは、ポイントなしで作れます。"), in: talk))
+        XCTAssertNil(talk.probe.retryPrice)
+        talk.act(.retry)
+        XCTAssertEqual(talk.stage, .result)
+        XCTAssertEqual(marks.count, 2)
+        XCTAssertNotNil(marks[0])
+        XCTAssertEqual(marks[0], marks[1])
+        XCTAssertEqual(AICutEditor.testServer?.points, 450)
+        XCTAssertEqual(talk.project.autoEditReport?.usedAI, true)
+
+        // 引かれていなければ、「もう一度」にポイントを出す。それでも、同じ頼みは同じ印で送る
+        AICutEditor.testServer?.answer = { body in
+            marks.append(body["request-id"] as? String)
+            throw AICutError.connectionLost
+        }
+        talk.send("笑っている所を多めに")
+        talk.act(.makeWithAI)
+        XCTAssertTrue(says(String(localized: "ポイントは使っていません。"), in: talk))
+        XCTAssertEqual(talk.probe.retryPrice, price)
+        talk.act(.retry)
+        XCTAssertEqual(marks.count, 4)
+        XCTAssertNotEqual(marks[2], marks[0])
+        XCTAssertEqual(marks[3], marks[2])
+        // 頼みを足したら、別のものとして送る
+        talk.send("転んだ所を多めに")
+        talk.act(.makeWithAI)
+        XCTAssertEqual(marks.count, 5)
+        XCTAssertNotEqual(marks[4], marks[3])
+        XCTAssertEqual(AICutEditor.testServer?.points, 450)
+        checkLinesAreShort(talk)
+    }
+
+    /// ボタンに出したポイントだけで頼む。足りない・通信が切れたときは、何も変えずに理由と使ったポイントを言う
+    @MainActor
+    func testAsksTheAIForTheShownPriceAndSurvivesFailures() throws {
+        forgetDraft()
+        let place = AIPlace()
+        defer { place.leave() }
+        let known = place.known
         var sent: [[String: Any]] = []
-        let plan = AICutPlan(keep: [.init(clip: 0, start: 2, end: 7, part: "intro", reason: ""),
-                                    .init(clip: 1, start: 3, end: 9, part: "ending", reason: "")])
+        let plan = Self.plan
         AICutEditor.testServer = AICutEditor.FakeServer(points: 40) { body in
             sent.append(body)
             return plan
         }
-        let talk = try Talk(sample(), id: meta.id)
+        let talk = try Talk(sample(), id: place.id)
         defer { talk.close() }
         let original = talk.project.snapshot()
         let price = String(localized: "\(50.formatted())ポイント")

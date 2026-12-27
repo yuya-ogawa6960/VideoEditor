@@ -2555,7 +2555,9 @@ async function payAndCut(job) {
     return { taken, hold, reserved };
   };
 
-  let paid = repeat && repeat.free ? "exists" : await pay();
+  // AI の答えの控えがあれば、送り直しの回数や残りのポイントに関係なく、それを返す(AI にはもう聞かないので、何も引かない)
+  const saved = repeat && !repeat.free ? cutRow({ result: await savedCutText(env, repeat) }) : null;
+  let paid = (repeat && repeat.free) || (saved && !saved.pending) ? "exists" : await pay();
   if (paid === "exists") {
     // 前の回の答えが届かなかっただけなら、残す所の控えを返す(動画はもう消してあり、AI にもう一度は聞けない)。
     // 前の回がまだ答えを待っていることもあるので、少し待つ。それでも答えが無ければ止まったとみて、確保した分を引きつぐ

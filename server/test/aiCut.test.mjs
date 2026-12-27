@@ -268,6 +268,30 @@ test("AI カット: 応答が届かずに送り直しても、AI に二度聞か
   assert.ok(!row.result.includes("あいさつ") && !row.result.includes("言い直し"));
 });
 
+test("AI カット: 答えの控えがあれば、何度送り直しても、ポイントが足りなくなっていても、引かずに返す", async () => {
+  const env = setup(60);
+  const calls = [];
+  mockOpenAI(calls, ANSWER);
+  const headers = { ...TESTFLIGHT, "x-vm-request-id": "11111111-2222-3333-4444-bbbbbbbbbbbb" };
+  const body = { ...REQUEST, plan: "quick", price: 50 };
+  const first = await cut(env, body, headers);
+  assert.equal(first.status, 200);
+  assert.equal(points(env), 10);
+  const entries = () => env.DB.raw.prepare("SELECT COUNT(*) AS n FROM ledger").get().n;
+  const written = entries();
+  for (let i = 0; i < 5; i++) {
+    const again = await cut(env, body, headers);
+    assert.equal(again.status, 200);
+    assert.deepEqual(again.body.keep.map((k) => [k.clip, k.start, k.end]), first.body.keep.map((k) => [k.clip, k.start, k.end]));
+    assert.equal(again.body.points, 10);
+  }
+  assert.equal(calls.length, 1);
+  assert.equal(points(env), 10);
+  assert.equal(entries(), written);
+  // 印が違えば、新しい依頼(足りないので断る)
+  assert.equal((await cut(env, body, { ...headers, "x-vm-request-id": "11111111-2222-3333-4444-cccccccccccc" })).status, 402);
+});
+
 test("AI カット: 答えを待つ間に通信が切れて止まっても、送り直しで 1 回分だけに精算する", async () => {
   const env = setup(2000, { CUT_WAIT_MS: 1 });
   const calls = [];

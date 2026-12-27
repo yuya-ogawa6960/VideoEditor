@@ -123,6 +123,15 @@ enum AICutError: LocalizedError {
         }
     }
 
+    /// 答えが届かなかっただけかもしれないか(送ったものを取っておき、そのまま送り直す)
+    var mayHaveBeenAnswered: Bool {
+        switch self {
+        case .connectionLost, .offline, .busy: return true
+        case .server(let status): return status >= 500
+        default: return false
+        }
+    }
+
     /// 通信の失敗を、画面に出せる短いものにする
     static func network(_ error: Error) -> AICutError {
         switch (error as? URLError)?.code {
@@ -501,7 +510,7 @@ enum AICutEditor {
         do {
             (data, response) = try await URLSession.shared.upload(for: request, fromFile: file)
         } catch {
-            if let urlError = error as? URLError, urlError.code == .cancelled { throw CancellationError() }
+            if Task.isCancelled || error is CancellationError { throw CancellationError() }
             throw AICutError.network(error)
         }
         progress?(1)
@@ -570,20 +579,38 @@ enum AICutEditor {
         var current: [AutoEditShotHint] = []
     }
 
-    /// 集めた内容を送り、残す所を受け取る。targetSeconds: 頼まれた長さ(0 = 場面は全部残す。wishes.automaticLength なら AI が決める)。
-    /// price: 押したボタンに出ていたポイント(写真で見せるとき。これより多くは引かれない)。
-    /// clipIDs: input.clips と同じ順のクリップの id(必ず残す場面を番号に直すため)
-    /// エラー: AICutError.unavailable、ScriptWriterError(.sessionExpired・.insufficientPoints・.requestFailed・.invalidResponse)、CancellationError
-    /// 使った動画はサーバーが消す。答えを受け取れずに終わったときは、こちらから消してもらう
-    static func request(_ input: Input, targetSeconds: Double, wishes: Wishes = Wishes(),
-                        clipIDs: [UUID] = [], price: Int? = nil) async throws -> AICutPlan {
-        do {
-            try Task.checkCancellation()
-            return try await send(input, targetSeconds: targetSeconds, wishes: wishes, clipIDs: clipIDs, price: price)
-        } catch {
-            discard(input.clips.compactMap { $0["video"] as? String })
-            throw error
+    /// 送る形にしたもの。答えが届かなかったら、これをそのまま送り直す
+    /// (印と本文が同じなら、サーバーはもう一度ポイントを引かず、AI の答えの控えを返す)
+    struct Sent {
+        let id = UUID()
+        let date = Date()
+        /// 本文の番号が指すクリップ
+        let clips: [Clip]
+        /// 動画で見せるか
+        let isVideo: Bool
+        /// 端末の中で聞き取った言葉も渡すか
+        let usesHeard: Bool
+        fileprivate let body: Data
+        /// 預けた動画の印
+        fileprivate let videos: [String]
+
+        /// サーバーが控えを持っている間か(1 時間で消える。預けた動画も同じ)
+        var isFresh: Bool { Date().timeIntervalSince(date) < 40 * 60 }
+
+        /// 使わないまま終わったので、預けた動画を消してもらう(使った動画はサーバーが消す)
+        func discard() { AICutEditor.discard(videos) }
+    }
+
+    /// 集めた内容を、送る形にする。targetSeconds: 頼まれた長さ(0 = 場面は全部残す。wishes.automaticLength なら AI が決める)。
+    /// price: 押したボタンに出ていたポイント(写真で見せるとき。これより多くは引かれない)。clips: input.clips と同じ順のクリップ
+    static func prepare(_ input: Input, targetSeconds: Double, wishes: Wishes, clips: [Clip], price: Int?) throws -> Sent {
+        let content = payload(input, targetSeconds: targetSeconds, wishes: wishes, clipIDs: clips.map(\.id), price: price)
+        let videos = input.clips.compactMap { $0["video"] as? String }
+        guard let body = try? JSONSerialization.data(withJSONObject: content) else {
+            discard(videos)
+            throw ScriptWriterError.requestFailed(String(localized: "リクエストを作成できませんでした"))
         }
+        return Sent(clips: clips, isVideo: input.source == .video, usesHeard: input.usesHeard, body: body, videos: videos)
     }
 
     /// サーバーに送る本文
@@ -610,16 +637,18 @@ enum AICutEditor {
         return payload
     }
 
-    private static func send(_ input: Input, targetSeconds: Double, wishes: Wishes, clipIDs: [UUID],
-                             price: Int?) async throws -> AICutPlan {
-        let content = Self.payload(input, targetSeconds: targetSeconds, wishes: wishes, clipIDs: clipIDs, price: price)
+    /// 送って、残す所を受け取る。
+    /// エラー: AICutError、ScriptWriterError(.sessionExpired・.insufficientPoints・.invalidResponse)、CancellationError
+    static func answer(to sent: Sent) async throws -> AICutPlan {
+        try Task.checkCancellation()
         #if DEBUG
-        if let fakeServer { return try await fakeServer.answer(content) }
+        if let fakeServer {
+            var content = (try? JSONSerialization.jsonObject(with: sent.body)) as? [String: Any] ?? [:]
+            content["request-id"] = sent.id.uuidString
+            return try await fakeServer.answer(content)
+        }
         #endif
         guard CloudAIGateway.usesPoints, let base = AccountService.serverURL else { throw AICutError.unavailable }
-        guard let body = try? JSONSerialization.data(withJSONObject: content) else {
-            throw ScriptWriterError.requestFailed(String(localized: "リクエストを作成できませんでした"))
-        }
 
         let token = AccountService.shared.sessionToken
         var request = URLRequest(url: base.appendingPathComponent("v1/autoedit/cut"))
@@ -631,10 +660,10 @@ enum AICutEditor {
             request.setValue("1", forHTTPHeaderField: "x-vm-test-build")
         }
         // 送り直しの印: 応答が届かずに同じ本文を送り直しても、サーバーはポイントを二重に引かない
-        request.setValue(UUID().uuidString, forHTTPHeaderField: "x-vm-request-id")
-        request.httpBody = body
+        request.setValue(sent.id.uuidString, forHTTPHeaderField: "x-vm-request-id")
+        request.httpBody = sent.body
         // 動画を見る・静止画が多いと AI が考える時間も長いので、長めに待つ
-        request.timeoutInterval = input.source == .video ? 480 : 240
+        request.timeoutInterval = sent.isVideo ? 480 : 240
 
         var result: (Data, URLResponse)? = nil
         for attempt in 0..<2 {
@@ -642,12 +671,13 @@ enum AICutEditor {
                 result = try await URLSession.shared.data(for: request)
                 break
             } catch {
-                if error is CancellationError { throw CancellationError() }
-                if let urlError = error as? URLError {
-                    if urlError.code == .cancelled { throw CancellationError() }
-                    if attempt == 0, urlError.code == .networkConnectionLost || urlError.code == .timedOut { continue }
+                if Task.isCancelled || error is CancellationError { throw CancellationError() }
+                let code = (error as? URLError)?.code
+                guard attempt == 0, code == .networkConnectionLost || code == .timedOut || code == .cancelled else {
+                    throw AICutError.network(error)
                 }
-                throw AICutError.network(error)
+                // ほかのアプリを開いている間に切れたときなど。つながり直すのを少し待つ
+                try await Task.sleep(for: .seconds(3))
             }
         }
         guard let received = result else {
@@ -663,13 +693,16 @@ enum AICutEditor {
                 await MainActor.run { AccountService.shared.handleSessionExpired(sentToken: token) }
                 throw ScriptWriterError.sessionExpired
             case 402:
-            GrowthRules.blocked(.cut)
-            throw ScriptWriterError.insufficientPoints
+                GrowthRules.blocked(.cut)
+                throw ScriptWriterError.insufficientPoints
             case 403 where errorBody.code == "ai_cut_unavailable":
                 throw AICutError.unavailable
             case 409 where errorBody.code == "price_changed":
                 throw AICutError.priceChanged
             case 429:
+                throw AICutError.busy
+            case 503 where errorBody.code == "busy":
+                // 前に送ったものの答えを、サーバーがまだ待っている
                 throw AICutError.busy
             default:
                 throw errorBody.code == "content_blocked" ? AICutError.blocked : AICutError.server(status)

@@ -102,6 +102,7 @@ struct AutoEditSheetView: View {
     @State private var balance: Int?
     @State private var balanceBefore: Int?
     @State private var answer: CutAnswer?
+    @State private var sending: Sending?
     /// 動画を送れなかったので、写真と言葉で頼むことにしたか
     @State private var photosOnly = false
     /// 元の動画のファイルが見つからないか(いまの動画から作る)
@@ -209,6 +210,15 @@ struct AutoEditSheetView: View {
         var usesHeard: Bool
     }
 
+    /// AI に送ったもの。答えが届かなかったら、そのまま送り直す(二重には引かれない)
+    private struct Sending {
+        var package: AICutEditor.Sent
+        /// 送る前のポイント
+        var balance: Int?
+        /// もう引かれているのを確かめたか
+        var isPaid = false
+    }
+
     // MARK: いまの様子
 
     private var activeVideoPattern: VideoPattern? {
@@ -297,6 +307,7 @@ struct AutoEditSheetView: View {
                 analysis.cancel()
                 cancelTalk()
                 isConfirming = false
+                forgetAnswer()
             }
         }
     }
@@ -420,6 +431,7 @@ struct AutoEditSheetView: View {
                 probe.chat = chat
                 probe.offer = offer
                 probe.result = result
+                probe.retryPrice = retryPrice
                 probe.isBusy = !canAct
             }
             try? await Task.sleep(for: .milliseconds(50))
@@ -670,8 +682,18 @@ struct AutoEditSheetView: View {
         )
     }
 
-    /// 「もう一度」で使うポイント(答えを受け取ったあとなら使わない)
-    private var retryPrice: String? { usesAI && answer == nil ? offer.price : nil }
+    /// 「もう一度」で使うポイント(前に送ったときに引かれていたら、もう使わない)
+    private var retryPrice: String? { usesAI && !isPaid ? offer.price : nil }
+
+    /// いまの頼みのポイントは、もう引かれているか
+    private var isPaid: Bool { answer != nil || sending?.isPaid == true }
+
+    /// 頼みが変わったとき・作り終わったとき: AI の答えと、送ったものを捨てる
+    private func forgetAnswer() {
+        answer = nil
+        sending?.package.discard()
+        sending = nil
+    }
 
     // MARK: 会話で押したこと
 
@@ -784,11 +806,10 @@ struct AutoEditSheetView: View {
         leaveMade()
         startsFromFirst = true
         chat = AutoEditChat()
-        if hasHandEdits {
+        if firstBase != nil, hasHandEdits {
             chat.say(greeting)
             chat.say(String(localized: "手で直した所は、作り直しになります。"))
         }
-        refreshFirstBase()
         settings = startSettings()
         used.settings = settings
     }
@@ -800,8 +821,8 @@ struct AutoEditSheetView: View {
             chat.say(String(localized: "キャンセルしました。"))
             settle()
         } else if buildID != nil, analysis.isRunning {
-            // AI が答える前に止めると、使ったポイントが無駄になる
-            if balanceBefore != nil, answer == nil {
+            // 送ったあとは、止めてもポイントを使う
+            if balanceBefore != nil, !isPaid {
                 confirmsStop = true
             } else {
                 stopBuild(close: false)
@@ -826,7 +847,7 @@ struct AutoEditSheetView: View {
 
     /// 作らずに終わった頼みの分を、設定から外す
     private func dropPending() {
-        answer = nil
+        forgetAnswer()
         photosOnly = false
         guard let point = beforeWish else { return }
         beforeWish = nil
@@ -857,7 +878,7 @@ struct AutoEditSheetView: View {
         player.pause()
         usesAI = false
         if adds {
-            answer = nil
+            forgetAnswer()
             round.wish = [round.wish, wish].filter { !$0.isEmpty }.joined(separator: "\n")
         } else {
             dropPending()
@@ -918,7 +939,7 @@ struct AutoEditSheetView: View {
         let footage = max(current, firstBase.map { CompositionBuilder.totalDuration(for: $0) } ?? 0)
         let length = wish.isEmpty ? nil : AutoEditTalk.followUpLength(wish, current: current, footage: footage)
         if adds {
-            answer = nil
+            forgetAnswer()
             round.wish = [round.wish, wish].filter { !$0.isEmpty }.joined(separator: "\n")
             if let length { round.length = length }
         } else {
@@ -1213,7 +1234,7 @@ struct AutoEditSheetView: View {
         showsMade = false
         startsFromFirst = false
         result = nil
-        answer = nil
+        forgetAnswer()
         beforeWish = nil
         round = Round()
         talk = AutoEditTalk()
@@ -1643,6 +1664,7 @@ struct AutoEditSheetView: View {
             startBuild(makeJob(ai: true), points: offerPoints)
             return
         }
+        if sending?.package.isFresh == false { forgetAnswer() }
         let shown = offerPoints
         let before = chat.stage
         isConfirming = true
@@ -1667,15 +1689,20 @@ struct AutoEditSheetView: View {
                 }
                 return
             }
-            guard offerPoints <= shown else {
-                chat.say(String(localized: "必要なポイントが変わりました。"))
-                chat.stage = .offer
-                return
-            }
-            guard points >= offerPoints else {
-                GrowthRules.blocked(.cut)
-                tell(String(localized: "あと\((offerPoints - points).formatted())ポイント必要です。"), fix: .points, offersFree: offer.canMakeFree)
-                return
+            // 前に送ったときに引かれていたら、送り直しても、もう引かれない
+            if let before = sending?.balance { sending?.isPaid = points < before }
+            if !isPaid {
+                guard offerPoints <= shown else {
+                    forgetAnswer()
+                    chat.say(String(localized: "必要なポイントが変わりました。"))
+                    chat.stage = .offer
+                    return
+                }
+                guard points >= offerPoints else {
+                    GrowthRules.blocked(.cut)
+                    tell(String(localized: "あと\((offerPoints - points).formatted())ポイント必要です。"), fix: .points, offersFree: offer.canMakeFree)
+                    return
+                }
             }
             balance = points
             startBuild(makeJob(ai: true), points: offerPoints)
@@ -1716,15 +1743,12 @@ struct AutoEditSheetView: View {
     private func tellAI(_ text: String, fix: AutoEditChat.Fix = .retry) {
         let before = balanceBefore
         let hasAnswer = answer != nil
+        let wasPaid = isPaid
         balanceBefore = nil
         tell(text, fix: fix, offersFree: offer.canMakeFree)
-        guard let before else {
-            // 送る前に止まった
-            addNote(hasAnswer ? String(localized: "続きは、ポイントなしで作れます。") : String(localized: "ポイントは使っていません。"))
-            return
-        }
-        guard !hasAnswer else {
-            addNote(String(localized: "続きは、ポイントなしで作れます。"))
+        guard let before, !hasAnswer else {
+            // 答えは届いている・送る前に止まった
+            addNote(wasPaid ? String(localized: "続きは、ポイントなしで作れます。") : String(localized: "ポイントは使っていません。"))
             return
         }
         Task { @MainActor in
@@ -1735,13 +1759,20 @@ struct AutoEditSheetView: View {
                 addNote(String(localized: "残りのポイントを確認できませんでした。"))
                 return
             }
-            addNote(now >= before ? String(localized: "ポイントは使っていません。")
-                    : String(localized: "\((before - now).formatted())ポイント使いました。"))
+            sending?.isPaid = now < before
+            if now >= before {
+                addNote(String(localized: "ポイントは使っていません。"))
+            } else if sending != nil {
+                addNote(String(localized: "続きは、ポイントなしで作れます。"))
+            } else {
+                addNote(String(localized: "\((before - now).formatted())ポイント使いました。"))
+            }
         }
     }
 
     /// AI に送れなかった・答えが返らなかったとき。別の作り方に黙って変えない
     private func fail(_ error: Error, sendingVideo: Bool) {
+        if (error as? AICutError)?.mayHaveBeenAnswered != true { forgetAnswer() }
         if case AICutError.priceChanged = error {
             // 1 ポイントも引かれていない。新しい値段を見せて、もう一度選んでもらう
             balanceBefore = nil
@@ -2285,7 +2316,7 @@ struct AutoEditSheetView: View {
             }
             beforeWish = point
         }
-        answer = nil
+        forgetAnswer()
     }
 
     /// AI カットに渡す注文
@@ -2416,23 +2447,43 @@ struct AutoEditSheetView: View {
                     if let answer, answer.clips == snapshot.clips {
                         received = answer
                     } else {
-                        // 字幕が無ければ、端末の中で聞き取った言葉を文字で渡す(ボタンの下に、送ることを書いてある)
-                        let heard = sendsVideo ? [:] : try await reader.lines(in: snapshot) { fraction in report(0.04 + 0.1 * fraction) }
-                        let input = try await AICutEditor.collect(snapshot: snapshot, source: sendsVideo ? .video : .quick, heard: heard) { fraction in
-                            report(sendsVideo ? 0.04 + 0.16 * fraction : 0.14 + 0.06 * fraction)
+                        let package: AICutEditor.Sent
+                        if let sending, sending.package.clips == snapshot.clips, sending.package.isVideo == sendsVideo {
+                            // 答えが届かなかっただけなので、同じものを送り直す
+                            package = sending.package
+                        } else {
+                            let wasPaid = isPaid
+                            forgetAnswer()
+                            // 続きから作れないときは、値段を出し直す(ボタンに出していないポイントを使わない)
+                            if wasPaid { throw AICutError.priceChanged }
+                            // 字幕が無ければ、端末の中で聞き取った言葉を文字で渡す(ボタンの下に、送ることを書いてある)
+                            let heard = sendsVideo ? [:] : try await reader.lines(in: snapshot) { fraction in report(0.04 + 0.1 * fraction) }
+                            let input = try await AICutEditor.collect(snapshot: snapshot, source: sendsVideo ? .video : .quick, heard: heard) { fraction in
+                                report(sendsVideo ? 0.04 + 0.16 * fraction : 0.14 + 0.06 * fraction)
+                            }
+                            package = try AICutEditor.prepare(input, targetSeconds: current.targetDuration, wishes: wishes,
+                                                              clips: snapshot.clips, price: points)
+                            guard buildID == idForBuild else {
+                                package.discard()
+                                throw CancellationError()
+                            }
+                            sending = Sending(package: package, balance: balance)
                         }
                         try Task.checkCancellation()
                         report(0.22)
-                        balanceBefore = balance
-                        let plan = try await AICutEditor.request(input, targetSeconds: current.targetDuration, wishes: wishes,
-                                                                 clipIDs: snapshot.clips.map(\.id), price: points)
-                        received = CutAnswer(clips: snapshot.clips, plan: plan, usesHeard: input.usesHeard)
-                        if buildID == idForBuild { answer = received }
+                        // 送り直したときも、初めに送る前のポイントと比べる
+                        balanceBefore = sending?.balance ?? balance
+                        let plan = try await AICutEditor.answer(to: package)
+                        received = CutAnswer(clips: package.clips, plan: plan, usesHeard: package.usesHeard)
+                        if buildID == idForBuild {
+                            answer = received
+                            sending = nil
+                        }
                     }
                     try Task.checkCancellation()
                     report(0.4)
                     guard let applied = AICutEditor.hints(from: received.plan, clips: snapshot.clips, base: current.planHints) else {
-                        answer = nil
+                        forgetAnswer()
                         tellAI(String(localized: "使える場面が見つかりませんでした。"))
                         return
                     }
@@ -2757,7 +2808,7 @@ struct AutoEditSheetView: View {
         round = Round()
         talk = AutoEditTalk()
         reading = AutoEditOrder.Reading()
-        answer = nil
+        forgetAnswer()
         balanceBefore = nil
         photosOnly = false
         AutoEditDraft.order = ""
@@ -2895,6 +2946,8 @@ final class AutoEditChatProbe {
     fileprivate(set) var chat = AutoEditChat()
     fileprivate(set) var offer = AutoEditChatOffer()
     fileprivate(set) var result: AutoEditChatResult?
+    /// 「もう一度」に出ているポイント
+    fileprivate(set) var retryPrice: String?
 }
 #endif
 
