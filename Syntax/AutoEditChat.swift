@@ -930,6 +930,14 @@ struct AutoEditChatOffer: Equatable {
     var canForget = false
 }
 
+/// できあがりに残っている見どころ 1 つ(押すと、そこから再生する)
+struct AutoEditShownMoment: Identifiable, Equatable {
+    var id: Int
+    var text: String
+    /// できあがりの秒
+    var time: Double
+}
+
 struct AutoEditChatResult: Equatable {
     var before: Double
     var after: Double

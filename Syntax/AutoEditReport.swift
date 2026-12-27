@@ -650,14 +650,6 @@ extension AutoEditReport {
 
 // MARK: - 残した見どころ
 
-/// できあがりに残っている見どころ 1 つ(押すと、そこから再生する)
-struct AutoEditShownMoment: Identifiable, Equatable {
-    var id: Int
-    var text: String
-    /// できあがりの秒
-    var time: Double
-}
-
 extension AutoEditReport {
     /// いまの動画に残っている見どころ(できあがりの順)。あとで切った所・半分も残っていない所は出さない
     func shownMoments(in current: ProjectSnapshot) -> [AutoEditShownMoment] {
