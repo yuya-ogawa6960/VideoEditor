@@ -568,15 +568,21 @@ enum AutoEditChatAction: Equatable {
     case forget
 }
 
-/// 最初の問いかけの下のボタン
-enum AutoEditChatSuggestion: String, CaseIterable, Identifiable {
-    case automatic, short, snappy, trend
+/// 最初の問いかけの下のボタン(「おまかせ」と、その下に並べる 2〜3 個)
+enum AutoEditChatSuggestion: String, Identifiable {
+    case automatic, short, half, snappy, trend
     var id: String { rawValue }
+
+    /// 「おまかせ」の下に並べるもの。forClip: クリップ 1 つのときか
+    static func chips(forClip: Bool) -> [AutoEditChatSuggestion] {
+        forClip ? [.half, .snappy] : [.short, .snappy, .trend]
+    }
 
     var label: String {
         switch self {
         case .automatic: return String(localized: "おまかせ")
         case .short: return String(localized: "30秒で")
+        case .half: return String(localized: "半分に")
         case .snappy: return String(localized: "テンポよく")
         case .trend: return String(localized: "流行りの作り方")
         }
@@ -585,7 +591,7 @@ enum AutoEditChatSuggestion: String, CaseIterable, Identifiable {
 
 /// 送る前に選んだもの(入力欄の上に出る。✕ で外せる)
 struct AutoEditChatPick: Identifiable, Equatable {
-    enum Kind: String { case style, keeps, length, settings }
+    enum Kind: String { case style, part, keeps, length, settings }
     var kind: Kind
     var text: String
     var id: String { kind.rawValue }

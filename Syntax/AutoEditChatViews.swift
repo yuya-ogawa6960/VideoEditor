@@ -14,6 +14,8 @@ struct AutoEditChatView: View {
     var greeting = String(localized: "どんな動画にしますか？")
     /// 保存した型で作るときの、問いかけの下のボタン(nil なら「おまかせ」などを並べる)
     var startLabel: String? = nil
+    /// クリップ 1 つだけの編集か
+    var forClip = false
     /// 入力欄にうすく出す例
     var hint = ""
     var picks: [AutoEditChatPick] = []
@@ -35,7 +37,7 @@ struct AutoEditChatView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: VM.Space.m) {
                     if isFresh {
-                        AutoEditChatGreeting(text: greeting, startLabel: startLabel, act: act)
+                        AutoEditChatGreeting(text: greeting, startLabel: startLabel, forClip: forClip, act: act)
                     } else {
                         ForEach(chat.lines) { line in
                             AutoEditChatLine(line: line, showsFace: chat.startsTurn(line), result: result,
@@ -63,7 +65,7 @@ struct AutoEditChatView: View {
             }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            AutoEditChatInput(text: $text, hint: hint, picks: picks, isBusy: isBusy, hasResult: result != nil,
+            AutoEditChatInput(text: $text, hint: hint, picks: picks, isBusy: isBusy, hasResult: result != nil, forClip: forClip,
                               canSendEmpty: canSendEmpty, act: act)
         }
         .tint(VM.Palette.accent)
@@ -75,7 +77,7 @@ struct AutoEditChatView: View {
         switch chat.stage {
         case .start:
             // 作る前まで戻したとき。もう一度、押すだけでも頼めるように
-            AutoEditChatStart(label: startLabel, act: act)
+            AutoEditChatStart(label: startLabel, forClip: forClip, act: act)
         case .result:
             EmptyView()
         case .reading:
@@ -103,6 +105,7 @@ enum AutoEditChatLayout {
 struct AutoEditChatGreeting: View {
     let text: String
     let startLabel: String?
+    let forClip: Bool
     let act: (AutoEditChatAction) -> Void
 
     var body: some View {
@@ -116,7 +119,7 @@ struct AutoEditChatGreeting: View {
                 .minimumScaleFactor(0.7)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
-            AutoEditChatStart(label: startLabel, act: act)
+            AutoEditChatStart(label: startLabel, forClip: forClip, act: act)
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, VM.Space.l)
@@ -126,6 +129,7 @@ struct AutoEditChatGreeting: View {
 /// 押すだけで作り始めるボタン(保存した型で作るときは 1 つだけ)
 struct AutoEditChatStart: View {
     let label: String?
+    let forClip: Bool
     let act: (AutoEditChatAction) -> Void
 
     var body: some View {
@@ -135,13 +139,14 @@ struct AutoEditChatStart: View {
             }
             .buttonStyle(VMPrimaryButtonStyle(fullWidth: true))
         } else {
-            AutoEditChatSuggestions(act: act)
+            AutoEditChatSuggestions(forClip: forClip, act: act)
         }
     }
 }
 
 /// 押すだけの頼み
 struct AutoEditChatSuggestions: View {
+    let forClip: Bool
     let act: (AutoEditChatAction) -> Void
 
     var body: some View {
@@ -151,15 +156,11 @@ struct AutoEditChatSuggestions: View {
             }
             .buttonStyle(VMPrimaryButtonStyle(fullWidth: true))
             HStack(spacing: VM.Space.s) {
-                chip(.short)
-                chip(.snappy)
-                chip(.trend)
+                ForEach(AutoEditChatSuggestion.chips(forClip: forClip)) { suggestion in
+                    AutoEditChatChip(title: suggestion.label, fills: true) { act(.suggest(suggestion)) }
+                }
             }
         }
-    }
-
-    private func chip(_ suggestion: AutoEditChatSuggestion) -> some View {
-        AutoEditChatChip(title: suggestion.label, fills: true) { act(.suggest(suggestion)) }
     }
 }
 
@@ -448,6 +449,8 @@ struct AutoEditChatChip: View {
             .font(VM.Font.caption.weight(.semibold))
             .foregroundStyle(VM.Palette.textPrimary)
             .padding(.horizontal, fills ? VM.Space.s : 14)
+            // 文字を大きくしたときも、ふちにくっつかないように
+            .padding(.vertical, 6)
             .frame(maxWidth: fills ? .infinity : nil, minHeight: 36)
             .background(VM.Palette.surfaceRaised, in: VM.pill)
             .overlay(VM.pill.strokeBorder(VM.Palette.hairline))
@@ -475,7 +478,7 @@ struct AutoEditChatResultCard: View {
         VStack(alignment: .leading, spacing: VM.Space.m) {
             if isNarrow {
                 HStack(alignment: .top, spacing: VM.Space.m) {
-                    AutoEditChatMovie(player: player).frame(height: 250)
+                    AutoEditChatMovie(player: player).frame(height: 300)
                     facts
                     Spacer(minLength: 0)
                 }
@@ -620,6 +623,7 @@ struct AutoEditChatInput: View {
     let picks: [AutoEditChatPick]
     let isBusy: Bool
     let hasResult: Bool
+    let forClip: Bool
     let canSendEmpty: Bool
     let act: (AutoEditChatAction) -> Void
 
@@ -632,7 +636,7 @@ struct AutoEditChatInput: View {
         VStack(alignment: .leading, spacing: VM.Space.s) {
             if !picks.isEmpty { AutoEditChatPicks(picks: picks, act: act) }
             HStack(alignment: .bottom, spacing: VM.Space.s) {
-                AutoEditChatMenu(hasResult: hasResult, act: act)
+                AutoEditChatMenu(hasResult: hasResult, forClip: forClip, act: act)
                 field
             }
         }
@@ -720,13 +724,18 @@ struct AutoEditChatPicks: View {
 /// 入力欄の左の「＋」(ふだんは使わなくてよいもの)
 struct AutoEditChatMenu: View {
     let hasResult: Bool
+    let forClip: Bool
     let act: (AutoEditChatAction) -> Void
 
     var body: some View {
         Menu {
-            Button { act(.pickStyle) } label: { Label("作り方を選ぶ", systemImage: "wand.and.stars") }
+            if !forClip {
+                Button { act(.pickStyle) } label: { Label("流行りの作り方", systemImage: "wand.and.stars") }
+            }
             Button { act(.pickKeeps) } label: { Label("残す場面を選ぶ", systemImage: "pin") }
-            Button { act(.sponsor) } label: { Label("案件の約束", systemImage: "checklist") }
+            if !forClip {
+                Button { act(.sponsor) } label: { Label("案件の約束", systemImage: "checklist") }
+            }
             Button { act(.details) } label: { Label("こだわり設定", systemImage: "slider.horizontal.3") }
             if hasResult {
                 Divider()
@@ -787,7 +796,7 @@ struct AutoEditChatStyleSheet: View {
                 .padding(.vertical, VM.Space.s)
                 .background(VM.Palette.background)
             }
-            .navigationTitle("作り方を選ぶ")
+            .navigationTitle("流行りの作り方")
             .navigationBarTitleDisplayMode(.inline)
             .vmBarBackground()
             .toolbar {

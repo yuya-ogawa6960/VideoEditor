@@ -12,10 +12,6 @@ import Observation
 // 作成した ProjectSnapshot は history.record の後に project.restore で置き換える(「元に戻す」で戻せる)。
 // =====================================================================
 
-private func autoEditPercent(_ value: Double) -> String {
-    "\(Int((value * 100).rounded()))%"
-}
-
 private func autoEditSeconds(_ value: Double) -> String {
     if value <= 0 { return String(localized: "全部使う") }
     return AutoEditOrder.durationText(value.rounded())
@@ -26,7 +22,7 @@ private let autoEditAudioTypes: [UTType] = [.audio, .mp3, .mpeg4Audio, .wav, .ai
 
 // MARK: - おまかせ編集
 
-/// 作品全体のときは会話(AutoEditChatView)で頼んで作る。クリップ 1 つのときは設定の画面
+/// 会話(AutoEditChatView)で頼んで作る。クリップ 1 つのときは、できたら閉じて編集画面に戻る
 struct AutoEditSheetView: View {
     @Bindable var project: EditorProject
     let player: PlayerController
@@ -56,14 +52,8 @@ struct AutoEditSheetView: View {
     }()
 
     @State private var settings = AutoEditSheetView.freshSettings
-    @State private var highlights: [HighlightSegment]? = nil
-    /// タイトル・オプション・見どころをまとめた「詳細」を開いているか
-    @State private var showsMore = false
-    /// 見つけた見どころの一覧を開いているか(閉じておくと長くならない)
-    @State private var showsHighlights = false
     @State private var analysis = EditorAnalysisRunner()
     @State private var errorText: String?
-    @State private var showBuildConfirm = false
     /// 作っている間に「閉じる」を押したとき・AI に送ったあとで「キャンセル」を押したときに確かめる
     @State private var confirmsClosing = false
     @State private var confirmsStop = false
@@ -78,12 +68,6 @@ struct AutoEditSheetView: View {
     /// 入力欄の文(やりたいこと・直したい所)と、読み取った内容
     @State private var orderText = ""
     @State private var orderSummary: [String] = []
-    @State private var isReadingOrder = false
-    /// 最後に読み取ったオーダー(同じ文のままなら、手で変えた項目を読み取りで上書きしない)
-    @State private var lastReadOrder = ""
-    @FocusState private var orderFocused: Bool
-    /// 入力欄に見せている入力例の番号(クリップ 1 つのときは、数秒ごとに進む)
-    @State private var exampleIndex = 0
     /// 長さを人(長さのボタン・オーダーの言葉)が決めたか。AI のオーダー読み取りの長さで上書きしないように
     @State private var lengthIsExplicit = false
     /// 長さを画面で選んだか(オーダーの文章に別の長さがあっても、選んだ長さを使う)
@@ -276,18 +260,17 @@ struct AutoEditSheetView: View {
     }
 
     /// 「長さ調整」でひと押しで入れられる長さ(細かくは分と秒で決める)
-    private let quickLengths: [Double] = [15, 30, 60, 180, 300, 600]
+    private var quickLengths: [Double] { [15, 30, 60, 180, 300, 600].filter { $0 < sourceTotal } }
 
     private var automaticTarget: Double {
         let seconds = sourceTotal
         if let style = activeTrend { return style.automaticTarget(footage: seconds) }
-        let target = AutoEditSettings.automaticTarget(footage: seconds, vertical: isVerticalProject)
-        return window.active ? min(seconds, target) : target
+        if onlyClipID != nil { return min(seconds, AutoEditSettings.clipTarget(footage: seconds, vertical: isVerticalProject)) }
+        return AutoEditSettings.automaticTarget(footage: seconds, vertical: isVerticalProject)
     }
 
     private var screenTitle: String {
-        if onlyClipID != nil { return String(localized: "このクリップをおまかせ編集") }
-        return showsDetails ? String(localized: "こだわり設定") : String(localized: "おまかせ編集")
+        showsDetails ? String(localized: "こだわり設定") : String(localized: "おまかせ編集")
     }
 
     var body: some View {
@@ -331,15 +314,6 @@ struct AutoEditSheetView: View {
                     bgmURLBeforePicker = project.audio.bgmURL
                 }
             }
-            .confirmationDialog("このクリップを編集しますか?", isPresented: $showBuildConfirm, titleVisibility: .visible) {
-                Button("このクリップを編集") {
-                    if let onlyClipID { buildClip(onlyClipID) }
-                }
-                Button("キャンセル", role: .cancel) {}
-            } message: {
-                Text(window.active ? String(localized: "選んだ区間の中だけを詰めます。区間の外は残します。「元に戻す」で戻せます。")
-                     : String(localized: "このクリップの見どころを残して、ほかの所を詰めます。ほかのクリップ・BGM・タイトルは変えません。「元に戻す」で戻せます。"))
-            }
             .alert("お知らせ", isPresented: errorIsPresented) {
                 Button("OK", role: .cancel) {}
             } message: {
@@ -359,7 +333,13 @@ struct AutoEditSheetView: View {
                     makesAfterStyles = true
                 }
             }
-            .onChange(of: keeps) { _, value in AutoEditDraft.keeps = value }
+            .onChange(of: keeps) { _, value in
+                // クリップ 1 つのときは、ほかのクリップで選んだ場面を消さない
+                AutoEditDraft.keeps = value + (onlyClipID == nil ? [] : AutoEditDraft.keeps.filter { $0.clipID != onlyClipID })
+            }
+            .onChange(of: window) { _, _ in
+                if settings.automaticLength { settings.targetDuration = automaticTarget }
+            }
             .onChange(of: showsDetails) { _, showing in
                 if showing {
                     detailsBefore = settings
@@ -380,35 +360,21 @@ struct AutoEditSheetView: View {
     }
 
     private var screen: some View {
-        ZStack {
-            Group {
-                if onlyClipID != nil {
-                    clipSettings
-                } else if showsDetails {
-                    details
-                } else {
-                    conversation
-                }
-            }
-            .vmScreenBackground()
-            // 会話の画面では、作っている様子も会話の中に出す
-            if let progress = analysis.progress, onlyClipID != nil || showsDetails {
-                ClipFXProgressOverlay(progress: progress) {
-                    if buildID != nil {
-                        stopBuild(close: false)
-                    } else {
-                        analysis.cancel()
-                    }
-                }
+        Group {
+            if showsDetails {
+                details
+            } else {
+                conversation
             }
         }
+        .vmScreenBackground()
         .navigationTitle(screenTitle)
         .navigationBarTitleDisplayMode(.inline)
         .vmBarBackground()
         .toolbar {
             ToolbarItem(placement: .cancellationAction) {
                 if showsDetails {
-                    Button("戻る") { showsDetails = false }
+                    Button("完了") { showsDetails = false }
                 } else {
                     Button(result == nil ? String(localized: "閉じる") : String(localized: "完了")) {
                         if buildID != nil && analysis.isRunning {
@@ -485,7 +451,7 @@ struct AutoEditSheetView: View {
         }
         // 閉じて開き直した・「元に戻す」で作る前に戻したときは、選んだ場面とオーダーを残しておく
         keeps = AutoEditDraft.keeps.filter { keep in
-            project.clips.contains {
+            (onlyClipID == nil || keep.clipID == onlyClipID) && project.clips.contains {
                 $0.id == keep.clipID && $0.startTime <= keep.start + 0.05 && $0.endTime >= keep.end - 0.05
             }
         }
@@ -496,8 +462,10 @@ struct AutoEditSheetView: View {
         if settings.automaticLength { settings.targetDuration = automaticTarget }
     }
 
-    /// 書きかけが、この作品のものか
-    private var isDraftOfThis: Bool { !AutoEditDraft.clipIDs.isDisjoint(with: project.clips.map(\.id)) }
+    /// 書きかけが、この作品(クリップ 1 つのときは、そのクリップ)のものか
+    private var isDraftOfThis: Bool {
+        AutoEditDraft.onlyClipID == onlyClipID && !AutoEditDraft.clipIDs.isDisjoint(with: project.clips.map(\.id))
+    }
 
     /// この作品の書きかけ(オーダーと作り方)を戻す
     private func loadDraft() {
@@ -514,6 +482,7 @@ struct AutoEditSheetView: View {
         // できあがりから続けているときに入る値(前に作ったときの選び方)は、書きかけとして残さない
         AutoEditDraft.trend = showsMade ? TrendPick() : trend
         AutoEditDraft.clipIDs = Set(project.clips.map(\.id))
+        AutoEditDraft.onlyClipID = onlyClipID
     }
 
     private func closeEditor() {
@@ -548,9 +517,7 @@ struct AutoEditSheetView: View {
         buildID = nil
         buildingWithAI = false
         readingTitle = nil
-        if onlyClipID != nil {
-            errorText = String(localized: "作成が止まりました。プロジェクトは変更していません。もう一度作成できます。")
-        } else if withAI {
+        if withAI {
             tellAI(String(localized: "キャンセルしました。"))
         } else {
             tell(String(localized: "キャンセルしました。"))
@@ -595,9 +562,8 @@ struct AutoEditSheetView: View {
 
     // MARK: 会話の画面
 
-    /// 会話(作品全体)
     private var conversation: some View {
-        AutoEditChatView(chat: chat, text: $orderText, greeting: greeting, startLabel: startLabel, hint: hint,
+        AutoEditChatView(chat: chat, text: $orderText, greeting: greeting, startLabel: startLabel, forClip: onlyClipID != nil, hint: hint,
                          picks: picks, work: work, offer: offer, result: result, retryPrice: retryPrice,
                          player: player, canSendEmpty: !picks.isEmpty, act: act)
             #if DEBUG
@@ -619,6 +585,7 @@ struct AutoEditSheetView: View {
     }
 
     private var greeting: String {
+        if onlyClipID != nil { return String(localized: "このクリップをどうしますか？") }
         guard let pattern = activeVideoPattern else { return String(localized: "どんな動画にしますか？") }
         return String(localized: "「\(pattern.name)」の型で作ります。")
     }
@@ -629,7 +596,8 @@ struct AutoEditSheetView: View {
 
     /// 入力欄にうすく出す例(1 回書くたびに、次の例にする)
     private var hint: String {
-        let examples = showsMade ? AutoEditChat.fixExamples : AutoEditOrder.examples(aiCut: canAskAI)
+        let examples = onlyClipID != nil ? AutoEditOrder.clipExamples
+            : showsMade ? AutoEditChat.fixExamples : AutoEditOrder.examples(aiCut: canAskAI)
         let written = chat.lines.filter { $0.speaker == .user }.count
         return String(localized: "例: \(examples[written % examples.count])")
     }
@@ -645,6 +613,7 @@ struct AutoEditSheetView: View {
         if changesStyle {
             result.append(AutoEditChatPick(kind: .style, text: trend.style?.name ?? String(localized: "おまかせ")))
         }
+        if window.active { result.append(AutoEditChatPick(kind: .part, text: String(localized: "一部だけ"))) }
         if keeps != used.keeps {
             result.append(AutoEditChatPick(kind: .keeps, text: String(localized: "残す場面 \(keeps.count)")))
         }
@@ -663,6 +632,8 @@ struct AutoEditSheetView: View {
         switch kind {
         case .style:
             trend = used.trend
+        case .part:
+            window = VM3Window()
         case .keeps:
             keeps = used.keeps
         case .length:
@@ -772,6 +743,12 @@ struct AutoEditSheetView: View {
             chat.say(suggestion.label, as: .user)
             begin(suggestion.label) { settings in
                 settings.targetDuration = 30
+                settings.automaticLength = false
+            }
+        case .half:
+            chat.say(suggestion.label, as: .user)
+            begin(suggestion.label) { settings in
+                settings.targetDuration = max(1, (sourceTotal / 2).rounded())
                 settings.automaticLength = false
             }
         case .snappy:
@@ -973,7 +950,7 @@ struct AutoEditSheetView: View {
             talk.inferredPurpose = purpose
             understood.append(purpose.label)
         }
-        var found = AutoEditOrder.reading(wish, isChange: round.isChange)
+        var found = AutoEditOrder.reading(wish, isChange: round.isChange, inClip: onlyClipID != nil)
         // 1 つだけの頼みを、端末の中の AI が読み取れたとき
         if found.scenes.isEmpty, !understood.isEmpty || length != nil, AutoEditOrder.parts(wish).count == 1 { found.others = [] }
         reading.scenes += found.scenes
@@ -1011,7 +988,11 @@ struct AutoEditSheetView: View {
     /// 読み終わったあと: アプリだけで作れるならすぐ作る。AI に頼まないと伝わらないことがあれば、選んでもらう
     private func decide(_ found: AutoEditOrder.Reading) {
         talkTask = nil
-        if settings != beforeWish?.settings { highlights = nil }
+        if onlyClipID != nil, !lengthPickedByHand, AutoEditOrder.requestsAllFootage(round.wish) {
+            chat.say(String(localized: "全部使うなら、このままで大丈夫です。"))
+            forgetWish()
+            return
+        }
         // この画面ではできないこと・どこのことか分からないこと
         let outside = found.unsupported.count + found.unclear.count
         let nothing = found.scenes.isEmpty && found.others.count + outside == AutoEditOrder.parts(round.wish).count
@@ -1029,8 +1010,8 @@ struct AutoEditSheetView: View {
             if round.isChange, !canDoSomething {
                 if outside == 0 { chat.say(String(localized: "どこを直すか、もう少し書いてください。")) }
                 forgetWish()
-            } else if nothing, outside > 0, !round.isChange, !round.wish.isEmpty {
-                // できないことだけを頼まれた: 黙って作り始めない
+            } else if nothing || onlyClipID != nil, outside > 0, !round.isChange, !round.wish.isEmpty {
+                // できないことだけを頼まれた: 黙って作り始めない(クリップ 1 つのときは、できたら閉じるので、先に読んでもらう)
                 refreshOffer(withAI: false)
                 chat.stage = .offer
             } else {
@@ -1204,7 +1185,6 @@ struct AutoEditSheetView: View {
         keeps = report.original.first.map { VM3Keep.rebase(scenes, from: $0, to: project.snapshot()) } ?? []
         manualChanges = []
         orderSummary = []
-        highlights = nil
         beforeWish = nil
         lengthIsExplicit = !settings.automaticLength
         lengthPickedByHand = false
@@ -1225,7 +1205,6 @@ struct AutoEditSheetView: View {
         keeps = []
         manualChanges = []
         orderSummary = []
-        highlights = nil
         lengthIsExplicit = false
         lengthPickedByHand = false
         refreshFirstBase()
@@ -1556,6 +1535,10 @@ struct AutoEditSheetView: View {
     private func makeFree() {
         guard !analysis.isRunning, !isConfirming else { return }
         usesAI = false
+        if let onlyClipID {
+            buildClip(onlyClipID)
+            return
+        }
         let present = CompositionBuilder.totalDuration(for: project.snapshot())
         if round.isChange, let length = round.length, length <= 0 || length > present + 1 {
             // 長くするときは、切った場面を戻す(いまの動画から作り直しても、長くはならない)
@@ -1690,10 +1673,6 @@ struct AutoEditSheetView: View {
     // MARK: うまくいかなかったとき
 
     private func tell(_ text: String, fix: AutoEditChat.Fix = .retry, offersFree: Bool = false) {
-        guard onlyClipID == nil else {
-            errorText = text
-            return
-        }
         chat.say(text, as: .trouble)
         if fix == .none, !offersFree {
             // 押せるものが無いときは、いまのできあがり(まだ無ければ、最初のボタン)をもう一度出す
@@ -1771,10 +1750,11 @@ struct AutoEditSheetView: View {
 
     // MARK: こだわり設定
 
-    /// 「こだわり設定」: 決めなくても作れるもの
+    /// 「こだわり設定」: 決めなくても作れるもの。変えたものは、会話の入力欄の上に出る
     private var details: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: VM.Space.xl) {
+                if let clip = onlyClip, VM3Window.supports(clip) { windowSection(clip) }
                 lengthSection
                 // 動画まるごとは、送れる長さのときだけ選べる
                 if canAskAI, AICutEditor.canUseVideo(aiSource) {
@@ -1788,29 +1768,26 @@ struct AutoEditSheetView: View {
                     styleSection
                 }
                 // 作り直しのときの曲は、前に作ったときのものをそのまま使う(選び直すといまの作品の曲が変わるため)
-                if !showsMade, !startsFromFirst, !removesMusic {
+                if onlyClipID == nil, !showsMade, !startsFromFirst, !removesMusic {
                     bgmSection
                 }
-                abilitiesSection
-                if !showsMade, !startsFromFirst {
-                    highlightsSection
-                }
+                switchSection
             }
-            .padding(.horizontal, VM.Space.l)
-            .padding(.vertical, VM.Space.l)
+            .padding(VM.Space.l)
+            .frame(maxWidth: AutoEditChatLayout.maxWidth)
+            .frame(maxWidth: .infinity)
         }
-        .safeAreaInset(edge: .bottom) {
-            Button {
-                showsDetails = false
-            } label: {
-                Text("決定")
-                    .frame(minHeight: VM.Space.xl)
-            }
-            .buttonStyle(VMPrimaryButtonStyle(fullWidth: true))
-            .padding(.horizontal, VM.Space.l)
-            .padding(.vertical, VM.Space.s)
-            .background(VM.Palette.background)
+        .scrollDismissesKeyboard(.interactively)
+    }
+
+    /// クリップの一部だけを編集する(クリップ 1 つのとき)
+    private func windowSection(_ clip: Clip) -> some View {
+        VM3WindowControls(window: $window, clip: clip) { offset in
+            guard let slot = project.outputRange(ofClip: clip.id) else { return }
+            player.pause()
+            player.seek(to: min(slot.end, slot.start + offset))
         }
+        .vmCard(padding: VM.Space.m)
     }
 
     private var styleSection: some View {
@@ -1866,9 +1843,11 @@ struct AutoEditSheetView: View {
                     }
                 }
             }
-            Text(lengthCaption)
-                .font(VM.Font.caption)
-                .foregroundStyle(VM.Palette.textSecondary)
+            if let lengthCaption {
+                Text(lengthCaption)
+                    .font(VM.Font.caption)
+                    .foregroundStyle(VM.Palette.textSecondary)
+            }
         }
     }
 
@@ -1924,15 +1903,13 @@ struct AutoEditSheetView: View {
         lengthPickedByHand = true
     }
 
-    /// 長さの下の一言(何を選ぶのか)
-    private var lengthCaption: String {
+    /// 長さの下の一言(選んだものを見れば分かるときは、何も出さない)
+    private var lengthCaption: String? {
         let target = settings.targetDuration
-        if settings.automaticLength {
-            return String(localized: "素材の長さから決めます(約 \(autoEditSeconds(target)))")
-        }
+        if settings.automaticLength { return String(localized: "約 \(autoEditSeconds(target))") }
         if target <= 0 { return String(localized: "素材をすべて使い、間だけ詰めます") }
         if target >= sourceTotal { return String(localized: "素材より長いので、ほぼすべて使います") }
-        return String(localized: "\(MediaTimeText.precise(sourceTotal)) の素材から、いちばん良い \(autoEditSeconds(target)) を選びます")
+        return nil
     }
 
     private var bgmSection: some View {
@@ -1940,487 +1917,108 @@ struct AutoEditSheetView: View {
             Label("音楽", systemImage: "music.note")
                 .font(VM.Font.heading)
                 .foregroundStyle(VM.Palette.textPrimary)
-            if let storedName = project.audio.bgmName, project.audio.bgmURL != nil {
-                let name = BGMTrack.displayName(forStoredName: storedName)
+            Button {
+                isBGMImporterPresented = true
+            } label: {
                 HStack(spacing: VM.Space.m) {
-                    Image(systemName: "music.note")
-                        .font(VM.Font.title)
-                        .foregroundStyle(VM.Palette.accent)
-                        .frame(width: 44, height: 44)
-                        .background(VM.Palette.accentSoft, in: RoundedRectangle(cornerRadius: VM.Radius.small, style: .continuous))
-                    Text(name)
-                        .font(VM.Font.body.weight(.semibold))
+                    Text(songName)
+                        .font(VM.Font.body)
                         .foregroundStyle(VM.Palette.textPrimary)
-                        .lineLimit(2)
+                        .multilineTextAlignment(.leading)
                     Spacer(minLength: 8)
-                    Button {
-                        isBGMImporterPresented = true
-                    } label: {
-                        Text("別の曲に変更")
-                            .font(VM.Font.caption.weight(.semibold))
-                    }
-                    .buttonStyle(.bordered)
-                    .tint(VM.Palette.accent)
+                    Image(systemName: "chevron.right")
+                        .foregroundStyle(VM.Palette.textSecondary)
                 }
                 .vmCard(padding: VM.Space.m)
-            } else {
-                Button {
-                    isBGMImporterPresented = true
-                } label: {
-                    HStack(spacing: VM.Space.m) {
-                        Image(systemName: "music.note.list")
-                            .font(VM.Font.title)
-                            .foregroundStyle(VM.Palette.accent)
-                            .frame(width: 44, height: 44)
-                            .background(VM.Palette.accentSoft, in: RoundedRectangle(cornerRadius: VM.Radius.small, style: .continuous))
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("BGMを選ぶ")
-                                .font(VM.Font.body.weight(.semibold))
-                                .foregroundStyle(VM.Palette.textPrimary)
-                            Text(settings.wantsMusic == false || EditMusic.hasMusic(source)
-                                 ? String(localized: "曲を入れると、ビートに合わせて切り替えます")
-                                 : String(localized: "選ばなければ、動画に合う曲を選んでビートに合わせます"))
-                                .font(VM.Font.caption)
-                                .foregroundStyle(VM.Palette.textSecondary)
-                        }
-                        Spacer(minLength: 0)
-                        Image(systemName: "chevron.right")
-                            .foregroundStyle(VM.Palette.textSecondary)
-                    }
-                    .vmCard(padding: VM.Space.m)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
+                .contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
+            .accessibilityHint(Text("BGMを選ぶ"))
         }
     }
 
-    /// AI がやること(タップでオン・オフ)。前は「詳細」に畳んでいたスイッチを、何をするかが見える形で並べる
-    private var abilitiesSection: some View {
+    /// 選んである曲(選んでいなければ、作るときに合う曲を選ぶ)
+    private var songName: String {
+        if let name = project.audio.bgmName, project.audio.bgmURL != nil { return BGMTrack.displayName(forStoredName: name) }
+        return settings.wantsMusic == false || EditMusic.hasMusic(source) ? String(localized: "BGMを選ぶ") : String(localized: "おまかせ")
+    }
+
+    /// 自動でやること(1 行に 1 つ)
+    private var switchSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .firstTextBaseline) {
-                Label("自動でやること", systemImage: "sparkles")
-                    .font(VM.Font.heading)
-                    .foregroundStyle(VM.Palette.textPrimary)
-                Spacer()
-                Text("タップでオン・オフ")
-                    .font(VM.Font.caption)
-                    .foregroundStyle(VM.Palette.textSecondary)
-            }
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 10)], spacing: 10) {
-                AutoEditAbilityTile(icon: "face.smiling", title: String(localized: "顔が映っている場面を優先"),
-                                    isOn: $settings.preferFaces)
-                AutoEditAbilityTile(icon: "waveform", title: String(localized: "話している場面を優先"),
-                                    isOn: $settings.preferSpeech)
+            Label("自動でやること", systemImage: "sparkles")
+                .font(VM.Font.heading)
+                .foregroundStyle(VM.Palette.textPrimary)
+            VStack(spacing: 0) {
+                AutoEditSwitchRow(title: String(localized: "顔が映っている場面を優先"), isOn: $settings.preferFaces)
+                Divider()
+                AutoEditSwitchRow(title: String(localized: "話している場面を優先"), isOn: $settings.preferSpeech)
                 if onlyClipID == nil {
-                    AutoEditAbilityTile(icon: "scissors", title: String(localized: "話していない所を切る"),
-                                    detail: String(localized: "声の無い間と「えー」「あのー」を詰めます"),
-                                    isOn: $settings.cutNonSpeech)
-                AutoEditAbilityTile(icon: "arrow.uturn.backward", title: String(localized: "言い直しは最後だけ残す"),
-                                    detail: String(localized: "同じ出だしをすぐ話し直した所は、前の回を切ります"),
-                                    isOn: $settings.cutRetakes)
-                if settings.cutRetakes { VM3SpeakerPicker() }
-                if settings.cutRetakes { DoubtTasteTile() }
-                AutoEditAbilityTile(icon: "magnifyingglass", title: String(localized: "調べ物の場面を切る"),
-                                    detail: String(localized: "黙って手元を見ている 2 秒以上の所を切ります。切った所にはマーカーが付きます"),
-                                    isOn: $settings.cutLookups)
-                AutoEditAbilityTile(icon: "square.on.square", title: String(localized: "トランジションを入れる"),
-                                    isOn: $settings.addTransitions)
-                AutoEditAbilityTile(icon: "camera.filters", title: String(localized: "スタイルに合った色味にする"),
-                                    isOn: $settings.applyLook)
-                AutoEditAbilityTile(icon: "textformat", title: String(localized: "最初にタイトルを入れる"),
-                                    isOn: $settings.addTitleCard)
-                            }
+                    talkSwitches
+                    finishSwitches
+                }
                 if removesMusic {
-                    Text("BGM なし")
+                    EmptyView()
                 } else if project.audio.bgmURL != nil {
-                    AutoEditAbilityTile(icon: "metronome", title: String(localized: "BGM のビートに合わせて切り替える"),
-                                        isOn: $settings.useBGMBeats)
-            } else if onlyClipID == nil, !EditMusic.hasMusic(source) {
-                // 曲が無いときは、用意された曲から AI が選ぶ(オフなら BGM なしで作る)
-                    AutoEditAbilityTile(icon: "music.note", title: String(localized: "合う曲を選んでつける"),
-                                        detail: String(localized: "用意された曲から選び、ビートに合わせて切り替えます"),
-                                        isOn: autoMusicBinding)
+                    Divider()
+                    AutoEditSwitchRow(title: String(localized: "BGM のビートに合わせて切り替える"), isOn: $settings.useBGMBeats)
+                } else if onlyClipID == nil, !EditMusic.hasMusic(source) {
+                    // 曲が無いときは、用意された曲から選ぶ(オフなら BGM なしで作る)
+                    Divider()
+                    AutoEditSwitchRow(title: String(localized: "合う曲を選んでつける"), isOn: autoMusicBinding)
                 }
             }
+            .vmCard(padding: 0)
             if onlyClipID == nil, settings.cutNonSpeech || settings.cutRetakes {
-                Text("話のある動画では、iPhone の中で声を文字にして、「えー」や言い直しを探します。この文字起こしにポイントは使いません。長い動画では少し時間がかかります。")
+                Text("声を文字にするのは、iPhoneの中だけです（無料）。")
                     .font(VM.Font.caption)
                     .foregroundStyle(VM.Palette.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            if onlyClipID == nil, settings.addTitleCard {
-                TextField("タイトル", text: $settings.titleText)
-                    .textFieldStyle(.plain)
-                    .vmCard(padding: VM.Space.m)
-            }
         }
     }
 
-    /// 先に見どころを見てみる(探した見どころは「動画を作る」でそのまま使う)
-    private var highlightsSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Button {
-                analyzeHighlights()
-            } label: {
-                Label(highlights == nil ? String(localized: "見どころを先に見てみる") : String(localized: "もう一度探す"),
-                      systemImage: "sparkle.magnifyingglass")
-            }
-            .buttonStyle(VMSecondaryButtonStyle(fullWidth: true))
-            .disabled(project.isEmpty || analysis.isRunning)
-
-            if let highlights {
-                if highlights.isEmpty {
-                    Text("見どころは見つかりませんでした")
-                        .font(VM.Font.caption)
-                        .foregroundStyle(VM.Palette.textSecondary)
-                } else {
-                    // 一覧は閉じておく(開くと長くなるため)。行を押すとその場面へ移る
-                    DisclosureGroup(isExpanded: $showsHighlights) {
-                        VStack(spacing: 10) {
-                            ForEach(highlights) { segment in
-                                highlightRow(segment)
-                            }
-                        }
-                        .padding(.top, 6)
-                    } label: {
-                        Text(String(localized: "\(highlights.count) 件の見どころ"))
-                            .font(VM.Font.body)
-                    }
-                    .vmCard(padding: VM.Space.m)
-                }
-            }
+    /// 話の整理(作品全体のとき)
+    @ViewBuilder
+    private var talkSwitches: some View {
+        Divider()
+        AutoEditSwitchRow(title: String(localized: "話していない所を切る"), isOn: $settings.cutNonSpeech)
+        Divider()
+        AutoEditSwitchRow(title: String(localized: "言い直しは最後だけ残す"), isOn: $settings.cutRetakes)
+        if settings.cutRetakes {
+            Divider()
+            DoubtTasteRow()
+            Divider()
+            VM3SpeakerPicker()
         }
+        Divider()
+        AutoEditSwitchRow(title: String(localized: "調べ物の場面を切る"), isOn: $settings.cutLookups)
     }
 
-    private func clipName(for clipID: UUID) -> String {
-        project.clips.first(where: { $0.id == clipID })?.name ?? String(localized: "クリップ")
-    }
-
-    private func highlightRow(_ segment: HighlightSegment) -> some View {
-        Button {
-            seek(to: segment)
-        } label: {
-            VStack(alignment: .leading, spacing: VM.Space.xs) {
-                HStack {
-                    Text(clipName(for: segment.clipID))
-                        .font(VM.Font.body)
-                        .lineLimit(1)
-                    Spacer()
-                    Text("\(MediaTimeText.precise(segment.start)) – \(MediaTimeText.precise(segment.end))")
-                        .font(VM.Font.time)
-                        .foregroundStyle(VM.Palette.textSecondary)
-                }
-                HStack(spacing: VM.Space.s) {
-                    ProgressView(value: min(max(segment.score, 0), 1))
-                        .tint(scoreColor(segment.score))
-                    Text(autoEditPercent(segment.score))
-                        .font(VM.Font.time)
-                        .foregroundStyle(VM.Palette.textSecondary)
-                        .frame(width: 44, alignment: .trailing)
-                }
-                if !segment.reason.isEmpty {
-                    Text(segment.reason)
-                        .font(VM.Font.toolLabel)
-                        .foregroundStyle(VM.Palette.textSecondary)
-                        .lineLimit(2)
-                }
-            }
-            .contentShape(Rectangle())
+    /// 仕上げ(作品全体のとき)
+    @ViewBuilder
+    private var finishSwitches: some View {
+        Divider()
+        AutoEditSwitchRow(title: String(localized: "トランジションを入れる"), isOn: $settings.addTransitions)
+        Divider()
+        AutoEditSwitchRow(title: String(localized: "スタイルに合った色味にする"), isOn: $settings.applyLook)
+        Divider()
+        AutoEditSwitchRow(title: String(localized: "最初にタイトルを入れる"), isOn: $settings.addTitleCard)
+        if settings.addTitleCard {
+            TextField("タイトル", text: $settings.titleText)
+                .textFieldStyle(.plain)
+                .font(VM.Font.body)
+                .foregroundStyle(VM.Palette.textPrimary)
+                .padding(VM.Space.m)
+                .background(VM.Palette.surfaceRaised, in: RoundedRectangle(cornerRadius: VM.Radius.button, style: .continuous))
+                .padding([.horizontal, .bottom], VM.Space.m)
         }
-        .buttonStyle(.plain)
-    }
-
-    private func scoreColor(_ score: Double) -> Color {
-        if score >= 0.7 { return VM.Palette.success }
-        if score >= 0.4 { return VM.Palette.warning }
-        return VM.Palette.textSecondary
     }
 
     // MARK: クリップ 1 つのとき
 
     /// クリップの中で編集する区間
     @State private var window = VM3Window()
-
-    /// クリップ 1 つのときの設定
-    private var clipSettings: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: VM.Space.xl) {
-                clipHeader
-                if let clip = onlyClip, VM3Window.supports(clip) {
-                    VM3WindowControls(window: $window, clip: clip) { offset in
-                        guard let slot = project.outputRange(ofClip: clip.id) else { return }
-                        player.pause()
-                        player.seek(to: min(slot.end, slot.start + offset))
-                    }
-                        .onChange(of: window) { _, _ in
-                            highlights = nil
-                            if settings.automaticLength { settings.targetDuration = automaticTarget }
-                        }
-                }
-                lengthSection
-                    .onChange(of: settings) { highlights = nil }
-                orderSection
-                promisesSection
-                DisclosureGroup(isExpanded: $showsMore) {
-                    VStack(alignment: .leading, spacing: VM.Space.xl) {
-                        styleSection
-                        abilitiesSection
-                        highlightsSection
-                    }
-                    .padding(.top, VM.Space.l)
-                } label: {
-                    Text("こだわり設定")
-                        .font(VM.Font.heading)
-                        .foregroundStyle(VM.Palette.textPrimary)
-                }
-            }
-            .padding(.horizontal, VM.Space.l)
-            .padding(.top, VM.Space.s)
-            .padding(.bottom, VM.Space.xl)
-        }
-        .scrollDismissesKeyboard(.interactively)
-        .safeAreaInset(edge: .bottom) {
-            buildBar
-        }
-    }
-
-    private var clipHeader: some View {
-        VStack(alignment: .leading, spacing: VM.Space.m) {
-            Text(window.active ? String(localized: "選んだ区間だけを編集します。下の長さはこの区間の目安です。")
-                 : String(localized: "選んだクリップの見どころを残し、ほかの所を詰めます。ほかのクリップ・BGM・タイトルはそのままです"))
-                .font(VM.Font.body)
-                .foregroundStyle(VM.Palette.textPrimary)
-                .fixedSize(horizontal: false, vertical: true)
-            AutoEditCompressionView(source: sourceTotal, target: settings.targetDuration,
-                                    styleName: settings.styleIsExplicit ? settings.style.displayName
-                                                                        : String(localized: "おまかせ"))
-        }
-        .vmCard()
-    }
-
-    /// オーダー: やりたいことを文章で書く(入力例が入れ替わりで出る)。「動画を作る」で読み取って設定に入れる
-    private var orderSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            VStack(alignment: .leading, spacing: 3) {
-                Label("どんな内容にしたい?", systemImage: "text.bubble.fill")
-                    .font(VM.Font.heading)
-                    .foregroundStyle(VM.Palette.textPrimary)
-                Text("このクリップでは、長さと見どころの選び方だけを読み取ります")
-                    .font(VM.Font.caption)
-                    .foregroundStyle(VM.Palette.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            ZStack(alignment: .topLeading) {
-                TextEditor(text: $orderText)
-                    .scrollContentBackground(.hidden)
-                    .font(VM.Font.body)
-                    .foregroundStyle(VM.Palette.textPrimary)
-                    .frame(minHeight: 92)
-                    .focused($orderFocused)
-                if orderText.isEmpty {
-                    // 入力例をパッと入れ替えて見せる(ここを押しても入力欄に入る)
-                    Text(currentExample)
-                        .font(VM.Font.body)
-                        .foregroundStyle(VM.Palette.textSecondary)
-                        .padding(.horizontal, 5)
-                        .padding(.vertical, VM.Space.s)
-                        .id(exampleIndex)
-                        .transition(.asymmetric(insertion: .move(edge: .bottom).combined(with: .opacity),
-                                                removal: .move(edge: .top).combined(with: .opacity)))
-                        .allowsHitTesting(false)
-                }
-            }
-            .padding(10)
-            .clipShape(RoundedRectangle(cornerRadius: VM.Radius.card, style: .continuous))
-            .background(VM.Palette.surface, in: RoundedRectangle(cornerRadius: VM.Radius.card, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: VM.Radius.card, style: .continuous)
-                    .strokeBorder(orderFocused ? VM.Palette.accent : VM.Palette.hairline,
-                                  lineWidth: orderFocused ? 2 : 1)
-            )
-            HStack(spacing: VM.Space.m) {
-                if orderText.isEmpty {
-                    Button {
-                        orderText = currentExample
-                    } label: {
-                        Label("この例を使う", systemImage: "text.insert")
-                    }
-                } else {
-                    Button {
-                        readOrder(thenBuild: false)
-                    } label: {
-                        Label("読み取る", systemImage: "wand.and.rays")
-                    }
-                    .disabled(isReadingOrder)
-                    Button(role: .destructive) {
-                        orderText = ""
-                        orderSummary = []
-                    } label: {
-                        Label("消す", systemImage: "xmark.circle")
-                    }
-                }
-                Spacer()
-                if isReadingOrder {
-                    ProgressView()
-                        .controlSize(.small)
-                }
-            }
-            .font(VM.Font.caption.weight(.semibold))
-            .buttonStyle(.borderless)
-            if !orderSummary.isEmpty {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("編集の希望")
-                        .font(VM.Font.caption)
-                        .foregroundStyle(VM.Palette.textSecondary)
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 6) {
-                            ForEach(orderSummary, id: \.self) { item in
-                                Label(item, systemImage: "checkmark")
-                                    .font(VM.Font.caption.weight(.semibold))
-                                    .foregroundStyle(VM.Palette.robot)
-                                    .padding(.horizontal, 10)
-                                    .padding(.vertical, 6)
-                                    .background(VM.Palette.robotSoft, in: Capsule())
-                            }
-                        }
-                    }
-                }
-                .transition(.opacity.combined(with: .move(edge: .top)))
-            }
-        }
-        // 入力例を数秒ごとに入れ替える(入力中・入力済みのときは止める)
-        .task {
-            while !Task.isCancelled {
-                try? await Task.sleep(nanoseconds: 2_600_000_000)
-                if Task.isCancelled { break }
-                if orderText.isEmpty {
-                    withAnimation(.spring(response: 0.35, dampingFraction: 0.82)) {
-                        exampleIndex += 1
-                    }
-                }
-            }
-        }
-    }
-
-    private var currentExample: String {
-        let examples = [String(localized: "笑顔の場面を中心に、テンポよく"), String(localized: "商品の使い心地を話している所を多めに")]
-        return examples[exampleIndex % examples.count]
-    }
-
-    /// 守ってほしいこと: 必ず残す場面と、案件の約束
-    private var promisesSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Label("守ってほしいこと", systemImage: "hand.raised.fill")
-                .font(VM.Font.heading)
-                .foregroundStyle(VM.Palette.textPrimary)
-            VStack(spacing: 0) {
-                Button {
-                    player.pause()
-                    showsKeepPicker = true
-                } label: {
-                    HStack(spacing: VM.Space.m) {
-                        Image(systemName: keeps.isEmpty ? "pin" : "pin.fill")
-                            .foregroundStyle(VM.Palette.accent)
-                            .frame(width: 26)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("必ず残す場面")
-                                .font(VM.Font.body.weight(.semibold))
-                                .foregroundStyle(VM.Palette.textPrimary)
-                            Text(keepCaption)
-                                .font(VM.Font.caption)
-                                .foregroundStyle(VM.Palette.textSecondary)
-                                .multilineTextAlignment(.leading)
-                        }
-                        Spacer(minLength: 4)
-                        Image(systemName: "chevron.right")
-                            .font(VM.Font.caption)
-                            .foregroundStyle(VM.Palette.textSecondary)
-                    }
-                    .padding(VM.Space.m)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .disabled(pickerSnapshot.clips.isEmpty)
-                if onlyClipID == nil {
-                    Divider()
-                    Button {
-                        showsSponsor = true
-                    } label: {
-                        SponsorSummaryRow(project: project)
-                            .padding(VM.Space.m)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-            .vmCard(padding: 0)
-        }
-    }
-
-    private var keepCaption: String {
-        let seconds = keeps.reduce(0) { $0 + ($1.end - $1.start) }
-        if keeps.isEmpty { return String(localized: "選んだ場面は、どちらの作り方でも切りません") }
-        if settings.targetDuration > 0, !settings.automaticLength, seconds > settings.targetDuration {
-            return String(localized: "合計 \(SponsorCheck.seconds(seconds))。選んだ長さより長いので、できあがりも長くなります")
-        }
-        return String(localized: "\(keeps.count) か所・合計 \(SponsorCheck.seconds(seconds))")
-    }
-
-    /// 画面下に固定した「このクリップを編集」(オーダーがあれば、先に読み取って設定に入れてから確かめる)
-    private var buildBar: some View {
-        VStack(spacing: 6) {
-            Button {
-                let order = orderText.trimmingCharacters(in: .whitespacesAndNewlines)
-                if order.isEmpty || order == lastReadOrder {
-                    showBuildConfirm = true
-                } else {
-                    readOrder(thenBuild: true)
-                }
-            } label: {
-                HStack(spacing: VM.Space.s) {
-                    if isReadingOrder {
-                        ProgressView()
-                            .tint(VM.Palette.onAccent)
-                    } else {
-                        Image(systemName: "wand.and.stars")
-                            .symbolEffect(.pulse, options: .repeating, isActive: !project.isEmpty && !analysis.isRunning)
-                    }
-                    Text(isReadingOrder ? String(localized: "オーダーを読み取り中") : String(localized: "このクリップを編集"))
-                }
-                .frame(minHeight: VM.Space.xl)
-            }
-            .buttonStyle(VMPrimaryButtonStyle(fullWidth: true))
-            .disabled(project.isEmpty || analysis.isRunning || isReadingOrder)
-            Text("できあがりは「元に戻す」でいつでも戻せます")
-                .font(VM.Font.toolLabel)
-                .foregroundStyle(VM.Palette.textSecondary)
-        }
-        .padding(.horizontal, VM.Space.l)
-        .padding(.top, 10)
-        .padding(.bottom, VM.Space.s)
-        .background(VM.Palette.background)
-    }
-
-    /// オーダーの文章を読み取って設定に入れる。thenBuild なら続けて作る前の確認を出す
-    private func readOrder(thenBuild: Bool) {
-        let order = orderText
-        guard !isReadingOrder else { return }
-        if onlyClipID != nil, !lengthPickedByHand, AutoEditOrder.requestsAllFootage(order) {
-            errorText = String(localized: "全部使う場合は、この画面を閉じると元のクリップがそのまま残ります。")
-            return
-        }
-        orderFocused = false
-        isReadingOrder = true
-        Task { @MainActor in
-            await interpret(order, keepsLength: lengthPickedByHand)
-            isReadingOrder = false
-            lastReadOrder = order.trimmingCharacters(in: .whitespacesAndNewlines)
-            if thenBuild {
-                showBuildConfirm = true
-            }
-        }
-    }
 
     /// 文章を読み取って設定に入れる(読み取った内容は orderSummary)
     @MainActor
@@ -2446,7 +2044,7 @@ struct AutoEditSheetView: View {
         }
     }
 
-    // MARK: 曲・見どころ・クリップ 1 つの編集
+    // MARK: 曲・クリップ 1 つの編集
 
     /// 「BGMを選ぶ」のシートを閉じたあと: ファイルで選んだ曲を取り込む。用意された曲に変えたらビート合わせをオンにする
     private func finishBGMPicker() {
@@ -2484,44 +2082,7 @@ struct AutoEditSheetView: View {
         }
     }
 
-    /// 再生位置をそのハイライトの先頭(出力タイムライン上)へ動かす
-    private func seek(to segment: HighlightSegment) {
-        guard let clip = project.clips.first(where: { $0.id == segment.clipID }),
-              let range = ClipFXTimeline.range(of: segment.clipID, in: project) else { return }
-        let offset = ClipFXTimeline.outputOffset(sourceTime: segment.start, clip: clip)
-        player.seek(to: min(range.lowerBound + offset, range.upperBound))
-    }
-
-    private func analyzeHighlights() {
-        // このクリップだけのときは、そのクリップだけのプロジェクトで見どころを探す
-        let snapshot: ProjectSnapshot
-        if let onlyClipID {
-            guard let reduced = clipOnlySnapshot(onlyClipID) else { return }
-            snapshot = reduced
-        } else {
-            snapshot = project.snapshot()
-        }
-        var current = settings
-        if let style = activeTrend {
-            var hints = current.planHints ?? AutoEditPlanHints()
-            style.apply(to: &hints, pace: current.pace)
-            current.planHints = hints
-        }
-        let wanted = current
-        analysis.run(title: String(localized: "見どころを探しています")) { report in
-            // スタイルが「おまかせ」なら、作るときと同じように素材から決めてから探す(見どころの選び方がスタイルで変わるため)
-            let resolved = try await Self.resolvedSettings(wanted, snapshot: snapshot) { fraction in report(0.05 * fraction) }
-            let found = try await HighlightAnalyzer.analyze(snapshot: snapshot, settings: resolved) { fraction in
-                report(0.05 + 0.95 * fraction)
-            }
-            if Task.isCancelled { return }
-            highlights = found.sorted { $0.start < $1.start }
-        } onError: { error in
-            errorText = String(localized: "見どころを探せませんでした。このまま作ると、全体から均等に選びます。\n\n詳細: ") + error.localizedDescription
-        }
-    }
-
-    /// 作る・見どころを探す直前の設定: スタイルを人が選んでいなければ、素材から決める
+    /// 作る直前の設定: スタイルを人が選んでいなければ、素材から決める
     /// (声の区間を先に調べる。縦 → ショート、話が中心 → 解説、それ以外 → Vlog。AutoEditor.inferStyle)
     @MainActor
     private static func resolvedSettings(_ settings: AutoEditSettings, snapshot: ProjectSnapshot,
@@ -2580,16 +2141,21 @@ struct AutoEditSheetView: View {
     /// このクリップだけを編集する: おまかせ編集が選んだ見どころ(このクリップの素材の区間)を残し、
     /// それ以外を出力タイムラインから詰める(字幕・テキストなどもクリップを詰めたときと同じように動く)
     private func buildClip(_ id: UUID) {
-        guard let reduced = clipOnlySnapshot(id) else { return }
+        guard buildID == nil, !analysis.isRunning else { return }
+        guard let reduced = clipOnlySnapshot(id) else {
+            tellFailure()
+            return
+        }
         let expected = project.snapshot()
         let selection = window
         let current = adding(keeps, to: settings, for: reduced).forClipCut(hasBGM: reduced.audio.bgmURL != nil)
         let musicStart = songStart(inClip: id)
-        let chosen = highlights
         player.pause()
         let idForBuild = UUID()
         buildID = idForBuild
         buildingWithAI = false
+        readingTitle = nil
+        chat.stage = .working
         analysis.run(title: String(localized: "おまかせ編集で作成中")) { report in
             let meter = AutoBuildMeasure(ai: false, clip: true)
             defer {
@@ -2601,14 +2167,17 @@ struct AutoEditSheetView: View {
             }
             let resolved = try await Self.resolvedSettings(current, snapshot: reduced) { fraction in report(0.05 * fraction) }
             var missedBeats = false
-            let result = try await AutoEditor.build(snapshot: reduced, settings: resolved, highlights: chosen,
+            let result = try await AutoEditor.build(snapshot: reduced, settings: resolved, highlights: nil,
                                                     foundBeats: { missedBeats = !$0 }, songStart: musicStart,
                                                     progress: { fraction in report(0.05 + 0.95 * fraction) })
             if Task.isCancelled { return }
             guard expected == project.snapshot(), selection == window,
                   let selected = reduced.clips.first,
                   let original = project.clips.first(where: { $0.id == id }),
-                  let placement = project.outputRange(ofClip: id) else { return }
+                  let placement = project.outputRange(ofClip: id) else {
+                tellFailure()
+                return
+            }
             // 残す元の動画の区間(できあがりの切れ端のうち、このクリップの素材のもの。重なりはまとめる)
             let pieces: [(start: Double, end: Double)] = result.clips
                 .filter { $0.url == original.url }
@@ -2624,7 +2193,7 @@ struct AutoEditSheetView: View {
                 }
             }
             guard !kept.isEmpty else {
-                errorText = String(localized: "このクリップから残す所を選べませんでした。長さを変えてお試しください。")
+                tell(String(localized: "残す所を選べませんでした。長さを変えてみてください。"), fix: .none)
                 return
             }
             // 残さない区間を出力タイムラインの秒に直す(速度・速度カーブを考慮)
@@ -2638,12 +2207,15 @@ struct AutoEditSheetView: View {
             if selected.endTime > cursor + 0.05 { removed.append((start: output(cursor), end: output(selected.endTime))) }
             if selection.active {
                 let bounds = output(selected.startTime)...output(selected.endTime)
-                guard removed.allSatisfy({ bounds.contains($0.start) && bounds.contains($0.end) }) else { return }
+                guard removed.allSatisfy({ bounds.contains($0.start) && bounds.contains($0.end) }) else {
+                    tellFailure()
+                    return
+                }
             }
             guard !removed.isEmpty else {
-                dismiss()
                 meter.completed = true
-                onApplied(String(localized: "このクリップには詰める所がありませんでした"))
+                chat.say(String(localized: "詰める所がありませんでした。"))
+                forgetWish()
                 return
             }
             history.record(project)
@@ -2664,11 +2236,15 @@ struct AutoEditSheetView: View {
             project.autoEditReport = edit
             meter.completed = true
             player.seek(to: placement.start)
-            dismiss()
+            round = Round()
+            AutoEditDraft.order = ""
             let done = String(localized: "このクリップの \(String(format: "%.1f", seconds)) 秒を詰めて、見どころだけにしました")
+            chat.say(done)
+            chat.stage = .result
+            dismiss()
             onApplied(missedBeats ? done + "\n" + Self.missedBeatsNote : done)
-        } onError: { error in
-            errorText = String(localized: "もう一度「このクリップを編集」を押してください。続くときは、長さを変えてお試しください。\n\n詳細: ") + error.localizedDescription
+        } onError: { _ in
+            tellFailure()
         }
     }
 
@@ -2685,7 +2261,6 @@ struct AutoEditSheetView: View {
             }
             beforeWish = point
         }
-        highlights = nil
         answer = nil
     }
 
@@ -2701,7 +2276,7 @@ struct AutoEditSheetView: View {
         let handmade = protected.map(VM3Keep.hints) ?? []
         let all = AutoEditScenes.merged(handmade + scenes + SponsorCheck.mustSayKeeps(project.sponsorBrief, snapshot: snapshot))
         let mood = onlyClipID == nil ? AutoEditOrder.musicMood(talk.request) : nil
-        let subject = onlyClipID == nil ? AutoEditOrder.subject(in: talk.request) : nil
+        let subject = AutoEditOrder.subject(in: talk.request)
         guard !all.isEmpty || settings.planHints != nil || activeTrend != nil || protected != nil || mood != nil || subject != nil else {
             return settings
         }
@@ -2747,7 +2322,6 @@ struct AutoEditSheetView: View {
         let previousRestored = submittedTalk.isFollowUp
             ? beforeBuilding.autoEditReport?.recipe?.restoredKeeps.map { EditKeeps.intersection($0, job.keeps) }
             : nil
-        let chosen = original.clips == beforeBuilding.clips ? highlights : nil
         let sendsVideo = aiCut && look(original) == .video
         player.pause()
         let speaker = aiCut ? 0 : VM3Retake.speaker
@@ -2795,7 +2369,7 @@ struct AutoEditSheetView: View {
             let colorsClips = current.applyLook
             if usesTrend { current.applyLook = false }
             var pickedSong: String? = nil
-            var candidates = chosen
+            var candidates: [HighlightSegment]? = nil
             var aiNotes: [String] = []
             var talkOptions = cleanup
             /// AI が「詰めずに残す」と選んだ間
@@ -3140,7 +2714,9 @@ struct AutoEditSheetView: View {
     }
 
     private func tellFailure() {
-        if usesAI {
+        if onlyClipID != nil {
+            tell(String(localized: "直せませんでした。"))
+        } else if usesAI {
             tellAI(String(localized: "動画を作れませんでした。"))
         } else {
             tell(String(localized: "動画を作れませんでした。"))
@@ -3302,71 +2878,17 @@ enum AutoEditDraft {
     static var order = ""
     static var trend = TrendPick()
     static var clipIDs: Set<UUID> = []
+    /// クリップ 1 つの編集の書きかけなら、そのクリップ
+    static var onlyClipID: UUID?
 }
 
-/// 素材 → 完成 の長さを 2 本の帯で見せる(長さ・スタイルを選ぶたびに下の帯が伸び縮みする)
-private struct AutoEditCompressionView: View {
-    let source: Double
-    let target: Double
-    let styleName: String
-
-    private var ratio: Double {
-        guard target > 0, source > 0, target < source else { return 1 }
-        return max(0.06, target / source)
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                Text("素材")
-                Spacer()
-                Text(MediaTimeText.precise(source))
-                    .monospacedDigit()
-            }
-            .font(VM.Font.time)
-            .foregroundStyle(VM.Palette.textSecondary)
-            Capsule()
-                .fill(VM.Palette.textDisabled)
-                .frame(height: 8)
-            HStack(spacing: VM.Space.xs) {
-                Image(systemName: "sparkles")
-                Text("完成")
-                Text(verbatim: "・\(styleName)")
-                Spacer()
-                Text(autoEditSeconds(target))
-                    .monospacedDigit()
-            }
-            .font(VM.Font.time.weight(.semibold))
-            .foregroundStyle(VM.Palette.robot)
-            .padding(.top, VM.Space.xs)
-            GeometryReader { geo in
-                Capsule()
-                    .fill(VM.Palette.robot)
-                    .frame(width: max(12, geo.size.width * CGFloat(ratio)))
-            }
-            .frame(height: 8)
-        }
-        .animation(.spring(response: 0.45, dampingFraction: 0.75), value: ratio)
-    }
-}
-
-/// スタイルの見本カード(見本 + 名前 + 一言)
+/// スタイルの見本カード(見本 + 名前)
 private struct AutoEditStyleCard: View {
     let style: AutoEditStyle
     let isSelected: Bool
     let action: () -> Void
 
     private static let width: CGFloat = 104
-
-    private var tagline: String {
-        switch style {
-        case .documentary: return String(localized: "章立てで、じっくり見せる")
-        case .vlog: return String(localized: "旅の空気をテンポよく")
-        case .short: return String(localized: "見どころだけを速いテンポで")
-        case .family: return String(localized: "笑顔の場面をやさしくつなぐ")
-        case .howto: return String(localized: "手順がわかる解説に")
-        }
-    }
 
     var body: some View {
         Button(action: action) {
@@ -3391,11 +2913,6 @@ private struct AutoEditStyleCard: View {
                     .font(VM.Font.caption.weight(.semibold))
                     .foregroundStyle(VM.Palette.textPrimary)
                     .lineLimit(1)
-                Text(tagline)
-                    .font(VM.Font.toolLabel)
-                    .foregroundStyle(VM.Palette.textSecondary)
-                    .lineLimit(2)
-                    .fixedSize(horizontal: false, vertical: true)
             }
             .frame(width: Self.width, alignment: .leading)
             .scaleEffect(isSelected ? 1 : 0.94)
@@ -3443,11 +2960,6 @@ struct AutoEditAutoStyleCard: View {
                     .font(VM.Font.caption.weight(.semibold))
                     .foregroundStyle(VM.Palette.textPrimary)
                     .lineLimit(1)
-                Text("動画に合わせて選ぶ")
-                    .font(VM.Font.toolLabel)
-                    .foregroundStyle(VM.Palette.textSecondary)
-                    .lineLimit(2)
-                    .fixedSize(horizontal: false, vertical: true)
             }
             .frame(width: Self.width, alignment: .leading)
             .scaleEffect(isSelected ? 1 : 0.94)
@@ -3459,53 +2971,42 @@ struct AutoEditAutoStyleCard: View {
     }
 }
 
-/// AI がやることの 1 項目(タップでオン・オフ)
-private struct AutoEditAbilityTile: View {
-    let icon: String
+/// 「自動でやること」の 1 行
+struct AutoEditSwitchRow: View {
     let title: String
-    var detail: String? = nil
     @Binding var isOn: Bool
 
     var body: some View {
-        Button {
-            withAnimation(.easeOut(duration: 0.15)) {
-                isOn.toggle()
-            }
-            UISelectionFeedbackGenerator().selectionChanged()
-        } label: {
-            HStack(alignment: .top, spacing: 10) {
-                Image(systemName: icon)
-                    .font(VM.Font.caption.weight(.semibold))
-                    .foregroundStyle(isOn ? VM.Palette.accent : VM.Palette.textSecondary)
-                    .frame(width: 32, height: 32)
-                    .background(isOn ? VM.Palette.accentSoft : VM.Palette.surfaceRaised, in: Circle())
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title)
-                        .font(VM.Font.caption.weight(.semibold))
-                        .foregroundStyle(isOn ? VM.Palette.textPrimary : VM.Palette.textSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                    if let detail {
-                        Text(detail)
-                            .font(VM.Font.toolLabel)
-                            .foregroundStyle(VM.Palette.textSecondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-                Spacer(minLength: 0)
-                Image(systemName: isOn ? "checkmark.circle.fill" : "circle")
-                    .foregroundStyle(isOn ? VM.Palette.accent : VM.Palette.textDisabled)
-            }
-            .padding(10)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .background(VM.Palette.surface, in: RoundedRectangle(cornerRadius: VM.Radius.card, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: VM.Radius.card, style: .continuous)
-                    .strokeBorder(isOn ? VM.Palette.accent : VM.Palette.hairline, lineWidth: 1)
-            )
-            .contentShape(Rectangle())
+        Toggle(isOn: $isOn) {
+            Text(title)
+                .font(VM.Font.body)
+                .foregroundStyle(VM.Palette.textPrimary)
+                .fixedSize(horizontal: false, vertical: true)
         }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(isOn ? .isSelected : [])
+        .tint(VM.Palette.accent)
+        .padding(.horizontal, VM.Space.m)
+        .padding(.vertical, 6)
+        .frame(minHeight: 48)
+    }
+}
+
+/// 「自動でやること」の、右のメニューから選ぶ 1 行
+struct AutoEditChoiceRow<Choice: View>: View {
+    let title: String
+    @ViewBuilder let choice: Choice
+
+    var body: some View {
+        HStack(spacing: VM.Space.m) {
+            Text(title)
+                .font(VM.Font.body)
+                .foregroundStyle(VM.Palette.textPrimary)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+            choice
+        }
+        .padding(.horizontal, VM.Space.m)
+        .padding(.vertical, 6)
+        .frame(minHeight: 48)
     }
 }
 

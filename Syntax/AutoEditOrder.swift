@@ -43,6 +43,11 @@ enum AutoEditOrder {
         ] + (aiCut ? [String(localized: "笑っている所を多めに")] : [])
     }
 
+    /// クリップ 1 つのときの例。どのクリップでもできることだけ
+    static var clipExamples: [String] {
+        [String(localized: "話している所を多めに"), String(localized: "10秒にして"), String(localized: "顔が映っている所を中心に")]
+    }
+
     /// keepsLength: 長さを画面で選んであるとき true。文章に別の長さが書いてあっても、選んだ長さを変えない
     /// notesLength: 選んだ長さを優先したことを summary に入れるか(長さの直しを別に読んだときは入れない)
     static func interpret(_ text: String, current: AutoEditSettings, keepsLength: Bool = false,
@@ -74,6 +79,10 @@ enum AutoEditOrder {
             }
         }
         if let clipHasBGM {
+            // 1 つのクリップなら、5 秒より短くもできる
+            if touched.duration, let seconds = parseDuration(order.precomposedStringWithCompatibilityMapping), seconds < 5 {
+                settings.targetDuration = max(1, seconds)
+            }
             settings = settings.forClipCut(hasBGM: clipHasBGM)
             touched = Touched(style: touched.style, duration: touched.duration,
                 faces: touched.faces, speech: touched.speech,
@@ -600,8 +609,8 @@ extension AutoEditOrder {
         fileprivate var missed: Int { unread.count + unsupported.count + unclear.count }
     }
 
-    /// isChange: できあがったあとの直しか
-    static func reading(_ raw: String, isChange: Bool = false) -> Reading {
+    /// isChange: できあがったあとの直しか。inClip: クリップ 1 つの編集か(長さ・テンポ・残す所だけを変えられる)
+    static func reading(_ raw: String, isChange: Bool = false, inClip: Bool = false) -> Reading {
         var result = Reading()
         for whole in parts(raw) {
             var part = whole
@@ -617,6 +626,10 @@ extension AutoEditOrder {
             var settings = AutoEditSettings()
             var touched = Touched()
             applyKeywords(part, to: &settings, touched: &touched)
+            if inClip, needsEditor(part, wish, touched) {
+                result.unsupported.append(shortName(part))
+                continue
+            }
             let missed = result.missed
             defer { if result.missed == missed, changesSettings(wish, touched) { result.changesSettings = true } }
             if let title = titleWish(part) { result.title = title }
@@ -657,6 +670,15 @@ extension AutoEditOrder {
             }
         }
         return result
+    }
+
+    /// クリップ 1 つの編集ではできない頼みか(字幕・曲・題名・色・切る時刻・話の整理など。編集画面でする)
+    private static func needsEditor(_ part: String, _ wish: String, _ touched: Touched) -> Bool {
+        let text = wish.lowercased()
+        return titleWish(part) != nil || AutoEditChat.touch(in: wish) != nil || AutoEditChat.cut(in: wish) != nil
+            || AutoEditChat.isSongChange(wish) || captionWish(text) != nil
+            || found(text, somewhere) || found(text, notHere) || found(text, songRequest)
+            || touched.changesMethod || touched.cutSilence || touched.cutRetakes || touched.cutLookups
     }
 
     private static func changesSettings(_ wish: String, _ touched: Touched) -> Bool {
@@ -810,6 +832,8 @@ extension AutoEditOrder {
     /// 場面を指す言葉が入っていても、中身を見なくてもできること
     private static let knownPlaces = #"見どころ|見所|(いい|良い|面白い|おもしろい|楽しい|大事な|大切な|重要な|印象的な|盛り上が(る|った|っている))(所|ところ|場面|シーン|部分)|(笑顔|顔)(の|が(映|写)って(い)?る)(所|ところ|とこ|場面|シーン|部分)|(話し|話を?し|しゃべっ|喋っ)て(い)?る(所|ところ|とこ|場面|シーン|部分)|(トーク|会話)の(所|ところ|場面|シーン|部分)|場所"#
         + #"|\b(best|top) (parts?|scenes?|moments?|shots?)\b|\bhighlights?\b|\b(mejores|melhores) (momentos|partes|escenas|cenas)\b"#
+        + #"|\b(talking|speaking) (parts?|bits?|scenes?|moments?)\b|\b(parts?|scenes?|moments?|shots?) with (faces|talking)\b"#
+        + #"|\b(partes|momentos|escenas|cenas) (hablando|habladas|falando|faladas|con rostros|com rostos)\b"#
 
     /// 字幕を付けてほしいか。字幕のことを言っていなければ nil
     private static func captionWish(_ text: String) -> Bool? {

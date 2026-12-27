@@ -20,16 +20,20 @@ final class AutoEditChatFlowTests: XCTestCase {
         let history = EditorHistory()
         let probe = AutoEditChatProbe()
         private(set) var exports = 0
+        /// 編集画面に出す一言
+        private(set) var notes: [String] = []
         private var window: UIWindow?
         /// 一度終わらなかったら、そのあとは待たない(検査全体が何時間もかからないように)
         private var isStuck = false
 
-        init(_ snapshot: ProjectSnapshot, id: UUID? = nil, file: StaticString = #filePath, line: UInt = #line) throws {
+        /// clip: このクリップだけを編集するとき
+        init(_ snapshot: ProjectSnapshot, id: UUID? = nil, clip: UUID? = nil, file: StaticString = #filePath, line: UInt = #line) throws {
             let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first, "画面が無い")
             project.restore(snapshot)
             AutoEditSheetView.probe = probe
-            let sheet = AutoEditSheetView(project: project, player: PlayerController(), history: history, recoveryProjectID: id,
-                                          onExport: { [weak self] in self?.exports += 1 }, onApplied: { _ in })
+            let sheet = AutoEditSheetView(project: project, player: PlayerController(), history: history, recoveryProjectID: id, onlyClipID: clip,
+                                          onExport: { [weak self] in self?.exports += 1 },
+                                          onApplied: { [weak self] note in if let note { self?.notes.append(note) } })
             let window = UIWindow(windowScene: scene)
             window.frame = CGRect(x: 0, y: 0, width: 393, height: 852)
             window.rootViewController = UIHostingController(rootView: sheet.vmSkinRoot())
@@ -114,6 +118,7 @@ final class AutoEditChatFlowTests: XCTestCase {
         AutoEditDraft.keeps = []
         AutoEditDraft.trend = TrendPick()
         AutoEditDraft.clipIDs = []
+        AutoEditDraft.onlyClipID = nil
     }
 
     /// 吹き出しは短く(「文字が多い」と言われたので)
@@ -307,6 +312,70 @@ final class AutoEditChatFlowTests: XCTestCase {
         let limit = Date().addingTimeInterval(10)
         while !talk.answers.contains(text), Date() < limit { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
         return talk.answers.contains(text)
+    }
+
+    // MARK: クリップ 1 つ
+
+    /// 選んだクリップだけを短くする。ほかのクリップ・曲・題名は変えない。できないことを頼まれたら、作る前に言う
+    @MainActor
+    func testShortensOnlyTheChosenClip() throws {
+        forgetDraft()
+        let snapshot = try sample()
+        let chosen = snapshot.clips[0], other = snapshot.clips[1]
+        let talk = try Talk(snapshot, clip: chosen.id)
+        defer { talk.close() }
+        /// 選んだクリップの、いまの長さ。ほかのものが変わっていないことも確かめる
+        func length(file: StaticString = #filePath, line: UInt = #line) -> Double {
+            let now = talk.project.snapshot()
+            let rest = now.clips.filter { $0.url == other.url }
+            XCTAssertEqual(rest.count, 1, file: file, line: line)
+            XCTAssertEqual(rest.first?.startTime, other.startTime, file: file, line: line)
+            XCTAssertEqual(rest.first?.endTime, other.endTime, file: file, line: line)
+            XCTAssertEqual(now.audio, snapshot.audio, file: file, line: line)
+            XCTAssertEqual(now.titleCards, snapshot.titleCards, file: file, line: line)
+            XCTAssertTrue(now.subtitles.isEmpty, file: file, line: line)
+            let seconds = now.clips.filter { $0.url == chosen.url }.reduce(0) { $0 + $1.outputDuration }
+            print("CLIP \(String(format: "%.1f", chosen.outputDuration)) → \(String(format: "%.1f", seconds)) 秒 \(talk.notes)")
+            return seconds
+        }
+        XCTAssertEqual(talk.stage, .start)
+
+        // 編集画面でしかできないこと: 作らずに、そう言って待つ
+        talk.send("字幕をつけて、半分に")
+        XCTAssertEqual(talk.stage, .offer)
+        XCTAssertEqual(talk.answers, [String(localized: "「\("字幕をつけて")」は、編集画面でできます。")])
+        XCTAssertNil(talk.probe.offer.price)
+        XCTAssertEqual(talk.project.snapshot(), snapshot)
+        // そのまま作ると、読めた分だけをする
+        talk.act(.makeFree)
+        XCTAssertEqual(length(), chosen.outputDuration / 2, accuracy: 2.5)
+        XCTAssertEqual(talk.notes.count, 1)
+        XCTAssertEqual(talk.probe.chat.lines.last?.text, talk.notes.first)
+        talk.history.undo(talk.project)
+        XCTAssertEqual(talk.project.snapshot(), snapshot)
+
+        // 中身を見ないと選べない場面: 自分で選べる
+        talk.send("笑っている所を多めに")
+        XCTAssertEqual(talk.stage, .offer)
+        XCTAssertTrue(talk.probe.offer.canPickKeeps)
+        // 全部使うなら、することは無い
+        talk.send("やっぱり全部使って")
+        XCTAssertEqual(talk.stage, .start)
+        XCTAssertEqual(talk.answers.last, String(localized: "全部使うなら、このままで大丈夫です。"))
+        XCTAssertEqual(talk.project.snapshot(), snapshot)
+
+        // 押すだけの頼み。短いクリップでも、どこかを詰める
+        talk.act(.suggest(.automatic))
+        XCTAssertEqual(length(), AutoEditSettings.clipTarget(footage: chosen.outputDuration, vertical: true), accuracy: 2.5)
+        XCTAssertLessThan(length(), chosen.outputDuration - 1)
+        talk.history.undo(talk.project)
+        talk.act(.suggest(.half))
+        XCTAssertEqual(length(), chosen.outputDuration / 2, accuracy: 2.5)
+        talk.history.undo(talk.project)
+        talk.send("3秒にして")
+        XCTAssertLessThan(length(), 6)
+        XCTAssertEqual(talk.notes.count, 4)
+        checkLinesAreShort(talk)
     }
 
     // MARK: 開き直す
