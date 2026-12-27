@@ -7,6 +7,8 @@ final class TryPhrases: XCTestCase {
         return ((try? String(contentsOf: url, encoding: .utf8)) ?? "").split(separator: "\n").map(String.init)
     }
 
+    private func say(_ text: String) { FileHandle.standardError.write(Data((text + "\n").utf8)) }
+
     private func words(_ r: AutoEditOrder.Reading) -> [String] {
         var out: [String] = []
         if !r.scenes.isEmpty { out.append("SCENES \(r.scenes)") }
@@ -25,7 +27,8 @@ final class TryPhrases: XCTestCase {
         return out
     }
 
-    func testNew() async {
+    func testAFirst() async {
+        say("TRY N count \(lines("new.txt").count) \(lines("en_new.txt").count)")
         for file in ["new.txt", "en_new.txt"] {
             for wish in lines(file) {
                 var base = AutoEditSettings()
@@ -39,12 +42,12 @@ final class TryPhrases: XCTestCase {
                 out += words(r)
                 let nothing = r.scenes.isEmpty && r.others.count + r.unsupported.count + r.unclear.count == AutoEditOrder.parts(wish).count
                 if let reply = AutoEditChat.reply(to: wish, isRead: !nothing) { out.append("REPLY \(reply)") }
-                print("TRY N | \(wish) | " + out.joined(separator: " | "))
+                say("TRY N | \(wish) | " + out.joined(separator: " | "))
             }
         }
     }
 
-    func testChange() async {
+    func testBChange() async {
         for file in ["change.txt", "en_change.txt"] {
             for wish in lines(file) {
                 let s = AutoEditChat.split(wish)
@@ -62,7 +65,7 @@ final class TryPhrases: XCTestCase {
                     let nothing = r.scenes.isEmpty && r.others.count + r.unsupported.count + r.unclear.count == AutoEditOrder.parts(s.rest).count
                     if let reply = AutoEditChat.reply(to: s.rest, isRead: !nothing) { out.append("REPLY \(reply)") }
                 }
-                print("TRY C | \(wish) | " + out.joined(separator: " | "))
+                say("TRY C | \(wish) | " + out.joined(separator: " | "))
             }
         }
     }
