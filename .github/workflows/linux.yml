@@ -1,0 +1,17 @@
+name: Linux chat (temporary)
+on:
+  push:
+    branches: [ "exp/linux-chat" ]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    container: swift:6.0-noble
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: swift build --build-tests 2>&1 | grep -v "^\\[" | tail -n 120
+        shell: bash
+      - run: swift test --skip-build 2>&1 | grep -E "error|failed|Executed" | tail -n 250
+        shell: bash

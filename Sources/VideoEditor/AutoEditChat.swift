@@ -1,0 +1,501 @@
+import Foundation
+
+// =====================================================================
+// おまかせ編集の会話の中身(画面は AutoEditChatViews、作る処理は AutoEditSheetView)。
+//   - 書いて送ったら、すぐ作る。質問はしない
+//   - アプリだけでは聞けない頼みがあるときだけ、「AI で作る(値段)」か「無料で作る」かを選んでもらう
+//   - できあがりは会話の中に出る。直したい所を書けば直る。「もう少し短く」「字幕を付けて」「元に戻して」などは、その場で終わる
+// 画面の文は短く(1 つの吹き出しに 1 文)。長い説明は「くわしい結果」に置く
+// =====================================================================
+
+struct AutoEditChat: Equatable {
+    enum Speaker: Equatable {
+        case user, app
+        /// うまくいかなかったこと
+        case trouble
+        /// できあがりのカード(いつも 1 つだけ)
+        case result
+    }
+
+    struct Line: Identifiable, Equatable {
+        var id = UUID()
+        var speaker: Speaker
+        var text: String
+    }
+
+    /// うまくいかなかったあとに、いちばん先に出すボタン
+    enum Fix: Equatable {
+        case retry, points, signIn, none
+    }
+
+    /// 会話のいちばん下に出る、いまの様子(いつも 1 つだけ)
+    enum Stage: Equatable {
+        /// 最初の問いかけ(選ぶだけでも作れる)
+        case start
+        /// 書いた文を読んでいる
+        case reading
+        /// AI に頼むか、このまま作るか
+        case offer
+        case working
+        case result
+        /// offersFree: 「無料で作る」も出すか(AI に頼んで止まったとき)
+        case trouble(Fix, offersFree: Bool)
+    }
+
+    var lines: [Line] = []
+    var stage = Stage.start
+
+    mutating func say(_ text: String, as speaker: Speaker = .app) {
+        let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return }
+        // 同じ失敗を続けて言わない(「もう一度」を何度か押したとき)
+        if let last = lines.last, last.speaker == speaker, speaker != .user, last.text == text { return }
+        lines.append(Line(speaker: speaker, text: text))
+    }
+
+    /// できあがりのカードを、会話のいちばん下に置く(前のカードは消す)
+    mutating func showResult() {
+        lines.removeAll { $0.speaker == .result }
+        lines.append(Line(speaker: .result, text: ""))
+        stage = .result
+    }
+
+    /// できあがりが無くなったとき(作る前まで戻した・はじめから作り直す)
+    mutating func hideResult() {
+        lines.removeAll { $0.speaker == .result }
+    }
+
+    /// 話し手が替わった最初の吹き出しか(ロボットの顔は、続けて話すときは最初の 1 つだけに付ける)
+    func startsTurn(_ line: Line) -> Bool {
+        guard let index = lines.firstIndex(where: { $0.id == line.id }), index > 0 else { return true }
+        let before = lines[index - 1].speaker
+        return before != .app && before != .trouble
+    }
+
+    // MARK: - その場でできること
+
+    /// 作り直さずに、その場で終わる頼み。どれも無料で、「元に戻す」で戻せる
+    enum Action: Equatable {
+        case undo, export, cuts, restart
+        case quick(AutoEditTalk.QuickChange)
+        case captions, noCaptions
+        /// できあがりの、この時刻の所を切る
+        case cut(Cut)
+        case touch(Touch)
+        /// 曲を替える(雰囲気を言っていれば、合うもの)
+        case song(BGMMood?)
+        case noSong
+        /// 「ありがとう」「いいね」。何も変えない
+        case thanks
+    }
+
+    /// 「最初の5秒を切って」の、切る所(できあがりの秒)
+    enum Cut: Equatable {
+        case first(Double), last(Double)
+        case between(Double, Double)
+
+        /// total: いまの長さ。切ると 1 秒も残らないとき・もう無い所なら nil
+        func range(in total: Double) -> (start: Double, end: Double)? {
+            let range: (start: Double, end: Double)
+            switch self {
+            case .first(let seconds): range = (0, min(seconds, total))
+            case .last(let seconds): range = (max(0, total - seconds), total)
+            case .between(let start, let end): range = (max(0, start), min(end, total))
+            }
+            let length = range.end - range.start
+            return length >= 0.1 && total - length >= 1 ? range : nil
+        }
+    }
+
+    /// 動画を作り直さずに変えられる、見た目と音(最初の頼みに書いてあれば、できあがりにかける)
+    enum Touch: Equatable {
+        case brighter, darker, vivid, mono
+        case quieterMusic, louderMusic, louderVoice
+        case shape(CanvasAspect)
+
+        
+
+        var done: String {
+            switch self {
+            case .brighter: return String(localized: "明るくしました。")
+            case .darker: return String(localized: "暗くしました。")
+            case .vivid: return String(localized: "色を鮮やかにしました。")
+            case .mono: return String(localized: "白黒にしました。")
+            case .quieterMusic: return String(localized: "曲を小さくしました。")
+            case .louderMusic: return String(localized: "曲を大きくしました。")
+            case .louderVoice: return String(localized: "声を大きくしました。")
+            case .shape(.portrait9x16): return String(localized: "縦向きにしました。")
+            case .shape(.landscape16x9): return String(localized: "横向きにしました。")
+            case .shape: return String(localized: "画面の形を変えました。")
+            }
+        }
+
+        /// 変えても同じだったとき
+        func unchanged(hasMusic: Bool) -> String {
+            switch self {
+            case .quieterMusic where !hasMusic, .louderMusic where !hasMusic: return String(localized: "曲は入っていません。")
+            case .shape: return String(localized: "もう、その向きです。")
+            default: return String(localized: "これ以上は変えられません。")
+            }
+        }
+    }
+
+    /// できあがりへの頼みが、全部その場で終わるものなら、その並び。1 つでも読めない・作り直しが要るなら nil
+    static func actions(in raw: String) -> [Action]? {
+        var result: [Action] = []
+        for part in AutoEditOrder.parts(raw) where !courtesies.contains(plain(part)) {
+            guard let action = action(in: part) else { return nil }
+            if !result.contains(action) { result.append(action) }
+        }
+        // 「いいね。もう少し短くして」は、直すだけ
+        if result.count > 1 { result.removeAll { $0 == .thanks } }
+        return result.isEmpty ? nil : result
+    }
+
+    private static func action(in part: String) -> Action? {
+        let text = plain(part)
+        for (action, words) in phrases where words.contains(text) { return action }
+        for (action, pattern) in patterns where groups(pattern, in: text) != nil { return action }
+        let reading = AutoEditOrder.reading(part)
+        if let touch = reading.touches.first { return .touch(touch) }
+        if let cut = reading.cuts.first { return .cut(cut) }
+        guard reading.unread.isEmpty, reading.unsupported.isEmpty, !AutoEditOrder.wantsRebuild(part) else { return nil }
+        if AutoEditOrder.explicitlyRemovesMusic(part) { return .noSong }
+        if let wants = reading.captions { return wants ? .captions : .noCaptions }
+        let mood = AutoEditOrder.musicMood(part)
+        if has(text, ["曲", "bgm", "音楽", "music", "song", "música", "canción"]),
+           mood != nil || has(text, ["変え", "かえ", "替え", "換え", "変更", "別の", "違う", "ちがう", "ほかの", "他の", "合わない", "合ってない", "合っていない",
+                                     "いまいち", "イマイチ", "微妙", "つけ", "付け", "入れ",
+                                     "change", "another", "different", "new", "add", "cambia", "otra", "pon", "troca", "outra", "coloca"]) {
+            return .song(mood)
+        }
+        // 「もっと楽しい感じに」: 曲で雰囲気を変える
+        if mood != nil, text.count <= 12 { return .song(mood) }
+        return nil
+    }
+
+    private static func has(_ text: String, _ words: [String]) -> Bool {
+        words.contains { text.contains($0) }
+    }
+
+    /// 合ったところ(0 番)と、() の中身
+    private static func groups(_ pattern: String, in text: String) -> [String?]? {
+        guard let regex = try? NSRegularExpression(pattern: pattern),
+              let match = regex.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) else { return nil }
+        return (0..<match.numberOfRanges).map { index in Range(match.range(at: index), in: text).map { String(text[$0]) } }
+    }
+
+    /// 言い方の違いをそろえる(「動画をもう少し短くしてください。」→「もう少し短く」)
+    private static func plain(_ raw: String) -> String {
+        var text = raw.precomposedStringWithCompatibilityMapping.lowercased()
+            .trimmingCharacters(in: CharacterSet.whitespacesAndNewlines.union(.punctuationCharacters))
+        text = text.replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
+        var again = true
+        while again {
+            again = false
+            for ending in endings where text.hasSuffix(ending) && text.count > ending.count {
+                // 「元に戻して」「書き出して」の「して」は、言葉の一部
+                if ending == "して" || ending == "にして", ["戻して", "出して", "消して", "外して"].contains(where: { text.hasSuffix($0) }) { continue }
+                text = String(text.dropLast(ending.count))
+                again = true
+            }
+            for opening in openings where text.hasPrefix(opening) && text.count > opening.count {
+                text = String(text.dropFirst(opening.count))
+                again = true
+            }
+        }
+        return text.trimmingCharacters(in: .whitespaces)
+    }
+
+    private static let endings = [
+        "お願いします", "おねがいします", "お願い", "ください", "下さい", "ほしいです", "ほしい", "欲しい", "です", "ね", "よ", "して", "にして",
+        "もらえますか", "くれますか", "できますか", "なりますか", "もらえる", "くれる", "できる", "できない", "ならない", "なりませんか", "できませんか",
+        "かも", "かな", "と思う", "気がする", "なんだけど", "んだけど", "けど", " please", " por favor",
+    ]
+    private static let openings = [
+        "この動画を", "動画を", "動画が", "全体を", "全体的に", "やっぱり", "やっぱ", "じゃあ", "それと", "なんか",
+        "please ", "can you ", "could you ", "puedes ", "pode ",
+    ]
+    /// 頼みに添える言葉。これだけの所は読み飛ばす
+    private static let courtesies: Set<String> = ["お願いします", "おねがいします", "お願い", "よろしく", "よろしくお願いします", "please", "por favor"]
+
+    /// 頼みではなく、質問か(「どうやって保存するの?」)。「短くできますか?」は頼みとして読む
+    static func isQuestion(_ raw: String) -> Bool {
+        let text = raw.precomposedStringWithCompatibilityMapping.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
+        guard groups(#"(\?|(ます|です|んです)か。?|のか。?)$"#, in: text) != nil else { return false }
+        if groups(#"どう|なぜ|なんで|いつ|どこ|何|なに|いくら|どれ|誰|だれ|\b(how|what|why|where|when|which|who|cómo|qué|dónde|cuándo|cuánto|cuál|como|o que|por que|onde|quando|quanto|qual)\b"#,
+                  in: text) != nil { return true }
+        // 「〜できますか?」「〜してもらえますか?」は、頼み
+        return groups(#"(でき|もらえ|くれ|なり)(ますか|る|ない|ませんか)|(なら|しない)(ない)?|\b(can|could|would) you\b|\b(puedes|podrías|puede|pode|poderia)\b"#, in: text) == nil
+    }
+
+    /// 「もっと明るく」「曲を小さく」「縦にして」
+    static func touch(in part: String) -> Touch? {
+        let text = plain(part)
+        return touchPhrases.first { $0.1.contains(text) }?.0 ?? touchPatterns.first { groups($0.1, in: text) != nil }?.0
+    }
+
+    static func cut(in part: String) -> Cut? {
+        cutRange(plain(part))
+    }
+
+    /// 「最初の5秒を切って」「1分10秒から1分20秒を消して」
+    private static func cutRange(_ raw: String) -> Cut? {
+        // 「1:10」は「1分10秒」
+        let text = raw.replacingOccurrences(of: #"(\d+):(\d\d)"#, with: "$1分$2秒", options: .regularExpression)
+        let removes = #"\s*(を|は|が)?\s*(全部)?(切|カット|削|消|いらない|要らない|不要|飛ば|取って|なくし)"#
+        if let found = groups(#"^(最初|冒頭|はじめ|初め|始め|頭|最後|ラスト|終わり|おわり|末尾)の?\s*約?(\d+(?:\.\d+)?)\s*秒(間|くらい|ぐらい|ほど|だけ)?"# + removes, in: text),
+           let seconds = found[2].flatMap(Double.init), seconds > 0 {
+            return ["最後", "ラスト", "終わり", "おわり", "末尾"].contains(found[1] ?? "") ? .last(seconds) : .first(seconds)
+        }
+        let time = #"(?:(\d+)分)?(?:(\d+(?:\.\d+)?)秒?)?(?:目|くらい|ぐらい)?"#
+        if let found = groups("^" + time + #"\s*(?:から|〜|~|-)\s*"# + time + #"(?:まで)?(?:の間|の所|のところ)?"# + removes, in: text) {
+            func seconds(_ minute: Int, _ second: Int) -> Double? {
+                let minutes = found[minute].flatMap(Double.init), rest = found[second].flatMap(Double.init)
+                return minutes == nil && rest == nil ? nil : (minutes ?? 0) * 60 + (rest ?? 0)
+            }
+            if let start = seconds(1, 2), let end = seconds(3, 4), end > start { return .between(start, end) }
+        }
+        if let found = groups(#"^(?:cut|remove|trim|drop|delete|skip)(?: out| off)?(?: the)? (first|last) (\d+(?:\.\d+)?) ?(?:s|secs?|seconds?)$"#, in: text),
+           let seconds = found[2].flatMap(Double.init), seconds > 0 {
+            return found[1] == "last" ? .last(seconds) : .first(seconds)
+        }
+        if let found = groups(#"^(?:corta|quita|elimina|recorta|corte|tire|remova)(?: los| os)? (primeros|últimos|primeiros) (\d+(?:\.\d+)?) segundos$"#, in: text),
+           let seconds = found[2].flatMap(Double.init), seconds > 0 {
+            return found[1] == "últimos" ? .last(seconds) : .first(seconds)
+        }
+        return nil
+    }
+
+    /// 決まった言い方(plain でそろえたあとの形)
+    private static let phrases: [(Action, Set<String>)] = [
+        (.thanks, ["ありがとう", "ありがと", "ありがとうございます", "ありがとうございました", "いい", "良い", "いい感じ", "良い感じ", "すごく良い", "すごくいい", "最高", "完璧", "すごい", "ばっちり", "バッチリ",
+                   "ok", "okay", "オッケー", "オーケー", "thanks", "thank you", "great", "perfect", "nice", "love it", "looks good",
+                   "gracias", "genial", "perfecto", "me gusta", "obrigado", "obrigada", "ótimo", "perfeito", "gostei"]),
+        (.undo, ["元に戻す", "元に戻して", "もとに戻して", "戻す", "戻して", "前に戻して", "ひとつ前に戻して", "1つ前に戻して", "さっきのに戻して", "取り消し", "取り消す", "取り消", "取り消して",
+                 "undo", "undo it", "go back", "deshacer", "deshazlo", "desfazer", "desfaça"]),
+        (.export, ["書き出す", "書き出し", "書き出して", "保存", "保存する", "書き出したい", "保存したい", "これで保存", "これで書き出す", "これで完成", "完成", "これでいい", "これでok", "export", "export it", "save", "save it", "exportar", "guardar", "salvar"]),
+        (.cuts, ["切った場面", "カットした場面", "切った所", "切ったところ", "カットした所", "切った場面を見せて", "切った場面を見る", "カットした場面を見せて",
+                 "cut scenes", "show cut scenes", "escenas cortadas", "cenas cortadas"]),
+        (.restart, ["最初から作り直", "最初から作り直す", "はじめから作り直す", "はじめから作り直", "最初からやり直", "はじめからやり直", "最初からやり直す", "やり直す", "作り直す", "作り直",
+                    "start over", "empezar de nuevo", "começar de novo"]),
+        (.quick(.shorter), ["短く", "もっと短く", "もう少し短く", "もうちょっと短く", "ちょっと短く", "少し短く", "短め", "短めに",
+                            "shorter", "make it shorter", "a bit shorter", "make it a bit shorter", "más corto", "un poco más corto", "mais curto", "um pouco mais curto"]),
+        (.quick(.longer), ["長く", "もっと長く", "もう少し長く", "もうちょっと長く", "ちょっと長く", "少し長く", "長め", "長めに",
+                           "longer", "make it longer", "a bit longer", "make it a bit longer", "más largo", "un poco más largo", "mais longo", "um pouco mais longo"]),
+        (.quick(.faster), ["テンポよく", "もっとテンポよく", "テンポ良く", "もっとテンポ良く", "テンポを上げて", "テンポ上げて", "もっとサクサク", "サクサク",
+                           "faster", "faster pace", "snappier", "make it faster", "make it snappier", "más rápido", "mais rápido"]),
+        (.quick(.slower), ["ゆったり", "もっとゆったり", "ゆっくり", "もっとゆっくり", "テンポを落として", "テンポを下げて",
+                           "slower", "slower pace", "make it slower", "más lento", "mais lento", "mais devagar"]),
+        (.quick(.shorter), ["too long", "it's too long", "demasiado largo", "muito longo"]),
+        (.quick(.longer), ["too short", "it's too short", "demasiado corto", "muito curto"]),
+        (.quick(.faster), ["too slow", "it's too slow", "demasiado lento", "muito lento"]),
+        (.quick(.slower), ["too fast", "it's too fast", "demasiado rápido", "muito rápido"]),
+    ]
+
+    /// 言い方がいろいろあるもの。「長い」は「長すぎる」の意味で、「もっと長い」は「長くして」の意味で書かれる
+    private static let patterns: [(Action, String)] = {
+        let shorter = "^(\(bit)長(い|\(over))|\(more)短(い|め)\(better)|(もっと|もう少し|もうちょっと)短い(の|やつ)?)$"
+        let longer = "^(\(bit)短(い|\(over))|\(more)長(い|め)\(better)|(もっと|もう少し|もうちょっと)長い(の|やつ)?)$"
+        let wantsFast = "\(more)(速く|早く|テンポ(を|が)?(速く|早く|良く|よく|上げて?))|テンポ(を|が)?\(more)(速く|早く|上げて?)"
+        let isSlow = "テンポが?\(bit)(悪い|遅い|おそい)|\(bit)(遅い|おそい|遅\(over)|だるい|間延び(する|してる|している)?)"
+        let slower = "^(\(bit)|テンポが?\(bit))((速|早)(い|\(over))|せわしない|慌ただしい)$"
+        let undo = "^(さっき|前|まえ|元|もと|ひとつ前|一つ前|1つ前)(の|に)?(ほう|方|やつ|まま|動画)?(が|で)?(いい|良い|よい|よかった|良かった|好き|戻す|戻して)$"
+        let restart = "^(もう一度|もう一回|もっかい|最初から|はじめから|初めから|一から|ゼロから)?(作り直|作りなお|つくりなお|やり直|やりなお)(す|し|したい)?$"
+        return [
+            (.quick(.shorter), shorter), (.quick(.longer), longer),
+            (.quick(.faster), "^(\(wantsFast)|\(isSlow))$"), (.quick(.slower), slower),
+            (.undo, undo), (.restart, restart),
+        ]
+    }()
+
+    private static let bit = "(ちょっと|少し|すこし|まだ|やや|けっこう|結構|かなり|もう)?"
+    private static let more = "(もっと|もう少し|もうちょっと|もうちょい|ちょっと|少し|すこし|まだ|かなり)?"
+    private static let over = "(すぎ|過ぎ)(る|ます|た)?"
+    private static let better = "(の|ほう|方|くらい)?が?(いい|良い|よい|好き)"
+
+    private static let touchPatterns: [(Touch, String)] = {
+        let picture = "((画面|映像|全体|色|色味)(を|が|は|も)?)?"
+        let music = "(曲|音楽|bgm)(の音量?)?(を|が|は|も)?"
+        let voice = "(声|話し声|話|しゃべり|喋り)(の音量?)?(を|が|は|も)?"
+        let up = "\(more)(大きく|大きめ(に|で)?|上げて?)|\(bit)(小さい|小さ\(over)|聞こえない)"
+        let down = "\(more)(小さく|小さめ(に|で)?|下げて?|控えめ(に|で)?)|\(bit)(大きい|大き\(over)|うるさい|うるさ\(over))"
+        let turn = "(向き|長|動画|画面)?(に|で)(変えて?|変更)?$"
+        return [
+            (.brighter, "^\(picture)(\(more)明るく|\(bit)暗(い|\(over)))$"),
+            (.darker, "^\(picture)(\(more)暗く|\(bit)(明る\(over)|まぶしい|眩しい))$"),
+            (.vivid, "^\(picture)(\(more)(鮮やかに?|くっきり|カラフルに|濃く)|\(bit)薄い)$"),
+            (.mono, "^(白黒|モノクロ)(に|で)?$"),
+            (.quieterMusic, "^\(music)(\(down))$"),
+            (.louderMusic, "^\(music)(\(up))$"),
+            (.louderVoice, "^\(voice)(\(up)|\(bit)(聞こえにくい|聞き取れない|聞き取りにくい|聞こえづらい))$"),
+            (.shape(.portrait9x16), "^((画面|動画|向き)を?)?(縦|たて)\(turn)"),
+            (.shape(.landscape16x9), "^((画面|動画|向き)を?)?(横|よこ)\(turn)"),
+            (.shape(.square), "^((画面|動画|形)を?)?(正方形|真四角|四角|スクエア)\(turn)"),
+        ]
+    }()
+
+    private static let touchPhrases: [(Touch, Set<String>)] = [
+        (.brighter, ["brighter", "make it brighter", "too dark", "it's too dark", "más claro", "más brillante", "mais claro", "mais brilhante"]),
+        (.darker, ["darker", "make it darker", "too bright", "it's too bright", "más oscuro", "mais escuro"]),
+        (.vivid, ["more vivid", "more colorful", "make it more vivid", "make it more colorful", "más colorido", "mais colorido", "mais vivo"]),
+        (.mono, ["black and white", "make it black and white", "blanco y negro", "en blanco y negro", "preto e branco", "em preto e branco"]),
+        (.quieterMusic, ["lower the music", "turn down the music", "turn the music down", "quieter music", "music is too loud", "the music is too loud",
+                         "baja la música", "música más baja", "abaixa a música", "abaixe a música", "música mais baixa"]),
+        (.louderMusic, ["raise the music", "turn up the music", "turn the music up", "louder music", "music is too quiet", "the music is too quiet",
+                        "sube la música", "música más alta", "aumenta a música", "aumente a música", "música mais alta"]),
+        (.louderVoice, ["louder voice", "louder voices", "make the voice louder", "i can't hear the voice", "sube la voz", "voz más alta", "aumenta a voz", "voz mais alta"]),
+        (.shape(.portrait9x16), ["vertical", "make it vertical", "portrait", "en vertical", "na vertical"]),
+        (.shape(.landscape16x9), ["horizontal", "make it horizontal", "landscape", "en horizontal", "na horizontal"]),
+        (.shape(.square), ["square", "make it square", "cuadrado", "quadrado"]),
+    ]
+
+    // MARK: - 会話に出す短い文
+
+    /// できあがりの下に出す、頼んだことの結果(多くても 3 つ)。できなかったことを先に出す
+    struct Row: Identifiable, Equatable {
+        var id: Int
+        var text: String
+        var result: AutoEditReport.Request.Result
+    }
+
+    static func rows(_ requests: [AutoEditReport.Request]) -> [Row] {
+        let order: [AutoEditReport.Request.Result] = [.notDone, .partly, .notMine, .done]
+        var rows: [Row] = []
+        for result in order {
+            for (index, item) in requests.enumerated() where item.result == result {
+                let text = item.request.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !text.isEmpty, !rows.contains(where: { $0.text == text }) else { continue }
+                rows.append(Row(id: index, text: text, result: result))
+            }
+        }
+        return Array(rows.prefix(3))
+    }
+
+    /// 作っている間の一言。title は、言葉を文字にしているなど、いま時間のかかっていることの名前(無ければ nil)
+    static func workingText(fraction: Double?, usesAI: Bool, title: String? = nil) -> String {
+        if let title { return title }
+        let done = fraction ?? 0
+        if usesAI {
+            if done < 0.22 { return String(localized: "動画を確認しています。") }
+            if done < 0.42 { return String(localized: "残す場面を選んでいます。") }
+        } else {
+            if done < 0.08 { return String(localized: "動画を確認しています。") }
+            if done < 0.45 { return String(localized: "見どころを探しています。") }
+        }
+        return done < 0.8 ? String(localized: "動画をつないでいます。") : String(localized: "仕上げています。")
+    }
+
+    /// AI の答えを待っている間は、どこまで進んだか分からないので、進み具合を出さない
+    static func shownFraction(_ fraction: Double?, usesAI: Bool) -> Double? {
+        guard let fraction, !(usesAI && fraction >= 0.22 && fraction < 0.4) else { return nil }
+        return min(1, max(0, fraction))
+    }
+
+    static func headline(seconds: Double, original: Double) -> String {
+        guard seconds.isFinite, original.isFinite, seconds < original * 0.97 else { return String(localized: "できました。") }
+        return String(localized: "\(AutoEditOrder.durationText(max(1, seconds.rounded())))にまとめました。")
+    }
+
+    static func done(_ change: AutoEditTalk.QuickChange) -> String {
+        switch change {
+        case .shorter: return String(localized: "短くしました。")
+        case .longer: return String(localized: "長くしました。")
+        case .faster: return String(localized: "テンポを上げました。")
+        case .slower: return String(localized: "ゆったりにしました。")
+        }
+    }
+
+    static func cannot(_ change: AutoEditTalk.QuickChange) -> String {
+        switch change {
+        case .shorter: return String(localized: "これ以上は短くできません。")
+        case .longer: return String(localized: "戻せる場面が、もうありません。")
+        case .faster: return String(localized: "これ以上は、間を詰められません。")
+        case .slower: return String(localized: "これ以上は、間を足せません。")
+        }
+    }
+
+    /// 直す前と後で、見て分かる違いが無いか(クリップの印は作り直すたびに変わるので、使っている所と見た目で比べる)
+    
+
+    /// 頼まれた時刻の所が、元の動画のどこか(元素材上の秒)
+    
+
+    // MARK: - 直しのときに AI に見せる、いまの並び
+
+    /// いまの動画のクリップが、元の動画(base)のどこから来たか(元素材上の秒)
+    
+}
+
+
+
+// MARK: - 画面に渡すもの
+
+/// 会話の画面で押したこと
+enum AutoEditChatAction: Equatable {
+    case send(String)
+    /// 「おまかせ」「30 秒で」など、押すだけの頼み
+    case suggest(AutoEditChatSuggestion)
+    case makeWithAI, makeFree, stop, retry, addPoints
+    case pickStyle, pickKeeps, sponsor, details, report, restart
+    case removePick(AutoEditChatPick.Kind)
+    case quick(AutoEditTalk.QuickChange)
+    case undo, cuts, doubts, export
+    /// 頼むのをやめて、いまのできあがりに戻る
+    case forget
+}
+
+/// 最初の問いかけの下のボタン
+enum AutoEditChatSuggestion: String, CaseIterable, Identifiable {
+    case automatic, short, snappy, trend
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .automatic: return String(localized: "おまかせ")
+        case .short: return String(localized: "30秒で")
+        case .snappy: return String(localized: "テンポよく")
+        case .trend: return String(localized: "流行りの作り方")
+        }
+    }
+}
+
+/// 送る前に選んだもの(入力欄の上に出る。✕ で外せる)
+struct AutoEditChatPick: Identifiable, Equatable {
+    enum Kind: String { case style, keeps, length, settings }
+    var kind: Kind
+    var text: String
+    var id: String { kind.rawValue }
+}
+
+struct AutoEditChatWork: Equatable {
+    var text: String
+    /// nil なら、どこまで進んだか分からない
+    var fraction: Double? = nil
+    var canStop = true
+}
+
+/// 「AI で作る」と「無料で作る」
+struct AutoEditChatOffer: Equatable {
+    /// ボタンに出すポイント(「130ポイント」「最大 540ポイント」)。nil なら AI には頼めない
+    var price: String? = nil
+    /// 何を送るか(AI に頼めるとき)
+    var note: String? = nil
+    /// アプリだけでも作れるか(AI にしかできない頼みだけなら false。押しても何も変わらないボタンを出さない)
+    var canMakeFree = true
+    /// 残す場面を自分で選べるか(AI に頼めないとき)
+    var canPickKeeps = false
+}
+
+struct AutoEditChatResult: Equatable {
+    var before: Double
+    var after: Double
+    var rows: [AutoEditChat.Row] = []
+    /// 切った場面の数
+    var cuts = 0
+    /// 切るか迷って残した所の数
+    var doubts = 0
+    var canUndo = false
+    /// 「AI で作り直す」の値段(出さないときは nil)
+    var aiPrice: String? = nil
+}
