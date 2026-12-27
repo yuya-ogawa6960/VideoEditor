@@ -983,6 +983,7 @@ struct AutoEditSheetView: View {
         reading.touches += found.touches
         reading.cuts += found.cuts
         if found.wantsAI { reading.wantsAI = true }
+        if found.changesSettings { reading.changesSettings = true }
         if found.wantsSong {
             reading.wantsSong = true
             settings.wantsMusic = true
@@ -996,9 +997,15 @@ struct AutoEditSheetView: View {
         reading.captions != nil || !reading.touches.isEmpty || !reading.cuts.isEmpty
     }
 
+    /// 読み取った設定で作り直すことがあるか。
+    /// 「笑っている所を多めに」の「笑って」だけを拾って、頼まれていない作り直しをしない
+    private var changesSettings: Bool {
+        !orderSummary.isEmpty && (reading.changesSettings || reading.unread.isEmpty)
+    }
+
     /// アプリだけで、頼みの一部でもかなえられるか
     private var canDoSomething: Bool {
-        !round.isChange || !orderSummary.isEmpty || round.length != nil || changesAfter || !picks.isEmpty
+        !round.isChange || changesSettings || round.length != nil || changesAfter || !picks.isEmpty
     }
 
     /// 読み終わったあと: アプリだけで作れるならすぐ作る。AI に頼まないと伝わらないことがあれば、選んでもらう
@@ -1552,7 +1559,7 @@ struct AutoEditSheetView: View {
         let present = CompositionBuilder.totalDuration(for: project.snapshot())
         if round.isChange, let length = round.length, length <= 0 || length > present + 1 {
             // 長くするときは、切った場面を戻す(いまの動画から作り直しても、長くはならない)
-            let more = !orderSummary.isEmpty || changesAfter || manualChanges.contains { $0.changesMore } || keeps != used.keeps
+            let more = changesSettings || changesAfter || manualChanges.contains { $0.changesMore } || keeps != used.keeps
             round.length = nil
             perform([.quick(.longer)], seconds: length <= 0 ? .infinity : length - present,
                     next: more ? { startBuild(makeJob(ai: false)) } : nil)

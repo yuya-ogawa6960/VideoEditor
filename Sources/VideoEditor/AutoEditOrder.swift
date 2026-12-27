@@ -591,8 +591,12 @@ extension AutoEditOrder {
         var wantsCaptions: Bool { captions == true }
         var removesCaptions: Bool { captions == false }
 
+        /// 読めた所に、長さ・スタイル・雰囲気など、作り方を変えることが入っているか
+        var changesSettings = false
+
         /// AI に頼めば伝わるもの
         var unread: [String] { scenes + others }
+        fileprivate var missed: Int { unread.count + unsupported.count + unclear.count }
     }
 
     /// isChange: できあがったあとの直しか
@@ -612,6 +616,8 @@ extension AutoEditOrder {
             var settings = AutoEditSettings()
             var touched = Touched()
             applyKeywords(part, to: &settings, touched: &touched)
+            let missed = result.missed
+            defer { if result.missed == missed, changesSettings(wish, touched) { result.changesSettings = true } }
             if let title = titleWish(part) { result.title = title }
             if let touch = AutoEditChat.touch(in: wish) {
                 result.touches.append(touch)
@@ -652,6 +658,11 @@ extension AutoEditOrder {
         return result
     }
 
+    private static func changesSettings(_ wish: String, _ touched: Touched) -> Bool {
+        touched != Touched() || subject(in: wish) != nil || musicMood(wish) != nil || AutoEditTalk.Purpose.inferred(from: wish) != nil
+            || AutoEditTalk.followUpLength(wish, current: 60, footage: 600) != nil
+    }
+
     /// 曲・字幕・タイトルのほかに、作り直しが要ること(長さ・スタイル・テンポなど)も入っているか
     static func wantsRebuild(_ part: String) -> Bool {
         let wish = withoutTitle(part)
@@ -665,7 +676,7 @@ extension AutoEditOrder {
         return touched != Touched() || AutoEditTalk.followUpLength(wish, current: 60, footage: 600) != nil
     }
 
-    /// 「、」「。」や改行、「〜して」の切れ目で分けた頼み(「」や()の中では分けない)
+    /// 「、」「。」や改行、「〜して」の切れ目で分けた頼み(「」や()の中では分けない)。「お願いします」「あと」だけの所は除く
     static func parts(_ raw: String) -> [String] {
         let characters = Array(raw.precomposedStringWithCompatibilityMapping)
         var parts: [String] = []
@@ -687,7 +698,8 @@ extension AutoEditOrder {
             }
         }
         parts.append(current)
-        return parts.flatMap(splitAfterVerbs).map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+        return parts.flatMap(splitAfterVerbs).map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty && !AutoEditChat.saysNothing($0) }
     }
 
     /// 「字幕をつけて笑っている所を多めに」を、「字幕をつけて」と「笑っている所を多めに」に分ける

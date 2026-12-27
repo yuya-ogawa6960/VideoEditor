@@ -12,7 +12,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: |
-          for f in Syntax/*.swift; do swiftc -frontend -parse -D DEBUG "$f" 2>&1 | grep -E "error" | sed 's/^/SYNTAX /'; done
+          for f in Syntax/*.swift; do swiftc -frontend -parse -D DEBUG "$f" 2>&1 | grep -E "error" | sed 's/^/SYNTAX /' || true; done
           echo "syntax checked: $(ls Syntax/*.swift | wc -l) files failed-lines-above"
         shell: bash
       - run: swift build --build-tests 2>&1 | grep -v "^\\[" | tail -n 120

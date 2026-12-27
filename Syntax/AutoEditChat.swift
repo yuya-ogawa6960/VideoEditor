@@ -210,7 +210,7 @@ struct AutoEditChat: Equatable {
     static func split(_ raw: String) -> (actions: [Action], rest: String) {
         var actions: [Action] = []
         var rest: [String] = []
-        for part in AutoEditOrder.parts(raw) where !courtesies.contains(plain(part)) {
+        for part in AutoEditOrder.parts(raw) {
             if let action = action(in: part) {
                 if !actions.contains(action) { actions.append(action) }
             } else {
@@ -314,8 +314,16 @@ struct AutoEditChat: Equatable {
         "この動画を", "動画を", "動画が", "全体を", "全体的に", "やっぱり", "やっぱ", "じゃあ", "それと", "それから", "そして", "あと", "次は", "今度は", "なんか", "とりあえず",
         "please ", "can you ", "could you ", "puedes ", "pode ",
     ]
-    /// 頼みに添える言葉。これだけの所は読み飛ばす
-    private static let courtesies: Set<String> = ["お願いします", "おねがいします", "お願い", "よろしく", "よろしくお願いします", "please", "por favor"]
+    /// 頼みに添える言葉やつなぎの言葉だけか(「お願いします」「あと」)。読み飛ばす
+    static func saysNothing(_ part: String) -> Bool {
+        courtesies.contains(plain(part))
+    }
+
+    private static let courtesies: Set<String> = [
+        "お願いします", "おねがいします", "お願い", "よろしく", "よろしくお願いします",
+        "あと", "それと", "それから", "そして", "じゃあ", "では", "やっぱり", "やっぱ", "次は", "今度は", "なんか", "とりあえず", "さらに", "ついでに", "はい", "うん",
+        "please", "also", "then", "and", "por favor", "también", "además", "também", "além disso",
+    ]
 
     /// 頼みではなく、質問か(「どうやって保存するの?」)。「短くできますか?」は頼みとして読む
     static func isQuestion(_ raw: String) -> Bool {

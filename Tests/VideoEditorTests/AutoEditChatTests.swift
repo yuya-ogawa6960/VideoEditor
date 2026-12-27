@@ -13,6 +13,8 @@ final class AutoEditChatTests: XCTestCase {
         XCTAssertEqual(AutoEditOrder.parts("1.5分で"), ["1.5分で"])
         XCTAssertEqual(AutoEditOrder.parts("Make it short, add captions."), ["Make it short", "add captions"])
         XCTAssertEqual(AutoEditOrder.parts(" 、。 "), [])
+        // つなぎの言葉だけの所は、頼みではない
+        XCTAssertEqual(AutoEditOrder.parts("もっと暗く。あと、字幕も。お願いします"), ["もっと暗く", "字幕も"])
         // 「、」を打たずに続けて書いたとき
         XCTAssertEqual(AutoEditOrder.parts("字幕をつけて笑っている所を多めに"), ["字幕をつけて", "笑っている所を多めに"])
         XCTAssertEqual(AutoEditOrder.parts("30秒で明るい曲にして字幕もつけて"), ["30秒で明るい曲にして", "字幕もつけて"])
@@ -148,6 +150,16 @@ final class AutoEditChatTests: XCTestCase {
             let reading = AutoEditOrder.reading(wish)
             XCTAssertEqual(reading.unsupported.count, 1, wish)
             XCTAssertEqual(reading.unread, [], wish)
+        }
+    }
+
+    /// 読めなかった頼みの中の言葉(「笑って」)だけを拾って、作り直したことにしない
+    func testUnreadWishesAreNotCountedAsChanges() {
+        for wish in ["笑っている所を多めに", "モザイクをかけて", "ここを切って", "いい感じにして", "あと、お願いします"] {
+            XCTAssertFalse(AutoEditOrder.reading(wish, isChange: true).changesSettings, wish)
+        }
+        for wish in ["顔を中心に", "30秒にして", "もっと楽しい感じに", "話している所を中心に", "料理を多めに", "30秒にして、笑っている所を多めに"] {
+            XCTAssertTrue(AutoEditOrder.reading(wish, isChange: true).changesSettings, wish)
         }
     }
 
