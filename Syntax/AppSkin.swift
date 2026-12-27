@@ -583,27 +583,23 @@ private struct SkinBarModifier: ViewModifier {
     }
 }
 
-/// プロジェクト一覧のバーの地。一覧がバーの下まで動いたら、画面の地と同じ絵の帯を敷いて、下を通る中身を隠す。
-/// いちばん上にいる間は敷かない(iOS 26 からの大きな題名は一覧といっしょに動くので、帯の下に隠れてしまう)。
+/// プロジェクト一覧のバーの地。バーの後ろに、画面の地と同じ絵の帯を置いて、下を通る中身を隠す。
+/// 大きな題名の段には敷かない(iOS 26 からの大きな題名は一覧といっしょに動くので、帯の下に隠れてしまう)。
 /// この画面は見た目を選ぶときに開いている。SkinBarModifier のように塗ると、変えたあとも題名が前の見た目の文字で残る
 private struct SkinHomeBarModifier: ViewModifier {
-    @State private var isUnderBar = false
+    /// 画面の上の端からバーまで(時計などの所)
+    let screenTop: CGFloat
+    /// ボタンが並ぶ段の高さ(iOS 26 から。それより前は 44pt で、大きな題名はバーの上に描かれるので、少し長くても隠れない)
+    private static let barHeight: CGFloat = 54
 
     func body(content: Content) -> some View {
-        edge(content)
-            .onScrollGeometryChange(for: Bool.self) { space in
-                // 大きな題名が縮んでいる間は 0 のまま。一覧のいちばん上の余白(8pt)が隠れるまでは、下を通る中身は無い
-                space.contentOffset.y + space.contentInsets.top > 6
-            } action: { _, isUnder in
-                isUnderBar = isUnder
-            }
-            .overlay(alignment: .top) { band.opacity(isUnderBar ? 1 : 0) }
+        edge(content).overlay(alignment: .top) { band }
     }
 
     /// 一覧がバーの下を通るときの、iPhone のぼかし(iOS 26 から)は、帯で隠すので要らない
     @ViewBuilder private func edge(_ content: Content) -> some View {
         if #available(iOS 26.0, *) {
-            content.scrollEdgeEffectHidden(isUnderBar, for: .top)
+            content.scrollEdgeEffectHidden(true, for: .top)
         } else {
             content
         }
@@ -616,7 +612,7 @@ private struct SkinHomeBarModifier: ViewModifier {
             SkinBackdrop()
                 .frame(width: space.size.width + insets.leading + insets.trailing,
                        height: space.size.height + insets.top + insets.bottom)
-                .frame(height: insets.top, alignment: .top)
+                .frame(height: min(insets.top, screenTop + Self.barHeight), alignment: .top)
                 .clipped()
                 .offset(x: -insets.leading, y: -insets.top)
         }
@@ -641,8 +637,9 @@ extension View {
     func vmBarBackground() -> some View { modifier(SkinBarModifier()) }
 
     /// プロジェクト一覧のバーの地(画面の地と同じ絵。開いたまま見た目を変えても、中身も題名も崩れない)。
-    /// ScrollView そのものに付ける(外側に付けると、そこから開くシートにも効く)
-    func vmHomeBarBackground() -> some View { modifier(SkinHomeBarModifier()) }
+    /// ScrollView そのものに付ける(外側に付けると、そこから開くシートにも効く)。
+    /// screenTop: 画面の上の端からバーまで(NavigationStack の外側で測った safeAreaInsets.top)
+    func vmHomeBarBackground(screenTop: CGFloat) -> some View { modifier(SkinHomeBarModifier(screenTop: screenTop)) }
 
     /// 上のバーに並ぶアイコンの色を、星のアイコンとそろえる(標準の見た目では iPhone の標準のまま)。
     /// 決めずにおくと、ガラスの上のアイコンだけ iPhone が明るい別の色にすることがある
