@@ -558,7 +558,8 @@ enum AutoEditOrder {
                 "まで切", "まで消", "以降", "以前"
             ]
 
-            if positionSuffixes.contains(where: { after.hasPrefix($0) }) {
+            // 「1分まで切り詰めて」は、できあがりの長さ
+            if positionSuffixes.contains(where: { after.hasPrefix($0) }), !found(after, #"^まで切り?詰"#) {
                 return false
             }
 
@@ -1201,7 +1202,7 @@ extension AutoEditOrder {
     /// 「後半はテンポよく」「最初の10秒だけゆっくり」。全部のテンポを変えない(「1分から3分くらいでテンポよく」は、長さとテンポ)
     private static func isPaceOfPart(_ part: String) -> Bool {
         let text = withoutTitle(part).lowercased()
-        return found(text, pacePlace) && found(text, #"テンポ|サクサク|さくさく|ゆっくり|じっくり|\b(faster|slower|snappier|pace|más (rápid[oa]|lent[oa])|mais (rápid[oa]|lent[oa]))\b"#)
+        return found(text, pacePlace) && found(text, #"テンポ|サクサク|さくさく|ゆっくり|じっくり|\b(faster|slower|snappier|pace|slow down|speed up|más (rápid[oa]|lent[oa])|mais (rápid[oa]|lent[oa]))\b"#)
             && !found(text, captionWords + "|" + songWords)
     }
     private static let pacePlace = #"(前半|後半)(の|は|だけ|から|も)"#
@@ -1233,7 +1234,7 @@ extension AutoEditOrder {
     static func namesMoment(_ text: String) -> Bool {
         if isLatin(text) { return found(text, latinMoment) && parseDuration(text) == nil }
         // 「30秒まで切って」は、最初の 30 秒を切るのか、30 秒に縮めるのか分からない
-        if found(text, #"^(最後の|ラスト|残り)?([0-9]+分([0-9]+秒|半)?|[0-9]+秒|[0-9]{1,2}:[0-5][0-9])\s*まで\s*(切(?!り?替)|カット|削|消)"#) { return true }
+        if found(text, #"^(最後の|ラスト|残り)?([0-9]+分([0-9]+秒|半)?|[0-9]+秒|[0-9]{1,2}:[0-5][0-9])\s*まで\s*(切(?!り?[替詰])|カット|削|消)"#) { return true }
         guard let time = text.range(of: #"^([0-9]+分([0-9]+秒)?|[0-9]+秒|[0-9]{1,2}:[0-5][0-9])\s*(目)?"#, options: .regularExpression) else { return false }
         let after = String(text[time.upperBound...])
         // 「10秒に1回切り替えて」は、時刻のことではない

@@ -870,8 +870,9 @@ final class AutoEditChatTests: XCTestCase {
             XCTAssertEqual(reading.unclear, [wish])
             XCTAssertEqual(reading.others, [], wish)
         }
+        for wish in ["1分まで切り詰めて", "1分まで縮めて", "1分までに切って"] { XCTAssertEqual(AutoEditOrder.parseDuration(wish), 60, wish) }
         // 一部だけのテンポは、全部に効かせない。場面を選び直すこと(AI)として出す
-        for wish in ["後半はテンポよく", "前半はゆっくり見せて", "最後の10秒だけテンポよく", "1分以降はテンポよく", "make the second half faster"] {
+        for wish in ["後半はテンポよく", "前半はゆっくり見せて", "最後の10秒だけテンポよく", "1分以降はテンポよく", "make the second half faster", "slow down the first half"] {
             let reading = AutoEditOrder.reading(wish, isChange: true)
             XCTAssertEqual(reading.others.count, 1, wish)
             XCTAssertFalse(reading.changesSettings, wish)
