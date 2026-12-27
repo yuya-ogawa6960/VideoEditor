@@ -282,7 +282,8 @@ enum AudioEffectsRenderer {
                     }
                 } catch {
                     // 止めたあとの失敗は、どこで起きても「止めた」にする(「かけられませんでした」と知らせない)
-                    throw Task.isCancelled ? CancellationError() : error
+                    if Task.isCancelled { throw CancellationError() }
+                    throw error
                 }
                 return target
             }
@@ -442,7 +443,10 @@ enum AudioEffectsRenderer {
             chainInput = try cleaned(extracted, cleanup, final: last ? rendered : nil, work: tempDirectory) { found in
                 let use = FXPlan.Key(url: source, fx: effects)
                 let isClean = cleanup.kind != .voice && cleanup.noise > 0 && !found.hasNoise
-                lock.withLock { if isClean { noiseless.insert(use) } else { noiseless.remove(use) } }
+                lock.withLock {
+                    noiseless.remove(use)
+                    if isClean { noiseless.insert(use) }
+                }
             }
             if last { return try place(rendered, at: target) }
         } else if effects.noiseReduction > 0 {

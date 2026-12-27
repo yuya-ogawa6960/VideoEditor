@@ -377,7 +377,7 @@ final class AutoEditChatTests: XCTestCase {
             (.cut(.between(10, 20)), ["remove the part from 10 to 20 seconds", "cut out the part between 10 and 20 seconds", "quita la parte de 10 a 20 segundos"]),
             (.cut(.first(60)), ["最初の1分を切って"]),
             (.cut(.last(60)), ["cut the last minute"]),
-            (.thanks, ["この曲いいね", "曲は気に入った", "いいじゃん", "that's perfect"]),
+            (.thanks, ["この曲いいね", "曲は気に入った", "いいじゃん", "that's perfect", "音がきれいになった", "演奏がすごくいい", "声がきれい", "声が聞きやすくなったね"]),
         ]
         for (action, wishes) in table {
             for wish in wishes {
