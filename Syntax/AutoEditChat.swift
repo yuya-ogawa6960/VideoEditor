@@ -308,7 +308,7 @@ struct AutoEditChat: Equatable {
             "^((この|今の)?(動画|映像|場面|雰囲気|内容)に)?(もっと|ちゃんと)?(合う|合った|ぴったりの?|ピッタリの?)(感じの)?\(song)(に|を|が|で)?(\(change)|変更|つけて?|付けて?|入れて?|選んで|いい|良い|よい)?$",
             "^(もっと|もうちょっと|ほかに|他に)?(いい|良い|よい|違う|ちがう|別の|ほかの|他の)(感じの)?\(song)(は|が|も)?(ない|無い|ある|あります|ありますか|ないの|ないか|ありませんか?)$",
             "^(もっと|もうちょっと)(いい|良い|よい)(感じの)?\(song)(に|を|が|で)?(\(change)|変更|つけて?|付けて?|入れて?|選んで|いい|良い|よい)?$",
-            "^(いい|良い|よい)(感じの)?\(song)(に|を)(\(change)|変更|つけて?|付けて?|入れて?|選んで)?$",
+            "^(いい|良い|よい)(感じの)?\(song)(に|を|で)(\(change)|変更|つけて?|付けて?|入れて?|選んで)?$",
             "^i (don.?t|do not|didn.?t) like (the|this|that) (music|song|track)$", "^(other|next) (music|song|track)$",
             "^no me gusta( la| esta)? (música|canción)$", "^(não|nao) (gosto|gostei) d(a|essa|esta) (música|trilha)$",
             "^((動画|映像|場面|雰囲気|内容)(と|に))?\(song)(が|は|と)?(\(bit))(合わない|合って(い)?ない|違う|ちがう|いまいち|イマイチ|微妙|好きじゃない|嫌い?|いや)$",
@@ -416,7 +416,7 @@ struct AutoEditChat: Equatable {
 
     /// この画面ではできない頼みへの一言
     static func outside(_ name: String) -> String {
-        AutoEditOrder.found(name, #"画質|解像度|\b4k\b|\b(quality|resolution)\b"#) ? String(localized: "画質は、書き出すときに選べます。")
+        AutoEditOrder.found(name, #"画質|解像度|(?<![a-z0-9])4k(?![a-z0-9])|\b(quality|resolution)\b"#) ? String(localized: "画質は、書き出すときに選べます。")
             : String(localized: "「\(name)」は、編集画面でできます。")
     }
 
@@ -607,6 +607,7 @@ struct AutoEditChat: Equatable {
             + "|^(もう一度|もう一回|もっかい|新しく|一から|ゼロから)作(って|る|り)?$"
         let happy = "^(この|今の|いまの)(曲|bgm|音楽|字幕|動画|感じ)(が|は|も|で)?(すごく|とても)?(いい|良い|最高|好き|気に入った|気に入りました|完璧)$"
             + "|^(曲|bgm|音楽|字幕|動画)(は|も|が)(最高|好き|気に入った|気に入りました|完璧)$"
+            + "|^(すごく|とても)?(いい|良い|最高の|素敵な|すてきな)(曲|bgm|音楽|動画|映像|仕上がり)(だ|になった|になりました)?$"
         let backSong = "^(さっき|前|まえ|元|もと|ひとつ前|一つ前|1つ前|最初)の\(song)(に|が|の(方|ほう)が)?(戻し?|戻す|戻して|いい|良い|よい|よかった|良かった|好き)$"
             + "|^(go back to |use |bring back )?(the )?(previous|old|last) (music|song|track)( was better| again)?$|^(vuelve a |pon )?la (música|canción) anterior$|^(volta (a|à|para a) |coloca )?a (música|trilha) anterior$"
         let share = "^(カメラロール|写真(アプリ)?|アルバム|スマホ|iphone|端末)に?(保存|書き出).{0,3}$"

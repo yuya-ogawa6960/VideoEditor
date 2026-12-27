@@ -1033,7 +1033,7 @@ extension AutoEditOrder {
         guard !found(text, "画面|映像を|画質|色を|顔を") else { return nil }
         let words: [(BGMMood, String)] = [
             (.classical, #"クラシック(音楽|っぽ|の?曲|に|で|が|$)|\bclassical\b|música (clásica|clássica)"#),
-            (.dance, #"ダンス(ミュージック|っぽい?曲|の?曲)|クラブ(ミュージック|っぽ)|\bedm\b|\bdance music\b"#),
+            (.dance, #"ダンス(ミュージック|っぽい?曲|の?曲)|クラブ(ミュージック|っぽ)|(?<![a-z])edm(?![a-z])|\bdance music\b"#),
             (.horror, #"ホラー(っぽ|風|に|で|な|$)|(怖い|こわい|不気味な)(感じ|雰囲気|曲|bgm|音楽)|\b(scary|horror|spooky) (music|song|vibe)\b|música de (terror|miedo)"#),
             (.mysterious, #"ミステリアス|(不思議な|神秘的な)(感じ|雰囲気|曲|bgm|音楽)|\bmysterious\b|misterios[oa]"#),
             (.tense, #"緊張感|緊迫|スリル|\b(tense|suspenseful)\b"#),
@@ -1074,7 +1074,7 @@ extension AutoEditOrder {
 
     /// 会話ではできない編集(編集画面でできる)
     private static let notHere = hiddenFaces + #"|顔を(アップ|大き|拡大)|(色|色味|明るさ|音量|大きさ|向き|形)(を|は)?(元|もと|前)(に|の)|\b(better|higher|improve|increase)\b.*\b(quality|resolution)\b"# + #"|(ナンバー|車番|名札|住所|表札|個人情報|電話番号)[^、。]{0,8}(隠|消|見えない|伏せ)"#
-        + #"|画質|解像度|\b4k\b|カラーに|(風|風切り|周り|まわり|周囲|車|電車|環境|生活|背景|後ろ)の?(切り)?音(を|が|は|も)|音(声)?(が|は|の|と)?(映像と|動画と|口と)?(ずれ|ズレ)|口と(音|声)"#
+        + #"|画質|解像度|(?<![a-z0-9])4k(?![a-z0-9])|カラーに|(風|風切り|周り|まわり|周囲|車|電車|環境|生活|背景|後ろ)の?(切り)?音(を|が|は|も)|音(声)?(が|は|の|と)?(映像と|動画と|口と)?(ずれ|ズレ)|口と(音|声)"#
         + #"|(字幕|テロップ|キャプション)(が|を|は|の)(?![^、。]{0,6}(付|つけ|入|いれ|あり))[^、。]{0,6}(長|短|早|速|遅|読め|はみ|改行|切れ|消える|出ない)"#
         + #"|\b(change|move|fix|edit|restyle)( the| my)? (captions?|subtitles?)\b|\b(bigger|larger|smaller|different)( \w+)? (captions?|subtitles?)\b"#
         + #"|\b(captions?|subtitles?)( are| is| look)?( too| a bit)? (bigger|larger|smaller|big|small|wrong|late|early|off|hard to read|unreadable)\b|\b(caption|subtitle) (colou?r|size|position|font|style)\b"#
