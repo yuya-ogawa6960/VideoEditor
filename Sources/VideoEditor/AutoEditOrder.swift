@@ -825,6 +825,11 @@ extension AutoEditOrder {
             applyKeywords(part, to: &settings, touched: &touched)
             // 直しで、長さとして使えない秒(「5秒の無音を入れて」)を、分かったことにしない
             if isChange, touched.duration, AutoEditTalk.followUpLength(wish, current: 60, footage: 600) == nil { touched.duration = false }
+            // 「最初の5秒に字幕を入れて」「10秒から15秒は曲なしで」: 全部に付けたり、全部から外したりしない
+            if found(text, partOfMovie), found(text, captionWords + "|" + songWords + "|(?<![録発])音(?!読)|声(を|は|が)") {
+                result.unsupported.append(shortName(part))
+                continue
+            }
             if let refusal = refusal(in: part) {
                 readRefusal(part, refusal, touched, isChange: isChange, inClip: inClip, into: &result)
                 continue
@@ -1122,7 +1127,7 @@ extension AutoEditOrder {
         + #"|\b(change|move|fix|edit|restyle)( the| my)? (captions?|subtitles?)\b|\b(bigger|larger|smaller|different)( \w+)? (captions?|subtitles?)\b"#
         + #"|\b(captions?|subtitles?)( are| is| look)?( too| a bit)? (bigger|larger|smaller|big|small|wrong|late|early|off|hard to read|unreadable)\b|\b(caption|subtitle) (colou?r|size|position|font|style)\b"#
         + #"|\b(subtítulos|legendas)( más| mais)? (grandes?|pequeñ[oa]s|pequenas|maiores|menores)\b|\b(cambia|mueve|corrige|muda|move|corrija)( los| as)? (subtítulos|legendas)\b"#
-        + #"|モザイク|ぼかし|スロー(モーション|に|$)|早送り|早回し|倍速|倍の速さ|(スピード|速度|速さ)[^、。]{0,6}倍|再生(速度|スピード)|彩度|コントラスト|逆再生|タイムラプス|音量|ボリューム|読み上げ|ナレーション|翻訳|効果音|エフェクト"#
+        + #"|モザイク|ぼかし|スロー(モーション|に|$)|早送り|早回し|倍速|倍の速さ|(スピード|速度|速さ)[^、。]{0,6}倍|再生(速度|スピード)|\b[0-9.]+ ?x\b|\b(double|half)[- ]speed\b|\b(velocidad doble|doble velocidad|velocidade dobrada|dobro da velocidade)\b|彩度|コントラスト|逆再生|タイムラプス|音量|ボリューム|読み上げ|ナレーション|翻訳|効果音|エフェクト"#
         + #"|ズーム|キラキラ|手(ブレ|ぶれ|振れ)|画面分割|ワイプ|切り抜き(?!動画|ビデオ)|合成|グリーンバック|背景を|フォント|フェード|反転|回転(?!寿司|ずし)|ノイズ|雑音|(?<!プ)ロゴ|透かし|顔を(明る|きれい|綺麗|キレイ|白|小さ)|美肌|小顔|肌を|写真を(入れ|追加|足)|画面を|明るさ"#
         + #"|正方形|(縦|横)(向き|長)|(縦|横)に(して|する|変)|鮮やかに|白黒|モノクロ|セピア|レトロ|ビンテージ|ヴィンテージ|フィルターを|暖色|寒色|(赤|青|黄色|緑|ピンク|紫|オレンジ)(っぽ|色に)"#
         + #"|色を(変え(?!ない)|変更|替え|つけ|付け)|(色|色味)(を|は|が)?(もっと|もう少し|少し|ちょっと)?(鮮やか|濃|薄|明る|暗)"#
@@ -1148,10 +1153,24 @@ extension AutoEditOrder {
         + #"|^(corta|quita|recorta|corte|tire|remova)( el| la| o| a)? (principio|inicio|comienzo|final|intro|início|começo|fim)$"#
         + #"|^(this|that) (part|scene|bit|moment)\b|^(cut|remove|delete|trim) (this|that|it|here)( part| scene| bit)?$|^(corta|quita|elimina|corte|tire|remova) (esto|esta parte|isto|isso|aqu[ií])\b"#
 
+    /// 「最初の5秒」「10秒から15秒」のような、動画の一部
+    private static let partOfMovie = #"(最初|冒頭|はじめ|初め|始め|頭|最後|ラスト|終わり|おわり)(の|から)?\s*([0-9]+分)?([0-9]+秒|[0-9]+分)(?!の(動画|ショート|リール))"#
+        + #"|([0-9]+分([0-9]+秒)?|[0-9]+秒?|[0-9]{1,2}:[0-5][0-9])\s*(から|〜|~|-)\s*([0-9]+分([0-9]+秒)?|[0-9]+秒|[0-9]{1,2}:[0-5][0-9])"#
+        + #"|\b(first|last|primeros|últimos|primeiros) [0-9]+ ?(s|secs?|seconds?|mins?|minutes?|segundos?|minutos?)\b"#
+        + #"|\b(from|between|de|entre) [0-9:]+ ?(s|secs?|seconds?|segundos?)? ?(to|and|a|y|e) [0-9:]+"#
+
+    /// 英語・スペイン語・ポルトガル語の、動画の中の一点(「remove the cough at 0:45」「the part between 10 and 20 seconds is boring」)
+    private static let latinMoment = #"\b(at|around|near|en|em|no|na|aos?|às|a los?|from|since|desde)( the| el| la)? ?(minute |minuto |second |segundo )?[0-9]{1,2}:[0-5][0-9]\b"#
+        + #"|\b(at|en|em|aos?|a los)( the| el| la)? [0-9]+ ?(s|secs?|seconds?|segundos?|mins?|minutes?|minutos?)\b|\b[0-9]+ ?(s|secs?|seconds?|segundos?) in\b"#
+        + #"|\b(parts?|bits?|scenes?|sections?|partes?|trozos?|cenas?|trechos?)\b.{0,12}\b(between|from|entre|del?) [0-9]"#
+
     /// 「0:45に変な音がする」「45秒から音がずれてる」のような、動画の中の一点のことか
     static func namesMoment(_ text: String) -> Bool {
+        if isLatin(text) { return found(text, latinMoment) && parseDuration(text) == nil }
         guard let time = text.range(of: #"^([0-9]+分([0-9]+秒)?|[0-9]+秒|[0-9]{1,2}:[0-5][0-9])\s*(目)?"#, options: .regularExpression) else { return false }
         let after = String(text[time.upperBound...])
+        // 「10秒に1回切り替えて」は、時刻のことではない
+        guard !found(after, #"^に\s*([0-9一二三]+|何)(回|度)"#) else { return false }
         return found(after, momentAfter) || found(after, #"^(くらい|ぐらい|あたり|辺り|頃|ごろ)?(から|の時|のとき)[^、。\n]{0,16}(ずれ|ズレ|消え|切れ|途切|おかし|止ま|飛ん|乱れ|聞こえ|うるさ|変(?![えわ更]))"#)
     }
 

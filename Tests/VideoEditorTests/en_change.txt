@@ -122,3 +122,12 @@ um vídeo de 1 minuto
 make it twice as long
 2x speed
 the transitions are too much
+remove the part from 10 to 20 seconds
+cut out the part between 10 and 20 seconds
+add captions to the first 5 seconds
+no music for the first 5 seconds
+quita la parte de 10 a 20 segundos
+remova a parte de 10 a 20 segundos
+make it twice as fast
+speed up 2x
+twice as long
