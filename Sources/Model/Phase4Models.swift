@@ -214,6 +214,11 @@ struct AutoEditSettings: Equatable, Codable {
         return min((wanted / 5).rounded() * 5, max(footage, 5))
     }
 
+    /// クリップ 1 つのときの目安。作品全体の目安のままだと、短いクリップはどこも切らずに終わる
+    static func clipTarget(footage: Double, vertical: Bool) -> Double {
+        min(automaticTarget(footage: footage, vertical: vertical), max(2, (footage * 0.7).rounded()))
+    }
+
     /// 人が変えた項目(previous と current で違うもの)だけを入れた設定
     func takingChanges(from previous: AutoEditSettings, to current: AutoEditSettings) -> AutoEditSettings {
         var result = self

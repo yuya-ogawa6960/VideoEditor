@@ -38,49 +38,62 @@ enum VM3Retake {
     }
 }
 
+/// 「こだわり設定」の「自動でやること」の 1 行(番号を選ぶと、覚えていることが下に出る)
 struct VM3SpeakerPicker: View {
     @AppStorage(VM3Retake.key) var speaker = 0
     @State private var revision = 0
     @State private var confirmingReset = false
     var body: some View {
-        VStack(alignment: .leading, spacing: VM.Space.s) {
-            Picker("話す人", selection: $speaker) {
-                Text("学習しない").tag(0)
-                ForEach(1...8, id: \.self) { i in Text("話す人 \(i)").tag(i) }
+        VStack(alignment: .leading, spacing: 0) {
+            AutoEditChoiceRow(title: String(localized: "話す人ごとに好みを覚える")) {
+                Picker("話す人ごとに好みを覚える", selection: $speaker) {
+                    Text("覚えない").tag(0)
+                    ForEach(1...8, id: \.self) { i in Text("話す人 \(i)").tag(i) }
+                }
+                .labelsHidden()
+                .fixedSize()
+                .tint(VM.Palette.accent)
+                // 見た目を切り替えたときに、色を付け直す
+                .id(VM.skin)
             }
-            .tint(VM.Palette.accent)
+            if speaker > 0 { memory }
+        }
+        .onChange(of: speaker) { _, _ in revision = 0 }
+    }
+
+    /// 選んだ人について覚えていること
+    private var memory: some View {
+        VStack(alignment: .leading, spacing: VM.Space.s) {
             Text("同じ人には同じ番号を選んでください。言い直しの切り方の好みを人ごとに覚えます。")
                 .font(VM.Font.caption)
                 .foregroundStyle(VM.Palette.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
-            if speaker > 0 {
-                let level = VM3Retake.level(VM3Retake.votes(speaker))
-                let strength = level < 0 ? String(localized: "控えめ") : level > 0 ? String(localized: "強め") : String(localized: "標準")
-                Text("言い直しを切る強さ：\(strength)")
-                    .font(VM.Font.caption.weight(.semibold))
-                    .foregroundStyle(VM.Palette.textPrimary)
-                    .id(revision)
-                Button("この人の学習を消す", role: .destructive) {
-                    confirmingReset = true
-                }
+            let level = VM3Retake.level(VM3Retake.votes(speaker))
+            let strength = level < 0 ? String(localized: "控えめ") : level > 0 ? String(localized: "強め") : String(localized: "標準")
+            Text("言い直しを切る強さ：\(strength)")
                 .font(VM.Font.caption.weight(.semibold))
-                .tint(VM.Palette.danger)
-                .confirmationDialog("話す人 \(speaker) の学習を消しますか？", isPresented: $confirmingReset, titleVisibility: .visible) {
-                    Button("この人の学習を消す", role: .destructive) {
-                        UserDefaults.standard.removeObject(forKey: VM3Retake.path(speaker))
-                        revision += 1
-                    }
-                    Button("キャンセル", role: .cancel) {}
+                .foregroundStyle(VM.Palette.textPrimary)
+                .id(revision)
+            Button("この人の学習を消す", role: .destructive) {
+                confirmingReset = true
+            }
+            .font(VM.Font.caption.weight(.semibold))
+            .tint(VM.Palette.danger)
+            .confirmationDialog("話す人 \(speaker) の学習を消しますか？", isPresented: $confirmingReset, titleVisibility: .visible) {
+                Button("この人の学習を消す", role: .destructive) {
+                    UserDefaults.standard.removeObject(forKey: VM3Retake.path(speaker))
+                    revision += 1
                 }
-                if revision > 0 && VM3Retake.votes(speaker).isEmpty {
-                    Text("学習を消しました。")
-                        .font(VM.Font.caption)
-                        .foregroundStyle(VM.Palette.success)
-                }
+                Button("キャンセル", role: .cancel) {}
+            }
+            if revision > 0 && VM3Retake.votes(speaker).isEmpty {
+                Text("学習を消しました。")
+                    .font(VM.Font.caption)
+                    .foregroundStyle(VM.Palette.success)
             }
         }
-        .vmCard(padding: VM.Space.s)
-        .onChange(of: speaker) { _, _ in revision = 0 }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding([.horizontal, .bottom], VM.Space.m)
     }
 }
 

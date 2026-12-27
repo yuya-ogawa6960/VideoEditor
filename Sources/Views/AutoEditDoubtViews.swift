@@ -54,36 +54,10 @@ struct DoubtTasteMenu: View {
     }
 }
 
-/// 作る前の「自動でやること」に、ほかの項目と並べる形
-struct DoubtTasteTile: View {
+/// 「こだわり設定」の「自動でやること」の 1 行
+struct DoubtTasteRow: View {
     var body: some View {
-        HStack(alignment: .top, spacing: 10) {
-            Image(systemName: "questionmark")
-                .font(VM.Font.caption.weight(.semibold))
-                .foregroundStyle(VM.Palette.accent)
-                .frame(width: 32, height: 32)
-                .background(VM.Palette.accentSoft, in: Circle())
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 2) {
-                Text("切るか迷った所")
-                    .font(VM.Font.caption.weight(.semibold))
-                    .foregroundStyle(VM.Palette.textPrimary)
-                    .fixedSize(horizontal: false, vertical: true)
-                Text("言葉を思い出している間など、切ってよいか決めきれない所")
-                    .font(VM.Font.toolLabel)
-                    .foregroundStyle(VM.Palette.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                DoubtTasteMenu()
-            }
-            Spacer(minLength: 0)
-        }
-        .padding(10)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(VM.Palette.surface, in: RoundedRectangle(cornerRadius: VM.Radius.card, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: VM.Radius.card, style: .continuous)
-                .strokeBorder(VM.Palette.hairline, lineWidth: 1)
-        )
+        AutoEditChoiceRow(title: String(localized: "切るか迷った所")) { DoubtTasteMenu() }
     }
 }
 

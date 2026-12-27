@@ -46,10 +46,13 @@ final class DesignSnapshotTests: XCTestCase {
                 .vmSkinRoot())
         }
         try render(name: "3-autoedit.png") { sheet() }
-        try render(name: "3-autoedit-clip.png", size: CGSize(width: 393, height: 1300)) { sheet(project.clips.first?.id) }
+        try render(name: "3-autoedit-clip.png") { sheet(project.clips.first?.id) }
         AutoEditSheetView.opensDetails = true
         defer { AutoEditSheetView.opensDetails = false }
-        try render(name: "3-autoedit-details.png", size: CGSize(width: 393, height: 1700)) { sheet() }
+        try render(name: "3-autoedit-details.png", size: CGSize(width: 393, height: 1350)) { sheet() }
+        // クリップの一部だけを選べるのは、動画のとき
+        project.restore(try videoSample())
+        try render(name: "3-autoedit-clip-details.png") { sheet(project.clips.first?.id) }
     }
 
     @MainActor
@@ -188,12 +191,15 @@ final class DesignSnapshotTests: XCTestCase {
                     .vmSkinRoot())
             }
         }
-        try render(name: "7-doubts-tile.png", wait: 0.5, size: CGSize(width: 393, height: 260)) {
-            AnyView(HStack(alignment: .top, spacing: 10) {
-                DoubtTasteTile()
-                DoubtTasteTile()
+        try render(name: "7-doubts-rows.png", wait: 0.5, size: CGSize(width: 393, height: 220)) {
+            AnyView(VStack(spacing: 0) {
+                AutoEditSwitchRow(title: String(localized: "言い直しは最後だけ残す"), isOn: .constant(true))
+                Divider()
+                DoubtTasteRow()
+                Divider()
+                VM3SpeakerPicker()
             }
-            .fixedSize(horizontal: false, vertical: true)
+            .vmCard(padding: 0)
             .padding(VM.Space.l)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .vmScreenBackground()

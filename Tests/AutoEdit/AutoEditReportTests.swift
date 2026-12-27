@@ -1173,5 +1173,12 @@ final class AutoEditReportTests: XCTestCase {
         XCTAssertEqual(AutoEditSettings.automaticTarget(footage: 12, vertical: false), 12)
         XCTAssertEqual(AutoEditSettings.automaticTarget(footage: 600, vertical: false), 210)
         XCTAssertEqual(AutoEditSettings.automaticTarget(footage: 600, vertical: true), 60)
+        // クリップ 1 つのときは、短くても必ずどこかを詰める
+        XCTAssertEqual(AutoEditSettings.clipTarget(footage: 14, vertical: true), 10)
+        XCTAssertEqual(AutoEditSettings.clipTarget(footage: 40, vertical: false), 28)
+        XCTAssertEqual(AutoEditSettings.clipTarget(footage: 600, vertical: true), 60)
+        for footage in stride(from: 3.0, through: 900, by: 1) {
+            XCTAssertLessThan(AutoEditSettings.clipTarget(footage: footage, vertical: footage.truncatingRemainder(dividingBy: 2) == 0), footage)
+        }
     }
 }

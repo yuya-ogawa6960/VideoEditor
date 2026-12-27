@@ -15,15 +15,6 @@ struct TrendStylePicker: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: VM.Space.m) {
-            VStack(alignment: .leading, spacing: VM.Space.xs) {
-                Text("流行りの作り方")
-                    .font(VM.Font.heading)
-                    .foregroundStyle(VM.Palette.textPrimary)
-                Text("カットの長さ・曲・字幕・音を、まとめて合わせます。")
-                    .font(VM.Font.caption)
-                    .foregroundStyle(VM.Palette.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
             ScrollViewReader { proxy in
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(alignment: .top, spacing: VM.Space.m) {
@@ -141,7 +132,7 @@ struct TrendStyleNote: View {
                 Text("流行りの作り方「\(style.name)」")
                     .font(VM.Font.body.weight(.semibold))
                     .foregroundStyle(VM.Palette.textPrimary)
-                Text("変えるときは、会話の「＋」の「作り方を選ぶ」から選び直してください。")
+                Text("「＋」の「流行りの作り方」で変えられます。")
                     .font(VM.Font.caption)
                     .foregroundStyle(VM.Palette.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)

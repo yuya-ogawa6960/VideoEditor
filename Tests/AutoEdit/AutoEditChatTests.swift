@@ -74,6 +74,31 @@ final class AutoEditChatTests: XCTestCase {
         }
     }
 
+    /// クリップ 1 つのときに変えられるのは、長さ・テンポ・残す所だけ。ほかの頼みは、編集画面でできると伝える
+    func testReadsWishesForOneClip() {
+        let wishes = AutoEditOrder.clipExamples + [
+            "半分に", "もっと短く", "テンポよく", "3秒にして", "いい所だけ", "料理を多めに", "話を中心に", "ゆっくり見せて",
+            "Mostly talking", "Make it 10 seconds", "Mostly faces", "More of the talking parts", "Half as long", "Just the best parts",
+            "Sobre todo hablando", "Que dure 10 segundos", "Sobre todo rostros", "Más momentos hablando",
+            "Principalmente falando", "Com 10 segundos", "Principalmente rostos", "Mais cenas com rostos",
+        ]
+        for wish in wishes {
+            let reading = AutoEditOrder.reading(wish, inClip: true)
+            XCTAssertEqual(reading.unread + reading.unsupported + reading.unclear, [], wish)
+        }
+        for wish in ["字幕をつけて", "字幕を消して", "BGMなしで", "曲を変えて", "ジャズっぽい曲に", "明るくして", "正方形にして", "タイトルは「夏」",
+                     "最初の5秒を切って", "10秒から15秒を切って", "ここを切って", "言い直しを切って", "無言の所を切って", "トランジションを入れて",
+                     "モザイクをかけて", "撮った順に並べて", "add captions", "no music", "Cut the first 5 seconds", "sin música", "con subtítulos",
+                     "Corte os primeiros 5 segundos"] {
+            XCTAssertEqual(AutoEditOrder.reading(wish, inClip: true).unsupported.count, 1, wish)
+            XCTAssertTrue(AutoEditOrder.reading(wish, inClip: true).unread.isEmpty, wish)
+        }
+        XCTAssertEqual(AutoEditOrder.reading("字幕をつけて、半分に", inClip: true).unsupported, ["字幕をつけて"])
+        XCTAssertEqual(AutoEditOrder.reading("笑っている所を多めに", inClip: true).scenes, ["笑っている所"])
+        XCTAssertEqual(AutoEditChatSuggestion.chips(forClip: true), [.half, .snappy])
+        XCTAssertEqual(AutoEditChatSuggestion.chips(forClip: false), [.short, .snappy, .trend])
+    }
+
     /// 画面に出す例は、どの言語の訳でも読める(テストは 1 つの言語でしか動かないので、訳をそのまま書く)
     func testExamplesAreUnderstoodInEveryLanguage() {
         for example in ["A 1-minute trip recap", "Snappy, with happy music", "Cut the retakes, add captions",
