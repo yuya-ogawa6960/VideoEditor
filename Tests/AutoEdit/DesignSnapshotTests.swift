@@ -86,7 +86,8 @@ final class DesignSnapshotTests: XCTestCase {
             chat.stage = stage
             return chat
         }
-        let offer = AutoEditChatOffer(price: price, note: String(localized: "写真と話した言葉をAIに送ります。"), canPickKeeps: true)
+        let offer = AutoEditChatOffer(price: price, note: String(localized: "写真と話した言葉をAIに送ります。"),
+                                      freeNote: String(localized: "\(scene)は入りません。"), canPickKeeps: true)
         let asks = chat(.offer, [(.user, wish), (.app, String(localized: "\(scene)は、AIに頼むと探せます。"))])
 
         try render(chat: AutoEditChat(), name: "6-chat-pattern.png", greeting: String(localized: "「\("カフェ日記")」の型で作ります。"), startLabel: String(localized: "この型で作る"))
@@ -94,6 +95,7 @@ final class DesignSnapshotTests: XCTestCase {
             AutoEditChatPick(kind: .style, text: TrendStyle.cafe.name), AutoEditChatPick(kind: .keeps, text: String(localized: "残す場面 \(2)")),
             AutoEditChatPick(kind: .settings, text: String(localized: "こだわり設定")),
         ])
+        try render(chat: AutoEditChat(), name: "6-chat-picks-only.png", picks: [AutoEditChatPick(kind: .style, text: TrendStyle.cafe.name)])
         try render(chat: asks, name: "6-chat-offer.png", offer: offer)
         try render(chat: asks, name: "6-chat-offer-large.png", offer: offer, type: .accessibility2)
         try render(chat: chat(.offer, [(.user, wish), (.app, String(localized: "\(scene)は、自動では探せません。"))]), name: "6-chat-offer-free.png",

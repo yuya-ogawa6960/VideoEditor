@@ -31,19 +31,31 @@ struct AutoEditChatView: View {
     var canSendEmpty = false
     let act: (AutoEditChatAction) -> Void
 
+    /// 会話の見えている広さ(キーボードが出ていないとき)
+    @State private var room = CGSize.zero
+    @Environment(\.dynamicTypeSize) private var typeSize
+
     private var isBusy: Bool { chat.stage == .reading || chat.stage == .working }
     private var isFresh: Bool { chat.stage == .start && chat.lines.isEmpty }
+    private var isWriting: Bool { !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    /// 「＋」で選んだものがあるときは、それで作るボタン 1 つだけにする
+    private var startButton: String? { startLabel ?? (canSendEmpty ? String(localized: "この内容で作る") : nil) }
+    /// できあがりの動画がいちばん目立ち、「書き出す」までいっしょに見える高さ
+    private var movieHeight: CGFloat {
+        let height = room.height > 0 ? room.height : 640
+        return min(460, max(200, height * (typeSize.isAccessibilitySize ? 0.4 : 0.56)))
+    }
 
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: VM.Space.m) {
                     if isFresh {
-                        AutoEditChatGreeting(text: greeting, startLabel: startLabel, forClip: forClip, act: act)
+                        AutoEditChatGreeting(text: greeting, startLabel: startButton, forClip: forClip, isWriting: isWriting, act: act)
                     } else {
                         ForEach(chat.lines) { line in
                             AutoEditChatLine(line: line, showsFace: chat.startsTurn(line), result: result,
-                                             player: player, isBusy: isBusy, act: act)
+                                             player: player, movieHeight: movieHeight, isBusy: isBusy, act: act)
                         }
                         live
                     }
@@ -56,6 +68,10 @@ struct AutoEditChatView: View {
             }
             .defaultScrollAnchor(isFresh ? .center : .top, for: .alignment)
             .scrollDismissesKeyboard(.interactively)
+            .onGeometryChange(for: CGSize.self) { $0.size } action: { new in
+                // キーボードが出ている間は、動画の大きさを変えない
+                if new.width != room.width || new.height > room.height { room = new }
+            }
             .onChange(of: chat) { old, new in
                 if let last = new.lines.last, last != old.lines.last, last.speaker == .app || last.speaker == .trouble {
                     AccessibilityNotification.Announcement(last.text).post()
@@ -67,8 +83,9 @@ struct AutoEditChatView: View {
             }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            AutoEditChatInput(text: $text, hint: hint, picks: picks, isBusy: isBusy, hasResult: result != nil, forClip: forClip,
-                              canSendEmpty: canSendEmpty, act: act)
+            AutoEditChatInput(text: $text, hint: hint, picks: picks, isBusy: isBusy, hasResult: result != nil,
+                              aiPrice: chat.stage == .result ? result?.aiPrice : nil, forClip: forClip,
+                              canSendEmpty: canSendEmpty, invites: isFresh, act: act)
         }
         .tint(VM.Palette.accent)
     }
@@ -79,7 +96,7 @@ struct AutoEditChatView: View {
         switch chat.stage {
         case .start:
             // 作る前まで戻したとき。もう一度、押すだけでも頼めるように
-            AutoEditChatStart(label: startLabel, forClip: forClip, act: act)
+            AutoEditChatStart(label: startButton, forClip: forClip, isWriting: isWriting, act: act)
         case .result:
             EmptyView()
         case .reading:
@@ -90,8 +107,8 @@ struct AutoEditChatView: View {
             if let work { AutoEditChatWorking(work: work, act: act) }
             NativeAdCard()
         case .trouble(let fix, let offersFree):
-            AutoEditChatTroubleButtons(fix: fix, offersFree: offersFree, retryPrice: retryPrice, continues: continues,
-                                       hasResult: result != nil, act: act)
+            AutoEditChatTroubleButtons(fix: fix, offersFree: offersFree, freeNote: offer.freeNote, retryPrice: retryPrice,
+                                       continues: continues, hasResult: result != nil, act: act)
         }
     }
 }
@@ -109,6 +126,7 @@ struct AutoEditChatGreeting: View {
     let text: String
     let startLabel: String?
     let forClip: Bool
+    let isWriting: Bool
     let act: (AutoEditChatAction) -> Void
 
     var body: some View {
@@ -123,7 +141,7 @@ struct AutoEditChatGreeting: View {
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(text)
                 .accessibilityAddTraits(.isHeader)
-            AutoEditChatStart(label: startLabel, forClip: forClip, act: act)
+            AutoEditChatStart(label: startLabel, forClip: forClip, isWriting: isWriting, act: act)
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, VM.Space.l)
@@ -139,21 +157,29 @@ struct AutoEditChatGreeting: View {
     }
 }
 
-/// 押すだけで作り始めるボタン(保存した型で作るときは 1 つだけ)
+/// 押すだけで作り始めるボタン(保存した型で作るとき・「＋」で選んであるときは 1 つだけ)
 struct AutoEditChatStart: View {
     let label: String?
     let forClip: Bool
+    /// 何か書いてあるか。書いてあれば出さない(送るボタンと迷わないように)。画面が動かないように、場所は取っておく
+    let isWriting: Bool
     let act: (AutoEditChatAction) -> Void
 
     var body: some View {
-        if let label {
-            Button { act(.send("")) } label: {
-                Text(label).frame(maxWidth: .infinity, minHeight: 26)
+        Group {
+            if let label {
+                Button { act(.send("")) } label: {
+                    Text(label).frame(maxWidth: .infinity, minHeight: 26)
+                }
+                .buttonStyle(VMPrimaryButtonStyle(fullWidth: true))
+            } else {
+                AutoEditChatSuggestions(forClip: forClip, act: act)
             }
-            .buttonStyle(VMPrimaryButtonStyle(fullWidth: true))
-        } else {
-            AutoEditChatSuggestions(forClip: forClip, act: act)
         }
+        .opacity(isWriting ? 0 : 1)
+        .disabled(isWriting)
+        .accessibilityHidden(isWriting)
+        .animation(.easeOut(duration: 0.15), value: isWriting)
     }
 }
 
@@ -185,6 +211,7 @@ struct AutoEditChatLine: View {
     let showsFace: Bool
     let result: AutoEditChatResult?
     let player: PlayerController?
+    let movieHeight: CGFloat
     let isBusy: Bool
     let act: (AutoEditChatAction) -> Void
 
@@ -196,7 +223,7 @@ struct AutoEditChatLine: View {
             AutoEditChatBubble(showsFace: showsFace) { words }
         case .result:
             if let result {
-                AutoEditChatResultCard(result: result, player: player, act: act)
+                AutoEditChatResultCard(result: result, player: player, movieHeight: movieHeight, act: act)
                     .disabled(isBusy)
                     .opacity(isBusy ? 0.6 : 1)
             }
@@ -342,10 +369,7 @@ struct AutoEditChatOfferButtons: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 if offer.canMakeFree {
-                    Button { act(.makeFree) } label: {
-                        Text("無料で作る").frame(maxWidth: .infinity, minHeight: 26)
-                    }
-                    .buttonStyle(VMSecondaryButtonStyle(fullWidth: true))
+                    AutoEditChatFreeButton(note: offer.freeNote, act: act)
                 } else {
                     AutoEditChatForget(act: act)
                 }
@@ -367,6 +391,25 @@ struct AutoEditChatOfferButtons: View {
     }
 }
 
+/// 「無料で作る」と、その下の「「笑っている所」は入りません。」
+struct AutoEditChatFreeButton: View {
+    let note: String?
+    let act: (AutoEditChatAction) -> Void
+
+    var body: some View {
+        Button { act(.makeFree) } label: {
+            Text("無料で作る").frame(maxWidth: .infinity, minHeight: 26)
+        }
+        .buttonStyle(VMSecondaryButtonStyle(fullWidth: true))
+        if let note {
+            Text(note)
+                .font(VM.Font.caption)
+                .foregroundStyle(VM.Palette.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}
+
 /// 頼むのをやめて、いまのできあがりに戻るボタン
 struct AutoEditChatForget: View {
     let act: (AutoEditChatAction) -> Void
@@ -383,6 +426,7 @@ struct AutoEditChatForget: View {
 struct AutoEditChatTroubleButtons: View {
     let fix: AutoEditChat.Fix
     let offersFree: Bool
+    var freeNote: String? = nil
     let retryPrice: String?
     let continues: Bool
     let hasResult: Bool
@@ -411,10 +455,7 @@ struct AutoEditChatTroubleButtons: View {
             }
             // 引かれたポイントの続きがあるときは、続きを捨てる作り方をすすめない
             if offersFree, !continues {
-                Button { act(.makeFree) } label: {
-                    Text("無料で作る").frame(maxWidth: .infinity, minHeight: 26)
-                }
-                .buttonStyle(VMSecondaryButtonStyle(fullWidth: true))
+                AutoEditChatFreeButton(note: freeNote, act: act)
             } else if hasResult || continues {
                 AutoEditChatForget(act: act)
             }
@@ -490,37 +531,27 @@ struct AutoEditChatChip: View {
 
 // MARK: - できあがり
 
+/// できあがりの動画がいちばん目立つように、まん中に大きく置く。文字とボタンは、動画の下に少しだけ
 struct AutoEditChatResultCard: View {
     let result: AutoEditChatResult
     let player: PlayerController?
+    /// 動画の高さの上限
+    let movieHeight: CGFloat
     let act: (AutoEditChatAction) -> Void
 
-    @Environment(\.dynamicTypeSize) private var typeSize
-
-    private var size: CGSize {
-        guard let size = player?.renderSize, size.width > 0, size.height > 0 else { return CGSize(width: 9, height: 16) }
-        return size
+    /// 動画の 横 ÷ 縦
+    private var ratio: CGFloat {
+        guard let size = player?.renderSize, size.width > 0, size.height > 0 else { return 9 / 16 }
+        return size.width / size.height
     }
-    private var isNarrow: Bool { size.width < size.height * 0.8 }
 
     var body: some View {
         VStack(alignment: .leading, spacing: VM.Space.m) {
-            // 縦の動画は、動画の右に結果を並べる(文字をとても大きくしているときは、下に)
-            if isNarrow, !typeSize.isAccessibilitySize {
-                HStack(alignment: .top, spacing: VM.Space.m) {
-                    // 幅が足りない画面では、縦も一緒に小さくする(上下に空きを残さない)
-                    AutoEditChatMovie(player: player)
-                        .aspectRatio(size.width / size.height, contentMode: .fit)
-                        .frame(maxWidth: 300 * size.width / size.height)
-                    facts
-                    Spacer(minLength: 0)
-                }
-            } else {
-                AutoEditChatMovie(player: player)
-                    .frame(maxWidth: isNarrow ? 220 * size.width / size.height : .infinity, maxHeight: 220)
-                    .frame(maxWidth: .infinity)
-                facts
-            }
+            AutoEditChatMovie(player: player)
+                .aspectRatio(ratio, contentMode: .fit)
+                .frame(maxWidth: movieHeight * ratio)
+                .frame(maxWidth: .infinity)
+            facts
             Button { act(.export) } label: {
                 Text("書き出す").frame(maxWidth: .infinity, minHeight: 26)
             }
@@ -533,16 +564,29 @@ struct AutoEditChatResultCard: View {
 
     private var facts: some View {
         VStack(alignment: .leading, spacing: VM.Space.s) {
-            Text(verbatim: "\(SponsorCheck.clock(result.before)) → \(SponsorCheck.clock(result.after))")
+            length
                 .font(VM.Font.time.weight(.semibold))
                 .foregroundStyle(VM.Palette.textPrimary)
-                .accessibilityLabel(Text("\(SponsorCheck.seconds(result.before))から\(SponsorCheck.seconds(result.after))"))
+                .frame(maxWidth: .infinity)
             ForEach(result.rows) { row in
                 AutoEditChatResultRow(row: row) { act(.report) }
             }
             ForEach(result.moments) { moment in
                 AutoEditMomentRow(moment: moment) { act(.play(moment.time)) }
             }
+        }
+    }
+
+    /// 「3:25 → 0:45」(変わっていなければ、いまの長さだけ)
+    @ViewBuilder
+    private var length: some View {
+        let before = SponsorCheck.clock(result.before), after = SponsorCheck.clock(result.after)
+        if before == after {
+            Text(verbatim: after)
+                .accessibilityLabel(Text(verbatim: SponsorCheck.seconds(result.after)))
+        } else {
+            Text(verbatim: "\(before) → \(after)")
+                .accessibilityLabel(Text("\(SponsorCheck.seconds(result.before))から\(SponsorCheck.seconds(result.after))"))
         }
     }
 }
@@ -622,20 +666,34 @@ struct AutoEditChatMovie: View {
     }
 }
 
-/// 頼んだことの結果の 1 行(押すと、くわしい結果)
+/// 頼まれたのに、できなかったことの 1 行(押すと、くわしい結果)
 struct AutoEditChatResultRow: View {
     let row: AutoEditChat.Row
     let action: () -> Void
 
+    private var isPartly: Bool { row.result == .partly }
+    private var meaning: String {
+        isPartly ? String(localized: "一部だけできました") : String(localized: "できませんでした")
+    }
+
     var body: some View {
         Button(action: action) {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Image(systemName: symbol)
-                    .foregroundStyle(color)
-                Text(row.text)
-                    .foregroundStyle(VM.Palette.textPrimary)
-                    .lineLimit(2)
-                    .multilineTextAlignment(.leading)
+                Image(systemName: isPartly ? "circle.lefthalf.filled" : "xmark.circle")
+                    .foregroundStyle(VM.Palette.warning)
+                // 1 行に入らなければ、下に
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .firstTextBaseline, spacing: VM.Space.m) {
+                        name.lineLimit(1)
+                        Spacer(minLength: 0)
+                        note
+                    }
+                    VStack(alignment: .leading, spacing: 2) {
+                        name
+                        note
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
             }
             .font(VM.Font.caption)
             .contentShape(Rectangle())
@@ -648,27 +706,14 @@ struct AutoEditChatResultRow: View {
         .accessibilityAction { action() }
     }
 
-    private var symbol: String {
-        switch row.result {
-        case .done, .read: return "checkmark.circle.fill"
-        case .partly: return "circle.lefthalf.filled"
-        case .notDone, .notMine: return "xmark.circle"
-        }
+    private var name: some View {
+        Text(row.text)
+            .foregroundStyle(VM.Palette.textPrimary)
+            .multilineTextAlignment(.leading)
     }
 
-    private var color: Color {
-        switch row.result {
-        case .done, .read: return VM.Palette.success
-        case .partly, .notDone, .notMine: return VM.Palette.warning
-        }
-    }
-
-    private var meaning: String {
-        switch row.result {
-        case .done, .read: return String(localized: "できました")
-        case .partly: return String(localized: "一部だけできました")
-        case .notDone, .notMine: return String(localized: "できませんでした")
-        }
+    private var note: some View {
+        Text(meaning).foregroundStyle(VM.Palette.textSecondary)
     }
 }
 
@@ -684,13 +729,10 @@ struct AutoEditChatResultChips: View {
                 AutoEditChatChip(title: String(localized: "元に戻す"), symbol: "arrow.uturn.backward") { act(.undo) }
             }
             if result.doubts > 0 {
-                AutoEditChatChip(title: String(localized: "確認する \(result.doubts)"), symbol: "ear") { act(.doubts) }
+                AutoEditChatChip(title: String(localized: "迷った所 \(result.doubts)"), symbol: "questionmark.circle") { act(.doubts) }
             }
             if result.cuts > 0 {
                 AutoEditChatChip(title: String(localized: "切った場面 \(result.cuts)"), symbol: "scissors") { act(.cuts) }
-            }
-            if let price = result.aiPrice {
-                AutoEditChatChip(title: String(localized: "AIで作り直す \(price)"), symbol: "sparkles") { act(.makeWithAI) }
             }
         }
     }
@@ -704,8 +746,12 @@ struct AutoEditChatInput: View {
     let picks: [AutoEditChatPick]
     let isBusy: Bool
     let hasResult: Bool
+    /// 「AIで作り直す」の値段(いま頼めないときは nil)
+    let aiPrice: String?
     let forClip: Bool
     let canSendEmpty: Bool
+    /// 最初の画面か(ここに書けることに気づけるように、ふちに色を付ける)
+    let invites: Bool
     let act: (AutoEditChatAction) -> Void
 
     @FocusState private var isTyping: Bool
@@ -717,7 +763,7 @@ struct AutoEditChatInput: View {
         VStack(alignment: .leading, spacing: VM.Space.s) {
             if !picks.isEmpty { AutoEditChatPicks(picks: picks, act: act) }
             HStack(alignment: .bottom, spacing: VM.Space.s) {
-                AutoEditChatMenu(hasResult: hasResult, forClip: forClip, act: act)
+                AutoEditChatMenu(hasResult: hasResult, aiPrice: aiPrice, forClip: forClip, act: act)
                 field
             }
         }
@@ -735,7 +781,7 @@ struct AutoEditChatInput: View {
 
     private var field: some View {
         HStack(alignment: .bottom, spacing: 0) {
-            TextField(hint, text: $text, axis: .vertical)
+            TextField(hint, text: $text, prompt: Text(hint).foregroundStyle(VM.Palette.textSecondary), axis: .vertical)
                 .lineLimit(1...5)
                 .focused($isTyping)
                 .submitLabel(.send)
@@ -743,7 +789,7 @@ struct AutoEditChatInput: View {
                 .foregroundStyle(VM.Palette.textPrimary)
                 .padding(.leading, VM.Space.l)
                 .padding(.vertical, VM.Space.m)
-                .accessibilityLabel(forClip ? String(localized: "このクリップをどうしますか？") : String(localized: "どんな動画にしたいか"))
+                .accessibilityLabel(forClip ? String(localized: "この場面をどうしますか？") : String(localized: "どんな動画にしたいか"))
                 // キーボードの「送信」(複数行の入力欄では、改行として入ってくる)
                 .onChange(of: text) { old, new in
                     guard new == old + "\n" else { return }
@@ -763,7 +809,7 @@ struct AutoEditChatInput: View {
         }
         .background(VM.Palette.surface, in: RoundedRectangle(cornerRadius: 23, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 23, style: .continuous)
-            .strokeBorder(isTyping ? VM.Palette.accent : VM.Palette.hairline))
+            .strokeBorder(isTyping ? VM.Palette.accent : invites ? VM.Palette.accent.opacity(0.6) : VM.Palette.hairline))
     }
 
     private func send() {
@@ -805,6 +851,7 @@ struct AutoEditChatPicks: View {
 /// 入力欄の左の「＋」(ふだんは使わなくてよいもの)
 struct AutoEditChatMenu: View {
     let hasResult: Bool
+    let aiPrice: String?
     let forClip: Bool
     let act: (AutoEditChatAction) -> Void
 
@@ -821,6 +868,9 @@ struct AutoEditChatMenu: View {
             if hasResult {
                 Divider()
                 Button { act(.report) } label: { Label("くわしい結果", systemImage: "list.bullet.rectangle") }
+                if let aiPrice {
+                    Button { act(.makeWithAI) } label: { Label("AIで作り直す \(aiPrice)", systemImage: "sparkles") }
+                }
                 Button { act(.restart) } label: { Label("はじめから作り直す", systemImage: "arrow.counterclockwise") }
             }
         } label: {
