@@ -12,6 +12,12 @@ import Foundation
 
 extension EditorProject {
 
+    /// 動かしたあとの部品を残すか。短くなりすぎた切れ端は消すが、もともと短いもの(「チッ」「ぱちん」などの効果音)は、
+    /// 自分が切られていなければ残す(前は、離れた所のクリップを 1 つ消しただけで、作品中の短い効果音が全部消えていた)
+    static func keepsItem(_ length: Double, original: Double, minimum: Double = 0.2) -> Bool {
+        length > 0.001 && length >= min(minimum, original - 0.001)
+    }
+
     /// 出力タイムライン上の [from, to) を取り除いて後ろを詰めたときの時刻の対応
     private struct RippleMap {
         let from: Double
@@ -57,7 +63,6 @@ extension EditorProject {
     func removeTimelineRange(from: Double, to: Double, keepingSubtitlesAndMarkers: Bool = false) {
         let ripple = RippleMap(from: from, to: to)
         guard ripple.gap > 0.001 else { return }
-        let minimumLength = 0.2
         // BGM の拍のマーカーは曲に付いたままにするので、BGM を流し始める位置が動いた分だけ最後に動かす
         let bgmStartBefore = audio.bgmStart
         // 重ねた素材(ワイプ・Bロール)の上のモザイクは、最後に素材と一緒に動かす(素材の中身は、区間の中でも続いているため)
@@ -68,7 +73,7 @@ extension EditorProject {
             subtitles = subtitles.compactMap { cue in
                 let start = ripple.map(cue.start)
                 let end = ripple.map(cue.end)
-                guard end - start >= minimumLength else { return nil }
+                guard Self.keepsItem(end - start, original: cue.end - cue.start) else { return nil }
                 var result = cue
                 result.start = start
                 result.end = end
@@ -89,7 +94,7 @@ extension EditorProject {
         titleCards = titleCards.compactMap { card in
             let start = ripple.map(card.start)
             let end = ripple.map(card.start + card.duration)
-            guard end - start >= minimumLength else { return nil }
+            guard Self.keepsItem(end - start, original: card.duration) else { return nil }
             var result = card
             result.start = start
             result.duration = end - start
@@ -100,7 +105,7 @@ extension EditorProject {
         lowerThirds = lowerThirds.compactMap { item in
             let start = ripple.map(item.start)
             let end = ripple.map(item.start + item.duration)
-            guard end - start >= minimumLength else { return nil }
+            guard Self.keepsItem(end - start, original: item.duration) else { return nil }
             var result = item
             result.start = start
             result.duration = end - start
@@ -112,7 +117,7 @@ extension EditorProject {
             let start = ripple.map(item.start)
             let end = ripple.map(item.start + item.duration)
             // モザイクは短い切れ端も残す(消すと、その一瞬だけ顔が映る)
-            guard end - start >= (item.isMosaic ? 0.01 : minimumLength) else { return nil }
+            guard Self.keepsItem(end - start, original: item.duration, minimum: item.isMosaic ? 0.01 : 0.2) else { return nil }
             var result = item
             result.start = start
             result.duration = end - start
@@ -131,7 +136,7 @@ extension EditorProject {
         drawings = drawings.compactMap { item in
             let start = ripple.map(item.start)
             let end = ripple.map(item.start + item.duration)
-            guard end - start >= minimumLength else { return nil }
+            guard Self.keepsItem(end - start, original: item.duration) else { return nil }
             var result = item
             result.start = start
             result.duration = end - start
@@ -142,7 +147,7 @@ extension EditorProject {
         videoEffects = videoEffects.compactMap { item in
             let start = ripple.map(item.start)
             let end = ripple.map(item.start + item.duration)
-            guard end - start >= minimumLength else { return nil }
+            guard Self.keepsItem(end - start, original: item.duration) else { return nil }
             var result = item
             result.start = start
             result.duration = end - start
@@ -165,7 +170,7 @@ extension EditorProject {
         overlays = overlays.compactMap { item in
             let start = ripple.map(item.start)
             let end = ripple.map(item.start + item.duration)
-            guard end - start >= minimumLength else { return nil }
+            guard Self.keepsItem(end - start, original: item.duration) else { return nil }
             var result = item
             if ripple.isInside(item.start) {
                 let removedHead = to - item.start
@@ -173,6 +178,9 @@ extension EditorProject {
                     result.sourceStart = item.sourceStart + removedHead * item.speed
                 }
                 result.keyframes = KeyframeInterpolator.shifted(item.keyframes, removingHead: removedHead)
+            } else if item.isImage, item.start < from, item.start + item.duration > to {
+                // 区間をまたぐ写真・ロゴの動きは、テキストと同じく下の映像と一緒に詰める(重ねた動画は中身が続いているので、そのまま)
+                result.keyframes = ripple.keyframes(item.keyframes, spanningFrom: item.start)
             }
             result.start = start
             result.duration = end - start
@@ -205,7 +213,7 @@ extension EditorProject {
             }
             let start = ripple.map(item.start)
             let end = ripple.map(item.start + item.duration)
-            guard end - start >= minimumLength else { continue }
+            guard Self.keepsItem(end - start, original: item.duration) else { continue }
             var result = item
             // 追加した曲は、頭が消えた区間に入っていても曲の頭から鳴らす(BGM と同じ。声は映像に合わせて頭を飛ばす)
             if ripple.isInside(item.start), !item.isMusic {
@@ -690,7 +698,7 @@ private struct TimelineRemap {
         return candidate
     }
 
-    /// 部品の範囲を動かす。短くなりすぎたら nil(minimum: 残す最低の長さ。モザイクは切れ端でも残す)
+    /// 部品の範囲を動かす。短くなりすぎたら nil(minimum: 残す最低の長さ。モザイクは切れ端でも残す。もともと短いものは、切られていなければ残す)
     func span(_ start: Double, _ end: Double, minimum: Double = TimelineRemap.minimumLength) -> Span? {
         let later = startsWithLaterClip(start, end)
         let s = map(start, preferLater: later)
@@ -699,11 +707,11 @@ private struct TimelineRemap {
         if e.clamped < s.clamped - 0.0005 {
             // 両端が別のクリップに付いていて、並べ替えで前後が入れ替わった: 先頭に付いて行き、長さはそのまま
             let length = (end - start) - removedHead
-            guard length >= minimum else { return nil }
+            guard EditorProject.keepsItem(length, original: end - start, minimum: minimum) else { return nil }
             return Span(start: s.clamped, end: s.clamped + length, removedHead: removedHead, swapped: true,
                         preferLater: later)
         }
-        guard e.clamped - s.clamped >= minimum else { return nil }
+        guard EditorProject.keepsItem(e.clamped - s.clamped, original: end - start, minimum: minimum) else { return nil }
         return Span(start: s.clamped, end: e.clamped, removedHead: removedHead, swapped: false, preferLater: later)
     }
 
