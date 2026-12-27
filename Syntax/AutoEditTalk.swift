@@ -313,7 +313,7 @@ struct AutoEditTalk: Equatable {
 
     /// できあがりの長さとして書いてあるか(「1 分 10 秒の所を切って」のような場所の秒は、長さとして読まない)
     private static let wholeLength = #"(秒|分|半)\s*(くらい|ぐらい|ほど|程度|前後|ちょうど|ぴったり|以内|以下)*\s*(に|で(?!切り?替)|まで|が(いい|良い|よい|理想|ベスト)|の?(動画|映像|ビデオ|ムービー|ショート|リール|vlog|バージョン|版|長さ|尺)|を(超え|越え|こえ)|希望|です|お願い|ね|よ|$|[\n、。])"#
-        + #"|\b(to|into|in|under|within|about|around|be|it|lasts?|than|most|max|maximum|máximo|a|para|em|en|con|com|de|dure|hasta|até|unos|uns)\s+\d"#
+        + #"|\b(to|into|in|under|within|about|around|and|be|it|lasts?|than|most|max|maximum|máximo|a|para|em|en|con|com|de|dure|hasta|até|unos|uns)\s+\d"#
         + #"|(^|[\n,.])\s*\d+(\.\d+)?\s*\#(units)(\s+(please|por favor|max|maximum|long|total|is fine))?\s*($|[\n,.!])"#
 
     /// 数字で書いてある、できあがりの長さ(秒)。「短めに」のように数字で言っていないもの・「1分以内」のように短くてもよいものは nil
@@ -356,7 +356,7 @@ struct AutoEditTalk: Equatable {
             return min(limit, max(5, (current / 2).rounded()))
         }
         // 「倍の長さに」(「3倍に」「2倍速」「音を倍に」は別)
-        if AutoEditOrder.found(order, #"(?<![\d.])(?<!(画面|映像|音量|音|曲|声|音楽|bgm|明るさ|速さ|大きさ|サイズ)[をのが])(2|二)?倍(くらい|ぐらい)?(の長さ)?に"#) { return min(limit, current * 2) }
+        if AutoEditOrder.found(order, #"(?<![\d.])(?<!(画面|映像|音量|音|曲|声|音楽|bgm|明るさ|速さ|大きさ|サイズ)[をのが])(2|二)?倍(くらい|ぐらい)?(の長さ)?に|\b(twice as long|double (the |its )?length|el doble de larg[oa]|o dobro)\b"#) { return min(limit, current * 2) }
         if shorter { return Self.shorter(current) }
         if longer { return Self.longer(current, footage: footage) }
         return nil

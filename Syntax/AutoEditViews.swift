@@ -122,6 +122,8 @@ struct AutoEditSheetView: View {
     @State private var trend = TrendPick()
     /// おまかせ編集をかけた動画の、かける前のもの(無い・使えないときは nil)
     @State private var firstBase: ProjectSnapshot?
+    /// 曲が替わる前の動画(「さっきの曲に戻して」のため)
+    @State private var songBefore: ProjectSnapshot?
     /// 必ず残す場面(いまの動画のクリップ・元素材上の秒)
     @State private var keeps: [AutoEditShotHint] = []
     @State private var detailsBefore: AutoEditSettings?
@@ -1141,7 +1143,7 @@ struct AutoEditSheetView: View {
             return
         }
         for name in found.unsupported {
-            chat.say(String(localized: "「\(name)」は、編集画面でできます。"))
+            chat.say(AutoEditChat.outside(name))
         }
         for name in found.unclear { chat.say(AutoEditChat.unclear(name)) }
         if isAlreadySo {
@@ -1402,6 +1404,7 @@ struct AutoEditSheetView: View {
     /// その場の直しや「くわしい結果」での変更のあと、残す場面などを、いまの動画に合わせる
     private func follow(from before: ProjectSnapshot) {
         HandEdits.settle(project, from: before)
+        noteSong(before)
         let now = project.snapshot()
         keeps = VM3Keep.rebase(keeps, from: before, to: now)
         used.keeps = VM3Keep.rebase(used.keeps, from: before, to: now)
@@ -1455,6 +1458,7 @@ struct AutoEditSheetView: View {
                 case .title(let wish): changeTitle(wish)
                 case .song(let mood): await changeSong(mood)
                 case .noSong: removeSong()
+                case .previousSong: returnSong()
                 case .thanks: chat.say(String(localized: "ありがとうございます。"))
                 case .cuts, .export, .restart: break
                 }
@@ -1743,6 +1747,29 @@ struct AutoEditSheetView: View {
             guard !(error is CancellationError), !Task.isCancelled else { return }
             chat.say(String(localized: "曲を読み込めませんでした。"), as: .trouble)
         }
+    }
+
+    /// 曲が替わったら、前の曲を覚えておく
+    private func noteSong(_ before: ProjectSnapshot) {
+        if EditMusic.hasMusic(before), before.audio.bgmURL != project.audio.bgmURL { songBefore = before }
+    }
+
+    /// 「さっきの曲に戻して」。曲だけを戻す(ほかの直しはそのまま)
+    private func returnSong() {
+        let present = project.snapshot()
+        guard let songBefore else {
+            chat.say(String(localized: "前の曲は、もう残っていません。"), as: .trouble)
+            return
+        }
+        history.record(project)
+        var next = EditMusic.copyTracks(from: songBefore, into: present)
+        next.autoEditReport?.additions?.song = songBefore.autoEditReport?.additions?.song
+        project.restore(next)
+        settings.wantsMusic = true
+        follow(from: present)
+        player.seek(to: 0)
+        EditorHaptics.success()
+        chat.say(String(localized: "曲を戻しました。"))
     }
 
     private func removeSong() {
@@ -3085,6 +3112,7 @@ struct AutoEditSheetView: View {
         adoptRecipe()
         refreshFirstBase()
         refreshResult()
+        noteSong(before)
         let after = project.snapshot()
         let seconds = CompositionBuilder.totalDuration(for: after)
         if !wasChange {

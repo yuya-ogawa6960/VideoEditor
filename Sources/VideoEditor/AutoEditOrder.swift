@@ -188,6 +188,10 @@ enum AutoEditOrder {
     private static let quietPlaces = #"(静かな|音の(ない|無い)|音が(ない|無い))(所|ところ|とこ|部分|場面|シーン)(を|は|も)?(全部|すべて)?(切|カット|削|消|飛ば|なくし|いらな|要らな)"#
         + #"|\b(u+mm?s?|u+hm?s?|erm+s?)\b"#
 
+    /// 「切り替えを速く」「展開が早い動画に」「カット多めで」と、その反対
+    private static let fastCuts = #"(切り?替え|展開|カット|場面転換)(を|が|は|も)?(もっと|もう少し|少し)?(速|早)(く|め|い)|カット(の数)?(を|は|が)?(もっと|もう少し|少し)?(多め|多く|増や)"#
+    private static let slowCuts = #"(切り?替え|展開|カット|場面転換)(を|が|は|も)?(もっと|もう少し|少し)?(遅く|長め|長く)|カット(の数)?(を|は|が)?(もっと|もう少し|少し)?(少な|減ら)|余韻"#
+
     /// 場面のつなぎ方(「場面の切り替えを速く」は、テンポのこと)
     private static let joinWords = #"トランジション|\btransitions?\b|\btransici[oó]n(es)?\b|\btransiç(ão|ões)\b"#
         + #"|切り?替え(?!て|る|た|ない|(を|が|は)?(もっと|もう少し|ちょっと)?(速|早|遅|おそ|ゆっ|テンポ))"#
@@ -350,13 +354,15 @@ enum AutoEditOrder {
             t.beats = true
         }
 
-        // テンポ: 「テンポよく」「サクサク」は 1 カットを短く・つなぎ無しのカットを多めに。「ゆっくり」「じっくり」は長めに
-        if contains(text, ["テンポよく", "テンポ良く", "テンポいい", "テンポのいい", "テンポの良い", "テンポ速め", "テンポ早め",
+        // テンポ: 「テンポよく」「サクサク」は 1 カットを短く・つなぎ無しのカットを多めに。「ゆっくり」「じっくり」は長めに。
+        // 「曲のテンポを上げて」は、曲のこと
+        let pace = text.replacingOccurrences(of: #"(曲|bgm|音楽)のテンポ[^、。\n]{0,10}"#, with: "", options: [.regularExpression, .caseInsensitive])
+        if contains(pace, ["テンポよく", "テンポ良く", "テンポいい", "テンポのいい", "テンポの良い", "テンポ速め", "テンポ早め",
                            "テンポを速", "テンポを早", "サクサク", "さくさく", "短めのカット", "短いカット", "カットは短",
-                           "スピーディ", "スピード感", "fast", "speed it up", "speed up", "pick up the pace", "snappy", "quick cut", "fast-paced", "rápido", "rapido", "dinámico", "dinâmico", "ágil"]) {
+                           "スピーディ", "スピード感", "fast", "speed it up", "speed up", "pick up the pace", "snappy", "quick cut", "fast-paced", "rápido", "rapido", "dinámico", "dinâmico", "ágil"]) || found(pace, fastCuts) {
             s.pace = .fast
             t.pace = true
-        } else if contains(text, ["ゆっくり", "じっくり", "ゆったり", "長めのカット", "カットは長", "slow", "relaxed", "lento", "devagar"]) {
+        } else if contains(pace, ["ゆっくり", "じっくり", "ゆったり", "長めのカット", "カットは長", "slow", "relaxed", "lento", "devagar"]) || found(pace, slowCuts) {
             s.pace = .slow
             t.pace = true
         }
@@ -369,7 +375,7 @@ enum AutoEditOrder {
         } else if contains(packed, ["BGMつけ", "BGMを付け", "BGMをつけ", "BGM付け", "BGM入れ", "BGMを入れ", "BGMをいれ",
                                   "音楽をつけ", "音楽を付け", "音楽つけ", "音楽付け", "音楽を入れ", "音楽入れ", "音楽をいれ",
                                   "曲を入れ", "曲をいれ", "曲をつけ", "曲を付け", "曲付け", "addmusic", "withmusic",
-                                  "addbgm", "conmúsica", "commúsica"]) {
+                                  "addbgm", "conmúsica", "commúsica"]) || found(packed, #"(bgm|音楽|曲)(は|も)?(あり|有り)(?!が)"#) {
             s.wantsMusic = true
             t.music = true
         }
@@ -466,10 +472,30 @@ enum AutoEditOrder {
     /// 文章の中の長さ(秒)。区間や無言の条件に使われた数値を除く。
     /// 長さが 2 つ書いてあれば、できあがりの方(「10分の動画を3分に」は 3 分。「10分の動画を短く」には、できあがりの長さは無い)
     /// 「1:30で」は 1 分 30 秒(「1:10から1:20」は時刻、「9:16」は画面の形)
+    /// 「一分」「三十秒」「a minute」「half a minute」も、数字にそろえる
     static func clockAsWords(_ text: String) -> String {
-        text.replacingOccurrences(of: #"(?<![\d:])(?!9:16)(\d{1,2}):([0-5]\d)(?![\d:])(?=\s*(くらい|ぐらい|ほど|以内|で|に(?!1回)|まで(?!の|を|切|カ|消|削)|$))"#,
-                                  with: "$1分$2秒", options: .regularExpression)
+        let clock = text.replacingOccurrences(of: #"(?<![\d:])(?!9:16)(\d{1,2}):([0-5]\d)(?![\d:])(?=\s*(くらい|ぐらい|ほど|以内|で|に(?!1回)|まで(?!の|を|切|カ|消|削)|$))"#,
+                                              with: "$1分$2秒", options: .regularExpression)
+        return numberWords.reduce(clock) { $0.replacingOccurrences(of: $1.words, with: $1.number, options: [.regularExpression, .caseInsensitive]) }
     }
+
+    /// 「十分」(じゅうぶん)は、長さとして読まない
+    private static let numberWords: [(words: String, number: String)] = {
+        let digits = ["一", "二", "三", "四", "五", "六", "七", "八", "九"].enumerated().map {
+            (words: "(?<![一二三四五六七八九十数第])" + $0.element + "(?=分(?!の[一二三1-9]|[一二三]秒))", number: "\($0.offset + 1)")
+        }
+        let seconds = [("四十五", "45"), ("三十", "30"), ("十五", "15"), ("二十", "20"), ("六十", "60"), ("九十", "90"), ("十", "10"), ("五", "5"), ("三", "3")].map {
+            (words: "(?<![一二三四五六七八九十数])" + $0.0 + "(?=秒)", number: $0.1)
+        }
+        let latin = [
+            (#"\bhalf a minute\b"#, "30 seconds"), (#"\bmedio minuto\b|\bmeio minuto\b"#, "30 segundos"),
+            (#"\b(a|one|un|um)(?= (minute|minuto)\b)"#, "1"), (#"\b(two|dos|dois)(?= (minutes|minutos)\b)"#, "2"),
+            (#"\b(three|tres|três)(?= (minutes|minutos)\b)"#, "3"), (#"\b(five|cinco)(?= (minutes|minutos)\b)"#, "5"),
+            (#"\b(ten|diez|dez)(?= (minutes|minutos|seconds|segundos)\b)"#, "10"), (#"\b(fifteen|quince|quinze)(?= (seconds|segundos)\b)"#, "15"),
+            (#"\b(thirty|treinta|trinta)(?= (seconds|segundos)\b)"#, "30"), (#"\b(sixty|sesenta|sessenta)(?= (seconds|segundos)\b)"#, "60"),
+        ].map { (words: $0.0, number: $0.1) }
+        return digits + seconds + latin
+    }()
 
     static func parseDuration(_ raw: String) -> Double? {
         let text = clockAsWords(raw)
@@ -1012,8 +1038,9 @@ extension AutoEditOrder {
             (.tense, #"緊張感|緊迫|スリル|\b(tense|suspenseful)\b"#),
             (.cute, #"かわいい|かわいく|可愛い|可愛く|\b(cute|tiern[oa]|fof[oa])\b"#),
             (.stylish, #"おしゃれ|オシャレ|お洒落|スタイリッシュ|かっこいい|かっこよく|カッコいい|カッコよく|クール|上品|高級感|大人っぽ|シック|洗練|\b(stylish|cool|elegante?|estilos[oa])\b"#),
-            (.emotional, #"感動|エモ|泣ける|切ない|切なく|しんみり|ドラマチック|\b(emotional|touching|dramatic|emotiv[oa]|emocionante)\b"#),
-            (.energetic, #"元気|派手|豪華|迫力|盛り上げ|ノリノリ|ノリのいい|ノリの良い|テンション|激しい|激しく|熱い|アツい|疾走感|パワフル|盛り上がる(曲|感じ)|\b(energetic|upbeat|epic|enérgic[oa]|animad[oa])\b"#),
+            (.emotional, #"悲し|暗(い|めの)(曲|bgm|音楽)|感動|エモ|泣ける|切ない|切なく|しんみり|ドラマチック|\b(emotional|touching|dramatic|emotiv[oa]|emocionante)\b"#),
+            (.calm, #"(曲|bgm|音楽)のテンポ(を|が|は)?(もっと|もう少し|少し|ちょっと)?(下げ|さげ|落と|遅く|ゆっくり|速い|早い|速すぎ|早すぎ)"#),
+            (.energetic, #"(曲|bgm|音楽)のテンポ(を|が|は)?(もっと|もう少し|少し|ちょっと)?(上げ|あげ|速く|早く|遅い|おそい|遅すぎ)|\bmore energy\b|元気|派手|豪華|迫力|盛り上げ|ノリノリ|ノリのいい|ノリの良い|テンション|激しい|激しく|熱い|アツい|疾走感|パワフル|盛り上がる(曲|感じ)|\b(energetic|upbeat|epic|enérgic[oa]|animad[oa])\b"#),
             (.calm, #"落ち着|静かな|癒|穏やか|おだやか|しっとり|ほのぼの|のんびり|まったり|ゆるい|ゆるく|ゆるっと|チル|\b(calm|relaxing|chill|tranquil[oa]|calm[oa]|suave)\b"#),
             (.bright, #"明るい|明るく|楽しい|楽しく|楽しげ|楽しそう|ポップ|爽やか|さわやか|にぎやか|賑やか|ワクワク|わくわく|\b(bright|happy|cheerful|fun|alegre|feliz|divertid[oa])\b"#),
         ]
@@ -1045,7 +1072,7 @@ extension AutoEditOrder {
         + #"|\b(con|com|pon|usa|use|coloca|quiero|quero)\b.*\b(música|canción|trilha)\b|\b(música|canción|trilha)$"#
 
     /// 会話ではできない編集(編集画面でできる)
-    private static let notHere = hiddenFaces + #"|(ナンバー|車番|名札|住所|表札|個人情報|電話番号)[^、。]{0,8}(隠|消|見えない|伏せ)"#
+    private static let notHere = hiddenFaces + #"|顔を(アップ|大き|拡大)|(色|色味|明るさ|音量|大きさ|向き|形)(を|は)?(元|もと|前)(に|の)|\b(better|higher|improve|increase)\b.*\b(quality|resolution)\b"# + #"|(ナンバー|車番|名札|住所|表札|個人情報|電話番号)[^、。]{0,8}(隠|消|見えない|伏せ)"#
         + #"|画質|解像度|\b4k\b|カラーに|(風|風切り|周り|まわり|周囲|車|電車|環境|生活|背景|後ろ)の?(切り)?音(を|が|は|も)|音(声)?(が|は|の|と)?(映像と|動画と|口と)?(ずれ|ズレ)|口と(音|声)"#
         + #"|(字幕|テロップ|キャプション)(が|を|は|の)(?![^、。]{0,6}(付|つけ|入|いれ|あり))[^、。]{0,6}(長|短|早|速|遅|読め|はみ|改行|切れ|消える|出ない)"#
         + #"|\b(change|move|fix|edit|restyle)( the| my)? (captions?|subtitles?)\b|\b(bigger|larger|smaller|different)( \w+)? (captions?|subtitles?)\b"#
@@ -1088,7 +1115,7 @@ extension AutoEditOrder {
     private static let sceneNouns = #"所|ところ|とこ(?!と)|場面|シーン|部分|瞬間|\b(parts?|scenes?|moments?|shots?|where|when|partes?|escenas?|momentos?|donde|cuando|cenas?|trechos?|onde|quando)\b"#
 
     /// 場面を指す言葉が入っていても、中身を見なくてもできること
-    private static let knownPlaces = #"見どころ|見所|(いい|良い|面白い|おもしろい|楽しい|大事な|大切な|重要な|印象的な|盛り上が(る|った|っている))(所|ところ|場面|シーン|部分)|(笑顔|顔)(の|が(映|写)って(い)?る)(所|ところ|とこ|場面|シーン|部分)|(話し|話を?し|しゃべっ|喋っ)て(い)?る(所|ところ|とこ|場面|シーン|部分)|(トーク|会話)の(所|ところ|場面|シーン|部分)|場所"#
+    private static let knownPlaces = #"見どころ|見所|(いい|良い|面白い|おもしろい|楽しい|大事な|大切な|重要な|印象的な|盛り上が(る|った|っている))(所|ところ|場面|シーン|部分)|(笑顔|顔)(の|が((映|写|出)って(い)?る|(出て|見えて)(い)?る|見える))(所|ところ|とこ|場面|シーン|部分)|(話し|話を?し|しゃべっ|喋っ)て(い)?る(所|ところ|とこ|場面|シーン|部分)|(トーク|会話)の(所|ところ|場面|シーン|部分)|場所"#
         + #"|\b(best|top) (parts?|scenes?|moments?|shots?)\b|\bhighlights?\b|\b(mejores|melhores) (momentos|partes|escenas|cenas)\b"#
         + #"|\b(talking|speaking) (parts?|bits?|scenes?|moments?)\b|\b(parts?|scenes?|moments?|shots?) with (faces|talking)\b"#
         + #"|\b(partes|momentos|escenas|cenas) (hablando|habladas|falando|faladas|con rostros|com rostos)\b"#
@@ -1110,7 +1137,7 @@ extension AutoEditOrder {
 
     /// 中身を見ないと選べない場面の名前(「笑っている所を多めに」→「笑っている所」)。場面のことでなければ nil
     private static func sceneName(_ part: String) -> String? {
-        let text = part.replacingOccurrences(of: knownPlaces, with: "", options: [.regularExpression, .caseInsensitive])
+        let text = part.replacingOccurrences(of: knownPlaces + "|(場面|シーン)(の)?(切り?替え|転換)", with: "", options: [.regularExpression, .caseInsensitive])
         guard let range = text.range(of: sceneNouns, options: [.regularExpression, .caseInsensitive]) else { return nil }
         // 日本語は「〜の所」まで。英語などは語順が違うので、頼みをそのまま出す
         return isLatin(part) ? shortName(part) : shortName(String(text[..<range.upperBound]))
@@ -1119,7 +1146,8 @@ extension AutoEditOrder {
     /// 「くしゃみを切って」「転んだのを残して」の、切る・残すもの
     private static func cutTarget(_ part: String) -> String? {
         if isLatin(part) {
-            return found(part, #"\b(keep|remove|skip|drop|delete|quita|elimina|corta|conserva|remova|tire|mantenha|corte)\b"#)
+            // 「keep it under 1 minute」は、場面のことではない
+            return found(part, #"\b(keep(?! (it|this|the video)\b)|remove|skip|drop|delete|quita|elimina|corta|conserva|remova|tire|mantenha|corte)\b"#)
                 && !isGeneric(part) ? shortName(part) : nil
         }
         guard let range = part.range(of: #"(を|は)(全部|すべて|必ず|絶対(に)?|絶対)?(切|カット|消|削|抜|除|省|残)"#, options: .regularExpression) else { return nil }
@@ -1176,6 +1204,7 @@ extension AutoEditOrder {
     private static let plainWords: [String] = plainWordList.sorted { $0.count > $1.count }
     private static let plainWordList: [String] = [
         "なんでもいい", "何でもいい", "どれでもいい", "なんでも", "何でも", "好きなように", "好きに", "つなげるだけ", "つなぐだけ", "並べるだけ", "くっつけるだけ",
+        "instagram", "tiktok", "ティックトック", "スマホ", "携帯", "iphone", "ストーリーズ", "facebook", "twitter", "とりあえず", "作ってみて", "やってみて",
         "おまかせ", "お任せ", "任せて", "まかせて", "任せる", "まかせる", "頼んで", "たのんで", "頼む", "いい感じ", "良い感じ", "いいかんじ", "よい感じ", "かっこいい", "かっこよく", "カッコいい", "カッコよく", "格好いい", "格好よく", "格好良く",
         "おしゃれ", "オシャレ", "お洒落", "かわいい", "かわいく", "可愛い", "可愛く", "見やすい", "見やすく", "わかりやすい", "わかりやすく", "分かりやすい", "分かりやすく",
         "楽しい", "楽しく", "面白い", "面白く", "おもしろい", "おもしろく", "きれい", "キレイ", "綺麗", "すてき", "素敵", "最高", "センス", "プロ", "今どき", "今っぽく",
