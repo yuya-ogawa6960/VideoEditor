@@ -1204,6 +1204,7 @@ struct AutoEditSheetView: View {
         }
         if found.wantsAI { reading.wantsAI = true }
         if found.changesSettings { reading.changesSettings = true }
+        if found.changesMore { reading.changesMore = true }
         if found.wantsSong || (round.isChange && AutoEditOrder.wantsOtherSong(wish)) {
             reading.wantsSong = true
             settings.wantsMusic = true
@@ -1970,7 +1971,10 @@ struct AutoEditSheetView: View {
 
     /// 長さのほかにも、作り直して変えることがあるか
     private var wantsMore: Bool {
-        changesSettings || changesAfter || manualChanges.contains { $0.changesMore } || keeps != used.keeps
+        // 端末の中の AI が読み取ったこと(長さしか書いていなければ、見ない)
+        let isRead = !orderSummary.isEmpty && reading.unread.isEmpty
+            && !AutoEditOrder.parts(round.wish).allSatisfy(AutoEditOrder.onlyLength)
+        return reading.changesMore || isRead || changesAfter || manualChanges.contains { $0.changesMore } || keeps != used.keeps
     }
 
     /// 少しだけ短くするとき: 静かな所を詰めて、頼まれた長さにちょうど合わせる。足りなければ、残す場面を選び直す

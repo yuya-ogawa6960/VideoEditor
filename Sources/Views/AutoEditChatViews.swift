@@ -465,9 +465,11 @@ struct AutoEditChatChip: View {
         } label: {
             HStack(spacing: 6) {
                 if let symbol { Image(systemName: symbol).imageScale(.small) }
+                // 文字を大きくしていて 1 行に入らなければ、折り返す(使うポイントが切れないように)
                 Text(title)
-                    .lineLimit(1)
+                    .lineLimit(fills ? 1 : 2)
                     .minimumScaleFactor(fills ? 0.7 : 1)
+                    .multilineTextAlignment(.leading)
             }
             .font(VM.Font.caption.weight(.semibold))
             .foregroundStyle(VM.Palette.textPrimary)
@@ -493,16 +495,18 @@ struct AutoEditChatResultCard: View {
     let player: PlayerController?
     let act: (AutoEditChatAction) -> Void
 
+    @Environment(\.dynamicTypeSize) private var typeSize
+
     private var size: CGSize {
         guard let size = player?.renderSize, size.width > 0, size.height > 0 else { return CGSize(width: 9, height: 16) }
         return size
     }
-    /// 縦の動画は、動画の右に結果を並べる
     private var isNarrow: Bool { size.width < size.height * 0.8 }
 
     var body: some View {
         VStack(alignment: .leading, spacing: VM.Space.m) {
-            if isNarrow {
+            // 縦の動画は、動画の右に結果を並べる(文字をとても大きくしているときは、下に)
+            if isNarrow, !typeSize.isAccessibilitySize {
                 HStack(alignment: .top, spacing: VM.Space.m) {
                     // 幅が足りない画面では、縦も一緒に小さくする(上下に空きを残さない)
                     AutoEditChatMovie(player: player)
@@ -513,7 +517,7 @@ struct AutoEditChatResultCard: View {
                 }
             } else {
                 AutoEditChatMovie(player: player)
-                    .frame(maxHeight: 220)
+                    .frame(maxWidth: isNarrow ? 220 * size.width / size.height : .infinity, maxHeight: 220)
                     .frame(maxWidth: .infinity)
                 facts
             }
@@ -549,20 +553,25 @@ struct AutoEditMomentRow: View {
     var showsTime = false
     let action: () -> Void
 
+    @Environment(\.dynamicTypeSize) private var typeSize
+
     var body: some View {
+        // 文字をとても大きくしているときは、時刻を下に置く(右に置くと、言葉が切れる)
+        let isLarge = typeSize.isAccessibilitySize
         Button(action: action) {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Image(systemName: "play.circle.fill")
                     .foregroundStyle(VM.Palette.accent)
-                Text(moment.text)
-                    .foregroundStyle(VM.Palette.textPrimary)
-                    .lineLimit(3)
-                    .multilineTextAlignment(.leading)
-                if showsTime {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(moment.text)
+                        .foregroundStyle(VM.Palette.textPrimary)
+                        .lineLimit(isLarge ? 6 : 3)
+                        .multilineTextAlignment(.leading)
+                    if showsTime, isLarge { time }
+                }
+                if showsTime, !isLarge {
                     Spacer(minLength: VM.Space.s)
-                    Text(MediaTimeText.mmss(moment.time))
-                        .foregroundStyle(VM.Palette.textSecondary)
-                        .monospacedDigit()
+                    time
                 }
             }
             .font(showsTime ? VM.Font.body : VM.Font.caption)
@@ -574,6 +583,12 @@ struct AutoEditMomentRow: View {
         .accessibilityHint(Text("ここから再生"))
         .accessibilityAddTraits(.isButton)
         .accessibilityAction { action() }
+    }
+
+    private var time: some View {
+        Text(MediaTimeText.mmss(moment.time))
+            .foregroundStyle(VM.Palette.textSecondary)
+            .monospacedDigit()
     }
 }
 
