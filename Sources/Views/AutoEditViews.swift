@@ -301,7 +301,15 @@ struct AutoEditSheetView: View {
         let seconds = sourceTotal
         if let style = activeTrend { return style.automaticTarget(footage: seconds) }
         if onlyClipID != nil { return min(seconds, AutoEditSettings.clipTarget(footage: seconds, vertical: isVerticalProject)) }
-        return AutoEditSettings.automaticTarget(footage: seconds, vertical: isVerticalProject)
+        let target = AutoEditSettings.automaticTarget(footage: seconds, vertical: isVerticalProject)
+        // 書き出せない長さにはしない(ちょうどに寄せると少し超えることがあるので、5 秒短く)
+        return PlanStore.shared.exportLimit.map { min(target, $0 - 5) } ?? target
+    }
+
+    /// できあがりを、これより長くしない秒数(いまのプランで書き出せる長さ)。もっと長くと頼まれたとき・全部使うときは nil
+    private func longest(for settings: AutoEditSettings) -> Double? {
+        guard onlyClipID == nil, let limit = PlanStore.shared.exportLimit else { return nil }
+        return settings.automaticLength || (settings.targetDuration > 0 && settings.targetDuration <= limit + 0.5) ? limit : nil
     }
 
     private var screenTitle: String {
@@ -486,6 +494,8 @@ struct AutoEditSheetView: View {
     private func open() {
         guard !hasOpened else { return }
         hasOpened = true
+        let waiting = AutoEditDraft.wish
+        AutoEditDraft.wish = nil
         Task { await AccountService.shared.askWhatIsOpen() }
         stepsAtOpening = history.steps
         #if DEBUG
@@ -499,8 +509,9 @@ struct AutoEditSheetView: View {
                 adoptRecipe()
                 refreshFirstBase()
                 if isDraftOfThis { orderText = AutoEditDraft.order }
-                chat.say(String(localized: "直したい所はありますか？"))
+                if waiting == nil { chat.say(String(localized: "直したい所はありますか？")) }
                 settle()
+                if let waiting { sendNow(waiting) }
                 return
             }
             if activeVideoPattern != nil {
@@ -521,6 +532,14 @@ struct AutoEditSheetView: View {
         loadDraft()
         refreshFirstBase()
         if settings.automaticLength { settings.targetDuration = automaticTarget }
+        if let waiting { sendNow(waiting) }
+    }
+
+    /// 編集画面で頼まれたこと(「5分に収めて」)を、開いたらすぐ頼む。書きかけの文は残す
+    private func sendNow(_ wish: String) {
+        let draft = orderText
+        send(wish)
+        orderText = draft
     }
 
     /// 書きかけが、この作品(クリップ 1 つのときは、そのクリップ)のものか
@@ -1619,6 +1638,7 @@ struct AutoEditSheetView: View {
         var remake: Remake? {
             guard !change.addsFootage || whole > present + 1 else { return nil }
             if let seconds {
+                if !change.addsFootage { return Remake(change: change, length: max(5, present - seconds)) }
                 return Remake(change: change, length: seconds.isFinite ? min(present + seconds, whole) : 0, startsOver: true)
             }
             return AutoEditTalk.remakeLength(change, current: present, footage: whole)
@@ -1632,9 +1652,10 @@ struct AutoEditSheetView: View {
                 return nil
             }
             // 「短く」なのに少ししか短くならないときも、残す所を選び直す
-            let isSmall = change == .shorter && found.map { CompositionBuilder.totalDuration(for: $0.snapshot) > present * 0.95 } == true
+            let isSmall = change == .shorter && seconds == nil
+                && found.map { CompositionBuilder.totalDuration(for: $0.snapshot) > present * 0.95 } == true
             // 頼まれた長さまで戻せないときも。手で直した所があれば、消さないように、戻せた分だけにする
-            let isShort = found.map { fallsShort($0, asked: seconds, from: present, whole: whole) } ?? false
+            let isShort = change.addsFootage && found.map { fallsShort($0, asked: seconds, from: present, whole: whole) } == true
             if found == nil || isSmall || isShort, let remake { return remake }
             guard var made = found else {
                 chat.say(AutoEditChat.cannot(change), as: .trouble)
@@ -1652,7 +1673,11 @@ struct AutoEditSheetView: View {
             follow(from: before)
             player.seek(to: made.seekTime)
             EditorHaptics.success()
-            chat.say(wish == nil ? AutoEditChat.done(change) : String(localized: "切りました。"))
+            if change == .shorter, seconds != nil {
+                chat.say(AutoEditChat.fitted(CompositionBuilder.totalDuration(for: made.snapshot)))
+            } else {
+                chat.say(wish == nil ? AutoEditChat.done(change) : String(localized: "切りました。"))
+            }
             if change.addsFootage {
                 if made.snapshot.textClips.contains(where: { $0.isMosaic }) {
                     chat.say(String(localized: "モザイクの位置を確かめてください。"))
@@ -1928,6 +1953,9 @@ struct AutoEditSheetView: View {
                 }
                 // 前の回に切った場面は、元の動画にしか無い
                 round.startsOver = true
+            } else if round.quick == nil, !wantsMore, length < present - 0.02, present - length <= max(3, present * 0.12) {
+                tighten(to: length, from: present)
+                return
             }
         }
         if round.isChange, round.startsOver {
@@ -1937,9 +1965,27 @@ struct AutoEditSheetView: View {
         }
     }
 
+    /// 長さのほかにも、作り直して変えることがあるか
+    private var wantsMore: Bool {
+        changesSettings || changesAfter || manualChanges.contains { $0.changesMore } || keeps != used.keeps
+    }
+
+    /// 少しだけ短くするとき: 静かな所を詰めて、頼まれた長さにちょうど合わせる。足りなければ、残す場面を選び直す
+    private func tighten(to length: Double, from present: Double) {
+        round.length = nil
+        perform([.quick(.shorter)], seconds: present - length) { remake in
+            if let remake {
+                round.length = remake.length
+                startBuild(makeJob(ai: false))
+            } else {
+                settle()
+            }
+        }
+    }
+
     /// 切った場面を戻して、頼まれた長さ(0 = 全部)まで長くする
     private func putBack(upTo length: Double, from present: Double) {
-        let more = changesSettings || changesAfter || manualChanges.contains { $0.changesMore } || keeps != used.keeps
+        let more = wantsMore
         round.length = nil
         perform([.quick(.longer)], seconds: length <= 0 ? .infinity : length - present) { remake in
             if let remake {
@@ -2724,8 +2770,10 @@ struct AutoEditSheetView: View {
 
     /// AI カットに渡す注文
     private func cutWishes(_ settings: AutoEditSettings, snapshot: ProjectSnapshot, current: [AutoEditShotHint]) -> AICutEditor.Wishes {
-        AICutEditor.Wishes(order: talk.orderText, automaticLength: settings.automaticLength, keeps: settings.planHints?.keeps ?? [],
-                           must: snapshot.sponsorBrief?.mustSay ?? [], avoid: snapshot.sponsorBrief?.avoid ?? [], current: current)
+        let footage = CompositionBuilder.totalDuration(for: snapshot)
+        return AICutEditor.Wishes(order: talk.orderText, automaticLength: settings.automaticLength,
+                                  longest: longest(for: settings).flatMap { footage > $0 * 0.9 ? $0 : nil }, keeps: settings.planHints?.keeps ?? [],
+                                  must: snapshot.sponsorBrief?.mustSay ?? [], avoid: snapshot.sponsorBrief?.avoid ?? [], current: current)
     }
 
     /// 設定に、必ず残す場面(人が選んだ所・手で直した所・案件で入れる約束の言葉がある所)と、作り方や文で頼まれた目安を足したもの
@@ -3103,6 +3151,19 @@ struct AutoEditSheetView: View {
                 added = added.followingOpening(from: plain, to: completedSnapshot)
                 addedBefore = addedBefore?.followingOpening(from: plain, to: completedSnapshot)
             }
+            // いまのプランで書き出せる長さを少しだけ超えたときは、静かな所を詰めて収める(前は、1 秒超えただけでも書き出せなかった)
+            let playing = CompositionBuilder.playbackDuration(for: completedSnapshot)
+            if let most = longest(for: requested), PlanStore.shared.exportBlock(resolution: .hd720, duration: playing) != nil {
+                let untouched = AutoEditScenes.merged(keptScenes + aiPauses + LengthFit.hints(for: moments, in: original.clips))
+                let fitted = try await LengthFit.fit(completedSnapshot, to: most,
+                                                     keeps: AutoEditScenes.outputRanges(of: untouched, originals: original.clips, in: completedSnapshot),
+                                                     onBeat: current.useBGMBeats)
+                // 手で直した所を守れないときは、長いままにする
+                if case .done(let result) = fitted, job.protected.map({ VM3Keep.valid($0, result.snapshot) }) ?? true {
+                    reasons += LengthFit.reasons(for: result.cuts, in: completedSnapshot, originals: original.clips)
+                    completedSnapshot = result.snapshot
+                }
+            }
             let finalLength = CompositionBuilder.totalDuration(for: completedSnapshot)
             guard !completedSnapshot.clips.isEmpty, finalLength.isFinite, finalLength > 0.05 else {
                 let text = String(localized: "残せる場面がなかったので、変えていません。")
@@ -3428,7 +3489,7 @@ final class AutoEditChatProbe {
     /// 「続きを作らなくていいですか？」と聞いているか
     fileprivate(set) var asksToGiveUp = false
     /// それへの答え(true: 作らない)
-    var givesUp: Bool?
+    var givesUp: Bool? { didSet { if givesUp != nil { isBusy = true } } }
     /// 入力欄に残っている文
     fileprivate(set) var text = ""
 }
@@ -3443,6 +3504,8 @@ enum AutoEditDraft {
     static var clipIDs: Set<UUID> = []
     /// クリップ 1 つの編集の書きかけなら、そのクリップ
     static var onlyClipID: UUID?
+    /// 開いたらすぐ送る頼み(編集画面の「5分に収める」で、静かな所だけでは足りなかったとき)
+    static var wish: String?
 }
 
 /// スタイルの見本カード(見本 + 名前)

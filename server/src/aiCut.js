@@ -94,7 +94,8 @@ function round1(n) {
  *                     video(預け入れの印 or null) }],
  *           frames: [{ clip, t, image }],
  *           quick(ふつうの作り方か), price(アプリのボタンに出ていたポイント or null), heard(言葉は機械が聞き取ったものか),
- *           current: [{ clip, start, end }](直しのときの、今の動画の並び) }(秒はどれも元素材上の秒)。
+ *           current: [{ clip, start, end }](直しのときの、今の動画の並び),
+ *           longest(できあがりをこれより長くしない秒数。0 = 決めない) }(秒はどれも元素材上の秒)。
  * 動画の印の署名は確かめない(src/index.js で利用者ごとに確かめる)
  */
 export function parseCutRequest(body) {
@@ -169,7 +170,9 @@ export function parseCutRequest(body) {
     if (to > from) current.push({ clip, start: from, end: to });
   }
   const price = finite(body.price);
+  const longest = finite(body.longest);
   return {
+    longest: longest != null && longest >= 5 ? Math.min(longest, 3600) : 0,
     quick, price: price != null && price > 0 ? Math.floor(price) : null, heard: body.heard === true, current,
     mode, seconds, autoLength: body.length === "auto" && seconds === 0, language,
     order: oneLine(body.order, MAX_ORDER_CHARS), must: wordList(body.must), avoid: wordList(body.avoid),
@@ -273,6 +276,9 @@ Your job is the cut edit a skilled human editor would do: keep what the story ne
 /** Responses API に渡す本文。fileIDs: 動画で見せるクリップの番号 → OpenAI の file id(署名を確かめたもの) */
 export function cutPayload(parsed, fileIDs = {}) {
   const content = [];
+  // いまのプランで書き出せる長さ。長さはきっちり守られないので少し短めに伝える(頼まれた長さより短くは言わない)
+  const most = parsed.longest > 0 && (parsed.seconds > 0 || parsed.autoLength)
+    ? ` The finished video must never be longer than ${Math.floor(Math.max(parsed.longest * 0.95, Math.min(parsed.seconds, parsed.longest)))} seconds in total.` : "";
   const target = parsed.seconds > 0
     ? `Target length of the finished video: about ${Math.round(parsed.seconds)} seconds (stay within ±15%; MUST KEEP ranges may push it over). The user picked this length: if the request below names another total length, keep to this one and say so in "requests".`
     : parsed.autoLength ? "No fixed length: choose the length at which this footage is most worth watching to the end. Cut everything that does not earn its place, but keep all the points needed to follow the story."
@@ -287,7 +293,7 @@ export function cutPayload(parsed, fileIDs = {}) {
 The newest wish in the request asks for a change to THIS cut. Change only what it asks for and keep every other range and the order as they are. Answer with the whole new cut in "keep".`);
   }
   if (parsed.heard) wishes.push("The spoken lines were recognised by a machine: small mistakes are normal, so judge them by their meaning.");
-  content.push({ type: "input_text", text: [target, ...wishes, `User language: ${parsed.language}`, "Clips:"].join("\n") });
+  content.push({ type: "input_text", text: [target + most, ...wishes, `User language: ${parsed.language}`, "Clips:"].join("\n") });
   const keepLine = (clip, base) => clip.keep.length
     ? "\n  MUST KEEP: " + clip.keep.map(([a, b]) => `${round1(a - base)}–${round1(b - base)}`).join(", ") : "";
   let usesVideo = false;

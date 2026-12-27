@@ -399,7 +399,7 @@ enum AudioAnalysis {
     }
 
     /// 無音判定の RMS 窓(秒)
-    private static let silenceWindow: Double = 0.02
+    static let silenceWindow: Double = 0.02
     /// 無音検出の読み込みレート
     private static let silenceSampleRate: Double = 16_000
     /// この長さ未満の「音あり」の切れ目(クリックノイズなど)は無音どうしをつなげる(秒)
@@ -411,6 +411,12 @@ enum AudioAnalysis {
     static func detectSilence(in url: URL, start: Double, end: Double,
                               thresholdDB: Float = -40, minimumDuration: Double = 0.6,
                               padding: Double = 0.15) async throws -> [SilenceRange] {
+        silenceRanges(levels: try await levels(in: url, start: start, end: end), window: silenceWindow, origin: start, limit: end,
+                      thresholdDB: thresholdDB, minimumDuration: minimumDuration, padding: padding)
+    }
+
+    /// 元素材 [start, end] の音の大きさ(silenceWindow 秒ごとの dBFS)
+    static func levels(in url: URL, start: Double, end: Double) async throws -> [Float] {
         guard end > start + 0.05 else { return [] }
 
         let windowSamples = Int(silenceSampleRate * silenceWindow)
@@ -437,8 +443,7 @@ enum AudioAnalysis {
         }
 
         try Task.checkCancellation()
-        return silenceRanges(levels: collector.levels, window: silenceWindow, origin: start, limit: end,
-                             thresholdDB: thresholdDB, minimumDuration: minimumDuration, padding: padding)
+        return collector.levels
     }
 
     /// 窓ごとの dB 列から無音区間を組み立てる(純粋関数。テストしやすいよう分離)

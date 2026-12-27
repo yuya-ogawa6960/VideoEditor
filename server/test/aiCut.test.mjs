@@ -214,6 +214,18 @@ test("AI カット: 注文・必ず残す場面・言葉を AI に渡し、削�
   assert.deepEqual(sanitizeCut({ ...ANSWER, requests: [{ request: "a", result: "done", note: "" }] }, parseCutRequest(REQUEST)).requests, []);
 });
 
+test("AI カット: いまのプランで書き出せる長さより長くしないように、少し短めに頼む", () => {
+  const ask = (change) => cutPayload(parseCutRequest({ ...REQUEST, ...change })).input[1].content[0].text;
+  assert.match(ask({ seconds: 0, length: "auto", longest: 300 }), /never be longer than 285 seconds in total/);
+  assert.match(ask({ seconds: 120, longest: 300 }), /never be longer than 285 seconds in total/);
+  // 上限と同じ長さを頼まれたときは、それより短くは言わない
+  assert.match(ask({ seconds: 300, longest: 300 }), /never be longer than 300 seconds in total/);
+  // 全部使うとき・決まりが無いとき・おかしな値のとき
+  for (const change of [{ seconds: 0, longest: 300 }, { seconds: 120 }, { seconds: 120, longest: "x" }, { seconds: 120, longest: -5 }]) {
+    assert.doesNotMatch(ask(change), /never be longer than/);
+  }
+});
+
 test("AI カット: 詰めずに残す間は、残す所の中にある分だけを元素材の秒で返す", async () => {
   const parsed = parseCutRequest({
     clips: [{ start: 100, end: 160 }, { start: 0, end: 30 }], mode: "video",

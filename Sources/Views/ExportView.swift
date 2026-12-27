@@ -141,8 +141,10 @@ struct ExportView: View {
     /// 開いているプロジェクト(ProjectLibrary の ID)。書き出し履歴のプロジェクト分けと、
     /// 前の結果がこのプロジェクトのものかの確認、手で選んだ解像度の記録に使う
     var projectID: UUID? = nil
-    /// 編集画面の「元に戻す」(案件チェックで PR の文字を入れたときに使う)
+    /// 編集画面の「元に戻す」(案件チェックで PR の文字を入れたとき・「5分に収める」で使う)
     var history: EditorHistory? = nil
+    /// この画面を閉じて、おまかせ編集で場面を選び直す(分)
+    var onRechoose: ((Int) -> Void)? = nil
 
     @Environment(\.dismiss) private var dismiss
 
@@ -244,8 +246,17 @@ struct ExportView: View {
     @State private var packAwaitingVideos = false
     /// プランで書き出せない理由(4K・長さ)。出ているあいだは確認を出す
     @State private var planBlock: PlanExportBlock?
-    /// planBlock が SNS パックから出たか(「1080p で書き出す」でパックを作り直す)
-    @State private var planBlockFromPack = false
+    /// planBlock で止まった書き出し(「1080p で書き出す」「5分に収めて書き出す」で、その続きをする)
+    @State private var blockedExport = BlockedExport.video
+
+    private enum BlockedExport {
+        case video, pack, review, audio
+    }
+
+    /// 「5分に収める」の進み具合と、静かな所だけでは足りなかったとき(PlanLengthNotice.swift)
+    @State private var fitProgress: AudioToolProgress?
+    @State private var fitTask: Task<Void, Never>?
+    @State private var planShortage: PlanLengthShortage?
     /// プランの画面(PlanPaywallView)
     @State private var showPlans = false
     @State private var plans = PlanStore.shared
@@ -265,20 +276,28 @@ struct ExportView: View {
                 // 書き出し中は、AI 処理と同じカード(作っている映像 + ロボット + 進み具合)を上に重ねる
                 exportingOverlay
             }
+            if let fitProgress {
+                AudioToolProgressOverlay(progress: fitProgress) { fitTask?.cancel() }
+            }
         }
+        .onDisappear { fitTask?.cancel() }
+        .planLengthShortage($planShortage, onRechoose: onRechoose, onPlans: { showPlans = true })
         .alert(planBlockTitle, isPresented: Binding(get: { planBlock != nil }, set: { if !$0 { planBlock = nil } }),
                presenting: planBlock) { block in
             if case .resolution = block {
                 Button("\(plans.terms.maxResolution.displayName) で書き出す") {
                     planBlock = nil
                     project.canvas.resolution = plans.terms.maxResolution
-                    if planBlockFromPack {
-                        makePack()
-                    } else {
-                        startExport()
-                    }
+                    continueExport()
                 }
                 // 書き出せる画質で続けるのを太字(既定)にする。プランを見るはふつうのボタン
+                .keyboardShortcut(.defaultAction)
+            }
+            if case .length(let minutes) = block {
+                Button("\(minutes)分に収めて書き出す") {
+                    planBlock = nil
+                    fitAndExport(minutes)
+                }
                 .keyboardShortcut(.defaultAction)
             }
             Button("プランを見る") {
@@ -335,7 +354,39 @@ struct ExportView: View {
         case .resolution:
             return String(localized: "いまのプラン(\(plans.tier.displayName))では \(plans.terms.maxResolution.displayName) まで書き出せます。")
         case .length(let minutes):
-            return String(localized: "このプランは \(minutes) 分まで書き出せます。短くするか、プランを変えてください。")
+            return PlanLengthFit.limitText(minutes)
+        }
+    }
+
+    /// プランで止まった書き出しの続き
+    private func continueExport() {
+        switch blockedExport {
+        case .video: startExport()
+        case .pack: makePack()
+        case .review: startReviewCopy()
+        case .audio: startAudioOnlyExport()
+        }
+    }
+
+    /// 静かな所だけを詰めて、いまのプランで書き出せる長さにしてから、そのまま書き出す
+    private func fitAndExport(_ minutes: Int) {
+        guard fitTask == nil else { return }
+        fitTask = Task { @MainActor in
+            let started = Date()
+            let outcome = await PlanLengthFit.run(project, history: history, minutes: minutes) { fitProgress = $0 }
+            // いま押した確認が閉じきってから、次の確認を出す(重なると、次の方が出ない)
+            let rest = 0.5 - Date().timeIntervalSince(started)
+            if rest > 0 { try? await Task.sleep(for: .seconds(rest)) }
+            fitProgress = nil
+            fitTask = nil
+            switch outcome {
+            case .done: continueExport()
+            case .short(let found): planShortage = found
+            case .cancelled: break
+            case .failed:
+                alertTitle = String(localized: "書き出せる長さを超えています")
+                alertMessage = PlanLengthFit.failedText
+            }
         }
     }
 
@@ -1424,7 +1475,7 @@ struct ExportView: View {
     private func startExport() {
         recomputeEstimate()
         guard canStart else { return }
-        planBlockFromPack = false
+        blockedExport = .video
         guard !blockedByPlan() else { return }
         guard !pauseForDelivery(pack: false) else { return }
         let snapshot = project.snapshot()
@@ -1457,7 +1508,7 @@ struct ExportView: View {
         let original = project.snapshot()
         let number = reviewCopyNumber
         guard let copy = ReviewCopy.snapshot(original, number: number) else { return }
-        planBlockFromPack = false
+        blockedExport = .review
         if let block = plans.exportBlock(resolution: copy.canvas.resolution, duration: timelineDuration) {
             planBlock = block
             return
@@ -1657,7 +1708,7 @@ struct ExportView: View {
     private func makePack() {
         guard !preparingPack, !packAwaitingVideos, !exporter.isRunning else { return }
         // 動画を作るときだけプランで止める(サムネ・字幕・チャプターだけなら止めない)
-        planBlockFromPack = true
+        blockedExport = .pack
         if packLandscape || packPortrait, blockedByPlan() { return }
         if packLandscape || packPortrait, pauseForDelivery(pack: true) { return }
         let source = packSource
@@ -1822,7 +1873,7 @@ struct ExportView: View {
 
     /// 音声だけを書き出す。プランの長さの上限は動画と同じにかける(画質の上限は関係ないので、いちばん低い画質で確かめる)
     private func startAudioOnlyExport() {
-        planBlockFromPack = false
+        blockedExport = .audio
         if let block = plans.exportBlock(resolution: .hd720, duration: timelineDuration) {
             planBlock = block
             return

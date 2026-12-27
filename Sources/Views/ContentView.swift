@@ -166,6 +166,8 @@ struct ContentView: View {
     /// 無音カット・音量そろえの進捗(nil なら実行中でない)
     @State private var audioToolProgress: AudioToolProgress?
     @State private var audioToolTask: Task<Void, Never>?
+    /// 「5分に収める」で、静かな所だけでは足りなかったとき(PlanLengthNotice.swift)
+    @State private var planShortage: PlanLengthShortage?
     /// 逆再生の作成・フリーズフレーム・音声抽出の進捗(nil なら実行中でない)
     @State private var mediaToolProgress: ClipFXProgress?
     @State private var mediaToolTask: Task<Void, Never>?
@@ -540,6 +542,8 @@ struct ContentView: View {
                     autoEditClipID = nil
                     patternLaunch = nil
                     activeSheet = .autoEdit
+                } else {
+                    AutoEditDraft.wish = nil
                 }
                 return
             }
@@ -754,7 +758,8 @@ struct ContentView: View {
                 )
             }
             // プランで書き出せる長さを超えている間、帯で知らせる(はじめて超えたときはトーストでも。PlanLengthNotice.swift)
-            PlanLengthNotice(project: project, onFirstExceed: { showToast($0, style: .warning) })
+            PlanLengthNotice(project: project, onFirstExceed: { showToast($0, style: .warning) }, onFit: fitToPlan)
+                .planLengthShortage($planShortage, onRechoose: rechooseScenes, onPlans: { PlanPaywall.present() })
             if saveFailed && !isProjectUnreadable {
                 saveFailureBanner
             }
@@ -5589,7 +5594,11 @@ struct ContentView: View {
             AudioSettingsView(project: project, playhead: player.currentTime)
         case .export:
             // 編集画面のプレーヤーを渡す(「比較」から「この位置で編集画面に戻る」で同じ位置に戻れるように)
-            ExportView(project: project, player: player, projectID: projectID, history: history)
+            ExportView(project: project, player: player, projectID: projectID, history: history, onRechoose: { minutes in
+                AutoEditDraft.wish = PlanLengthFit.wish(minutes)
+                opensAutoEditNext = true
+                activeSheet = nil
+            })
         case .scopes(let clipID):
             ScopeSheetView(player: player, clip: project.clips.first(where: { $0.id == clipID }))
         case .coverMaker:
@@ -7347,6 +7356,38 @@ struct ContentView: View {
                     && (silenceCutClipID == nil || $0.id == silenceCutClipID)
             }
             .reduce(0.0) { $0 + max(0, $1.trimmedDuration) }
+    }
+
+    /// 「5分に収める」: 静かな所だけを詰めて、いまのプランで書き出せる長さにする
+    private func fitToPlan(_ minutes: Int) {
+        guard audioToolProgress == nil else { return }
+        guard !analysis.isRunning else {
+            showToast(Self.analysisBusyReason, style: .info)
+            return
+        }
+        audioToolTask?.cancel()
+        player.pause()
+        audioToolTask = Task { @MainActor in
+            let outcome = await PlanLengthFit.run(project, history: history, minutes: minutes) { audioToolProgress = $0 }
+            audioToolProgress = nil
+            audioToolTask = nil
+            switch outcome {
+            case .done: afterProjectReplaced(note: PlanLengthFit.doneText(minutes))
+            case .short(let found): planShortage = found
+            case .cancelled: showToast(String(localized: "キャンセルしました"), style: .info)
+            case .failed: showToast(PlanLengthFit.failedText, style: .warning)
+            }
+        }
+    }
+
+    /// 静かな所だけでは足りないとき: おまかせ編集の会話で、残す場面を選び直してもらう
+    private func rechooseScenes(_ minutes: Int) {
+        AutoEditDraft.wish = PlanLengthFit.wish(minutes)
+        player.pause()
+        activePanel = nil
+        autoEditClipID = nil
+        patternLaunch = nil
+        activeSheet = .autoEdit
     }
 
     private func startSilenceCut(pace: SilenceCutPace, onlyClip clipID: UUID?) {

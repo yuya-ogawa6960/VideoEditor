@@ -381,6 +381,9 @@ final class PlanStore {
         isPaid && AccountService.shared.isAvailable && !AccountService.shared.isSignedIn
     }
 
+    /// いまのプランで書き出せる長さ(秒)。決まりが無ければ nil
+    var exportLimit: Double? { terms.maxMinutes.map { Double($0 * 60) } }
+
     /// 書き出してよいか(だめならその理由)
     /// 長さを先に見る(画質の確認で「(プランの最高画質)で書き出す」を選んだら、そのまま書き出せるように)
     func exportBlock(resolution: ResolutionCap, duration: Double) -> PlanExportBlock? {

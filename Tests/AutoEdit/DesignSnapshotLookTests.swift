@@ -349,7 +349,7 @@ extension DesignSnapshotTests {
             AnyView(JobWordBanner(hits: .constant(words), onSeek: { _ in })),
             AnyView(RevisionSpotsBanner(spots: .constant(spots), player: player)),
             AnyView(VStack(spacing: 14) {
-                PlanLengthNotice(project: long, onFirstExceed: { _ in })
+                PlanLengthNotice(project: long, onFirstExceed: { _ in }, onFit: { _ in })
                 VideoPatternStartBar(pattern: pattern, enabled: true, onStart: {}, onCancel: {})
                 VideoPatternStartBar(pattern: pattern, enabled: false, onStart: {}, onCancel: {})
                 HStack(spacing: 14) { TimelineMultiSelectBadge(isOn: true); TimelineMultiSelectBadge(isOn: false); TimelineTimeBubble(time: 3.4) }

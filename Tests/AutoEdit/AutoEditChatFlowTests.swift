@@ -70,7 +70,6 @@ final class AutoEditChatFlowTests: XCTestCase {
 
         /// 「続きを作らなくていいですか？」への返事(true: 作らない)
         func giveUp(_ yes: Bool, file: StaticString = #filePath, line: UInt = #line) {
-            probe.isBusy = true
             probe.givesUp = yes
             wait(file: file, line: line)
         }
@@ -127,6 +126,7 @@ final class AutoEditChatFlowTests: XCTestCase {
         AutoEditDraft.trend = TrendPick()
         AutoEditDraft.clipIDs = []
         AutoEditDraft.onlyClipID = nil
+        AutoEditDraft.wish = nil
     }
 
     /// 吹き出しは短く(「文字が多い」と言われたので)
@@ -289,6 +289,59 @@ final class AutoEditChatFlowTests: XCTestCase {
         let short = try XCTUnwrap(AutoEditChat.shortfall(asked: 120, actual: talk.seconds))
         XCTAssertTrue(talk.answers.contains(short), talk.answers.description)
         checkLinesAreShort(talk)
+    }
+
+    /// 編集画面の「5分に収める」から開くと、その頼みをすぐ送る(書きかけの文は残す)。
+    /// 少しだけ短くするときは、残した場面はそのままで、静かな所を詰めて、ちょうどの長さにする
+    @MainActor
+    func testAWaitingWishIsSentOnOpeningAndASmallCutIsExact() throws {
+        forgetDraft()
+        AutoEditDraft.wish = "BGMなしで15秒に"
+        let first = try Talk(sample())
+        XCTAssertNil(AutoEditDraft.wish)
+        XCTAssertEqual(first.stage, .result)
+        XCTAssertEqual(first.seconds, 15, accuracy: 3)
+        let made = first.project.snapshot()
+        let length = Int(first.seconds.rounded(.down)) - 1
+        first.close()
+
+        AutoEditDraft.wish = "\(length)秒にして"
+        AutoEditDraft.order = "もっと明るく"
+        AutoEditDraft.clipIDs = Set(made.clips.map(\.id))
+        let again = try Talk(made)
+        defer { again.close() }
+        XCTAssertNil(AutoEditDraft.wish)
+        XCTAssertEqual(again.probe.chat.lines.first?.speaker, .user)
+        XCTAssertEqual(again.probe.text, "もっと明るく")
+        XCTAssertEqual(again.stage, .result)
+        XCTAssertEqual(again.answers, [AutoEditChat.fitted(Double(length))])
+        XCTAssertLessThanOrEqual(again.seconds, Double(length) + 0.0051)
+        XCTAssertGreaterThan(again.seconds, Double(length) - 0.31)
+        XCTAssertTrue(Set(made.clips.map(\.id)).isSubset(of: again.project.clips.map(\.id)))
+        XCTAssertFalse(HandEdits.exist(in: again.project.snapshot()))
+        // 一度で戻せる
+        again.act(.undo)
+        XCTAssertEqual(again.project.snapshot().clips, made.clips)
+        checkLinesAreShort(again)
+    }
+
+    /// 5 分 30 秒の動画で「5分に収めて」: 無料のまま書き出せる長さでできあがる
+    @MainActor
+    func testFitsTheLengthOfThePlan() throws {
+        forgetDraft()
+        let limit = try XCTUnwrap(PlanStore.shared.exportLimit)
+        var long = try sample()
+        let pair = long.clips
+        long.clips = (0..<Int(limit / 30) + 1).flatMap { _ in pair.map { $0.duplicated() } }
+        AutoEditDraft.wish = PlanLengthFit.wish(Int(limit / 60))
+        let started = Date()
+        let talk = try Talk(long)
+        defer { talk.close() }
+        XCTAssertEqual(talk.stage, .result)
+        let length = CompositionBuilder.playbackDuration(for: talk.project.snapshot())
+        print("LAB plan \(length) s, made in \(Date().timeIntervalSince(started)) s")
+        XCTAssertGreaterThan(length, limit * 0.8)
+        XCTAssertNil(PlanStore.shared.exportBlock(resolution: .hd720, duration: length))
     }
 
     /// 「〜しないで」で、反対のことをしない。切らないでと言われた所は、そのあとの直しでも切らない
