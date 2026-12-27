@@ -1,0 +1,1177 @@
+import XCTest
+import CoreGraphics
+@testable import VideoEditor
+
+// =====================================================================
+// 必ず残す場面・カットした場面の一覧と「戻す」・案件チェックの検査。
+// =====================================================================
+
+final class AutoEditReportTests: XCTestCase {
+
+    private func clip(_ name: String, seconds: Double, from: Double = 0, to: Double? = nil) -> Clip {
+        var clip = Clip(url: URL(fileURLWithPath: "/tmp/\(name).mov"), duration: seconds,
+                        naturalSize: CGSize(width: 1080, height: 1920), preferredTransform: .identity,
+                        hasAudio: true, thumbnail: nil, name: name)
+        clip.startTime = from
+        clip.endTime = to ?? seconds
+        return clip
+    }
+
+    private func cue(_ start: Double, _ end: Double, _ text: String) -> SubtitleCue {
+        SubtitleCue(start: start, end: end, text: text)
+    }
+
+    private func snapshot(_ clips: [Clip], subtitles: [SubtitleCue] = []) -> ProjectSnapshot {
+        ProjectSnapshot(clips: clips, subtitles: subtitles, subtitleStyle: SubtitleStyle.starter,
+                        audio: AudioSettings(), canvas: CanvasSettings())
+    }
+
+    private func mosaic(_ start: Double, _ duration: Double) -> TextClip {
+        var item = TextClip(text: "", start: start, duration: duration)
+        item.mosaic = MosaicStyle()
+        return item
+    }
+
+    /// 隠れている時間(start〜end がモザイクで切れ目なく隠れているか)
+    private func isCovered(_ project: EditorProject, from: Double, to: Double) -> Bool {
+        var t = from + 0.02
+        while t < to - 0.02 {
+            if !project.textClips.contains(where: { $0.isMosaic && $0.start <= t && $0.end >= t }) { return false }
+            t += 0.05
+        }
+        return true
+    }
+
+    // MARK: 必ず残す場面
+
+    func testKeepsSurviveEveryEngine() async throws {
+        let urls = try await FootageLibrary.shared.shortSet()
+        let input = try await AutoEditHarness.loadInput(urls: urls, bgmURL: nil)
+        let clips = input.snapshot.clips
+        let first = clips[0]
+        let last = clips[clips.count - 1]
+        let keeps = [
+            AutoEditShotHint(clipID: first.id, start: first.endTime - 5, end: first.endTime - 1),
+            AutoEditShotHint(clipID: last.id, start: last.startTime + 1, end: last.startTime + 4),
+        ]
+        for exclusive in [false, true] {
+            for target in [8.0, 30.0] {
+                var settings = AutoEditSettings()
+                settings.style = .short
+                settings.useBGMBeats = false
+                settings.targetDuration = target
+                var hints = AutoEditPlanHints(keeps: keeps)
+                if exclusive {
+                    hints.exclusiveShots = true
+                    hints.shots = [AutoEditShotHint(clipID: clips[1].id, start: clips[1].startTime + 1, end: clips[1].startTime + 5)]
+                }
+                settings.planHints = hints
+                let built = try await AutoEditor.build(snapshot: input.snapshot, settings: settings, highlights: nil, progress: nil)
+                for keep in keeps {
+                    let source = clips.first { $0.id == keep.clipID }!
+                    let used = built.clips.filter { $0.url == source.url }.map { (start: $0.startTime, end: $0.endTime) }
+                    let missing = EditorProject.subtracting(used, from: [(keep.start, keep.end)], minimumLength: 0.05)
+                    XCTAssertTrue(missing.isEmpty, "必ず残す場面が欠けた: exclusive=\(exclusive) target=\(target) \(missing)")
+                }
+                // 整理(間を詰める)からも守る
+                var plan = TalkCleanupPlan()
+                plan.cuts = [TalkCleanupPlan.Cut(start: 0, end: CompositionBuilder.totalDuration(for: built), reason: .nonSpeech)]
+                let ranges = AutoEditScenes.outputRanges(of: keeps, originals: clips, in: built)
+                plan.protect(ranges)
+                for range in ranges {
+                    XCTAssertFalse(plan.cuts.contains { $0.start < range.end - 0.01 && $0.end > range.start + 0.01 })
+                }
+            }
+        }
+    }
+
+    func testAlmostEverythingKeptStillUsesAIOrder() async throws {
+        let urls = try await FootageLibrary.shared.shortSet()
+        let input = try await AutoEditHarness.loadInput(urls: urls, bgmURL: nil)
+        let clips = input.snapshot.clips
+        var settings = AutoEditSettings()
+        settings.useBGMBeats = false
+        settings.targetDuration = input.footageSeconds
+        settings.planHints = AutoEditPlanHints(
+            shots: clips.reversed().map { AutoEditShotHint(clipID: $0.id, start: $0.startTime, end: $0.endTime) },
+            exclusiveShots: true)
+        let built = try await AutoEditor.build(snapshot: input.snapshot, settings: settings, highlights: [], progress: nil)
+        XCTAssertEqual(built.clips.first?.url, clips.last?.url, "全部残すときも AI の順番を守る")
+    }
+
+    // MARK: カットした場面と「戻す」
+
+    func testCutListFollowsEditsAndRestoreReturnsToPlace() throws {
+        let a = clip("a", seconds: 30)
+        let b = clip("b", seconds: 20)
+        var before = snapshot([a, b], subtitles: [cue(1, 4, "はじめ"), cue(11, 14, "なかの話"), cue(32, 35, "うしろ")])
+        before.textClips = [mosaic(8, 10)]
+
+        // 残したのは a の 0〜8 と 18〜30、b の 0〜10
+        let project = EditorProject()
+        var a1 = a; a1.endTime = 8
+        var a2 = a.duplicated(); a2.startTime = 18
+        var b1 = b; b1.endTime = 10
+        var after = snapshot([a1, a2, b1])
+        after.subtitles = [before.subtitles[0]]
+        // あとから足した、切れ目をまたぐモザイク(できあがりの 5〜15 秒)
+        after.textClips = [mosaic(5, 10)]
+        project.restore(after)
+        var report = AutoEditReport(original: before, reasons: [.init(clip: 0, start: 8, end: 18, text: "同じ話")], usedAI: true)
+        report.fillReasons(current: project.clips)
+        project.autoEditReport = report
+
+        let cuts = report.cutScenes(current: project.clips)
+        XCTAssertEqual(cuts.map { $0.scene.clipIndex }, [0, 1])
+        XCTAssertEqual(cuts[0].reason, "同じ話")
+        XCTAssertTrue(cuts[0].scene.text.contains("なかの話"))
+
+        let lengthBefore = project.layoutDuration
+        let time = try XCTUnwrap(project.restoreCutScene(cuts[0].scene, from: report))
+        XCTAssertEqual(time, 8, accuracy: 0.05)
+        XCTAssertEqual(project.clips.map { $0.startTime }, [0, 8, 18, 0])
+        XCTAssertEqual(project.layoutDuration, lengthBefore + 10, accuracy: 0.05)
+        let restored = try XCTUnwrap(project.subtitles.first { $0.text == "なかの話" })
+        XCTAssertEqual(restored.start, 11, accuracy: 0.05)
+        // 戻した場面は元のモザイクで、後ろの映像はずれたモザイクで隠れたまま
+        XCTAssertTrue(isCovered(project, from: 5, to: 8))
+        XCTAssertTrue(isCovered(project, from: 8, to: 18), "戻した場面のモザイクが無い")
+        XCTAssertTrue(isCovered(project, from: 18, to: 25), "後ろの映像のモザイクがずれ落ちた")
+
+        XCTAssertEqual(report.cutScenes(current: project.clips).map { $0.scene.clipIndex }, [1], "戻した場面は一覧から消える")
+        // 末尾も戻せる
+        let tail = report.cutScenes(current: project.clips)[0]
+        XCTAssertNotNil(project.restoreCutScene(tail.scene, from: report))
+        XCTAssertEqual(project.layoutDuration, 50, accuracy: 0.1)
+        XCTAssertTrue(report.cutScenes(current: project.clips).isEmpty)
+        // あとから自分で切った所は、そう出す
+        project.clips.removeFirst()
+        XCTAssertEqual(report.cutScenes(current: project.clips).first?.reason, String(localized: "あとから自分で切った場面"))
+    }
+
+    func testRestoreAtHeadAndWithTransitions() throws {
+        let a = clip("a", seconds: 30)
+        let b = clip("b", seconds: 30)
+        let before = snapshot([a, b])
+        let project = EditorProject()
+        var a1 = a; a1.startTime = 10; a1.endTime = 20
+        a1.transition.type = .dissolve
+        a1.transition.duration = 1
+        var b1 = b; b1.startTime = 5
+        project.restore(snapshot([a1, b1]))
+        project.textClips = [SponsorCheck.prLabel(duration: project.layoutDuration)]
+        let report = AutoEditReport(original: before)
+        let old = project.layoutDuration
+        let head = AutoEditScene(clipIndex: 0, clipID: a.id, start: 0, end: 10)
+        XCTAssertEqual(try XCTUnwrap(project.restoreCutScene(head, from: report)), 0, accuracy: 0.01)
+        XCTAssertEqual(project.clips[0].startTime, 0)
+        XCTAssertEqual(project.layoutDuration, old + 10, accuracy: 0.05)
+        // PR の表示は、頭から終わりまで出たまま
+        XCTAssertEqual(project.textClips[0].start, 0, accuracy: 0.01)
+        XCTAssertGreaterThanOrEqual(project.textClips[0].end, project.layoutDuration - 0.1)
+        // a の続き(20〜30)を戻すと、つなぎの効果は b の前へ移る
+        let middle = AutoEditScene(clipIndex: 0, clipID: a.id, start: 20, end: 30)
+        XCTAssertNotNil(project.restoreCutScene(middle, from: report))
+        XCTAssertEqual(project.clips.map { $0.startTime }, [0, 10, 20, 5])
+        XCTAssertEqual(project.clips[1].transition, ClipTransition())
+        XCTAssertEqual(project.clips[2].transition.type, .dissolve)
+        XCTAssertEqual(project.layoutDuration, old + 20, accuracy: 0.05)
+    }
+
+    func testReportDoesNotNestAndUndoKeepsIt() {
+        let project = EditorProject()
+        project.restore(snapshot([clip("a", seconds: 10)]))
+        var first = project.snapshot()
+        first.autoEditReport = AutoEditReport(original: project.snapshot())
+        let second = AutoEditReport(original: first)
+        XCTAssertNil(second.original[0].autoEditReport)
+        let history = EditorHistory()
+        history.record(project)
+        project.autoEditReport = second
+        history.undo(project)
+        XCTAssertNil(project.autoEditReport)
+        history.redo(project)
+        XCTAssertEqual(project.autoEditReport, second)
+    }
+
+    /// 直しやクリップ 1 つの編集を重ねても、切る前の動画から作り直せる
+    func testTheVeryFirstWorkIsCarriedOver() throws {
+        let whole = clip("a", seconds: 60)
+        let recipe = AutoEditReport.Recipe(settings: AutoEditSettings(), order: "", keeps: [])
+        let first = AutoEditReport(original: snapshot([whole]), recipe: recipe)
+        XCTAssertEqual(first.firstOriginal?.clips, [whole])
+
+        var piece = whole.duplicated()
+        piece.startTime = 10
+        piece.endTime = 30
+        // できあがりから続けて作った 2 回目
+        var second = AutoEditReport(original: snapshot([piece]), recipe: recipe)
+        second.inheritFirst(from: first)
+        XCTAssertEqual(second.original.map(\.clips), [[piece], [whole]])
+        XCTAssertEqual(second.firstOriginal?.clips, [whole])
+        // そのあとの、クリップ 1 つの編集
+        var smaller = piece
+        smaller.endTime = 20
+        var third = AutoEditReport(original: snapshot([smaller]))
+        third.inheritFirst(from: second)
+        XCTAssertEqual(third.firstOriginal?.clips, [whole])
+        XCTAssertEqual(third.original.count, 2, "回を重ねても増えない")
+
+        // 切る前の動画から作り直した回は、それがそのまま最初の作品
+        var restarted = AutoEditReport(original: snapshot([whole]), recipe: recipe)
+        restarted.inheritFirst(from: third)
+        XCTAssertEqual(restarted.original.count, 1)
+        // あとから動画を足したら、その回を始めたときの作品が最初
+        var extended = AutoEditReport(original: snapshot([piece, clip("added", seconds: 5)]), recipe: recipe)
+        extended.inheritFirst(from: second)
+        XCTAssertEqual(extended.original.count, 1)
+        // クリップ 1 つの編集しかしていない作品には、「切る前」は無い(自分で作ったものを捨てない)
+        let single = AutoEditReport(original: snapshot([whole]))
+        XCTAssertNil(single.firstOriginal)
+        var after = AutoEditReport(original: snapshot([piece]))
+        after.inheritFirst(from: single)
+        XCTAssertEqual(after.original.count, 1)
+    }
+
+    func testReloadingVideosAlsoRefreshesTheVeryFirstWork() throws {
+        let whole = clip("a", seconds: 60)
+        var piece = whole.duplicated()
+        piece.endTime = 20
+        let recipe = AutoEditReport.Recipe(settings: AutoEditSettings(), order: "", keeps: [])
+        var report = AutoEditReport(original: snapshot([piece]), recipe: recipe)
+        report.inheritFirst(from: AutoEditReport(original: snapshot([whole]), recipe: recipe))
+        var loaded = report
+        loaded.original[0].clips[0].name = "読めた"
+        loaded.original[1].clips[0].name = "読めた"
+        let merged = try XCTUnwrap(report.replacingLoadedOriginal(from: loaded))
+        XCTAssertEqual(merged.original.map { $0.clips[0].name }, ["読めた", "読めた"])
+        // 最初の作品がそろって読めなかったら、持っているものを使い続ける
+        loaded.original.removeLast()
+        XCTAssertEqual(try XCTUnwrap(report.replacingLoadedOriginal(from: loaded)).original.map { $0.clips[0].name }, ["読めた", "a"])
+    }
+
+    func testReloadKeepsNewlyRestoredScene() throws {
+        let source = clip("reload", seconds: 20)
+        let original = snapshot([source])
+
+        var old = AutoEditReport(
+            original: original,
+            recipe: AutoEditReport.Recipe(
+                settings: AutoEditSettings(),
+                order: "オチは残して",
+                keeps: []
+            )
+        )
+
+        old.fillReasons(current: [source])
+        let loaded = old
+        var current = old
+
+        let restored = AutoEditScene(
+            clipIndex: 0,
+            clipID: source.id,
+            start: 4,
+            end: 7,
+            text: ""
+        )
+
+        current.rememberRestoredScene(restored)
+
+        XCTAssertNotEqual(current, old)
+
+        let merged = try XCTUnwrap(
+            current.replacingLoadedOriginal(from: loaded)
+        )
+
+        XCTAssertEqual(merged.recipe?.keeps.count, 1)
+        XCTAssertEqual(merged.recipe?.keeps.first?.start, 4)
+        XCTAssertEqual(merged.recipe?.keeps.first?.end, 7)
+        XCTAssertEqual(merged.recipe?.restoredKeeps?.count, 1)
+        XCTAssertEqual(merged.recipe?.order, "オチは残して")
+    }
+
+    func testQuickShorteningKeepsProtectedScenes() throws {
+        var source = clip("quick-protected", seconds: 20)
+        source.isMuted = true
+        source.audio.volume = 0.35
+
+        let original = snapshot([source])
+        let keep = AutoEditShotHint(
+            clipID: source.id,
+            start: 4,
+            end: 8
+        )
+
+        var current = original
+
+        var report = AutoEditReport(
+            original: original,
+            recipe: AutoEditReport.Recipe(
+                settings: AutoEditSettings(),
+                order: "4秒から8秒は残して",
+                keeps: [keep]
+            )
+        )
+
+        report.fillReasons(current: current.clips)
+        current.autoEditReport = report
+        current.subtitles = [cue(10, 12, "手で直した字幕")]
+        current.textClips = [mosaic(14, 2)]
+
+        let candidates = [
+            AutoEditQuickEditor.Candidate(
+                clipIndex: 0,
+                originalIndex: 0,
+                start: 4.5,
+                end: 7.5
+            ),
+            AutoEditQuickEditor.Candidate(
+                clipIndex: 0,
+                originalIndex: 0,
+                start: 10,
+                end: 12
+            ),
+            AutoEditQuickEditor.Candidate(
+                clipIndex: 0,
+                originalIndex: 0,
+                start: 14,
+                end: 16
+            ),
+            AutoEditQuickEditor.Candidate(
+                clipIndex: 0,
+                originalIndex: 0,
+                start: 17,
+                end: 19
+            )
+        ]
+
+        let result = try XCTUnwrap(
+            AutoEditQuickEditor.shorten(
+                snapshot: current,
+                candidates: candidates,
+                change: .shorter
+            )
+        )
+
+        let output = result.snapshot
+        XCTAssertLessThan(
+            CompositionBuilder.totalDuration(for: output),
+            CompositionBuilder.totalDuration(for: current)
+        )
+        XCTAssertEqual(output.subtitles.first?.text, "手で直した字幕")
+        XCTAssertTrue(output.textClips.contains(where: { $0.isMosaic }))
+        XCTAssertTrue(output.clips.allSatisfy { $0.isMuted })
+        XCTAssertTrue(output.clips.allSatisfy {
+                abs($0.audio.volume - 0.35) < 0.001
+            })
+        XCTAssertTrue(AutoEditQuickEditor.keepsArePreserved(
+                hints: [keep],
+                original: original,
+                before: current,
+                after: output
+            ))
+    }
+
+    func testQuickShorteningDoesNothingWhenEverythingIsProtected() {
+        let source = clip("protected-all", seconds: 20)
+        let original = snapshot([source])
+        var current = original
+
+        let keep = AutoEditShotHint(
+            clipID: source.id,
+            start: 0,
+            end: 20
+        )
+
+        current.autoEditReport = AutoEditReport(
+            original: original,
+            recipe: AutoEditReport.Recipe(
+                settings: AutoEditSettings(),
+                order: "",
+                keeps: [keep]
+            )
+        )
+
+        let candidate = AutoEditQuickEditor.Candidate(
+            clipIndex: 0,
+            originalIndex: 0,
+            start: 5,
+            end: 10
+        )
+
+        let result = AutoEditQuickEditor.shorten(
+            snapshot: current,
+            candidates: [candidate],
+            change: .shorter
+        )
+
+        XCTAssertNil(result)
+        XCTAssertEqual(current.clips, original.clips)
+    }
+
+    func testQuickLongerRestoresOnlyAutomaticCuts() async throws {
+        let source = clip("quick-longer", seconds: 30)
+        let original = snapshot([source])
+
+        var first = source
+        first.endTime = 10
+
+        var last = source.duplicated()
+        last.startTime = 15
+        last.endTime = 30
+
+        var report = AutoEditReport(
+            original: original,
+            recipe: AutoEditReport.Recipe(
+                settings: AutoEditSettings(),
+                order: "短くまとめて",
+                keeps: []
+            )
+        )
+
+        report.fillReasons(current: [first, last])
+
+        // 自動編集後に利用者が、さらに先頭の2秒を切った。
+        first.startTime = 2
+        first.isMuted = true
+        last.isMuted = true
+        first.audio.volume = 0.25
+        last.audio.volume = 0.25
+
+        var current = snapshot([first, last])
+        current.autoEditReport = report
+
+        let result = try await AutoEditQuickEditor.expand(
+            snapshot: current,
+            change: .longer
+        )
+
+        let output = try XCTUnwrap(result).snapshot
+
+        XCTAssertGreaterThan(
+            CompositionBuilder.totalDuration(for: output),
+            CompositionBuilder.totalDuration(for: current)
+        )
+
+        XCTAssertFalse(output.clips.contains {
+                $0.startTime < 1.99
+            })
+
+        XCTAssertTrue(output.clips.contains {
+                $0.startTime <= 10.05 && $0.endTime >= 14.95
+            })
+
+        XCTAssertTrue(output.clips.allSatisfy { $0.isMuted })
+        XCTAssertTrue(output.clips.allSatisfy {
+                abs($0.audio.volume - 0.25) < 0.001
+            })
+
+        XCTAssertEqual(output.autoEditReport?.recipe?.order, "短くまとめて")
+    }
+
+    func testQuickLongerDoesNothingWithoutAutomaticCuts() async throws {
+        let source = clip("quick-full", seconds: 12)
+        let original = snapshot([source])
+        var current = original
+
+        var report = AutoEditReport(
+            original: original,
+            recipe: AutoEditReport.Recipe(
+                settings: AutoEditSettings(),
+                order: "",
+                keeps: []
+            )
+        )
+
+        report.fillReasons(current: current.clips)
+        current.autoEditReport = report
+
+        let result = try await AutoEditQuickEditor.expand(
+            snapshot: current,
+            change: .longer
+        )
+
+        XCTAssertNil(result)
+    }
+
+    func testQuickTempoProtectsManuallyRestoredScene() throws {
+        let source = clip("tempo", seconds: 20)
+        let original = snapshot([source])
+        var current = original
+
+        var report = AutoEditReport(
+            original: original,
+            recipe: AutoEditReport.Recipe(
+                settings: AutoEditSettings(),
+                order: "",
+                keeps: []
+            )
+        )
+
+        report.fillReasons(current: current.clips)
+        report.rememberRestoredScene(AutoEditScene(
+                clipIndex: 0,
+                clipID: source.id,
+                start: 6,
+                end: 10
+            ))
+
+        current.autoEditReport = report
+
+        let result = AutoEditQuickEditor.shorten(
+            snapshot: current,
+            candidates: [
+                AutoEditQuickEditor.Candidate(
+                    clipIndex: 0,
+                    originalIndex: 0,
+                    start: 6,
+                    end: 10
+                )
+            ],
+            change: .faster
+        )
+
+        XCTAssertNil(result)
+    }
+
+    @MainActor
+    func testQuickEditUndoesInOneStep() throws {
+        let source = clip("quick-undo", seconds: 20)
+        let original = snapshot([source])
+        var current = original
+
+        var report = AutoEditReport(
+            original: original,
+            recipe: AutoEditReport.Recipe(
+                settings: AutoEditSettings(),
+                order: "テスト",
+                keeps: []
+            )
+        )
+
+        report.fillReasons(current: current.clips)
+        current.autoEditReport = report
+        current.subtitles = [cue(1, 3, "字幕を残す")]
+
+        let result = try XCTUnwrap(
+            AutoEditQuickEditor.shorten(
+                snapshot: current,
+                candidates: [
+                    AutoEditQuickEditor.Candidate(
+                        clipIndex: 0,
+                        originalIndex: 0,
+                        start: 10,
+                        end: 14
+                    )
+                ],
+                change: .shorter
+            )
+        )
+
+        let project = EditorProject()
+        project.restore(current)
+
+        let history = EditorHistory()
+
+        XCTAssertTrue(AutoEditQuickEditor.commit(
+                result,
+                replacing: current,
+                project: project,
+                history: history
+            ))
+
+        XCTAssertTrue(history.canUndo)
+        XCTAssertNotEqual(project.snapshot(), current)
+
+        history.undo(project)
+
+        XCTAssertEqual(project.snapshot(), current)
+        XCTAssertFalse(history.canUndo)
+    }
+
+    @MainActor
+    func testQuickEditCannotOverwriteNewerWork() {
+        let source = clip("quick-race", seconds: 10)
+        let expected = snapshot([source])
+
+        let project = EditorProject()
+        project.restore(expected)
+        project.subtitles = [cue(1, 2, "あとから書いた字幕")]
+
+        let history = EditorHistory()
+        let result = AutoEditQuickEditor.Result(
+            snapshot: expected,
+            seekTime: 0,
+            message: ""
+        )
+
+        XCTAssertFalse(AutoEditQuickEditor.commit(
+                result,
+                replacing: expected,
+                project: project,
+                history: history
+            ))
+
+        XCTAssertEqual(project.subtitles.first?.text, "あとから書いた字幕")
+        XCTAssertFalse(history.canUndo)
+    }
+
+    func testScenePlacement() {
+        func item(_ clip: Int, _ start: Double) -> ScenePlacement.Item { .init(clip: clip, start: start) }
+        XCTAssertEqual(ScenePlacement.insertionIndex([item(0, 0), item(0, 20), item(1, 0)], clip: 0, start: 10), 1)
+        XCTAssertEqual(ScenePlacement.insertionIndex([item(0, 10), item(1, 0)], clip: 0, start: 2), 0)
+        XCTAssertEqual(ScenePlacement.insertionIndex([item(0, 0), item(2, 0)], clip: 1, start: 5), 1)
+        XCTAssertEqual(ScenePlacement.insertionIndex([], clip: 1, start: 5), 0)
+        // 頭に出した見どころ(clip 1 の 40 秒)は目印にしない
+        XCTAssertEqual(ScenePlacement.insertionIndex([item(1, 40), item(0, 0), item(1, 10), item(2, 0)], clip: 1, start: 45), 3)
+    }
+
+    func testReversedClipKeepsShownPictureAndMosaic() throws {
+        var a = clip("a", seconds: 30)
+        a.isReversed = true
+        a.reversedURL = URL(fileURLWithPath: "/tmp/a-reversed.mov")
+        // 逆再生なので、出力の 20〜30 秒に映るのは元素材の 0〜10 秒
+        var before = snapshot([a], subtitles: [cue(21, 24, "さいごの話")])
+        before.textClips = [mosaic(20, 10)]
+        let lines = AutoEditScenes.lines(in: before)[0]
+        XCTAssertEqual(lines[0].start, 6, accuracy: 0.01)
+        XCTAssertEqual(lines[0].end, 9, accuracy: 0.01)
+        let keep = AutoEditShotHint(clipID: a.id, start: 0, end: 10)
+        let shown = AutoEditScenes.outputRanges(of: [keep], originals: [a], in: before)
+        XCTAssertEqual(shown[0].start, 20, accuracy: 0.01)
+        XCTAssertEqual(shown[0].end, 30, accuracy: 0.01)
+
+        let project = EditorProject()
+        var rest = a
+        rest.startTime = 10
+        project.restore(snapshot([rest]))
+        let report = AutoEditReport(original: before)
+        let scene = AutoEditScene(clipIndex: 0, clipID: a.id, start: 0, end: 10)
+        let time = try XCTUnwrap(project.restoreCutScene(scene, from: report))
+        XCTAssertEqual(time, 20, accuracy: 0.05, "逆再生では元素材の頭が最後に映る")
+        XCTAssertTrue(isCovered(project, from: time, to: time + 10), "逆再生の場面のモザイクが無い")
+        XCTAssertTrue(project.subtitles.contains { $0.text == "さいごの話" })
+    }
+
+    func testAutoEditKeepsMosaicOnReversedFootage() async throws {
+        let urls = try await FootageLibrary.shared.shortSet()
+        let input = try await AutoEditHarness.loadInput(urls: urls, bgmURL: nil)
+        var before = input.snapshot
+        before.clips = [before.clips[0]]
+        before.subtitles = []
+        // 中身は見ないので、逆再生のファイルの代わりに元のファイルを入れておく
+        before.clips[0].isReversed = true
+        before.clips[0].reversedURL = before.clips[0].url
+        let clip = before.clips[0]
+        // 元素材の終わりの 2 秒(逆再生では出力の頭)だけを隠す
+        before.textClips = [mosaic(0, 2)]
+        var settings = AutoEditSettings()
+        settings.useBGMBeats = false
+        settings.targetDuration = 3
+        settings.planHints = AutoEditPlanHints(shots: [AutoEditShotHint(clipID: clip.id, start: clip.endTime - 3, end: clip.endTime)],
+                                               exclusiveShots: true)
+        let built = try await AutoEditor.build(snapshot: before, settings: settings, highlights: [], progress: nil)
+        let project = EditorProject()
+        project.restore(built)
+        XCTAssertTrue(isCovered(project, from: 0, to: 1.9), "逆再生の映像のモザイクが別の所に付いた")
+    }
+
+    func testTextAcrossWholeCutGrowsWithRestoredScene() throws {
+        let a = clip("a", seconds: 30)
+        var before = snapshot([a])
+        before.textClips = [TextClip(text: "見出し", start: 5, duration: 20)]
+        var head = a; head.endTime = 10
+        var tail = a.duplicated(); tail.startTime = 20
+        var after = snapshot([head, tail])
+        after.textClips = [before.textClips[0]]
+        after.textClips[0].duration = 10
+        let project = EditorProject()
+        project.restore(after)
+        let scene = AutoEditScene(clipIndex: 0, clipID: a.id, start: 10, end: 20)
+        XCTAssertNotNil(project.restoreCutScene(scene, from: AutoEditReport(original: before)))
+        XCTAssertEqual(project.textClips.count, 1)
+        XCTAssertEqual(project.textClips[0].start, 5, accuracy: 0.05)
+        XCTAssertEqual(project.textClips[0].end, 25, accuracy: 0.05)
+    }
+
+    func testOverlayGrowsOnlyByWhatTheEditRemoved() throws {
+        let a = clip("a", seconds: 30)
+        var photo = OverlayClip(url: URL(fileURLWithPath: "/tmp/photo.png"), isImage: true, name: "写真",
+                                naturalSize: CGSize(width: 100, height: 100), sourceDuration: 3600, start: 5, duration: 20)
+        photo.fadeIn = 0
+        var before = snapshot([a])
+        before.overlays = [photo]
+        let scene = AutoEditScene(clipIndex: 0, clipID: a.id, start: 10, end: 20)
+        for (shortened, expected) in [(10.0, 25.0), (20.0, 25.0)] {
+            var head = a; head.endTime = 10
+            var tail = a.duplicated(); tail.startTime = 20
+            var after = snapshot([head, tail])
+            after.overlays = [photo]
+            after.overlays[0].duration = shortened
+            let project = EditorProject()
+            project.restore(after)
+            XCTAssertNotNil(project.restoreCutScene(scene, from: AutoEditReport(original: before)))
+            XCTAssertEqual(project.overlays.count, 1)
+            XCTAssertEqual(project.overlays[0].start, 5, accuracy: 0.05)
+            XCTAssertEqual(project.overlays[0].end, expected, accuracy: 0.05, "編集後の長さ \(shortened)")
+        }
+    }
+
+    /// 場面を戻してワイプが元の長さに戻ったら、ワイプの顔も終わりまで隠れている
+    func testRestoreKeepsTheFaceOnAWipeHidden() throws {
+        let a = clip("a", seconds: 30)
+        var wipe = OverlayClip(url: URL(fileURLWithPath: "/tmp/w.mov"), isImage: false, name: "w",
+                               naturalSize: CGSize(width: 1080, height: 1920), sourceDuration: 60, start: 8, duration: 8)
+        wipe.sourceStart = 5
+        wipe.frame = NormalizedRect(x: 0.6, y: 0.05, width: 0.35, height: 0.35)
+        var hidden = mosaic(9, 7)
+        hidden.widthRatio = 0.1
+        hidden.mosaic?.heightRatio = 0.06
+        hidden.keyframes = [Keyframe(time: 0, center: NormalizedPoint(x: 0.775, y: 0.12), scale: 1, easing: .linear),
+                            Keyframe(time: 7, center: NormalizedPoint(x: 0.775, y: 0.33), scale: 1, easing: .linear)]
+        var before = snapshot([a])
+        before.overlays = [wipe]
+        before.textClips = [hidden]
+        let scene = AutoEditScene(clipIndex: 0, clipID: a.id, start: 10, end: 12)
+        let unit = CGSize(width: 1, height: 1)
+        for wasMoved in [false, true] {
+            let project = EditorProject()
+            project.restore(before)
+            var head = a; head.endTime = 10
+            var tail = a.duplicated(); tail.startTime = 12
+            project.clips = [head, tail]
+            project.removeTimelineRange(from: 10, to: 12)
+            XCTAssertEqual(project.overlays[0].end, 14, accuracy: 0.01)
+            XCTAssertEqual(project.textClips.count, 1)
+            // 位置が元の作品と違っていても(前の版で切った作品・あとから動かしたモザイク)、続きは元の作品のとおりに隠す
+            if wasMoved { project.textClips[0].keyframes = [] }
+            XCTAssertNotNil(project.restoreCutScene(scene, from: AutoEditReport(original: before)))
+            XCTAssertEqual(project.overlays.count, 1)
+            XCTAssertEqual(project.overlays[0].start, 8, accuracy: 0.01)
+            XCTAssertEqual(project.overlays[0].end, 16, accuracy: 0.05)
+            for t in stride(from: wasMoved ? 10.1 : 9.1, to: 15.9, by: 0.1) {
+                let there = try XCTUnwrap(hidden.mosaicRect(at: t, in: unit))
+                let isHidden = project.textClips.contains { item in
+                    guard item.isMosaic, item.start <= t, item.end >= t,
+                          let here = item.mosaicRect(at: t, in: unit) else { return false }
+                    return abs(here.midX - there.midX) < 0.01 && abs(here.midY - there.midY) < 0.01
+                }
+                XCTAssertTrue(isHidden, "ワイプの顔が見えている \(String(format: "%.1f", t)) 秒 \(wasMoved)")
+            }
+        }
+    }
+
+    func testRejoinedClipIsNotListedAsCut() {
+        var first = clip("a", seconds: 20)
+        first.endTime = 10
+        var second = first.duplicated()
+        second.startTime = 10
+        second.endTime = 20
+        let report = AutoEditReport(original: snapshot([first, second]))
+        var joined = first
+        joined.endTime = 20
+        XCTAssertTrue(report.cutScenes(current: [joined]).isEmpty)
+    }
+
+    func testSameFileTwiceListsTheMissingCopy() throws {
+        let first = clip("a", seconds: 10)
+        let second = first.duplicated()
+        let report = AutoEditReport(original: snapshot([first, second]))
+        let cuts = report.cutScenes(current: [first])
+        XCTAssertEqual(cuts.reduce(0) { $0 + $1.scene.duration }, 10, accuracy: 0.01)
+        XCTAssertTrue(cuts.allSatisfy { $0.scene.clipIndex == 1 })
+        XCTAssertTrue(report.cutScenes(current: [first, first.duplicated()]).isEmpty)
+    }
+
+    func testTextAndDetachedAudioSpanningTwoRowsComeBackWhole() throws {
+        var a = clip("a", seconds: 30)
+        a.isMuted = true
+        var before = snapshot([a])
+        before.textClips = [TextClip(text: "見出し", start: 8, duration: 10)]
+        var sound = NarrationClip(url: a.url, name: "音", start: 0, duration: 30)
+        sound.track = 1
+        before.narration = [sound]
+
+        let project = EditorProject()
+        var head = a; head.endTime = 10
+        var tail = a.duplicated(); tail.startTime = 20
+        var after = snapshot([head, tail])
+        // 見出しは切れ目で短くなり、音は 2 つに分かれて残っている
+        after.textClips = [before.textClips[0]]
+        after.textClips[0].duration = 2
+        var sound1 = sound; sound1.duration = 10
+        var sound2 = sound; sound2.id = UUID(); sound2.start = 10; sound2.sourceStart = 20; sound2.duration = 10
+        after.narration = [sound1, sound2]
+        project.restore(after)
+        let report = AutoEditReport(original: before)
+        for (start, end) in [(10.0, 15.0), (15.0, 20.0)] {
+            XCTAssertNotNil(project.restoreCutScene(AutoEditScene(clipIndex: 0, clipID: a.id, start: start, end: end), from: report))
+        }
+        var t = 8.1
+        while t < 17.9 {
+            XCTAssertTrue(project.textClips.contains { $0.text == "見出し" && $0.start <= t && $0.end >= t }, "見出しが \(t) 秒で切れた")
+            t += 0.2
+        }
+        t = 0.1
+        while t < 29.9 {
+            let heard = project.narration.compactMap { $0.sourceTime(at: t) }
+            XCTAssertEqual(heard.count, 1, "\(t) 秒の音の数")
+            XCTAssertEqual(heard.first ?? -1, t, accuracy: 0.1)
+            t += 0.5
+        }
+    }
+
+    func testMosaicInsideTransitionFollowsNextClip() throws {
+        var a = clip("a", seconds: 30)
+        a.endTime = 10
+        a.transition.type = .dissolve
+        a.transition.duration = 1
+        a.transition.keepsContent = false
+        let b = clip("b", seconds: 10)
+        let project = EditorProject()
+        var after = snapshot([a, b])
+        let next = CompositionBuilder.timelineLayout(for: after)[1].start
+        XCTAssertLessThan(next, 9.9, "前後が重なるつなぎ")
+        after.textClips = [mosaic(next, 0.5)]
+        project.restore(after)
+        var whole = a
+        whole.endTime = 30
+        let report = AutoEditReport(original: snapshot([whole, b]))
+        XCTAssertNotNil(project.restoreCutScene(AutoEditScene(clipIndex: 0, clipID: a.id, start: 10, end: 15), from: report))
+        let moved = CompositionBuilder.timelineLayout(for: project.snapshot())[2].start
+        XCTAssertTrue(isCovered(project, from: moved, to: moved + 0.5), "次のクリップの頭のモザイクが置いていかれた")
+    }
+
+    func testProtectLeavesShortCutsElsewhere() {
+        var plan = TalkCleanupPlan()
+        plan.cuts = [TalkCleanupPlan.Cut(start: 1, end: 1.2, reason: .thinking), TalkCleanupPlan.Cut(start: 5, end: 8, reason: .nonSpeech)]
+        plan.protect([(start: 6, end: 10)])
+        XCTAssertEqual(plan.cuts.map { $0.end }, [1.2, 6])
+    }
+
+    func testReportSurvivesSaveAndReopen() throws {
+        let url = MediaStore.mediaDirectory.appendingPathComponent("report-test-\(UUID().uuidString).mov")
+        try FileManager.default.createDirectory(at: MediaStore.mediaDirectory, withIntermediateDirectories: true)
+        try Data("x".utf8).write(to: url)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let a = Clip(url: url, duration: 30, naturalSize: CGSize(width: 1080, height: 1920), preferredTransform: .identity,
+                     hasAudio: true, thumbnail: nil, name: "a")
+        var before = snapshot([a], subtitles: [cue(12, 15, "切った話")])
+        before.textClips = [mosaic(10, 10)]
+        var kept = a
+        kept.endTime = 10
+        var saved = snapshot([kept])
+        var brief = SponsorBrief()
+        brief.mustSay = ["新商品"]
+        brief.maxSeconds = 60
+        saved.sponsorBrief = brief
+        saved.autoEditReport = AutoEditReport(original: before, reasons: [.init(clip: 0, start: 10, end: 30, text: "理由")],
+                                              requests: [.init(request: "短く", result: .notDone, note: "")], notes: ["お知らせ"], usedAI: true)
+        let id = UUID()
+        XCTAssertTrue(ProjectStore.saveNow(saved, projectID: id))
+        guard case .loaded(let opened, _) = ProjectStore.open(projectID: id) else { return XCTFail("開けない") }
+        XCTAssertEqual(opened.sponsorBrief, brief)
+        let report = try XCTUnwrap(opened.autoEditReport)
+        XCTAssertEqual(report.requests, saved.autoEditReport?.requests)
+        XCTAssertEqual(report.notes, ["お知らせ"])
+        let cuts = report.cutScenes(current: opened.clips)
+        XCTAssertEqual(cuts.reduce(0) { $0 + $1.scene.duration }, 20, accuracy: 0.05)
+        XCTAssertTrue(cuts.allSatisfy { $0.reason == "理由" })
+        let project = EditorProject()
+        project.restore(opened)
+        let time = try XCTUnwrap(project.restoreCutScene(cuts[0].scene, from: report))
+        XCTAssertTrue(isCovered(project, from: time, to: time + min(10, cuts[0].scene.duration)))
+    }
+
+    func testAdditionsAndTheVeryFirstWorkSurviveSaveAndReopen() throws {
+        let url = MediaStore.mediaDirectory.appendingPathComponent("first-work-\(UUID().uuidString).mov")
+        try FileManager.default.createDirectory(at: MediaStore.mediaDirectory, withIntermediateDirectories: true)
+        try Data("x".utf8).write(to: url)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let whole = Clip(url: url, duration: 30, naturalSize: CGSize(width: 1080, height: 1920), preferredTransform: .identity,
+                         hasAudio: true, thumbnail: nil, name: "a")
+        var piece = whole.duplicated()
+        piece.endTime = 12
+        let recipe = AutoEditReport.Recipe(settings: AutoEditSettings(), order: "", keeps: [])
+        var report = AutoEditReport(original: snapshot([piece]), recipe: recipe)
+        report.inheritFirst(from: AutoEditReport(original: snapshot([whole]), recipe: recipe))
+        report.additions = .init(song: "picked.m4a", style: "poko", opening: UUID(), bed: true)
+        var saved = snapshot([piece])
+        saved.autoEditReport = report
+        let id = UUID()
+        XCTAssertTrue(ProjectStore.saveNow(saved, projectID: id))
+        guard case .loaded(let opened, _) = ProjectStore.open(projectID: id) else { return XCTFail("開けない") }
+        let read = try XCTUnwrap(opened.autoEditReport)
+        XCTAssertEqual(read.additions, report.additions)
+        XCTAssertEqual(read.original.count, 2)
+        XCTAssertEqual(try XCTUnwrap(read.firstOriginal?.clips.first).endTime, 30, accuracy: 0.001)
+        XCTAssertEqual(try XCTUnwrap(read.original.first?.clips.first).endTime, 12, accuracy: 0.001)
+    }
+
+    func testFreeReportConfirmsActualLength() {
+        let source = clip("duration", seconds: 30)
+        let original = snapshot([source])
+
+        var kept = source
+        kept.endTime = 15
+
+        let output = snapshot([kept])
+
+        var settings = AutoEditSettings()
+        settings.automaticLength = false
+        settings.targetDuration = 15
+
+        let report = AutoEditFreeVerification.evaluate(
+            original: original,
+            output: output,
+            settings: settings,
+            keeps: [],
+            wish: "15秒にして",
+            reading: AutoEditOrder.reading("15秒にして")
+        )
+
+        XCTAssertEqual(report.first?.result, .done)
+
+        settings.targetDuration = 5
+
+        let failed = AutoEditFreeVerification.evaluate(
+            original: original,
+            output: output,
+            settings: settings,
+            keeps: [],
+            wish: "5秒にして",
+            reading: AutoEditOrder.reading("5秒にして")
+        )
+
+        XCTAssertEqual(failed.first?.result, .notDone)
+    }
+
+    func testFreeReportChecksUpperLimit() {
+        let source = clip("upper-limit", seconds: 30)
+        let original = snapshot([source])
+
+        var kept = source
+        kept.endTime = 16
+
+        let output = snapshot([kept])
+
+        var settings = AutoEditSettings()
+        settings.targetDuration = 15
+        settings.automaticLength = false
+
+        let report = AutoEditFreeVerification.evaluate(
+            original: original,
+            output: output,
+            settings: settings,
+            keeps: [],
+            wish: "15秒以内にして",
+            reading: AutoEditOrder.reading("15秒以内にして")
+        )
+
+        XCTAssertEqual(report.first?.result, .notDone)
+    }
+
+    func testFreeReportChecksKeptFootage() {
+        let source = clip("kept", seconds: 20)
+        let original = snapshot([source])
+
+        let hint = AutoEditShotHint(
+            clipID: source.id,
+            start: 5,
+            end: 10
+        )
+
+        var full = source
+        full.startTime = 4
+        full.endTime = 12
+
+        var partial = source
+        partial.startTime = 4
+        partial.endTime = 7
+
+        var absent = source
+        absent.startTime = 12
+        absent.endTime = 15
+
+        XCTAssertEqual(
+            AutoEditFreeVerification.keepResult(
+                hint: hint,
+                original: original,
+                output: snapshot([full])
+            ).result,
+                .done
+        )
+
+        XCTAssertEqual(
+            AutoEditFreeVerification.keepResult(
+                hint: hint,
+                original: original,
+                output: snapshot([partial])
+            ).result,
+                .partly
+        )
+
+        XCTAssertEqual(
+            AutoEditFreeVerification.keepResult(
+                hint: hint,
+                original: original,
+                output: snapshot([absent])
+            ).result,
+                .notDone
+        )
+    }
+
+    func testFreeReportDoesNotClaimUnderstanding() {
+        let source = clip("trip", seconds: 20)
+        let original = snapshot([source])
+        var settings = AutoEditSettings()
+        settings.pace = .fast
+
+        let report = AutoEditFreeVerification.evaluate(
+            original: original,
+            output: original,
+            settings: settings,
+            keeps: [],
+            wish: "友達が笑っている場面を残して",
+            reading: AutoEditOrder.reading("友達が笑っている場面を残して")
+        )
+
+        XCTAssertTrue(report.contains {
+                $0.result == .notMine
+            })
+        XCTAssertFalse(report.contains {
+                $0.request.contains("友達") && $0.result == .done
+            })
+    }
+
+    func testFreeReportDoesNotOverclaimPace() {
+        let source = clip("single", seconds: 20)
+        let report = AutoEditFreeVerification.paceResult(
+            output: snapshot([source]),
+            pace: .fast
+        )
+
+        XCTAssertEqual(report.result, .read)
+    }
+
+    func testQuickEditDoesNotRestoreManuallyDeletedFootageAgain() {
+        let source = clip("restore-again", seconds: 30)
+        let original = snapshot([source])
+
+        let allowed = AutoEditShotHint(
+            clipID: source.id,
+            start: 10,
+            end: 15
+        )
+
+        let remaining = AutoEditQuickEditor.remainingAutomaticCuts(
+            [allowed],
+            current: [source],
+            original: original
+        )
+
+        XCTAssertTrue(remaining.isEmpty)
+    }
+
+    func testUnknownRequestResultDoesNotBreakDecoding() throws {
+        let data = Data(#"{"request":"a","result":"someday","note":""}"#.utf8)
+        XCTAssertEqual(try JSONDecoder().decode(AutoEditReport.Request.self, from: data).result, .read)
+    }
+
+    // MARK: 案件チェック
+
+    func testSponsorCheckDoesNotOverclaim() {
+        var brief = SponsorBrief()
+        brief.avoid = ["世界一", "★"]
+        func item(_ s: ProjectSnapshot, _ id: String) -> SponsorCheckItem.Status? {
+            SponsorCheck.run(brief, snapshot: s).first { $0.id == id }?.status
+        }
+        // 2 本目には字幕が無い
+        var s = snapshot([clip("a", seconds: 10), clip("b", seconds: 10)], subtitles: [cue(1, 3, "こんにちは")])
+        XCTAssertEqual(item(s, "avoid-世界一"), .unknown)
+        s.clips[1].isMuted = true
+        XCTAssertEqual(item(s, "avoid-世界一"), .pass)
+        // 長いクリップに短い字幕が 1 つだけ
+        let long = snapshot([clip("a", seconds: 120)], subtitles: [cue(1, 3, "こんにちは")])
+        XCTAssertEqual(item(long, "avoid-世界一"), .unknown)
+        // 記号だけの言葉・画面に出している訳文・透かし
+        s.subtitles[0].text = "最高★です"
+        XCTAssertEqual(item(s, "avoid-★"), .fail)
+        s.subtitles[0].translatedText = "世界一"
+        XCTAssertEqual(item(s, "avoid-世界一"), .pass)
+        s.subtitleStyle.displayMode = .both
+        XCTAssertEqual(item(s, "avoid-世界一"), .fail)
+        s.subtitleStyle.displayMode = .original
+        s.watermark.enabled = true
+        s.watermark.text = "世界一の店"
+        XCTAssertEqual(item(s, "avoid-世界一"), .fail)
+        // PR の表示とは限らない文
+        s.textClips = [TextClip(text: "広告なしで見る", start: 0, duration: 10)]
+        XCTAssertEqual(item(s, "label"), .unknown)
+        s.textClips.append(TextClip(text: "#PR", start: 0, duration: 10))
+        XCTAssertEqual(item(s, "label"), .pass)
+    }
+
+
+    func testSponsorWords() {
+        let speech = SponsorCheck.SearchText([(0, "今日は、しんはつばいの"), (2, "ＡＢＣクリームです"), (5, "I read the ad")])
+        XCTAssertEqual(speech.firstMatch(of: "シンハツバイ")?.time, 0)
+        XCTAssertEqual(speech.firstMatch(of: "新発売")?.time, nil)
+        XCTAssertEqual(speech.firstMatch(of: "の ABCクリーム")?.firstPart, 0, "2 つの字幕にまたがる言葉")
+        XCTAssertEqual(speech.firstMatch(of: "ad")?.time, 5)
+        XCTAssertNil(speech.firstMatch(of: "rea"))
+        XCTAssertNil(SponsorCheck.SearchText([(0, "big price")]).firstMatch(of: "PR"))
+        XCTAssertNotNil(SponsorCheck.SearchText([(0, "#PR")]).firstMatch(of: "PR"))
+        XCTAssertNotNil(SponsorCheck.SearchText([(0, "PR動画")]).firstMatch(of: "PR"))
+    }
+
+    func testSponsorCheckResults() {
+        var brief = SponsorBrief()
+        brief.minSeconds = 15
+        brief.maxSeconds = 20
+        brief.mustSay = ["新商品"]
+        brief.avoid = ["世界一"]
+        func status(_ s: ProjectSnapshot) -> [String: SponsorCheckItem.Status] {
+            Dictionary(uniqueKeysWithValues: SponsorCheck.run(brief, snapshot: s).map { ($0.id, $0.status) })
+        }
+        var s = snapshot([clip("a", seconds: 30)])
+        // 字幕が無いときは「ある」とも「無い」とも言わない
+        XCTAssertEqual(status(s), ["length": .fail, "must-新商品": .unknown, "avoid-世界一": .unknown, "label": .fail])
+        s.clips[0].endTime = 18
+        s.subtitles = [cue(1, 3, "この新商品は"), cue(4, 6, "世界一です")]
+        s.textClips = [SponsorCheck.prLabel(duration: 18)]
+        XCTAssertEqual(status(s), ["length": .pass, "must-新商品": .pass, "avoid-世界一": .fail, "label": .pass])
+        let keeps = SponsorCheck.mustSayKeeps(brief, snapshot: s)
+        XCTAssertEqual(keeps.count, 1)
+        XCTAssertLessThanOrEqual(keeps[0].start, 1)
+        XCTAssertGreaterThanOrEqual(keeps[0].end, 3)
+        XCTAssertEqual(SponsorBrief.words(from: "新発売、公式サイト\n\n新発売"), ["新発売", "公式サイト"])
+    }
+
+    // MARK: 長さの読み取り
+
+    func testPartLengthsAreNotTheVideoLength() {
+        XCTAssertNil(AutoEditOrder.parseDuration("最初の5秒に商品を見せて"))
+        XCTAssertEqual(AutoEditOrder.parseDuration("最初の5秒に商品を見せて、全体は45秒で"), 45)
+        XCTAssertNil(AutoEditOrder.parseDuration("10秒目の笑顔を残して"))
+        XCTAssertEqual(AutoEditOrder.parseDuration("1分30秒のVlog"), 90)
+    }
+
+    func testPickedLengthWinsOverTheOrderText() async {
+        var settings = AutoEditSettings()
+        settings.targetDuration = 60
+        let picked = await AutoEditOrder.interpret("30秒のショートに", current: settings, keepsLength: true)
+        XCTAssertEqual(picked.settings.targetDuration, 60)
+        XCTAssertFalse(picked.usesOrderLength)
+        XCTAssertEqual(picked.settings.style, .short)
+        let open = await AutoEditOrder.interpret("30秒のショートに", current: settings)
+        XCTAssertEqual(open.settings.targetDuration, 30)
+        XCTAssertTrue(open.usesOrderLength)
+    }
+
+    func testAutomaticLengthIsNotLongerThanTheFootage() {
+        XCTAssertEqual(AutoEditSettings.automaticTarget(footage: 12, vertical: false), 12)
+        XCTAssertEqual(AutoEditSettings.automaticTarget(footage: 600, vertical: false), 210)
+        XCTAssertEqual(AutoEditSettings.automaticTarget(footage: 600, vertical: true), 60)
+    }
+}

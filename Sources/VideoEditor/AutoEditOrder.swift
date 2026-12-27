@@ -265,7 +265,7 @@ enum AutoEditOrder {
         // テンポ: 「テンポよく」「サクサク」は 1 カットを短く・つなぎ無しのカットを多めに。「ゆっくり」「じっくり」は長めに
         if contains(text, ["テンポよく", "テンポ良く", "テンポいい", "テンポのいい", "テンポの良い", "テンポ速め", "テンポ早め",
                            "テンポを速", "テンポを早", "サクサク", "さくさく", "短めのカット", "短いカット", "カットは短",
-                           "スピーディ", "スピード感", "fast", "snappy", "quick cut", "fast-paced", "rápido", "rapido", "dinámico"]) {
+                           "スピーディ", "スピード感", "fast", "snappy", "quick cut", "fast-paced", "rápido", "rapido", "dinámico", "dinâmico", "ágil"]) {
             s.pace = .fast
             t.pace = true
         } else if contains(text, ["ゆっくり", "じっくり", "ゆったり", "長めのカット", "カットは長", "slow", "relaxed", "lento", "devagar"]) {
@@ -359,7 +359,7 @@ enum AutoEditOrder {
 
     static func hasSceneTime(_ raw: String) -> Bool {
         let text = raw.precomposedStringWithCompatibilityMapping.lowercased()
-        let pattern = #"(から|開始|冒頭|最初|最後|ラスト|秒目|分目|秒の所|分の所|秒のところ|分のところ|までを|までの場面|までカット|まで削|以内の無言|以上の無言|first\s+\d|last\s+\d)"#
+        let pattern = #"(から|開始|冒頭|最初|最後|ラスト|秒目|分目|秒の所|分の所|秒のところ|分のところ|までを|までの場面|までカット|まで削|以内の無言|以上の無言|first\s+\d|last\s+\d|\b(from|between|desde|entre)\s+\d|\bde\s+[\d:.]+\s*(s|segundos?)?\s*(a|al|até)\s+\d)"#
         return text.range(of: pattern, options: .regularExpression) != nil
     }
 
@@ -386,6 +386,13 @@ enum AutoEditOrder {
             }
 
             if after.hasPrefix("目") { return false }
+
+            // 「cut from 10 to 15 seconds」「corta de 10 a 15 segundos」は、動画の一部のこと(「between 30 and 60 seconds」だけなら長さ)
+            if found(before, #"\b(cut|remove|trim|drop|delete|skip|keep|corta|quita|elimina|recorta|deja|conserva|corte|tire|remova|deixe|mantenha)\b"#),
+               found(before, #"\b(from|between|de|desde|entre)\s+[\d:.]+\s*(s|secs?|seconds?|segundos?)?\s*(to|until|and|a|al|hasta|y|até|e|-)$"#)
+                || (found(before, #"\b(from|between|de|desde|entre)$"#) && found(after, #"^(to|until|and|a|al|hasta|y|até|e|-)\s*\d"#)) {
+                return false
+            }
 
             let positionSuffixes = [
                 "から", "の所", "のところ", "の位置", "地点",

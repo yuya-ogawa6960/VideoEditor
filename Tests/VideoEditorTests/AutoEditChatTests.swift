@@ -72,6 +72,54 @@ final class AutoEditChatTests: XCTestCase {
         }
     }
 
+    /// 画面に出す例は、どの言語の訳でも読める(テストは 1 つの言語でしか動かないので、訳をそのまま書く)
+    func testExamplesAreUnderstoodInEveryLanguage() {
+        for example in ["A 1-minute trip recap", "Snappy, with happy music", "Cut the retakes, add captions",
+                        "Recuerdos del viaje en 1 minuto", "Ritmo rápido, con música alegre", "Deja la última toma, con subtítulos",
+                        "Memórias da viagem em 1 minuto", "Ritmo rápido, com música alegre", "Deixe só a última tomada, com legendas",
+                        "30 seconds", "30 segundos", "Snappy", "Ágil"] {
+            let reading = AutoEditOrder.reading(example)
+            XCTAssertEqual(reading.unread + reading.unsupported + reading.unclear, [], example)
+        }
+        for example in ["More of the laughing parts", "Más momentos de risas", "Mais momentos de risada"] {
+            XCTAssertEqual(AutoEditOrder.reading(example).scenes, [example])
+        }
+        let fixes: [(Action, [String])] = [
+            (.song(nil), ["Change the song", "Cambia la música", "Troque a música"]),
+            (.cut(.first(5)), ["Cut the first 5 seconds", "Quita los primeros 5 segundos", "Corte os primeiros 5 segundos"]),
+            (.touch(.brighter), ["Make it brighter", "Más claro", "Mais claro"]),
+            (.touch(.quieterMusic), ["Turn down the music", "Baja la música", "Abaixe a música"]),
+            (.captions, ["Add captions", "Agrega subtítulos", "Adicione legendas"]),
+            (.title(.set("Verano")), ["title “Verano”", "título “Verano”"]),
+            (.cut(.between(10, 15)), ["cut from 10 to 15 seconds", "corta de 10 a 15 segundos", "corte de 10 a 15 segundos", "Remove 0:10 to 0:15",
+                                      "Cut from 0:10 to 0:15", "cut from 10 seconds to 15 seconds", "quita de 0:10 a 0:15"]),
+            (.restart, ["Start Over", "Empezar de nuevo", "Começar de novo"]),
+            (.quick(.shorter), ["A bit shorter", "Un poco más corto", "Um pouco mais curto"]),
+        ]
+        for (action, wishes) in fixes {
+            for wish in wishes { XCTAssertEqual(AutoEditChat.actions(in: wish), [action], wish) }
+        }
+        // 長さの話かもしれないものは、切る時刻として読まない
+        XCTAssertNil(AutoEditChat.cut(in: "cut 10 to 15 seconds"))
+        XCTAssertNil(AutoEditChat.cut(in: "cut the retakes"))
+        // 切る時刻を、動画の長さとして読まない
+        for wish in ["cut from 10 to 15 seconds", "cut from 10 seconds to 15 seconds", "corta de 10 a 15 segundos", "corte de 10 a 15 segundos"] {
+            XCTAssertNil(AutoEditOrder.parseDuration(wish), wish)
+            XCTAssertTrue(AutoEditOrder.hasSceneTime(wish), wish)
+        }
+        XCTAssertEqual(AutoEditOrder.parseDuration("between 30 and 60 seconds"), 60)
+        XCTAssertEqual(AutoEditOrder.parseDuration("un video de 30 segundos"), 30)
+    }
+
+    /// 頼みの名前は、その言語の括弧で並べる
+    func testNamesAreQuotedTogether() {
+        let one = String(localized: "「\("a")」"), two = String(localized: "「\("b")」")
+        XCTAssertEqual(AutoEditChat.quoted(["a"]), one)
+        XCTAssertEqual(AutoEditChat.quoted(["a", "b"]), one.hasPrefix("「") ? one + two : one + ", " + two)
+        XCTAssertEqual(AutoEditChat.quoted([]), "")
+        XCTAssertFalse(AutoEditChat.quoted(["a", "b", "c", "d"]).contains("d"))
+    }
+
     /// 中身を見ないと選べない頼みは、AI に頼むかを選んでもらう
     func testWishesAboutTheContentAreNotSkipped() {
         let scenes = [

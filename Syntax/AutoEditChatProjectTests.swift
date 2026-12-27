@@ -1,0 +1,343 @@
+import CoreGraphics
+import XCTest
+@testable import VideoEditor
+
+/// おまかせ編集の会話が、動画と値段に当てはめる所(文の読み取りは AutoEditChatTests、画面の通しは AutoEditChatFlowTests)
+final class AutoEditChatProjectTests: XCTestCase {
+    private typealias Touch = AutoEditChat.Touch
+
+    private func clip(_ name: String, seconds: Double, from: Double = 0, to: Double? = nil) -> Clip {
+        var clip = Clip(url: URL(fileURLWithPath: "/tmp/\(name).mov"), duration: seconds,
+                        naturalSize: CGSize(width: 1080, height: 1920), preferredTransform: .identity,
+                        hasAudio: true, thumbnail: nil, name: name)
+        clip.startTime = from
+        clip.endTime = to ?? seconds
+        return clip
+    }
+
+    private func snapshot(_ clips: [Clip], subtitles: [SubtitleCue] = []) -> ProjectSnapshot {
+        ProjectSnapshot(clips: clips, subtitles: subtitles, subtitleStyle: SubtitleStyle.starter,
+                        audio: AudioSettings(), canvas: CanvasSettings())
+    }
+
+    private func sound(_ name: String, isMusic: Bool, volume: Float) -> NarrationClip {
+        var clip = NarrationClip(url: URL(fileURLWithPath: "/tmp/\(name).m4a"), name: name, start: 0, duration: 8)
+        clip.isMusic = isMusic
+        clip.volume = volume
+        return clip
+    }
+
+    /// 曲(BGM と 2 曲目)と、ナレーションのある動画
+    private func withMusic(_ clips: [Clip]) -> ProjectSnapshot {
+        var made = snapshot(clips)
+        made.audio.bgmURL = URL(fileURLWithPath: "/tmp/bgm.m4a")
+        made.audio.bgmName = "曲"
+        made.audio.bgmVolume = 0.5
+        made.narration = [sound("second", isMusic: true, volume: 0.5), sound("voice", isMusic: false, volume: 1)]
+        return made
+    }
+
+    // MARK: 明るさ・音・形
+
+    func testColorsChangeOnEveryClipAndStopAtTheLimit() {
+        let before = snapshot([clip("a", seconds: 5), clip("b", seconds: 5)])
+        let brighter = Touch.brighter.apply(to: before)
+        XCTAssertEqual(brighter.clips.map(\.filter.adjustments.exposure), [0.3, 0.3])
+        XCTAssertEqual(Touch.darker.apply(to: brighter).clips[0].filter.adjustments.exposure, 0, accuracy: 0.0001)
+
+        var bright = before
+        for _ in 0..<10 { bright = Touch.brighter.apply(to: bright) }
+        XCTAssertEqual(bright.clips[1].filter.adjustments.exposure, 2, accuracy: 0.0001)
+        // 同じままなら「これ以上は変えられません」と言う
+        XCTAssertEqual(Touch.brighter.apply(to: bright), bright)
+
+        let mono = Touch.mono.apply(to: before)
+        XCTAssertEqual(mono.clips.map(\.filter.adjustments.saturation), [0, 0])
+        XCTAssertEqual(Touch.mono.apply(to: mono), mono)
+        XCTAssertGreaterThan(Touch.vivid.apply(to: before).clips[0].filter.adjustments.saturation, 1)
+    }
+
+    func testMusicIsChangedWithoutTheVoice() {
+        let before = withMusic([clip("a", seconds: 5)])
+        let lower = Touch.quieterMusic.apply(to: before)
+        XCTAssertEqual(lower.audio.bgmVolume, 0.3, accuracy: 0.0001)
+        XCTAssertEqual(lower.narration[0].volume, 0.3, accuracy: 0.0001)
+        XCTAssertEqual(lower.narration[1].volume, 1, accuracy: 0.0001)
+        XCTAssertEqual(lower.clips, before.clips)
+        XCTAssertEqual(Touch.louderMusic.apply(to: before).audio.bgmVolume, 0.75, accuracy: 0.0001)
+
+        // 曲が無いときは何も変わらず、そう伝える
+        let silent = snapshot([clip("a", seconds: 5)])
+        XCTAssertEqual(Touch.quieterMusic.apply(to: silent), silent)
+        XCTAssertEqual(Touch.quieterMusic.unchanged(hasMusic: false), String(localized: "曲は入っていません。"))
+    }
+
+    func testVoiceIsRaisedOnlyWhereItIsHeard() {
+        var muted = clip("b", seconds: 5)
+        muted.isMuted = true
+        let before = withMusic([clip("a", seconds: 5), muted])
+        let louder = Touch.louderVoice.apply(to: before)
+        XCTAssertEqual(louder.clips[0].audio.volume, 1.4, accuracy: 0.0001)
+        XCTAssertEqual(louder.clips[1].audio.volume, 1, accuracy: 0.0001)
+        XCTAssertEqual(louder.audio.bgmVolume, 0.4, accuracy: 0.0001)
+        // 記録してあるものを付け直すときは、曲の大きさに触らない(いまの動画から写してある)
+        let again = Touch.louderVoice.apply(to: before, onlyClips: true)
+        XCTAssertEqual(again.clips[0].audio.volume, 1.4, accuracy: 0.0001)
+        XCTAssertEqual(again.audio, before.audio)
+        XCTAssertEqual(again.narration, before.narration)
+
+        let quieter = Touch.quieter.apply(to: before)
+        XCTAssertEqual(quieter.clips[0].audio.volume, 0.7, accuracy: 0.0001)
+        XCTAssertEqual(quieter.audio.bgmVolume, 0.35, accuracy: 0.0001)
+    }
+
+    func testMuteLeavesTheMusic() {
+        let before = withMusic([clip("a", seconds: 5), clip("b", seconds: 5)])
+        let after = Touch.mute.apply(to: before)
+        XCTAssertTrue(after.clips.allSatisfy(\.isMuted))
+        XCTAssertEqual(after.audio, before.audio)
+        XCTAssertEqual(after.narration, before.narration)
+        XCTAssertEqual(Touch.mute.apply(to: after), after)
+    }
+
+    func testShapeChangesTheCanvasOnly() {
+        let before = snapshot([clip("a", seconds: 5)])
+        let after = Touch.shape(.square).apply(to: before)
+        XCTAssertEqual(after.canvas.aspect, .square)
+        XCTAssertEqual(after.clips, before.clips)
+        XCTAssertEqual(Touch.shape(.square).apply(to: after), after)
+    }
+
+    func testRemovingMusicKeepsTheNarration() {
+        var before = withMusic([clip("a", seconds: 5)])
+        before.markers = [TimelineMarker(time: 1, fromBGM: true), TimelineMarker(time: 2)]
+        let after = EditMusic.removed(from: before)
+        XCTAssertFalse(EditMusic.hasMusic(after))
+        XCTAssertEqual(after.narration.map(\.name), ["voice"])
+        XCTAssertEqual(after.markers.map(\.time), [2])
+        XCTAssertEqual(after.clips, before.clips)
+    }
+
+    // MARK: タイトル
+
+    func testTitleIsAddedReplacedAndRemoved() {
+        let settings = AutoEditSettings()
+        let plain = snapshot([clip("a", seconds: 10)])
+        let titled = AutoEditChat.titled(plain, .set("夏の思い出"), settings: settings)
+        XCTAssertEqual(titled.titleCards.map(\.title), ["夏の思い出"])
+        XCTAssertEqual(titled.titleCards.first?.start, 0)
+        XCTAssertEqual(titled.clips, plain.clips)
+
+        var chapters = titled
+        chapters.titleCards.append(TitleCard(start: 5, heading: "第2章", title: "帰り道"))
+        XCTAssertEqual(AutoEditChat.titled(chapters, .set("冬の旅"), settings: settings).titleCards.map(\.title), ["冬の旅", "帰り道"])
+        // 途中の章の題名は消さない
+        XCTAssertEqual(AutoEditChat.titled(chapters, .remove, settings: settings).titleCards.map(\.title), ["帰り道"])
+        XCTAssertEqual(AutoEditChat.titled(plain, .remove, settings: settings), plain)
+        XCTAssertEqual(AutoEditChat.titled(titled, .unclear, settings: settings), titled)
+    }
+
+    /// 「流行りの作り方」で出した最初の文字があれば、もう 1 つ題名を重ねずに、その文字を替える
+    func testTitleReplacesTheOpeningOfAStyle() {
+        let plain = snapshot([clip("a", seconds: 10)])
+        let opening = TextClip(text: "おでかけ", start: 0), note = TextClip(text: "メモ", start: 4)
+        var trendy = plain
+        trendy.textClips = [opening, note]
+        var report = AutoEditReport(original: plain, recipe: AutoEditReport.Recipe(settings: AutoEditSettings(), order: "", keeps: []))
+        report.additions = AutoEditReport.Additions(opening: opening.id)
+        trendy.autoEditReport = report
+
+        let changed = AutoEditChat.titled(trendy, .set("海の日"), settings: AutoEditSettings())
+        XCTAssertEqual(changed.textClips.map { $0.text.replacingOccurrences(of: "\n", with: "") }, ["海の日", "メモ"])
+        XCTAssertTrue(changed.titleCards.isEmpty)
+        XCTAssertEqual(AutoEditChat.titled(trendy, .remove, settings: AutoEditSettings()).textClips.map(\.text), ["メモ"])
+    }
+
+    // MARK: 時刻と場面
+
+    /// 「5秒から12秒を切って」は、できあがりの時刻。速さを変えたクリップでは、元の動画の倍の長さになる
+    func testTimesBecomePlacesInTheOriginal() throws {
+        var fast = clip("fast", seconds: 20)
+        fast.speed = 2
+        let slow = clip("slow", seconds: 10, from: 1)
+        let movie = snapshot([fast, slow])
+        let total = CompositionBuilder.totalDuration(for: movie)
+        XCTAssertEqual(total, 19, accuracy: 0.01)
+
+        let middle = AutoEditChat.hints(for: [.between(5, 12)], in: movie)
+        XCTAssertEqual(middle.map(\.clipID), [fast.id, slow.id])
+        guard middle.count == 2 else { return }
+        XCTAssertEqual(middle[0].start, 10, accuracy: 0.05)
+        XCTAssertEqual(middle[0].end, 20, accuracy: 0.05)
+        XCTAssertEqual(middle[1].start, 1, accuracy: 0.05)
+        XCTAssertEqual(middle[1].end, 3, accuracy: 0.05)
+
+        let end = try XCTUnwrap(AutoEditChat.hints(for: [.last(3)], in: movie).first)
+        XCTAssertEqual(end.start, 7, accuracy: 0.05)
+        XCTAssertEqual(end.end, 10, accuracy: 0.05)
+        // 全部を切ることになる頼みは、しない
+        XCTAssertTrue(AutoEditChat.hints(for: [.first(60)], in: movie).isEmpty)
+    }
+
+    /// AI に見せる「いまの並び」は、元の動画の秒。あとから足した動画は入れない
+    func testPresentCutPointsIntoTheOriginal() {
+        let a = clip("a", seconds: 30), b = clip("b", seconds: 30)
+        var late = a.duplicated()
+        late.startTime = 12
+        late.endTime = 18
+        var early = b.duplicated()
+        early.startTime = 2
+        early.endTime = 6
+        let shots = AutoEditChat.presentCut([early, clip("added", seconds: 4), late], in: [a, b])
+        XCTAssertEqual(shots, [AutoEditShotHint(clipID: b.id, start: 2, end: 6), AutoEditShotHint(clipID: a.id, start: 12, end: 18)])
+    }
+
+    /// 作り直すとクリップの印は変わるので、使っている所と見た目で「変わった所はありませんでした」を決める
+    func testSameMovieIsToldApartFromAChangedOne() {
+        let source = clip("a", seconds: 20)
+        let before = snapshot([source], subtitles: [SubtitleCue(start: 0, end: 2, text: "こんにちは")])
+        var same = before
+        var copy = source.duplicated()
+        copy.startTime = 0.02
+        same.clips = [copy]
+        XCTAssertTrue(AutoEditChat.looksSame(before, same))
+
+        var shorter = before
+        shorter.clips[0].endTime = 15
+        var bright = before
+        bright.clips[0].filter.adjustments.exposure = 0.3
+        var reworded = before
+        reworded.subtitles[0].text = "こんばんは"
+        var titled = before
+        titled.titleCards = [TitleCard(start: 0, heading: "", title: "題名")]
+        for other in [shorter, bright, reworded, titled] { XCTAssertFalse(AutoEditChat.looksSame(before, other)) }
+    }
+
+    // MARK: 元に戻す
+
+    /// この画面でしたことだけを戻せるように、積んだ回数を数える。記録は 50 個までしか残らないので、残りの数では数えられない
+    func testHistoryCountsStepsBeyondItsLimit() {
+        let project = EditorProject()
+        project.restore(snapshot([clip("a", seconds: 100)]))
+        let history = EditorHistory()
+        XCTAssertEqual(history.steps, 0)
+        for step in 1...60 {
+            history.record(project)
+            project.clips[0].endTime = 100 - Double(step)
+        }
+        XCTAssertEqual(history.steps, 60)
+        history.undo(project)
+        XCTAssertEqual(history.steps, 59)
+        XCTAssertEqual(project.clips[0].endTime, 41, accuracy: 0.001)
+        history.redo(project)
+        XCTAssertEqual(history.steps, 60)
+        XCTAssertEqual(project.clips[0].endTime, 40, accuracy: 0.001)
+
+        // 開いて閉じただけの記録は、数に入れない
+        history.record(project)
+        history.record(project)
+        XCTAssertEqual(history.steps, 61)
+        history.discardLastIfUnchanged(project)
+        XCTAssertEqual(history.steps, 60)
+    }
+
+    // MARK: 長くする
+
+    /// 25 か所を切った動画。「長くして」は少しだけ、「1分半にして」は言われた長さまで、「全部使って」は全部戻す
+    func testLengtheningStopsAtTheAskedLength() async throws {
+        let source = clip("long", seconds: 100)
+        let pieces = (0..<25).map { index -> Clip in
+            var piece = source.duplicated()
+            piece.startTime = Double(index) * 4
+            piece.endTime = piece.startTime + 2
+            return piece
+        }
+        var report = AutoEditReport(original: snapshot([source]),
+                                    recipe: AutoEditReport.Recipe(settings: AutoEditSettings(), order: "", keeps: []))
+        report.fillReasons(current: pieces)
+        var current = snapshot(pieces)
+        current.autoEditReport = report
+
+        func length(_ seconds: Double?) async throws -> Double {
+            let made = try await AutoEditQuickEditor.expand(snapshot: current, change: .longer, seconds: seconds)
+            return CompositionBuilder.totalDuration(for: try XCTUnwrap(made).snapshot)
+        }
+        let little = try await length(nil), asked = try await length(40), all = try await length(.infinity)
+        XCTAssertGreaterThan(little, 55)
+        XCTAssertLessThan(little, 80)
+        XCTAssertEqual(asked, 90, accuracy: 2.5)
+        XCTAssertEqual(all, 100, accuracy: 0.5)
+    }
+
+    // MARK: AI に頼むとき
+
+    /// サーバー(quickCutPoints)と同じ値段
+    func testPriceFollowsTheLengthOfTheFootage() {
+        let table: [(seconds: Double, points: Int)] = [
+            (5, 50), (60, 50), (60.4, 50), (61.5, 70), (180, 90), (300, 130), (600, 230), (900, 330), (1800, 630),
+        ]
+        for item in table {
+            XCTAssertEqual(AICutEditor.price(seconds: item.seconds, base: 30, perMinute: 20), item.points, "\(item.seconds) 秒")
+        }
+        // 写真は長さに数えない
+        var photo = clip("photo", seconds: 600)
+        photo.stillImageURL = URL(fileURLWithPath: "/tmp/photo.jpg")
+        XCTAssertEqual(AICutEditor.price(snapshot([clip("a", seconds: 30), photo])), AICutEditor.price(snapshot([clip("a", seconds: 30)])))
+    }
+
+    func testQuickRequestCarriesThePriceAndThePresentOrder() {
+        let ids = [UUID(), UUID()]
+        let input = AICutEditor.Input(clips: [["start": 0.0, "end": 40.0], ["start": 0.0, "end": 20.0]], frames: [], source: .quick, usesHeard: true)
+        var wishes = AICutEditor.Wishes()
+        wishes.order = "楽しく"
+        wishes.automaticLength = true
+        wishes.current = [AutoEditShotHint(clipID: ids[1], start: 3.04, end: 9.96), AutoEditShotHint(clipID: UUID(), start: 0, end: 1)]
+        let body = AICutEditor.payload(input, targetSeconds: 60, wishes: wishes, clipIDs: ids, price: 50)
+        XCTAssertTrue(JSONSerialization.isValidJSONObject(body))
+        XCTAssertEqual(body["plan"] as? String, "quick")
+        XCTAssertEqual(body["mode"] as? String, "stills")
+        XCTAssertEqual(body["price"] as? Int, 50)
+        XCTAssertEqual(body["heard"] as? Bool, true)
+        XCTAssertEqual(body["current"] as? [[Double]], [[1, 3, 10]])
+        XCTAssertEqual(body["length"] as? String, "auto")
+        XCTAssertEqual(body["seconds"] as? Double, 0)
+        XCTAssertEqual(body["order"] as? String, "楽しく")
+    }
+
+    /// 動画まるごとのときは、いままでどおりの送り方(使った分だけ引く)
+    func testWholeVideoRequestStaysAsItWas() {
+        let id = UUID()
+        let input = AICutEditor.Input(clips: [["start": 0.0, "end": 40.0]], frames: [], source: .video, usesHeard: true)
+        var wishes = AICutEditor.Wishes()
+        wishes.current = [AutoEditShotHint(clipID: id, start: 3, end: 9)]
+        let body = AICutEditor.payload(input, targetSeconds: 30, wishes: wishes, clipIDs: [id], price: 50)
+        XCTAssertEqual(body["mode"] as? String, "video")
+        XCTAssertEqual(body["seconds"] as? Double, 30)
+        for key in ["plan", "price", "heard", "current", "length"] { XCTAssertNil(body[key], key) }
+    }
+
+    /// 曲や字幕はアプリがするので、AI の「できない」をそのまま出さない
+    func testAIAnswersDoNotDenyWhatTheAppDoes() {
+        func item(_ text: String, _ result: AutoEditReport.Request.Result) -> AutoEditReport.Request {
+            AutoEditReport.Request(request: text, result: result, note: "")
+        }
+        let shown = AutoEditFreeVerification.fromAI([
+            item("字幕を付けて", .notMine), item("もっと楽しい曲", .notMine), item("ズームを入れて", .notMine), item("笑っている所を多めに", .done),
+        ])
+        XCTAssertEqual(shown.map(\.request), ["もっと楽しい曲", "ズームを入れて", "笑っている所を多めに"])
+        XCTAssertEqual(shown.map(\.result), [.read, .notMine, .done])
+    }
+
+    func testHeardWordsBecomeLines() {
+        func word(_ text: String, _ start: Double, _ end: Double) -> TimedToken { TimedToken(text: text, start: start, end: end) }
+        let lines = SpokenReader.lines(from: [
+            word("きれい", 3.5, 4), word("今日は", 0, 0.5), word("海に", 0.6, 1), word("来ました。", 1.1, 1.8), word("すごく", 2, 2.4), word(" ", 2.4, 2.5),
+        ])
+        XCTAssertEqual(lines, [SpokenLine(start: 0, end: 1.8, text: "今日は海に来ました。"), SpokenLine(start: 2, end: 2.4, text: "すごく"),
+                               SpokenLine(start: 3.5, end: 4, text: "きれい")])
+        // 続けて話していても、1 行は 40 文字ほどで区切る
+        let long = SpokenReader.lines(from: (0..<30).map { word("あいうえ", Double($0) * 0.5, Double($0) * 0.5 + 0.4) })
+        XCTAssertEqual(long.count, 3)
+        XCTAssertTrue(long.allSatisfy { $0.text.count == 40 })
+    }
+}

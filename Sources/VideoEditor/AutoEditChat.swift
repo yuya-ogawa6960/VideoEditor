@@ -311,6 +311,12 @@ struct AutoEditChat: Equatable {
         return !isRead && isQuestion(raw) ? String(localized: "質問には答えられません。したい編集を書いてください。") : nil
     }
 
+    /// 頼みの名前を並べる(「笑っている所」「転んだ所」。英語などでは “…”, “…”)。多くても 3 つ
+    static func quoted(_ names: [String]) -> String {
+        let shown = names.prefix(3).map { String(localized: "「\($0)」") }
+        return shown.joined(separator: shown.first?.hasPrefix("「") == true ? "" : ", ")
+    }
+
     /// どこのことか分からない頼み(「ここを切って」)への一言
     static func unclear(_ name: String) -> String {
         name.contains("残") ? String(localized: "残したい場面は、＋から選べます。")
@@ -337,13 +343,22 @@ struct AutoEditChat: Equatable {
             return ["最後", "ラスト", "終わり", "おわり", "末尾"].contains(found[1] ?? "") ? .last(seconds) : .first(seconds)
         }
         let time = #"(?:(\d+)分)?(?:(\d+(?:\.\d+)?)秒?)?(?:目|くらい|ぐらい)?"#
-        if let found = groups("^" + time + #"\s*(?:から|〜|~|-)\s*"# + time + #"(?:まで)?(?:の間|の所|のところ)?"# + removes, in: text) {
+        /// 分・秒・分・秒の順に入っている、始まりと終わり
+        func between(_ times: [String?]) -> Cut? {
             func seconds(_ minute: Int, _ second: Int) -> Double? {
-                let minutes = found[minute].flatMap(Double.init), rest = found[second].flatMap(Double.init)
+                let minutes = times[minute].flatMap(Double.init), rest = times[second].flatMap(Double.init)
                 return minutes == nil && rest == nil ? nil : (minutes ?? 0) * 60 + (rest ?? 0)
             }
-            if let start = seconds(1, 2), let end = seconds(3, 4), end > start { return .between(start, end) }
+            guard let start = seconds(0, 1), let end = seconds(2, 3), end > start else { return nil }
+            return .between(start, end)
         }
+        if let found = groups("^" + time + #"\s*(?:から|〜|~|-)\s*"# + time + #"(?:まで)?(?:の間|の所|のところ)?"# + removes, in: text),
+           let cut = between(Array(found[1...4])) { return cut }
+        // 「cut from 10 to 15 seconds」「corta de 0:10 a 0:15」。「cut 10 to 15 seconds」は、切る長さのことかもしれないので読まない
+        let latin = #"(?:(\d+)分)?(?:(\d+(?:\.\d+)?)\s*(?:秒|s|secs?|seconds?|segundos?)?)?"#
+        if let found = groups(#"^(?:cut|remove|trim|drop|delete|skip|corta|quita|elimina|recorta|corte|tire|remova)(?: out)?( from| between| de| desde| entre)?\s+"#
+                              + latin + #"\s*(?:to|until|and|-|a|al|hasta|y|até|e)\s*"# + latin + "$", in: text),
+           found[1] != nil || (found[2] != nil && found[4] != nil), let cut = between(Array(found[2...5])) { return cut }
         if let found = groups(#"^(?:cut|remove|trim|drop|delete|skip)(?: out| off)?(?: the)? (first|last) (\d+(?:\.\d+)?) ?(?:s|secs?|seconds?)$"#, in: text),
            let seconds = found[2].flatMap(Double.init), seconds > 0 {
             return found[1] == "last" ? .last(seconds) : .first(seconds)
