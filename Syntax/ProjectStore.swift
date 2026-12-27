@@ -1794,6 +1794,8 @@ private struct StoredAudioEffects: Codable {
     var pitchSemitones: Double
     var voicePreset: String
     var noiseReduction: Double
+    /// 前の版の保存には無い
+    var cleanup: StoredSoundCleanup?
 
     init(_ e: AudioEffects) {
         eqLow = e.eqLow
@@ -1802,6 +1804,7 @@ private struct StoredAudioEffects: Codable {
         pitchSemitones = e.pitchSemitones
         voicePreset = e.voicePreset.rawValue
         noiseReduction = e.noiseReduction
+        cleanup = e.cleanup.map(StoredSoundCleanup.init)
     }
 
     var value: AudioEffects {
@@ -1812,7 +1815,27 @@ private struct StoredAudioEffects: Codable {
         e.pitchSemitones = pitchSemitones
         e.voicePreset = VoicePreset(rawValue: voicePreset) ?? .none
         e.noiseReduction = noiseReduction
+        e.cleanup = cleanup?.value
         return e
+    }
+}
+
+private struct StoredSoundCleanup: Codable {
+    var kind: String
+    var noise: Double
+    var finish: Double
+    var space: Double
+
+    init(_ c: SoundCleanup) {
+        kind = c.kind.rawValue
+        noise = c.noise
+        finish = c.finish
+        space = c.space
+    }
+
+    /// 知らない種類(もっと新しい版で作った作品)なら、元の音のまま
+    var value: SoundCleanup? {
+        SoundCleanup.Kind(rawValue: kind).map { SoundCleanup($0, noise: noise, finish: finish, space: space) }
     }
 }
 

@@ -307,6 +307,21 @@ enum CanvasAspect: String, CaseIterable, Identifiable {
     }
 }
 
+enum SoundCleanup {
+enum Kind: String, CaseIterable, Identifiable {
+        case voice, music, scene
+        var id: String { rawValue }
+
+        var displayName: String {
+            switch self {
+            case .voice: return String(localized: "声")
+            case .music: return String(localized: "歌・演奏")
+            case .scene: return String(localized: "まわりの音")
+            }
+        }
+    }
+}
+
 enum AutoEditReport {
 struct Request: Codable, Equatable {
         enum Result: String, Codable {

@@ -774,6 +774,12 @@ struct SpeedCurveGraphView: View {
 /// スライダーはローカルの下書きを動かし、0.6 秒止まったら AudioEffectsRenderer で処理してから
 /// 本体(Binding)に書き込む(書き込みで再生プレビューが作り直される)。
 struct EditorAudioEffectsPanel: View {
+    /// 「音をきれいに」だけを出すか、声の変化・EQ なども出すか
+    enum Part {
+        case all, clean
+    }
+
+    var part = Part.all
     /// 処理する音声ファイル(クリップの url / ナレーションの url)
     let url: URL
     let itemID: UUID
@@ -788,6 +794,8 @@ struct EditorAudioEffectsPanel: View {
     @State private var didLoad = false
     @State private var isProcessing = false
     @State private var errorText: String?
+    /// 「音をきれいに」で、消す雑音が無かった
+    @State private var hadNoNoise = false
     @State private var debounceTask: Task<Void, Never>?
     /// 最後に頼んだ反映の番号(古い反映が終わっても「処理中…」を消さない)
     @State private var commitGeneration = 0
@@ -802,15 +810,14 @@ struct EditorAudioEffectsPanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            // 声以外の雑音を消す。いちばん使うので先頭に(「スピーチを強調」からもここが開く)
-            EditorSliderRow(title: String(localized: "スピーチを強調"),
-                            value: $draft.noiseReduction,
-                            range: 0...1,
-                            display: clipFXPercent(draft.noiseReduction))
+            // 雑音を消す・音をととのえる(無料)
+            if part == .all { EditorSectionTitle(title: String(localized: "音をきれいに")) }
+            SoundCleanSection(draft: $draft, choose: chooseKind)
 
-            // 声の変化・低音/中音/高音・ピッチは Standard の機能(音声効果)。無料プランで「スピーチを強調」から開いたときは、
-            // 無料のスピーチを強調だけを出し、ほかは王冠を付けてプランの画面へ
-            if PlanStore.shared.allows(.audioEffects) {
+            // 声の変化・低音/中音/高音・ピッチは Standard の機能(音声効果)。無料プランでは、王冠を付けてプランの画面へ
+            if part == .clean {
+                EmptyView()
+            } else if PlanStore.shared.allows(.audioEffects) {
                 VStack(alignment: .leading, spacing: 6) {
                     EditorSectionTitle(title: String(localized: "声の変化"))
                     ScrollView(.horizontal, showsIndicators: false) {
@@ -863,13 +870,21 @@ struct EditorAudioEffectsPanel: View {
                         .font(.caption)
                         .foregroundStyle(VM.Palette.danger)
                         .fixedSize(horizontal: false, vertical: true)
+                } else if hadNoNoise {
+                    Text("消せる雑音はありませんでした")
+                        .font(.caption)
+                        .foregroundStyle(VM.Palette.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer()
-                EditorChip(title: String(localized: "リセット"), isSelected: false) {
-                    draft = AudioEffects()
+                // 「音をきれいに」だけのときは、「なし」で戻せる
+                if part == .all {
+                    EditorChip(title: String(localized: "リセット"), isSelected: false) {
+                        draft = AudioEffects()
+                    }
+                    .disabled(draft.isIdentity)
+                    .opacity(draft.isIdentity ? 0.4 : 1)
                 }
-                .disabled(draft.isIdentity)
-                .opacity(draft.isIdentity ? 0.4 : 1)
             }
         }
         .padding(.top, 6)
@@ -877,6 +892,7 @@ struct EditorAudioEffectsPanel: View {
             if !didLoad {
                 didLoad = true
                 draft = effects
+                hadNoNoise = AudioEffectsRenderer.hadNoNoise(url, effects: effects)
                 restoreCountAtOpen = project?.restoreCount ?? 0
             }
         }
@@ -903,6 +919,17 @@ struct EditorAudioEffectsPanel: View {
         }
     }
 
+    /// 使っている範囲の音を聞き分けて、残す音を選ぶ
+    private func chooseKind() async -> SoundCleanup.Kind? {
+        if let clip = project?.clips.first(where: { $0.id == itemID }) {
+            return await SoundKindFinder.find(url: clip.url, ranges: [(clip.startTime, clip.endTime)])
+        }
+        if let sound = project?.narration.first(where: { $0.id == itemID }) {
+            return await SoundKindFinder.find(url: sound.url, ranges: [(sound.sourceStart, sound.sourceEnd)])
+        }
+        return nil
+    }
+
     private func schedule(_ newValue: AudioEffects) {
         debounceTask?.cancel()
         debounceTask = Task { @MainActor in
@@ -917,6 +944,7 @@ struct EditorAudioEffectsPanel: View {
     @discardableResult
     private func commit(_ newValue: AudioEffects) async -> Bool {
         if newValue == effects { return true }
+        hadNoNoise = false
         if newValue.isIdentity {
             effects = newValue
             return true
@@ -935,11 +963,13 @@ struct EditorAudioEffectsPanel: View {
             let plan = FXPlan(project.snapshot(), changing: itemID, to: newValue)
             let r = await plan.resolve(.init(url: url, fx: newValue))
             try Task.checkCancellation()
-            _ = try await FXPlan.$span.withValue(r) {
-                try await AudioEffectsRenderer.processedURL(for: url, effects: newValue, supersedesPrevious: true)
+            let quiet = try await FXPlan.$span.withValue(r) {
+                _ = try await AudioEffectsRenderer.processedURL(for: url, effects: newValue, supersedesPrevious: true)
+                return AudioEffectsRenderer.hadNoNoise(url, effects: newValue)
             }
             // 待っている間に ✕ で閉じられた / 次の変更が入ったら、この結果は書かない
             guard !Task.isCancelled else { return true }
+            hadNoNoise = quiet
             effects = newValue
             return true
         } catch is CancellationError {

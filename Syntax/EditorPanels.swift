@@ -54,6 +54,8 @@ enum EditorPanel: Hashable {
     case speedCurve(UUID)
     /// 音声効果(EQ・ピッチ・ボイス)
     case audioEffects(UUID)
+    /// 音をきれいに(残したい音を選ぶ)
+    case soundClean(UUID)
     /// ビート検出
     case beatDetect(UUID)
     /// HSL(色相帯ごとの調整)
@@ -178,6 +180,7 @@ enum EditorPanel: Hashable {
         case .geometry: return String(localized: "位置・クロップ")
         case .speedCurve: return String(localized: "タイムリマップ")
         case .audioEffects: return String(localized: "音声効果")
+        case .soundClean: return String(localized: "音をきれいに")
         case .beatDetect: return String(localized: "ビート合わせ")
         case .hsl: return String(localized: "HSL セカンダリ")
         case .lut: return String(localized: "LUT")
@@ -226,7 +229,7 @@ enum EditorPanel: Hashable {
         switch self {
         case .speed(let id), .volume(let id), .filter(let id), .jlCut(let id), .colorAdjust(let id),
              .slip(let id), .transition(let id), .clipAnimation(let id), .geometry(let id), .speedCurve(let id),
-             .audioEffects(let id), .beatDetect(let id), .hsl(let id), .lut(let id), .colorMatch(let id),
+             .audioEffects(let id), .soundClean(let id), .beatDetect(let id), .hsl(let id), .lut(let id), .colorMatch(let id),
              .mask(let id), .autoReframe(let id), .stabilize(let id), .enhance(let id), .parallax(let id), .subjectFlash(let id),
              .retouch(let id):
             return .clip(id)
@@ -281,7 +284,7 @@ enum EditorPanel: Hashable {
         case .speed, .volume, .filter, .textEdit, .subtitleStyle, .aspect, .bgmVolume, .documentary,
              .titleCard, .lowerThird, .jlCut, .colorAdjust, .overlayPlacement, .overlayKenBurns,
              .overlayVolume, .overlaySpeed, .overlayFilter, .narrationVolume, .transition, .clipAnimation,
-             .geometry, .speedCurve, .audioEffects, .beatDetect, .hsl, .lut, .colorMatch, .textStyle,
+             .geometry, .speedCurve, .audioEffects, .soundClean, .beatDetect, .hsl, .lut, .colorMatch, .textStyle,
              .textAnimation, .textPlacement, .textKeyframes, .overlayKeyframes, .overlayBlend, .overlayTransition, .overlayOpacity,
              .narrationEffects, .drawingCanvas, .drawingStyle, .drawingTiming, .markerName, .markerKind,
              .captionTemplate, .watermark, .mask, .autoReframe, .stabilize, .enhance, .parallax, .subjectFlash, .retouch,
@@ -313,7 +316,7 @@ enum EditorPanel: Hashable {
              .autoReframe, .enhance, .subjectFlash, .retouch: return 320
         case .colorScreen: return 260
         case .transition, .overlayTransition, .clipAnimation, .beatDetect, .lut, .colorMatch, .textAnimation,
-             .narrationEffects, .drawingStyle, .drawingCanvas,
+             .narrationEffects, .soundClean, .drawingStyle, .drawingCanvas,
              .stabilize, .parallax, .overlayParallax, .textTracking, .overlayTracking: return 280
         // 比率: 比率のタイル + 収め方の見本(高さ約 102)が切れずに見える高さ
         case .aspect: return 280
@@ -330,7 +333,7 @@ enum EditorPanel: Hashable {
         switch self {
         case .speed(let id), .volume(let id), .filter(let id), .jlCut(let id), .colorAdjust(let id),
              .slip(let id), .transition(let id), .clipAnimation(let id), .geometry(let id), .speedCurve(let id),
-             .audioEffects(let id), .beatDetect(let id), .hsl(let id), .lut(let id), .colorMatch(let id),
+             .audioEffects(let id), .soundClean(let id), .beatDetect(let id), .hsl(let id), .lut(let id), .colorMatch(let id),
              .mask(let id), .autoReframe(let id), .stabilize(let id), .enhance(let id), .parallax(let id), .subjectFlash(let id),
              .retouch(let id):
             return selection == .clip(id)
@@ -412,8 +415,9 @@ struct EditorPanelContainer<Content: View>: View {
     /// nil 以外なら左上に ✕「キャンセル」(開いたときの状態に戻して閉じる)を出す
     var onCancel: (() -> Void)? = nil
     let onClose: () -> Void
-    /// nil 以外ならヘッダーに「比較」(押している間だけ元の色。LookComparePreview.swift)を出す
+    /// nil 以外ならヘッダーに「比較」(押している間だけ元の色・元の音。LookComparePreview.swift)を出す
     var onCompare: ((Bool) -> Void)? = nil
+    var compareLabel = String(localized: "押している間、元の色を表示")
     @ViewBuilder let content: () -> Content
 
     /// キーボードが出ている間はヘッダーに「キーボードを閉じる」を出す(パネルの中の入力欄には閉じる手段がないため)
@@ -450,7 +454,7 @@ struct EditorPanelContainer<Content: View>: View {
                     .padding(.leading, onCancel == nil ? 10 : 0)
                 Spacer(minLength: 4)
                 if let onCompare {
-                    LookCompareHeaderButton(onCompare: onCompare)
+                    LookCompareHeaderButton(label: compareLabel, onCompare: onCompare)
                 }
                 if isKeyboardVisible {
                     Button {
