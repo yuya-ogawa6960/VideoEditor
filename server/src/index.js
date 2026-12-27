@@ -196,6 +196,8 @@ export default {
       const url = new URL(request.url);
       const path = url.pathname;
       if (request.method === "GET" && path === "/") return json({ ok: true, service: "videomania-api" });
+      // サインインしていないアプリが、AI の編集がもう使えるかを聞く(誰が聞いたかは分からない。使えるかだけを返す)
+      if (request.method === "GET" && path === "/v1/config") return json({ aiCut: modeAllows(env.AI_CUT, request) });
       if (request.method === "GET" && path === "/privacy") return html(PRIVACY_HTML);
       if (request.method === "GET" && path === "/terms") return html(TERMS_HTML);
       // AdMob の app-ads.txt(App Store のマーケティング URL をこのドメインにして、アプリの確認に使う)
@@ -2474,7 +2476,7 @@ async function settleCut(env, hold, { amount, planPart, reason }, answer = null)
 function cutAnswerText(cut, spent) {
   return JSON.stringify({
     keep: cut.keep.map((k) => ({ clip: k.clip, start: k.start, end: k.end, part: k.part, reason: "" })),
-    parts: [], pauses: cut.pauses, removed: [], requests: [], notes: "", spent,
+    parts: [], pauses: cut.pauses, moments: [], removed: [], requests: [], notes: "", spent,
   });
 }
 

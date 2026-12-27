@@ -48,6 +48,59 @@ final class AutoEditReportTests: XCTestCase {
         return true
     }
 
+    // MARK: 残した見どころ
+
+    private func piece(_ clip: Clip, _ from: Double, _ to: Double) -> Clip {
+        var piece = clip.duplicated()
+        piece.startTime = from
+        piece.endTime = to
+        return piece
+    }
+
+    func testMomentsNameOnlyWhatIsStillThere() {
+        let a = clip("a", seconds: 60)
+        let b = clip("b", seconds: 40)
+        var report = AutoEditReport(original: snapshot([a, b]), usedAI: true)
+        report.moments = [.init(clip: 1, start: 10, end: 16, text: "最後のひと言"), .init(clip: 0, start: 20, end: 26, text: "箱を開けた所"),
+                          .init(clip: 0, start: 50, end: 56, text: "切った所"), .init(clip: 7, start: 0, end: 5, text: "無いクリップ")]
+        func shown(_ clips: Clip...) -> [AutoEditShownMoment] { report.shownMoments(in: snapshot(clips)) }
+
+        let whole = shown(piece(a, 10, 30), piece(b, 5, 20))
+        XCTAssertEqual(whole.map(\.text), ["箱を開けた所", "最後のひと言"])
+        XCTAssertEqual(whole.map(\.time), [10, 25])
+        // 並べ替えたら、その順と場所で
+        XCTAssertEqual(shown(piece(b, 5, 20), piece(a, 10, 30)).map(\.text), ["最後のひと言", "箱を開けた所"])
+        // 少し切っただけなら残る。半分より多く切ったら、もう言わない
+        XCTAssertEqual(shown(piece(a, 10, 24), piece(b, 5, 20)).count, 2)
+        XCTAssertEqual(shown(piece(a, 10, 22), piece(b, 5, 20)).map(\.text), ["最後のひと言"])
+        // 間を詰めて 2 つに分かれていても、頭から
+        XCTAssertEqual(shown(piece(a, 19, 22), piece(a, 22.8, 30)).map(\.time), [1])
+        // 出だしに同じ場面を先に出しているときは、話の流れの中の方
+        XCTAssertEqual(shown(piece(a, 20, 26), piece(b, 0, 5), piece(a, 10, 30)).map(\.time), [21])
+        // 2 倍の速さ
+        var fast = piece(a, 10, 30)
+        fast.speed = 2
+        XCTAssertEqual(shown(fast).map(\.time), [5])
+        report.moments = nil
+        XCTAssertTrue(shown(piece(a, 10, 30)).isEmpty)
+    }
+
+    func testMomentsFollowAFreeRemake() throws {
+        let a = clip("a", seconds: 60)
+        let b = clip("b", seconds: 40)
+        var first = AutoEditReport(original: snapshot([a, b]), usedAI: true)
+        first.moments = [.init(clip: 0, start: 20, end: 26, text: "箱を開けた所"), .init(clip: 1, start: 30, end: 36, text: "切った所")]
+        // いまの動画(a の 10〜30 秒と b の 5〜20 秒)から、もう一度作った
+        var second = AutoEditReport(original: snapshot([piece(b, 5, 20), piece(a, 10, 30)]))
+        second.inheritMoments(from: first)
+        XCTAssertEqual(second.moments, [.init(clip: 1, start: 20, end: 26, text: "箱を開けた所")])
+        var third = AutoEditReport(original: snapshot([b]))
+        third.inheritMoments(from: first)
+        XCTAssertEqual(third.moments, [.init(clip: 0, start: 30, end: 36, text: "切った所")])
+        third.inheritMoments(from: nil)
+        XCTAssertEqual(third.moments?.count, 1)
+    }
+
     // MARK: 必ず残す場面
 
     func testKeepsSurviveEveryEngine() async throws {
@@ -994,6 +1047,7 @@ final class AutoEditReportTests: XCTestCase {
         var report = AutoEditReport(original: snapshot([piece]), recipe: recipe)
         report.inheritFirst(from: AutoEditReport(original: snapshot([whole]), recipe: recipe))
         report.additions = .init(song: "picked.m4a", style: "poko", opening: UUID(), bed: true)
+        report.moments = [.init(clip: 0, start: 2, end: 6, text: "箱を開けた所を残しました")]
         var saved = snapshot([piece])
         saved.autoEditReport = report
         let id = UUID()
@@ -1001,6 +1055,7 @@ final class AutoEditReportTests: XCTestCase {
         guard case .loaded(let opened, _) = ProjectStore.open(projectID: id) else { return XCTFail("開けない") }
         let read = try XCTUnwrap(opened.autoEditReport)
         XCTAssertEqual(read.additions, report.additions)
+        XCTAssertEqual(read.moments, report.moments)
         XCTAssertEqual(read.original.count, 2)
         XCTAssertEqual(try XCTUnwrap(read.firstOriginal?.clips.first).endTime, 30, accuracy: 0.001)
         XCTAssertEqual(try XCTUnwrap(read.original.first?.clips.first).endTime, 12, accuracy: 0.001)

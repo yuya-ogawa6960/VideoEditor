@@ -63,6 +63,8 @@ const MAX_REMOVED = 40;
 const MAX_PAUSES = 12;
 const MAX_PAUSE_SECONDS = 20;
 const MAX_REQUESTS = 10;
+/** 残した見どころの数の上限(できあがりの下に、1 行ずつ出す) */
+const MAX_MOMENTS = 4;
 /** 直しのときに一緒に送られる、今の動画の並びの数の上限 */
 const MAX_CURRENT = 400;
 
@@ -257,10 +259,16 @@ Your job is the cut edit a skilled human editor would do: keep what the story ne
 - Ranges marked MUST KEEP were chosen by the user by hand: include every one of them completely in "keep".
 - "removed": the main parts you cut and why, so the user can check and bring one back. Merge neighbours, skip gaps under 1 second,
   at most 25 entries, the most important first. Say concretely what is there and why it went (for example: "second explanation of the price, same as 0:40"), under 40 characters.
+- "moments": the 2 to 4 moments that make THIS footage worth watching and that your cut keeps, in playing order: what a friend would talk about afterwards
+  (the face at the first bite, the pause while someone searches for a word, a joke and its later call-back). Each is one range of 2 to 15 seconds inside "keep".
+  "words" is one short line to the user, in the user's language, that names exactly what is there and says it stays
+  (for example 「ひと口目の表情を残しました」 or "Kept your face at the first bite"): under 20 Japanese characters, or under 45 letters in other languages.
+  Only what you really saw or heard; from stills without spoken lines, name only what the stills show. No praise and no general words such as "a good scene".
+  Give fewer, or none, when nothing stands out.
 - "requests": split the user's request into its separate wishes (at most 8) and say for each one honestly whether this cut fulfils it.
   "request" is the wish in the user's own words, as short as possible (under 15 characters). "note" is one plain fact (under 30 characters) or empty.
   You only choose and order ranges. Music, captions, colours, effects, zooms and titles are outside your control: mark those as "not_mine". Empty when there is no request.
-- Write reasons, notes and part titles in the user's language.`;
+- Write reasons, words, notes and part titles in the user's language.`;
 
 /** Responses API に渡す本文。fileIDs: 動画で見せるクリップの番号 → OpenAI の file id(署名を確かめたもの) */
 export function cutPayload(parsed, fileIDs = {}) {
@@ -327,7 +335,7 @@ The newest wish in the request asks for a change to THIS cut. Change only what i
         schema: {
           type: "object",
           additionalProperties: false,
-          required: ["parts", "keep", "pauses", "removed", "requests", "notes"],
+          required: ["parts", "keep", "pauses", "moments", "removed", "requests", "notes"],
           properties: {
             parts: {
               type: "array",
@@ -360,6 +368,17 @@ The newest wish in the request asks for a change to THIS cut. Change only what i
                 additionalProperties: false,
                 required: ["clip", "start", "end"],
                 properties: { clip: { type: "integer" }, start: { type: "number" }, end: { type: "number" } },
+              },
+            },
+            moments: {
+              type: "array",
+              items: {
+                type: "object",
+                additionalProperties: false,
+                required: ["clip", "start", "end", "words"],
+                properties: {
+                  clip: { type: "integer" }, start: { type: "number" }, end: { type: "number" }, words: { type: "string" },
+                },
               },
             },
             removed: {
@@ -431,6 +450,7 @@ export function parseCutOutput(responseText) {
  * 残す所が無ければ null。videoClips: 動画で見せたクリップの番号の集まり。
  * 返すのは { keep: [{ clip, start, end, part, reason }](元素材上の秒), parts: [{ part, title }],
  *           pauses: [{ clip, start, end }](残す所の中の、詰めずに残す間。元素材上の秒),
+ *           moments: [{ clip, start, end, words }](残した見どころと、利用者に見せる一言。残す所の中だけ),
  *           removed: [{ clip, start, end, reason }](削った所の理由), requests: [{ request, result, note }](注文への答え), notes }
  */
 export function sanitizeCut(answer, parsed, videoClips = new Set()) {
@@ -485,6 +505,28 @@ export function sanitizeCut(answer, parsed, videoClips = new Set()) {
       if (end - start >= 0.3) pauses.push({ clip, start, end });
     }
   }
+  // 残した見どころ: 本当に残す所に入っている分だけ(ほとんど入っていないものは、言葉と中身が食い違うので捨てる)
+  const moments = [];
+  for (const m of Array.isArray(answer.moments) ? answer.moments.slice(0, 20) : []) {
+    const clip = finite(m && m.clip);
+    const a = finite(m && m.start);
+    const b = finite(m && m.end);
+    const words = oneLine(m && m.words, 60);
+    if (moments.length >= MAX_MOMENTS || clip == null || !Number.isInteger(clip) || clip < 0 || clip >= parsed.clips.length) continue;
+    if (a == null || b == null || !words || moments.some((o) => o.words === words)) continue;
+    const base = videoClips.has(clip) ? parsed.clips[clip].start : 0;
+    const from = Math.min(a, b) + base;
+    const to = Math.max(a, b) + base;
+    let best = null;
+    for (const k of keep) {
+      if (k.clip !== clip) continue;
+      const start = Math.max(k.start, from);
+      const end = Math.min(k.end, to);
+      if (end > start && (!best || end - start > best.end - best.start)) best = { start, end };
+    }
+    if (!best || best.end - best.start < 0.5 || best.end - best.start < (to - from) * 0.5) continue;
+    moments.push({ clip, start: round1(best.start), end: round1(best.end), words });
+  }
   const removed = [];
   for (const r of Array.isArray(answer.removed) ? answer.removed.slice(0, MAX_REMOVED) : []) {
     const clip = finite(r && r.clip);
@@ -505,5 +547,5 @@ export function sanitizeCut(answer, parsed, videoClips = new Set()) {
     if (!request || !["done", "partly", "not_done", "not_mine"].includes(q.result)) continue;
     requests.push({ request, result: q.result, note: oneLine(q.note, 120) });
   }
-  return { keep, parts, pauses, removed, requests, notes: oneLine(answer.notes, 300) };
+  return { keep, parts, pauses, moments, removed, requests, notes: oneLine(answer.notes, 300) };
 }

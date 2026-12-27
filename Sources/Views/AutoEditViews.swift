@@ -486,6 +486,7 @@ struct AutoEditSheetView: View {
     private func open() {
         guard !hasOpened else { return }
         hasOpened = true
+        Task { await AccountService.shared.askWhatIsOpen() }
         stepsAtOpening = history.steps
         #if DEBUG
         if Self.opensDetails { showsDetails = true }
@@ -785,8 +786,15 @@ struct AutoEditSheetView: View {
             chat.say(String(localized: "元に戻す"), as: .user)
             perform([.undo])
         case .export: export()
+        case .play(let time): play(from: time)
         case .forget: forgetWish()
         }
+    }
+
+    /// 見どころの行を押したとき: 上の動画を、その少し前から再生する
+    private func play(from time: Double) {
+        player.seek(to: max(0, time - 0.3))
+        player.play()
     }
 
     /// 引かれたポイントの続きが残っている間は、ほかのことを始めない(始めると、続きが消える)。
@@ -795,7 +803,7 @@ struct AutoEditSheetView: View {
         guard canContinue, isPending else { return false }
         var leaves = false
         switch action {
-        case .stop, .retry, .makeWithAI, .addPoints, .report, .cuts, .doubts, .export: return false
+        case .stop, .retry, .makeWithAI, .addPoints, .report, .cuts, .doubts, .export, .play: return false
         case .forget: leaves = true
         case .send(let text):
             switch AutoEditChat.answer(text.isEmpty ? orderText : text) {
@@ -1471,6 +1479,9 @@ struct AutoEditSheetView: View {
         let original = report?.firstOriginal ?? report?.original.first
         var card = AutoEditChatResult(before: original.map { CompositionBuilder.totalDuration(for: $0) } ?? after, after: after)
         card.rows = AutoEditChat.rows(report?.requests ?? [])
+        card.moments = Array((report?.shownMoments(in: present) ?? []).prefix(3))
+        // 見どころを出すときは、できたことをもう一度は並べない(できなかったことは、いつも出す)
+        if !card.moments.isEmpty { card.rows.removeAll { $0.result == .done || $0.result == .read } }
         card.cuts = report?.cutScenes(current: present.clips).count ?? 0
         card.doubts = report?.openDoubts(in: present).count ?? 0
         card.canUndo = history.canUndo && history.steps > stepsAtOpening
@@ -2052,6 +2063,10 @@ struct AutoEditSheetView: View {
             defer { isConfirming = false }
             if round.isChange || round.startsOver { await loadFirst() }
             guard !Task.isCancelled else { return }
+            guard !AICutEditor.needsSignIn else {
+                tell(String(localized: "サインインが必要です。"), fix: .signIn, offersFree: offer.canMakeFree)
+                return
+            }
             guard await CloudAIGateway.ensureCutConsent(video: look(aiSource) == .video) else {
                 guard !Task.isCancelled else { return }
                 if before == .result { forgetWish() } else { chat.stage = before }
@@ -2831,6 +2846,7 @@ struct AutoEditSheetView: View {
             var aiPauses: [AutoEditShotHint] = []
             var requests: [AutoEditReport.Request] = []
             var reasons: [AutoEditReport.Reason] = []
+            var moments: [AutoEditReport.Moment] = []
             // 話した言葉を端末の中で文字にして、言い直し・言いよどみを探す係(ポイントは使わない)
             let reader = SpokenReader(originals: original.clips, captions: original.subtitles,
                                       options: SpokenTidy.Options(retakes: cleanup.cutRetakes,
@@ -2899,6 +2915,9 @@ struct AutoEditSheetView: View {
                     }
                     reasons = (received.plan.removed ?? []).map {
                         AutoEditReport.Reason(clip: $0.clip, start: $0.start, end: $0.end, text: $0.reason, kind: "ai")
+                    }
+                    moments = (received.plan.moments ?? []).map {
+                        AutoEditReport.Moment(clip: $0.clip, start: $0.start, end: $0.end, text: $0.words)
                     }
                     let summary = AICutEditor.summary(received.plan)
                     if !summary.isEmpty { aiNotes.append(summary) }
@@ -3197,6 +3216,11 @@ struct AutoEditSheetView: View {
             if usesTrend { edit.recipe?.trendPick = recordedTrend }
             edit.additions = AutoEditReport.Additions.merged(added, addedBefore, in: completedSnapshot)
             edit.inheritFirst(from: beforeBuilding.autoEditReport)
+            if aiCut {
+                edit.moments = moments.isEmpty ? nil : moments
+            } else {
+                edit.inheritMoments(from: beforeBuilding.autoEditReport)
+            }
             if let cutBefore, let first = cutBefore.firstOriginal {
                 edit.rememberAskedCuts(cutBefore.recipe?.askedCuts ?? [], in: first, shown: completedSnapshot.clips)
             }

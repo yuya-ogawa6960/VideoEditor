@@ -536,7 +536,44 @@ struct AutoEditChatResultCard: View {
             ForEach(result.rows) { row in
                 AutoEditChatResultRow(row: row) { act(.report) }
             }
+            ForEach(result.moments) { moment in
+                AutoEditMomentRow(moment: moment) { act(.play(moment.time)) }
+            }
         }
+    }
+}
+
+/// AI が残した見どころの 1 行(押すと、そこから再生)。会話のできあがりと「くわしい結果」で使う
+struct AutoEditMomentRow: View {
+    let moment: AutoEditShownMoment
+    var showsTime = false
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Image(systemName: "play.circle.fill")
+                    .foregroundStyle(VM.Palette.accent)
+                Text(moment.text)
+                    .foregroundStyle(VM.Palette.textPrimary)
+                    .lineLimit(3)
+                    .multilineTextAlignment(.leading)
+                if showsTime {
+                    Spacer(minLength: VM.Space.s)
+                    Text(MediaTimeText.mmss(moment.time))
+                        .foregroundStyle(VM.Palette.textSecondary)
+                        .monospacedDigit()
+                }
+            }
+            .font(showsTime ? VM.Font.body : VM.Font.caption)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(moment.text))
+        .accessibilityHint(Text("ここから再生"))
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction { action() }
     }
 }
 

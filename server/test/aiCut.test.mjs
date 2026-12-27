@@ -252,6 +252,48 @@ test("AI カット: 詰めずに残す間は、残す所の中にある分だけ
   assert.ok(calls[0].text.format.schema.required.includes("pauses"));
 });
 
+test("AI カット: 残した見どころは、残す所に入っている分だけを、利用者の言葉で返す", async () => {
+  const parsed = parseCutRequest({ ...REQUEST, clips: [{ index: 0, start: 10, end: 70, lines: [] }], frames: REQUEST.frames.filter((f) => f.clip === 0) });
+  assert.ok(parsed && !parsed.error);
+  const answer = {
+    ...ANSWER,
+    keep: [{ clip: 0, start: 0, end: 20, part: "intro", reason: "" }, { clip: 0, start: 40, end: 50, part: "ending", reason: "" }],
+    moments: [
+      { clip: 0, start: 2, end: 8, words: "  ひと口目の表情を\n残しました " },
+      { clip: 0, start: 18, end: 24, words: "半分より少ないので出さない" },
+      { clip: 0, start: 25, end: 30, words: "切った所なので出さない" },
+      { clip: 0, start: 52, end: 45, words: "最後のオチを残しました" },
+      { clip: 0, start: 45, end: 50, words: "最後のオチを残しました" },
+      { clip: 3, start: 0, end: 5, words: "無いクリップ" },
+      { clip: 0, start: 0, end: 5, words: " " },
+    ],
+  };
+  // 動画で見せたクリップは、ファイルの秒を元素材の秒に直す
+  assert.deepEqual(sanitizeCut(answer, parsed, new Set([0])).moments, [
+    { clip: 0, start: 12, end: 18, words: "ひと口目の表情を 残しました" },
+    { clip: 0, start: 55, end: 60, words: "最後のオチを残しました" },
+  ]);
+  // 古い答えの控えなど、見どころが無くても動く
+  assert.deepEqual(sanitizeCut({ ...ANSWER, moments: undefined }, parseCutRequest(REQUEST)).moments, []);
+  const many = Array.from({ length: 9 }, (_, i) => ({ clip: 0, start: i, end: i + 2, words: `その${i}` }));
+  assert.equal(sanitizeCut({ ...answer, moments: many }, parsed, new Set([0])).moments.length, 4);
+  const payload = cutPayload(parsed);
+  assert.match(payload.input[0].content[0].text, /"moments"/);
+  assert.ok(payload.text.format.schema.required.includes("moments"));
+});
+
+test("AI の編集が使えるかは、サインインしていなくても聞ける", async () => {
+  const ask = async (mode, headers = {}) => {
+    const response = await worker.fetch(new Request("https://api.test/v1/config", { headers }), { AI_CUT: mode }, {});
+    assert.equal(response.status, 200);
+    return await response.json();
+  };
+  assert.deepEqual(await ask("test"), { aiCut: false });
+  assert.deepEqual(await ask("test", { "x-vm-test-build": "1" }), { aiCut: true });
+  assert.deepEqual(await ask("1"), { aiCut: true });
+  assert.deepEqual(await ask(undefined), { aiCut: false });
+});
+
 test("AI カット: 応答が届かずに送り直しても、AI に二度聞かず、二度引かず、同じ残す所を返す", async () => {
   const env = setup();
   const calls = [];
