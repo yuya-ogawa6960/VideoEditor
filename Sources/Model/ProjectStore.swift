@@ -3306,6 +3306,9 @@ extension ProjectStore {
         let encoder = JSONEncoder()
         encoder.outputFormatting = .sortedKeys
         guard let data = try? encoder.encode(ProjectFile(snapshot: plain)) else { return nil }
-        return Data(SHA256.hash(data: data))
+        return Data([markFormat]) + Data(SHA256.hash(data: data))
     }
+
+    /// 印の先頭に付ける、保存形式の番号。形式が変わると、手で直していなくても印が変わるので、前の形式の印とは比べない
+    static var markFormat: UInt8 { UInt8(clamping: ProjectFile.supportedVersion) }
 }

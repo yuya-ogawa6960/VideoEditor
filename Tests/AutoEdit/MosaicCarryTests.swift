@@ -216,14 +216,63 @@ final class MosaicCarryTests: XCTestCase {
 
     /// 切れ目まで隠していたら、その先も少し隠す(切った続きにも、同じ顔が映っている)
     func testMosaicReachesALittleBeyondTheCutInARemake() {
+        // 5〜8 秒は a の 5〜8 秒。8〜12 秒は a の 18〜22 秒
+        for (item, hidden) in [(mosaic(5, 3), (5.0, 9.0)), (mosaic(8, 4), (17.0, 22.0))] {
+            let (original, present) = edited([item])
+            let project = remade(original, as: present).project
+            check(project, from: hidden.0, to: hidden.1, hidden: true, "切れ目の先で顔が見えている")
+            check(project, from: 0, to: hidden.0 - 0.1, hidden: false, "関係のない所にモザイクがかかった")
+            check(project, from: hidden.1 + 0.1, to: 49, hidden: false, "関係のない所にモザイクがかかった")
+        }
+    }
+
+    /// 切れ目をまたいで隠していたら、切った間もずっと隠す(作り直すと、その場面が出てくることがある)
+    func testMosaicAcrossACutHidesTheCutSceneInARemake() {
         // 5〜12 秒は、a の 5〜8 秒と 18〜22 秒
         let (original, present) = edited([mosaic(5, 7)])
         let project = remade(original, as: present).project
-        check(project, from: 5, to: 9, hidden: true, "切れ目の先で顔が見えている")
-        check(project, from: 17, to: 22, hidden: true, "切れ目の前で顔が見えている")
+        check(project, from: 5, to: 22, hidden: true, "切ってあった場面の顔が見えている")
         check(project, from: 0, to: 4.9, hidden: false, "関係のない所にモザイクがかかった")
-        check(project, from: 9.1, to: 16.9, hidden: false, "関係のない所にモザイクがかかった")
         check(project, from: 22.1, to: 49, hidden: false, "関係のない所にモザイクがかかった")
+    }
+
+    /// 映っている所を全部隠していた動画は、作り直してほかの場面が出ても、ずっと隠す
+    func testAVideoHiddenThroughoutStaysHiddenInARemake() {
+        // a が映っているのは 0〜20 秒、b は 20〜30 秒
+        let (original, present) = edited([mosaic(0, 20)])
+        let project = remade(original, as: present).project
+        check(project, from: 0, to: 30, hidden: true, "切ってあった場面の顔が見えている")
+        check(project, from: 30.1, to: 49, hidden: false, "関係のない所にモザイクがかかった")
+
+        let (first, whole) = edited([mosaic(0, 30)])
+        check(remade(first, as: whole).project, from: 0, to: 50, hidden: true, "切ってあった場面の顔が見えている")
+    }
+
+    /// 元からあるスタンプを動かしたら、作り直しても、動かした所に出す(前は元の場所に戻って、隠した顔が見えていた)
+    func testAMovedStickerStaysWhereItWasPut() throws {
+        var sticker = TextClip(text: "😀", start: 2, duration: 6)
+        sticker.isSticker = true
+        var (original, present) = edited()
+        original.textClips = [sticker]
+        present.textClips = [sticker]
+        XCTAssertEqual(remade(original, as: present).snapshot.textClips, [sticker], "動かしていなければ、元のまま")
+
+        present.textClips[0].center = NormalizedPoint(x: 0.2, y: 0.3)
+        present.textClips[0].scale = 1.6
+        let made = remade(original, as: present).snapshot
+        XCTAssertEqual(made.textClips.count, 1)
+        let kept = try XCTUnwrap(made.textClips.first)
+        XCTAssertEqual(kept.center, present.textClips[0].center)
+        XCTAssertEqual(kept.scale, 1.6)
+        XCTAssertEqual(kept.start, 2, accuracy: 0.01)
+        XCTAssertEqual(kept.end, 8, accuracy: 0.01)
+
+        // 後ろの場面(a の 20〜23 秒)へ動かしたとき
+        present.textClips[0].start = 10
+        present.textClips[0].duration = 3
+        let later = try XCTUnwrap(remade(original, as: present).snapshot.textClips.first)
+        XCTAssertEqual(later.start, 20, accuracy: 0.01)
+        XCTAssertEqual(later.end, 23, accuracy: 0.01)
     }
 
     func testMovingMosaicStaysOnTheFaceInARemake() throws {

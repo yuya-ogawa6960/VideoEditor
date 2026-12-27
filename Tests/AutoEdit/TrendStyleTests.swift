@@ -302,6 +302,15 @@ final class TrendStyleTests: XCTestCase {
         XCTAssertEqual(plain.audio.bgmURL, present.audio.bgmURL)
         XCTAssertEqual(plain.audio.bed, SoundBed())
 
+        // 字幕の見た目: 前の作り方が付けたものは元に戻し、自分で変えたものは残す
+        XCTAssertEqual(again.subtitleStyle, original.subtitleStyle)
+        var styled = present
+        styled.subtitleStyle = TrendStyle.poko.captionStyle(from: present.subtitleStyle)
+        XCTAssertEqual(TrendFinisher.restart(from: original, present: styled, added: .init(style: "poko")).subtitleStyle, original.subtitleStyle)
+        styled.subtitleStyle.sizeRatio *= 1.3
+        XCTAssertEqual(TrendFinisher.restart(from: original, present: styled, added: .init(style: "poko")).subtitleStyle, styled.subtitleStyle)
+        XCTAssertEqual(TrendFinisher.restart(from: original, present: styled, added: nil).subtitleStyle, styled.subtitleStyle)
+
         // 元の作品にあった曲を自分で外してあれば、作り直しても戻らない
         var withSong = original
         withSong.audio.bgmURL = URL(fileURLWithPath: "/tmp/mine.m4a")

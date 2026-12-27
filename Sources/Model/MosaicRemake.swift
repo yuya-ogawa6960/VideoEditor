@@ -10,12 +10,14 @@ import CoreGraphics
 extension MosaicCarry {
     /// 元の作品 original から作り直す作品 base(画面の形は、いまの作品 present に合わせてある)を、いまと同じように隠す。
     ///   - 元からあるモザイクは、画面の形が変わっていたら、同じ絵の同じ所に置き直す
-    ///   - あとから手で付けた・動かしたモザイクとスタンプは、同じ絵が映る所に足す
+    ///   - あとから手で付けた・動かしたモザイクとスタンプは、同じ絵が映る所に足す(元からあるスタンプは、いまの見た目に替える)
     ///   - いまは切ってあって映っていない場面は、前の回を始めたときに隠していた所を隠す
     static func keepHidden(in base: ProjectSnapshot, original: ProjectSnapshot, present: ProjectSnapshot) -> ProjectSnapshot {
         var result = base
         result.textClips = MosaicRemap.remapped(base.textClips, from: original, to: base)
-        result.textClips += FootageRoute(from: present, to: result).hidden(beside: result.textClips)
+        let route = FootageRoute(from: present, to: result)
+        result.textClips = result.textClips.map(route.following)
+        result.textClips += route.hidden(beside: result.textClips)
         if let before = present.autoEditReport?.original.first {
             result.textClips += FootageRoute(from: before, to: result).hidden(beside: result.textClips, unlessIn: present)
         }
@@ -34,11 +36,12 @@ struct FootageRoute {
     private let newSize: CGSize
 
     /// 切った所の先にも、隠した顔が続いて映っていることが多い。先まで隠しておく長さ(秒)
-    private static let hold = 1.0
+    private let hold: Double
 
-    init(from source: ProjectSnapshot, to base: ProjectSnapshot) {
+    init(from source: ProjectSnapshot, to base: ProjectSnapshot, hold: Double = 1) {
         self.source = source
         self.base = base
+        self.hold = hold
         places = CompositionBuilder.timelineLayout(for: source)
         homes = CompositionBuilder.timelineLayout(for: base)
         oldSize = CompositionBuilder.renderSize(for: source, purpose: .preview)
@@ -143,13 +146,42 @@ struct FootageRoute {
 
     /// 映像の上のモザイク。同じ絵が映る所の全部に付ける(同じ動画を 2 回使っていれば、2 か所)
     private func pieces(of item: TextClip) -> [Piece] {
+        zip(base.clips, homes).flatMap { pieces(of: item, home: $0, root: $1) }
+    }
+
+    /// 元の動画 1 本の分。切った所が戻っても、隠した顔が映らないように、
+    ///   - 切れ目をまたいで隠していたら、切った間も隠す(前半は前の位置、後半は次の位置)
+    ///   - 映っている所を全部隠していたら、その動画はずっと隠す
+    private func pieces(of item: TextClip, home: Clip, root: ClipPlacement) -> [Piece] {
         var result: [Piece] = []
-        for (clip, place) in zip(source.clips, places) where item.end > place.start + 0.005 && item.start < place.end - 0.005 {
-            for (home, root) in zip(base.clips, homes) where ClipOrigin.key(home) == ClipOrigin.key(clip) {
-                if let made = piece(of: item, clip: clip, place: place, home: home, root: root) { result.append(made) }
+        var hidesAll = true
+        var last: Int?
+        for (i, place) in places.enumerated() where source.clips.indices.contains(i) {
+            let clip = source.clips[i]
+            guard ClipOrigin.key(clip) == ClipOrigin.key(home),
+                  clip.isStill || min(clip.endTime, home.endTime) - max(clip.startTime, home.startTime) > 0.005 else { continue }
+            if item.start > place.start + 0.05 || item.end < place.end - 0.05 { hidesAll = false }
+            guard item.end > place.start + 0.005, item.start < place.end - 0.005,
+                  let made = piece(of: item, clip: clip, place: place, home: home, root: root) else { continue }
+            result.append(made)
+            if last == i - 1, result.count > 1, result[result.count - 2].item.end <= made.item.start + 0.01 {
+                Self.join(&result, at: result.count - 1)
             }
+            last = i
         }
+        guard hidesAll, !result.isEmpty else { return result }
+        result.sort { $0.item.start < $1.item.start }
+        for i in result.indices.dropFirst() { Self.join(&result, at: i) }
+        result[0].from = root.start
+        result[result.count - 1].to = root.end
         return result
+    }
+
+    /// index とその前の間も隠す
+    private static func join(_ pieces: inout [Piece], at index: Int) {
+        let middle = (pieces[index - 1].item.end + pieces[index].item.start) / 2
+        pieces[index - 1].to = max(pieces[index - 1].to, middle)
+        pieces[index].from = min(pieces[index].from, middle)
     }
 
     private func piece(of item: TextClip, clip: Clip, place: ClipPlacement, home: Clip, root: ClipPlacement) -> Piece? {
@@ -193,8 +225,8 @@ struct FootageRoute {
         let turned = !clip.isStill && clip.showsReversed != home.showsReversed
         let atHead = from <= place.start + 0.05
         let atTail = to >= place.end - 0.05
-        if turned ? atTail : atHead { newStart = max(root.start, newStart - Self.hold) }
-        if turned ? atHead : atTail { newEnd = min(root.end, newEnd + Self.hold) }
+        if turned ? atTail : atHead { newStart = max(root.start, newStart - hold) }
+        if turned ? atHead : atTail { newEnd = min(root.end, newEnd + hold) }
         return Piece(item: moved, from: newStart, to: newEnd)
     }
 
@@ -223,6 +255,27 @@ struct FootageRoute {
 
     // MARK: スタンプ
 
+    /// 元からあるスタンプを、できあがりで動かした・大きさを変えたときは、いまの見た目にする(前の場所に戻って、隠した顔が見えていた)
+    func following(_ item: TextClip) -> TextClip {
+        guard item.isSticker, let now = source.textClips.first(where: { $0.id == item.id }), Self.look(now) != Self.look(item),
+              let moved = spanning(now) else { return item }
+        // 場面を切って短くなっただけなら、元の長さで出す
+        guard now.keyframes.isEmpty, item.keyframes.isEmpty, moved.start >= item.start - 0.1, moved.end <= item.end + 0.1 else { return moved }
+        var out = now
+        out.start = item.start
+        out.duration = item.duration
+        return out
+    }
+
+    /// 場所や大きさなどの見た目だけ(出る時刻と動きは、場面を切ると変わるので見ない)
+    private static func look(_ item: TextClip) -> TextClip {
+        var plain = item
+        plain.start = 0
+        plain.duration = 0
+        plain.keyframes = []
+        return plain
+    }
+
     /// 画面に置いた飾りのことも多いので、位置は変えずに、出る時間だけを合わせる
     private func spanning(_ item: TextClip) -> TextClip? {
         let total = places.last?.end ?? 0
@@ -233,10 +286,11 @@ struct FootageRoute {
         if item.start > 0.05 || item.end < total - 0.05 {
             guard let a = home(of: item.start + 0.001) else { return nil }
             start = a
-            if let b = home(of: last - 0.001), b > a + 0.05 {
+            // 切れ目でちょうど終わるときに、次のクリップの頭を見ない
+            if let b = home(of: last - 0.002), b > a + 0.05 {
                 end = b
             } else if let place = places.last(where: { $0.start <= item.start + 0.001 }),
-                      let b = home(of: min(place.end, last) - 0.001), b > a + 0.05 {
+                      let b = home(of: min(place.end, last) - 0.002), b > a + 0.05 {
                 // 並びが変わっていて、終わりのほうが前に来るとき: 始まりのクリップの分だけ
                 end = b
             } else {

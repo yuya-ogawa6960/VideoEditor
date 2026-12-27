@@ -33,7 +33,7 @@ extension AutoEditOrder {
     static func asked(_ raw: String) -> String {
         let all = parts(raw)
         let rest = all.filter { refusal(in: $0) == nil }
-        return (rest.count == all.count ? raw : rest.joined(separator: "\n"))
+        return clockAsWords(rest.count == all.count ? raw : rest.joined(separator: "\n"))
             .replacingOccurrences(of: #"([秒分半])(より|以上)も?(長く|に)?(し|なら)(すぎ)?ない(で|ように?)?"#, with: "$1以内に", options: .regularExpression)
     }
 

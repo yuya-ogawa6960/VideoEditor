@@ -149,6 +149,27 @@ final class AutoEditReportTests: XCTestCase {
         XCTAssertEqual(report.cutScenes(current: project.clips).first?.reason, String(localized: "あとから自分で切った場面"))
     }
 
+    /// できあがってから付けたモザイクが切れ目にかかっていたら、戻した場面も隠す(前は、戻した場面にだけモザイクが無かった)
+    func testRestoredSceneIsHiddenByAMosaicAddedLater() throws {
+        let a = clip("a", seconds: 30)
+        // できあがりの 5〜15 秒(元の 5〜8 秒と 18〜25 秒)、5〜8 秒、離れた所
+        for (item, hidden) in [(mosaic(5, 10), (5.0, 25.0)), (mosaic(5, 3), (5, 18)), (mosaic(12, 2), (22, 24))] {
+            let project = EditorProject()
+            var head = a, tail = a.duplicated()
+            head.endTime = 8
+            tail.startTime = 18
+            project.restore(snapshot([head, tail]))
+            project.textClips = [item]
+            let scene = AutoEditScene(clipIndex: 0, clipID: a.id, start: 8, end: 18)
+            XCTAssertNotNil(project.restoreCutScene(scene, from: AutoEditReport(original: snapshot([a]))))
+            XCTAssertEqual(project.layoutDuration, 30, accuracy: 0.05)
+            XCTAssertTrue(isCovered(project, from: hidden.0, to: hidden.1), "\(hidden) の顔が見えている")
+            for (from, to) in [(0.2, hidden.0 - 0.2), (hidden.1 + 0.2, 29.8)] {
+                XCTAssertFalse(project.textClips.contains { $0.isMosaic && $0.start < to && $0.end > from }, "関係のない所にモザイクがかかった \(hidden)")
+            }
+        }
+    }
+
     func testRestoreAtHeadAndWithTransitions() throws {
         let a = clip("a", seconds: 30)
         let b = clip("b", seconds: 30)
@@ -967,6 +988,10 @@ final class AutoEditReportTests: XCTestCase {
             XCTAssertNotEqual(changed, opened, name)
             XCTAssertFalse(HandEdits.exist(in: changed), name)
         }
+        // 保存形式が変わる前の印とは比べない(アプリを新しくしただけで、手で直したことにしない)
+        var older = opened
+        older.autoEditReport?.recipe?.finished = Data([ProjectStore.markFormat &- 1]) + Data(repeating: 0, count: 32)
+        XCTAssertFalse(HandEdits.exist(in: older))
     }
 
     /// 会話で頼んだ直しは、手で直したことにしない。先に手で直してあったら、そのあとも覚えている
