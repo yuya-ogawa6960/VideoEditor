@@ -288,6 +288,9 @@ enum TrendStyle: String, CaseIterable, Identifiable {
     /// 「最初に出す文字」が出る時刻(秒)
     static let openingStart = 0.15
 
+    /// 折り返しの改行と空白を除いた文字(出した文字と、頼まれたタイトルが同じかを比べる)
+    static func openingWords(_ text: String) -> String { text.filter { !$0.isWhitespace } }
+
     /// 最初に出す文字。書いていなければ何も出さない(文を勝手に作らない)
     func openingText(_ raw: String, total: Double) -> TextClip? {
         let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)

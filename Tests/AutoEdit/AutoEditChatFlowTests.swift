@@ -211,6 +211,102 @@ final class AutoEditChatFlowTests: XCTestCase {
         XCTAssertEqual(talk.project.snapshot(), original)
     }
 
+    /// 「もう少し短く」は、声の無い所がもう無くても断らない。長くするときは、前の回に切った場面も、元の動画から戻す
+    @MainActor
+    func testShortensAgainAndGrowsBackToTheFirstVideo() throws {
+        forgetDraft()
+        let talk = try Talk(sample())
+        defer { talk.close() }
+        let whole = talk.seconds
+        talk.send("BGMなしで15秒に")
+        XCTAssertEqual(talk.stage, .result)
+        XCTAssertEqual(talk.seconds, 15, accuracy: 3)
+
+        for _ in 0..<2 {
+            let before = talk.seconds
+            talk.act(.quick(.shorter))
+            XCTAssertEqual(talk.stage, .result)
+            XCTAssertEqual(talk.answers, [String(localized: "短くしました。")])
+            XCTAssertLessThan(talk.seconds, before - 0.4)
+        }
+
+        talk.send("全部使って")
+        XCTAssertEqual(talk.stage, .result)
+        XCTAssertEqual(talk.seconds, whole, accuracy: 3)
+
+        // 2 回続けて短く作り直すと、いまの回の記録には 15 秒分しか無い
+        talk.send("15秒にして")
+        talk.send("7秒にして")
+        XCTAssertEqual(talk.seconds, 7, accuracy: 2)
+        talk.project.textClips.append(TextClip(text: "手で足した文字", start: 1))
+        let present = talk.project.snapshot()
+
+        // 元の動画から作ると、手で直した所が消える。先に言って、待つ
+        talk.send("25秒にして")
+        XCTAssertEqual(talk.stage, .offer)
+        XCTAssertEqual(talk.answers, [String(localized: "手で直した所は、作り直しになります。")])
+        XCTAssertNil(talk.probe.offer.price)
+        XCTAssertTrue(talk.probe.offer.canForget)
+        XCTAssertEqual(talk.project.snapshot(), present)
+        talk.act(.forget)
+        XCTAssertEqual(talk.stage, .result)
+        XCTAssertEqual(talk.project.snapshot(), present)
+
+        talk.send("25秒にして")
+        talk.act(.makeFree)
+        XCTAssertEqual(talk.stage, .result)
+        XCTAssertEqual(talk.seconds, 25, accuracy: 4)
+        XCTAssertFalse(talk.project.textClips.contains { $0.text == "手で足した文字" })
+
+        // 長くしたあとでも短くできる。「テンポよく」も、無言の所がもう無いからと断らない
+        for change in [AutoEditTalk.QuickChange.longer, .shorter, .faster, .faster] {
+            let before = talk.seconds
+            talk.act(.quick(change))
+            XCTAssertEqual(talk.answers, [AutoEditChat.done(change)])
+            XCTAssertTrue(change.addsFootage ? talk.seconds > before + 0.4 : talk.seconds < before - 0.2, "\(before) → \(talk.seconds)")
+        }
+
+        // 元の動画より長くはできない: できるだけ長くして、足りなかったと言う
+        talk.send("2分にして")
+        XCTAssertEqual(talk.seconds, whole, accuracy: 3)
+        let short = try XCTUnwrap(AutoEditChat.shortfall(asked: 120, actual: talk.seconds))
+        XCTAssertTrue(talk.answers.contains(short), talk.answers.description)
+        checkLinesAreShort(talk)
+    }
+
+    /// 「〜しないで」で、反対のことをしない。切らないでと言われた所は、そのあとの直しでも切らない
+    @MainActor
+    func testRefusalsLeaveTheMovieAlone() throws {
+        forgetDraft()
+        let talk = try Talk(sample())
+        defer { talk.close() }
+        talk.send("BGMは入れないで、20秒に")
+        XCTAssertEqual(talk.stage, .result)
+        XCTAssertFalse(EditMusic.hasMusic(talk.project.snapshot()))
+        talk.send("タイトルは「忘れないで」")
+        XCTAssertEqual(talk.project.titleCards.first?.title, "忘れないで")
+
+        let present = talk.project.snapshot()
+        for text in ["タイトルは消さないで", "字幕は付けないで", "もっと明るくしないで"] {
+            talk.send(text)
+            XCTAssertEqual(talk.stage, .result, text)
+            XCTAssertEqual(talk.answers.count, 1, text)
+            XCTAssertEqual(talk.project.snapshot(), present, text)
+        }
+        talk.send("最初の6秒は切らないで")
+        XCTAssertEqual(talk.answers, [String(localized: "そのままにします。")])
+        XCTAssertEqual(talk.project.clips, present.clips)
+
+        let asked = AutoEditChat.hints(for: [.first(6)], in: present, keeps: true)
+        for _ in 0..<2 {
+            talk.act(.quick(.shorter))
+            let left = AutoEditScenes.outputRanges(of: asked, originals: present.clips, in: talk.project.snapshot())
+            XCTAssertEqual(left.reduce(0) { $0 + $1.end - $1.start }, 6, accuracy: 0.5)
+        }
+        XCTAssertLessThan(talk.seconds, CompositionBuilder.totalDuration(for: present) - 1)
+        checkLinesAreShort(talk)
+    }
+
     // MARK: AI で
 
     private static let plan = AICutPlan(keep: [.init(clip: 0, start: 2, end: 7, part: "intro", reason: ""),
@@ -374,6 +470,47 @@ final class AutoEditChatFlowTests: XCTestCase {
         XCTAssertTrue(talk.project.clips.allSatisfy { abs($0.filter.adjustments.exposure - 0.3) < 0.01 })
         XCTAssertGreaterThan(ProjectLibrary.shared.projects.filter { !known.contains($0.id) }.count, 1)
         XCTAssertEqual(talk.project.autoEditReport?.firstOriginal?.clips.count, original.clips.count)
+        checkLinesAreShort(talk)
+    }
+
+    /// 元の動画から作り直しても、付けたタイトルは消えず、消した字幕は戻らない
+    @MainActor
+    func testRemakesKeepTheTitleAndLeaveDeletedCaptionsOut() throws {
+        forgetDraft()
+        let place = AIPlace()
+        defer { place.leave() }
+        AICutEditor.testServer = AICutEditor.FakeServer(points: 500) { _ in Self.plan }
+        var start = try sample()
+        start.subtitles = stride(from: 0.0, to: 28, by: 4).map { SubtitleCue(start: $0 + 0.5, end: $0 + 3, text: "字幕\(Int($0))") }
+        let talk = try Talk(start, id: place.id)
+        defer { talk.close() }
+        func titles() -> [String] { talk.project.titleCards.filter { $0.start < 0.05 }.map(\.title) }
+
+        talk.send("BGMなしで15秒に。タイトルは「夏の思い出」")
+        XCTAssertEqual(titles(), ["夏の思い出"])
+        XCTAssertFalse(talk.project.subtitles.isEmpty)
+        talk.send("字幕を消して")
+        XCTAssertEqual(talk.answers, [String(localized: "字幕を消しました。")])
+        // 手で直した所を守る作り直し
+        talk.send("8秒にして")
+        XCTAssertEqual(talk.stage, .result)
+        XCTAssertEqual(titles(), ["夏の思い出"])
+        XCTAssertTrue(talk.project.subtitles.isEmpty)
+        // 元の動画からの作り直し
+        talk.send("笑っている所を多めに")
+        talk.act(.makeWithAI)
+        XCTAssertEqual(talk.stage, .result)
+        XCTAssertEqual(talk.project.autoEditReport?.usedAI, true)
+        XCTAssertEqual(titles(), ["夏の思い出"])
+        XCTAssertTrue(talk.project.subtitles.isEmpty)
+        // 作り直しと一緒に、題名を替える
+        talk.send("タイトルは「海の日」で10秒にして")
+        XCTAssertEqual(titles(), ["海の日"])
+        // 始まりを切っても、題名は始まりに出す
+        let length = talk.project.titleCards.first?.duration
+        talk.send("最初の2秒を切って")
+        XCTAssertEqual(titles(), ["海の日"])
+        XCTAssertEqual(talk.project.titleCards.first?.duration, length)
         checkLinesAreShort(talk)
     }
 

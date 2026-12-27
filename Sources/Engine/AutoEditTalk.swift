@@ -93,7 +93,7 @@ struct AutoEditTalk: Equatable {
         }
 
         static func inferred(from raw: String) -> Purpose? {
-            let text = raw.precomposedStringWithCompatibilityMapping
+            let text = AutoEditOrder.asked(raw).precomposedStringWithCompatibilityMapping
                 .lowercased()
                 .trimmingCharacters(in: .whitespacesAndNewlines)
 
@@ -256,8 +256,21 @@ struct AutoEditTalk: Equatable {
         }
     }
 
-    private static func shorter(_ current: Double) -> Double { max(5, (current * 0.7).rounded()) }
-    private static func longer(_ current: Double, footage: Double) -> Double { min(max(5, footage), (current * 1.4).rounded()) }
+    static func shorter(_ current: Double) -> Double { max(5, (current * 0.7).rounded()) }
+    static func longer(_ current: Double, footage: Double) -> Double { min(max(5, footage), (current * 1.4).rounded()) }
+
+    /// その場では直せなかったときに、残す所を選び直して作る長さ。変えようが無いほど短い(もう全部使っている)なら nil。
+    /// footage: 元の動画の長さ
+    static func remakeLength(_ change: QuickChange, current: Double, footage: Double) -> Double? {
+        let length: Double
+        switch change {
+        case .shorter: length = shorter(current)
+        case .faster: length = max(5, (current * 0.88).rounded())
+        case .longer: length = longer(current, footage: footage)
+        case .slower: return nil
+        }
+        return abs(length - current) > 0.9 && (length > current) == change.addsFootage ? length : nil
+    }
 
     /// 「半分にして」「半分くらいの長さに」(「前半分」「音を半分に」「半分に分けて」は別)
     private static func wantsHalf(_ order: String) -> Bool {
@@ -266,16 +279,61 @@ struct AutoEditTalk: Equatable {
         return order.range(of: pattern, options: .regularExpression) != nil
     }
 
-    /// 最初の頼みの「短めに」「長めに」「半分に」(秒)。automatic: おまかせのときの長さ。footage: 素材の長さ(「半分に」は、素材の半分)
+    /// 最初の頼みの「短めに」「長めに」「半分に」「10秒短く」「切らないで」(秒。0 = 全部使う)。
+    /// automatic: おまかせのときの長さ。footage: 素材の長さ(「半分に」「10秒短く」は、素材から決める)
     static func firstLength(_ text: String, automatic: Double, footage: Double) -> Double? {
-        let halves = wantsHalf(text.precomposedStringWithCompatibilityMapping.lowercased())
-        return followUpLength(text, current: halves ? footage : automatic, footage: footage)
+        let order = AutoEditOrder.asked(text).precomposedStringWithCompatibilityMapping.lowercased()
+        let fromFootage = wantsHalf(order) || changesLength(by: order) != nil
+        if let length = followUpLength(text, current: fromFootage ? footage : automatic, footage: footage) { return length }
+        switch AutoEditOrder.refusedLength(in: text) {
+        case .all: return 0
+        case .longer: return longer(automatic, footage: footage)
+        case .shorter: return shorter(automatic)
+        case nil: return nil
+        }
+    }
+
+    private static let units = "(?:seconds?|secs?|minutes?|mins?|segundos?|minutos?|s)"
+    /// 「10秒短く」「10秒切って」「10秒長い」「cut 10 seconds」
+    private static let lessWords = #"(秒|分|半)\s*(だけ|ほど|くらい|ぐらい|程度)?\s*(もっと|さらに)?(短(?!い|すぎ|過ぎ|か)|長(い|すぎ|過ぎ)|縮|切(?!り替)|カット|削|減ら|詰め)"#
+        + #"|\d\s*\#(units)\s+(shorter|less|menos|más cort[oa]|mais curt[oa])\b"#
+        + #"|\b(cut|trim|remove|shave|quita|recorta|corta|tira|tire|corte)\s+((off|out|about|another|unos|uns)\s+)*[\d.]+\s*\#(units)(\s+(off|más|mais))?\s*$"#
+    /// 「10秒長く」「10秒足して」「10秒短い」「add 10 seconds」
+    private static let moreWords = #"(秒|分|半)\s*(だけ|ほど|くらい|ぐらい|程度)?\s*(もっと|さらに)?(長(?!い|すぎ|過ぎ|か)|短(い|すぎ|過ぎ)|伸ば|延ば|のば|足|増や|戻)"#
+        + #"|\d\s*\#(units)\s+(longer|more|más|mais)\b(?! (cort|curt))"#
+        + #"|\b(add|añade|agrega|adicione|acrescente)\s+((about|another|unos|uns)\s+)*[\d.]+\s*\#(units)\s*$"#
+
+    /// 「10秒短く」(-10)「20秒長くして」(+20)のような、いまの長さからの変え方。「1分くらいに短く」は、その長さにすることなので nil
+    static func changesLength(by order: String) -> Double? {
+        let text = order.precomposedStringWithCompatibilityMapping.lowercased()
+        guard let seconds = AutoEditOrder.parseDuration(text) else { return nil }
+        if AutoEditOrder.found(text, lessWords) { return -seconds }
+        return AutoEditOrder.found(text, moreWords) ? seconds : nil
+    }
+
+    /// できあがりの長さとして書いてあるか(「1 分 10 秒の所を切って」のような場所の秒は、長さとして読まない)
+    private static let wholeLength = #"(秒|分|半)\s*(くらい|ぐらい|ほど|程度|前後|ちょうど|ぴったり|以内|以下)*\s*(に|で(?!切り?替)|まで|が(いい|良い|よい|理想|ベスト)|の?(動画|映像|ビデオ|ムービー|ショート|リール|vlog|バージョン|版|長さ|尺)|を(超え|越え|こえ)|希望|です|お願い|ね|よ|$|[\n、。])"#
+        + #"|\b(to|into|in|under|within|about|around|be|it|lasts?|than|most|max|maximum|máximo|a|para|em|en|con|com|de|dure|hasta|até|unos|uns)\s+\d"#
+        + #"|(^|[\n,.])\s*\d+(\.\d+)?\s*\#(units)(\s+(please|por favor|max|maximum|long|total|is fine))?\s*($|[\n,.!])"#
+
+    /// 数字で書いてある、できあがりの長さ(秒)。「短めに」のように数字で言っていないもの・「1分以内」のように短くてもよいものは nil
+    static func statedLength(_ text: String) -> Double? {
+        let order = AutoEditOrder.asked(text).precomposedStringWithCompatibilityMapping.lowercased()
+        guard !AutoEditOrder.requestsAllFootage(order), !saysLimit(order), changesLength(by: order) == nil,
+              AutoEditOrder.found(order, wholeLength) else { return nil }
+        return AutoEditOrder.parseDuration(order)
+    }
+
+    /// 「1分以内」「最長1分」「under 1 minute」のような、上限だけの長さか
+    static func saysLimit(_ text: String) -> Bool {
+        let order = AutoEditOrder.asked(text).precomposedStringWithCompatibilityMapping.lowercased()
+        return AutoEditOrder.found(order, #"以内|以下|未満|最大|最長|(秒|分|半)まで|\b(under|within|max|maximum|at most|less than|up to|no more than|máximo|menos de|hasta|até)\b"#)
     }
 
     /// 直しの文から、新しい長さ(秒。0 = 全部使う)を決める。長さのことを言っていなければ nil
     static func followUpLength(_ text: String, current: Double, footage: Double) -> Double? {
-        // 「短くしすぎないで」は、短くする頼みではない
-        let order = text.precomposedStringWithCompatibilityMapping.lowercased()
+        // 「短くしすぎないで」「これ以上短くしないで」は、短くする頼みではない
+        let order = AutoEditOrder.asked(text).precomposedStringWithCompatibilityMapping.lowercased()
             .replacingOccurrences(of: #"(短く|長く)[^、。]{0,4}(すぎ|過ぎ)ない(で|ように?)"#, with: "", options: .regularExpression)
         func has(_ words: [String]) -> Bool { words.contains { order.contains($0) } }
         // 「カットを短く」はテンポのこと
@@ -288,17 +346,8 @@ struct AutoEditTalk: Equatable {
         let longer = !aboutCuts && !tooLong && (tooShort || has(["長く", "長め", "longer", "más largo", "más larga", "mais longo", "mais longa"]))
         let limit = max(5, footage)
         if AutoEditOrder.requestsAllFootage(order) { return 0 }
-        if let seconds = AutoEditOrder.parseDuration(order) {
-            // 「10 秒短く」は今の長さから引く。「1 分に」「1 分くらいに短く」はその長さ
-            let relative = order.range(of: #"(秒|分|半|seconds?|sec|minutes?|min|s)\s*(だけ|ほど|くらい|ぐらい)?\s*(短く|長く|shorter|longer)"#,
-                                       options: .regularExpression) != nil
-            if relative && shorter { return min(limit, max(5, current - seconds)) }
-            if relative && longer { return min(limit, max(5, current + seconds)) }
-            // 「1 分 10 秒の所を切って」のような場所の秒は、長さとして読まない
-            let absolute = order.range(of: #"(秒|分|半)\s*(くらい|ぐらい|ほど)?\s*(に|で|まで|以内|以下|$)"#, options: .regularExpression) != nil
-                || order.range(of: #"\b(to|under|a|para|em)\s+\d"#, options: .regularExpression) != nil
-            if absolute { return min(limit, max(5, seconds)) }
-        }
+        if !aboutCuts, let change = changesLength(by: order) { return min(limit, max(5, current + change)) }
+        if let seconds = AutoEditOrder.parseDuration(order), AutoEditOrder.found(order, wholeLength) { return min(limit, max(5, seconds)) }
         // 「半分にして」「半分くらいの長さに」
         if wantsHalf(order) {
             return min(limit, max(5, (current / 2).rounded()))

@@ -59,9 +59,11 @@ enum AutoEditOrder {
         applyKeywords(order, to: &settings, touched: &touched)
         let durationFromWords = settings.targetDuration
         let hadDuration = touched.duration
-        let hasOnlySceneTime = hasSceneTime(order)
+        // 「最初の5秒を切って」や「10秒短くして」の秒は、動画全体の長さではない
+        let hasOnlySceneTime = (hasSceneTime(order)
             && parseDuration(order.precomposedStringWithCompatibilityMapping) == nil
-            && !requestsAllFootage(order)
+            && !requestsAllFootage(order))
+            || (!touched.duration && AutoEditTalk.changesLength(by: asked(order)) != nil)
 
         if SubtitlePolisher.isOnDeviceAvailable, !Task.isCancelled {
             if let raw = try? await ScriptWriter.generate(engine: .onDevice, instructions: instructions,
@@ -178,10 +180,72 @@ enum AutoEditOrder {
         words.contains { text.range(of: $0, options: [.caseInsensitive, .widthInsensitive]) != nil }
     }
 
+    private static let silenceWords = ["えー", "あのー", "えっと", "言いよどみ", "間はカット", "間をカット", "間を切", "間は切", "無言", "無音", "沈黙", "黙って", "間を詰",
+                                       "話していない", "話してない", "しゃべっていない", "しゃべってない", "silence", "silent", "filler",
+                                       "\"um", "“um", "\"eh", "“eh", "\"é", "“é", "muletilla", "silencio", "silêncio"]
+
+    private static func namesRetakes(_ text: String) -> Bool {
+        contains(text, ["言い直し", "撮り直し", "噛んだ", "retake", "última toma", "última tomada"])
+            || found(text, #"(?<!顔出し)(?<![a-z])ng(シーン|カット|テイク|の(所|ところ|部分|場面))?(を|は)"#)
+    }
+
+    /// 「〜しないで」と言われた設定(「言い直しは切らないで」「トランジションは入れないで」)
+    private static func applyRefusal(_ part: String, _ refusal: Refusal, to s: inout AutoEditSettings, touched t: inout Touched) {
+        let text = withoutTitle(part)
+        let leaves = refusal == .leave
+        // 「無言の所は使わないで」は、切る頼み
+        let all = keepsEverything(part)
+        if all || contains(text, silenceWords) || found(text, #"^間(は|を|も)|\bpausas?\b|\bpauses?\b"#) {
+            s.cutNonSpeech = !leaves
+            t.cutSilence = true
+        }
+        if all || namesRetakes(text) {
+            s.cutRetakes = !leaves
+            t.cutRetakes = true
+        }
+        if all || contains(text, ["調べ物", "調べて"]) {
+            s.cutLookups = !leaves
+            t.cutLookups = true
+        }
+        if found(text, #"(?<!背景の|文字の|字幕の)色|フィルター|\b(colou?rs?|filters?|colores|cores|filtros?)\b"#) {
+            s.applyLook = false
+            t.look = true
+        }
+        if leaves {
+            if found(text, #"順番|並び|\b(order|orden|ordem)\b"#) {
+                s.storyOrder = .chronological
+                t.order = true
+            }
+            if found(text, #"話し|話を|話は|声|言葉|会話|セリフ|しゃべ|喋|トーク|\b(talking|speech|voices?)\b"#), !t.cutSilence, !t.cutRetakes {
+                s.preferSpeech = true
+                t.speech = true
+            }
+            if found(text, #"顔|\bfaces?\b"#) {
+                s.preferFaces = true
+                t.faces = true
+            }
+        } else {
+            if found(text, #"トランジション|切り替え(効果|の効果|のエフェクト)|\btransitions?\b|\btransicion(es)?\b|\btransiç(ão|ões)\b"#) {
+                s.addTransitions = false
+                t.transitions = true
+            }
+            if found(text, #"顔|\b(faces?|caras?|rostros?|rostos?)\b"#) {
+                s.preferFaces = false
+                t.faces = true
+            }
+        }
+    }
+
     private static func applyKeywords(_ raw: String, to s: inout AutoEditSettings, touched t: inout Touched) {
+        // 「〜しないで」は、言葉だけを拾うと反対になるので、別に読む
+        defer {
+            for part in parts(raw) {
+                if let refusal = refusal(in: part) { applyRefusal(part, refusal, to: &s, touched: &t) }
+            }
+        }
         // 全角の英数字は半角に、半角カナは全角にそろえる(「」やカタカナはそのまま)。
         // 題名の中の言葉は読まない(「タイトルは「3分クッキング」」は、3 分の動画のことではない)
-        let text = withoutTitle(raw)
+        let text = withoutTitle(asked(raw))
 
         // スタイル: 「ドキュメンタリー」「ショート」のような形式の言葉を、「旅行」「家族」のような題材の言葉より優先する
         // (「家族旅行を10分のドキュメンタリーに」は Vlog ではなくドキュメンタリー)
@@ -208,7 +272,7 @@ enum AutoEditOrder {
         if requestsAllFootage(text) {
             s.targetDuration = 0
             t.duration = true
-        } else if let seconds = parseDuration(text) {
+        } else if AutoEditTalk.changesLength(by: text) == nil, let seconds = parseDuration(text) {
             s.targetDuration = min(max(seconds, 5), 3600)
             t.duration = true
         }
@@ -234,14 +298,11 @@ enum AutoEditOrder {
             s.preferSpeech = true
             t.speech = true
         }
-        if contains(text, ["えー", "あのー", "えっと", "言いよどみ", "間はカット", "間をカット", "間を切", "間は切", "無言", "無音", "沈黙", "黙って", "間を詰",
-                           "話していない", "話してない", "しゃべっていない", "しゃべってない", "silence", "silent", "filler",
-                           "\"um", "“um", "\"eh", "“eh", "\"é", "“é", "muletilla", "silencio", "silêncio"]) {
+        if contains(text, silenceWords) {
             s.cutNonSpeech = true
             t.cutSilence = true
         }
-        if contains(text, ["言い直し", "撮り直し", "噛んだ", "retake", "última toma", "última tomada"])
-            || found(text, #"(?<!顔出し)(?<![a-z])ng(シーン|カット|テイク|の(所|ところ|部分|場面))?(を|は)"#) {
+        if namesRetakes(text) {
             s.cutRetakes = true
             t.cutRetakes = true
         }
@@ -328,10 +389,11 @@ enum AutoEditOrder {
 
         let positive = [
             #"全部\s*(使|つか)(って|う|いたい|い切|え)"#,
+            #"^(動画|映像|場面)?(は|を)?全部\s*(残し|のこし)"#,
             #"フル尺"#,
             #"ノーカット"#,
             #"\bfull length\b"#,
-            #"\buse everything\b"#,
+            #"\b(use|keep) everything\b"#,
             #"\busar todo\b"#,
             #"\busar tudo\b"#
         ]
@@ -360,9 +422,16 @@ enum AutoEditOrder {
             "曲を外して", "曲を消して", "bgmはなし", "bgmは無し", "音楽はなし", "音楽は無し"
         ]
         if terms.contains(where: { text.contains($0) }) { return true }
+        // 「BGMは入れないで」「曲は使わなくていい」
+        let refused = #"(?<!同じ|作|編)(?:bgm|音楽|曲)(?:は|を|も|とか|なんか)?(?:絶対に?|もう|特に)?"#
+            + #"(?:(?:付け|つけ|入れ|いれ|かけ|流さ|使わ|鳴らさ)(?:ない(?:で|よう|方|ほう|こと)|なくて|ず)|(?:付け|つけ|入れ|いれ|かけ|流し|使い|鳴らし)たくない)"#
+        if found(text, refused) { return true }
         guard !["don'tremove", "don’tremove", "donotremove", "nomusicchange"]
             .contains(where: { text.contains($0) }) else { return false }
         let pattern = #"(?<![a-z])(?:(?:no|without|remove)\s*(?:music|bgm)|(?:sin|sem)\s*música)(?![a-z])"#
+            + #"|\b(?:no|without|remove|delete|drop)\s+(?:any\s+|the\s+|background\s+)+(?:music|bgm|songs?|soundtrack)\b"#
+            + #"|\b(?:don't|don’t|dont|do not|never) (?:add|use|put|play|include|want|need)(?: in)?(?: any| the| a| background)* (?:music|bgm|songs?|soundtrack)\b"#
+            + #"|\bno (?:añadas|agregues|pongas|uses|quiero|necesito)(?: la| ninguna)? música\b|\bnão (?:adicione|coloque|ponha|use|quero|preciso de)(?: a| nenhuma)? música\b"#
         return words.range(of: pattern, options: .regularExpression) != nil
     }
 
@@ -373,14 +442,16 @@ enum AutoEditOrder {
     }
 
     /// 文章の中の長さ(秒)。区間や無言の条件に使われた数値を除く。
+    /// 長さが 2 つ書いてあれば、できあがりの方(「10分の動画を3分に」は 3 分。「10分の動画を短く」には、できあがりの長さは無い)
     static func parseDuration(_ text: String) -> Double? {
-        // 「1-minute」「30-second」のようにハイフンでつないだ書き方と、スペイン語・ポルトガル語の segundo(s) も読む
-        // (minuto(s) は min に当たる)
-        let pattern = #"(\d+(?:\.\d+)?)\s*[-‐–]?\s*(分半|分|min|minutes?|m(?![a-z])|秒|segundos?|seg(?![a-z])|sec|seconds?|s(?![a-z]))(?:\s*(\d+)\s*(秒|sec|s(?![a-z])))?"#
+        // 「1-minute」「30-second」のようにハイフンでつないだ書き方と、スペイン語・ポルトガル語の segundo(s)・minuto(s) も読む
+        let second = "秒|segundos?|seg(?![a-z])|seconds?|secs?(?![a-z])|s(?![a-z])"
+        let pattern = #"(\d+(?:\.\d+)?)\s*[-‐–]?\s*(分半|分|minutes?|minutos?|mins?(?![a-z])|m(?![a-z])|"# + second
+            + #")(?:\s*(?:(?:and|y|e)\s+)?(\d+)\s*("# + second + "))?"
         guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) else { return nil }
         let ns = text as NSString
         let conditions = [
-            "以上", "未満", "前後", "ごと", "おき", "くらいの間", "の間",
+            "以上", "未満", "前後", "ごと", "おき", "ずつ", "間隔", "くらいの間", "の間", "で切り替", "で切替", "でフェード", "の無音", "の無言", "の沈黙",
             "以内の無言", "以下の無言", "以内の沈黙", "以下の沈黙",
             "以内の間", "以下の間", "or more", "or less"
         ]
@@ -397,10 +468,9 @@ enum AutoEditOrder {
             if after.hasPrefix("目") { return false }
 
             // 「cut from 10 to 15 seconds」「corta de 10 a 15 segundos」は、動画の一部のこと(「between 30 and 60 seconds」だけなら長さ)。
-            // seconds は sec までで読み取っているので、後ろに onds が残る
             if found(before, #"\b(cut|remove|trim|drop|delete|skip|keep|corta|quita|elimina|recorta|deja|conserva|corte|tire|remova|deixe|mantenha)\b"#),
                found(before, #"\b(from|between|de|desde|entre)\s+[\d:.]+\s*(s|secs?|seconds?|segundos?)?\s*(to|until|and|a|al|hasta|y|até|e|-)$"#)
-                || (found(before, #"\b(from|between|de|desde|entre)$"#) && found(after, #"^(onds?|utes?)?\s*(to|until|and|a|al|hasta|y|até|e|-)\s*\d"#)) {
+                || (found(before, #"\b(from|between|de|desde|entre)$"#) && found(after, #"^(to|until|and|a|al|hasta|y|até|e|-)\s*\d"#)) {
                 return false
             }
 
@@ -439,16 +509,22 @@ enum AutoEditOrder {
 
             return true
         }
-        guard let m = matches.first(where: { match in
-            let after = ns.substring(from: match.range.location + match.range.length)
-                .trimmingCharacters(in: .whitespaces)
-            return !conditions.contains(where: { after.hasPrefix($0) })
-        }), let value = Double(ns.substring(with: m.range(at: 1))) else { return nil }
+        let lengths = matches.compactMap { match -> (match: NSTextCheckingResult, rank: Int)? in
+            let before = ns.substring(to: match.range.location).trimmingCharacters(in: .whitespaces).lowercased()
+            let after = ns.substring(from: match.range.location + match.range.length).trimmingCharacters(in: .whitespaces).lowercased()
+            guard !conditions.contains(where: { after.hasPrefix($0) }) else { return nil }
+            if found(after, footageAfter) || (found(before, footageBefore) && found(after, #"^(long )?(videos?|clips?|footage|recordings?|movies?|films?)\b"#))
+                || (found(before, #"\b(video|vídeo|clip|película|filme|grabación|gravação) (de|con|com)( unos| uns)?$"#)
+                    && (found(after, #"\b(en|a|em|para) \d"#) || found(before, footageBefore))) { return nil }
+            return (match, found(after, wantedAfter) || found(before, wantedBefore) ? 1 : 0)
+        }
+        guard let m = lengths.first(where: { $0.rank == 1 })?.match ?? lengths.first?.match,
+              let value = Double(ns.substring(with: m.range(at: 1))) else { return nil }
         let unit = ns.substring(with: m.range(at: 2)).lowercased()
         var seconds: Double
         switch unit {
         case "分半": seconds = value * 60 + 30
-        case "分", "min", "minute", "minutes", "m": seconds = value * 60
+        case _ where unit.hasPrefix("分") || unit.hasPrefix("m"): seconds = value * 60
         default: seconds = value
         }
         if m.range(at: 3).location != NSNotFound, let extra = Double(ns.substring(with: m.range(at: 3))) {
@@ -457,41 +533,56 @@ enum AutoEditOrder {
         return seconds > 0 ? seconds : nil
     }
 
+    /// できあがりの長さに付くことば(「3分に」「30秒くらいがいい」「全体は45秒」「into 3 minutes」)
+    private static let wantedAfter = #"^(くらい|ぐらい|ほど|程度|ちょうど)?(に(?!1回)|で|まで|以内|以下|が(いい|良い|よい)|の(長さ|尺|ショート|リール|vlog))"#
+    private static let wantedBefore = #"(全体(は|を|で|の長さは)?|合計(で)?|トータル(で)?)$|\b(to|into|in|under|within|be|last|lasts|total|en|em|para|hasta|até|dure)$"#
+    /// いまの動画の長さに付くことば(「10分の動画を短く」「shorten this 10-minute video」)
+    private static let footageAfter = #"^(くらい|ぐらい|ほど|程度|以上)?(の|ある|もある)(長い|元の)?(動画|映像|素材|ビデオ|クリップ|ムービー|録画|データ|ファイル)?(から|が(?!いい|良い|よい|ほし|欲し)|だけど|なんだけど|なので|だから)"#
+        + #"|^(くらい|ぐらい|ほど|程度|以上)?(の|ある|もある)(長い|元の)?(動画|映像|素材|ビデオ|クリップ|ムービー|録画)(を|、)?\s*(もっと|もう少し|少し|ちょっと|ぎゅっと|うまく|いい感じに)?(短|縮|まと|編集|カット|切|詰|\d|ダイジェスト|要約|半分|コンパクト|見どころ|見やす|テンポ)"#
+        + #"|^(long )?(videos?|clips?|footage|recordings?|movies?|films?)\b.*\b(to|into|down|in|under|shorter)\b"#
+    private static let footageBefore = #"\b(shorten|trim|condense|summari[sz]e|edit|cut|turn|convert|acorta|resume|recorta|edita|encurte|resuma|edite)\b[^.,]*$"#
+
     /// タイトル(始まりに出る文字)のことを頼んでいれば、その中身。字幕(subtitles・subtítulos)とは分ける
     static func titleWish(_ raw: String) -> AutoEditChat.TitleWish? {
         let text = raw.precomposedStringWithCompatibilityMapping
             .replacingOccurrences(of: #"サブタイトル|sub-?titles?|subt[ií]tulos?"#, with: "", options: [.regularExpression, .caseInsensitive])
-        guard found(text, #"タイトル|\btitles?\b|\bt[ií]tulos?\b"#) else { return nil }
-        if let title = quotedTitle(text) { return .set(title) }
-        let removes = #"タイトル(カード|の文字)?(を|は|も|が)?(なし|無し|いらない|要らない|不要|消|外|取|なくし|邪魔)"#
-            + #"|\b(no|without|remove|delete|sin|sem|quita\w*|elimina\w*|tir[ae]\w*|remov\w*)( the| el| o)? t(itle|[ií]tulo)s?\b"#
-        return found(text, removes) ? .remove : .unclear
+        if let title = titleQuote(in: text)?.title, !title.isEmpty { return .set(title) }
+        // 「タイトルは消さないで」は、することが無い
+        let asked = parts(text).filter { found($0, #"タイトル|題名|\btitles?\b|\bt[ií]tulos?\b"#) && refusal(in: $0) != .leave }
+        guard !asked.isEmpty else { return nil }
+        let removes = #"(タイトル|題名)(カード|の文字)?(を|は|も|が)?(なし|無し|いらない|要らない|不要|消|外|取|なくし|邪魔)"#
+            + #"|\b(no|without|remove|delete|sin|sem|quita\w*|elimina\w*|tir[ae]\w*|remov\w*)( the| a| el| un| o| um)? t(itle|[ií]tulo)s?\b"#
+        return asked.contains { refusal(in: $0) == .without || found($0, removes) } ? .remove : .unclear
     }
 
     /// 「」で書いた題名を除いた文
     static func withoutTitle(_ raw: String) -> String {
-        raw.precomposedStringWithCompatibilityMapping.replacingOccurrences(
-            of: #"(タイトル|title|t[ií]tulo)([^「『"“]{0,10})(「[^」]*」|『[^』]*』|"[^"]*"|“[^”]*”)"#, with: "$1$2",
-            options: [.regularExpression, .caseInsensitive]
-        )
+        var text = raw.precomposedStringWithCompatibilityMapping
+        while let quote = titleQuote(in: text) { text.removeSubrange(quote.range) }
+        return text
     }
 
-    private static func quotedTitle(_ text: String) -> String? {
-        guard let range = text.range(of: "タイトル") ?? text.range(of: "title", options: .caseInsensitive)
-                ?? text.range(of: "título", options: .caseInsensitive) else { return nil }
-        let after = text[range.upperBound...]
-        let pairs: [(Character, Character)] = [("「", "」"), ("『", "』"), ("\"", "\""), ("“", "”")]
-        for (open, close) in pairs {
-            guard let start = after.firstIndex(of: open) else { continue }
-            // タイトルの言葉のすぐ後ろ(10 文字以内)の括弧だけ
-            guard after.distance(from: after.startIndex, to: start) <= 10 else { continue }
-            let rest = after[after.index(after: start)...]
-            guard let end = rest.firstIndex(of: close) else { continue }
-            let title = rest[..<end].trimmingCharacters(in: .whitespacesAndNewlines)
-            if !title.isEmpty { return String(title.prefix(60)) }
+    /// 題名を書いた括弧(範囲は括弧ごと): 「タイトルは「…」」「「…」というタイトル」「called “…”」
+    private static func titleQuote(in text: String) -> (range: Range<String.Index>, title: String)? {
+        for pattern in titlePatterns {
+            guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]),
+                  let match = regex.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)),
+                  let range = Range(match.range(at: 1), in: text) else { continue }
+            let title = text[range].dropFirst().dropLast().trimmingCharacters(in: .whitespacesAndNewlines)
+            return (range, String(title.prefix(60)))
         }
         return nil
     }
+
+    private static let titlePatterns: [String] = {
+        let quote = #"(「[^」]*」|『[^』]*』|"[^"]*"|“[^”]*”)"#
+        return [
+            // タイトルの言葉のすぐ後ろ(10 文字以内)の括弧だけ
+            #"(?:タイトル|題名|title|t[ií]tulo)[^「『"“]{0,10}"# + quote,
+            quote + #"\s*(?:(?:って|と)(?:いう|言う|ゆう)?|の)?\s*(?:タイトル|題名)"#,
+            #"\b(?:called|named|titulad[oa]|llamad[oa]|chamad[oa]|intitulad[oa])\s+"# + quote,
+        ]
+    }()
 
     // MARK: - 端末内 AI
 
@@ -555,13 +646,14 @@ enum AutoEditOrder {
         func flag(_ key: String, _ apply: (Bool) -> Void) {
             if let value = json[key] as? Bool, value { apply(value) }
         }
-        flag("faces") { s.preferFaces = $0; t.faces = true }
-        flag("speech") { s.preferSpeech = $0; t.speech = true }
-        flag("cutSilence") { s.cutNonSpeech = $0; t.cutSilence = true }
-        flag("cutRetakes") { s.cutRetakes = $0; t.cutRetakes = true }
-        flag("cutLookups") { s.cutLookups = $0; t.cutLookups = true }
-        flag("transitions") { s.addTransitions = $0; t.transitions = true }
-        flag("look") { s.applyLook = $0; t.look = true }
+        // 言葉の手がかりで読めた項目(「言い直しは切らないで」など)は変えない
+        if !t.faces { flag("faces") { s.preferFaces = $0; t.faces = true } }
+        if !t.speech { flag("speech") { s.preferSpeech = $0; t.speech = true } }
+        if !t.cutSilence { flag("cutSilence") { s.cutNonSpeech = $0; t.cutSilence = true } }
+        if !t.cutRetakes { flag("cutRetakes") { s.cutRetakes = $0; t.cutRetakes = true } }
+        if !t.cutLookups { flag("cutLookups") { s.cutLookups = $0; t.cutLookups = true } }
+        if !t.transitions { flag("transitions") { s.addTransitions = $0; t.transitions = true } }
+        if !t.look { flag("look") { s.applyLook = $0; t.look = true } }
         flag("beats") { s.useBGMBeats = $0; t.beats = true }
         // 「BGM なし」は言葉の手がかりの方で読む(AI は頼まれていなくても false を返すことがある)
         if !t.music {
@@ -597,6 +689,10 @@ extension AutoEditOrder {
         var touches: [AutoEditChat.Touch] = []
         /// 切る時刻(「最初の5秒を切って」)
         var cuts: [AutoEditChat.Cut] = []
+        /// 切らない時刻(「最初の5秒は切らないで」)
+        var keepTimes: [AutoEditChat.Cut] = []
+        /// いまのままでよいこと(「字幕は消さないで」)。することは無い
+        var leaves: [String] = []
 
         var wantsCaptions: Bool { captions == true }
         var removesCaptions: Bool { captions == false }
@@ -626,6 +722,16 @@ extension AutoEditOrder {
             var settings = AutoEditSettings()
             var touched = Touched()
             applyKeywords(part, to: &settings, touched: &touched)
+            // 直しで、長さとして使えない秒(「5秒の無音を入れて」)を、分かったことにしない
+            if isChange, touched.duration, AutoEditTalk.followUpLength(wish, current: 60, footage: 600) == nil { touched.duration = false }
+            if let refusal = refusal(in: part) {
+                readRefusal(part, refusal, touched, isChange: isChange, inClip: inClip, into: &result)
+                continue
+            }
+            if let time = AutoEditChat.keepTime(in: wish) {
+                result.keepTimes.append(time)
+                continue
+            }
             if inClip, needsEditor(part, wish, touched) {
                 result.unsupported.append(shortName(part))
                 continue
@@ -672,6 +778,63 @@ extension AutoEditOrder {
         return result
     }
 
+    /// 「〜しないで」を読む。言葉だけを拾って、反対のことをしない
+    private static func readRefusal(_ part: String, _ refusal: Refusal, _ touched: Touched, isChange: Bool, inClip: Bool, into result: inout Reading) {
+        let wish = withoutTitle(part)
+        let text = wish.lowercased()
+        let changesCuts = touched.cutSilence || touched.cutRetakes || touched.cutLookups
+        switch refusal {
+        case .without:
+            if titleWish(part) != nil {
+                if !inClip { result.title = .remove }
+            } else if found(text, captionWords) {
+                if !inClip { result.captions = false }
+            } else if touched != Touched() {
+                if !inClip || touched.faces { result.changesSettings = true }
+            } else if found(text, #"全部|すべて|\b(everything|all of it|todo|tudo)\b"#) || found(text, dullPlaces) {
+                break
+            } else if found(text, shakyPlaces) {
+                if isChange { result.scenes.append(sceneName(wish) ?? shortName(part)) }
+            } else if found(text, notHere) || found(text, #"文字|テキスト|音|\b(text|sound|effects?)\b"#) {
+                // 自分からは付けないもの。できあがりに付いているなら、編集画面で外してもらう
+                if isChange { result.unsupported.append(shortName(part)) }
+            } else if let scene = sceneName(wish) {
+                result.scenes.append(scene)
+            } else {
+                result.others.append(shortName(part))
+            }
+        case .leave:
+            if let time = AutoEditChat.keepTime(in: wish) {
+                result.keepTimes.append(time)
+            } else if found(text, somewhere) || found(text, pointer) {
+                result.unclear.append(shortName(part))
+            } else if changesCuts, !isChange || !keepsEverything(part) {
+                if !inClip { result.changesSettings = true }
+            } else if isChange, found(text, mannerWords) {
+                result.others.append(shortName(part))
+            } else if let scene = keptScene(wish) {
+                result.scenes.append(scene)
+            } else if isLatin(wish) || found(text, leaveThings) {
+                result.leaves.append(shortName(part))
+            } else {
+                // 「寂しくならないように」
+                result.others.append(shortName(part))
+            }
+        }
+    }
+
+    /// 「くしゃみは切らないで」の、残してほしい場面。作り方のこと(字幕・色・順番など)や、切り方のことなら nil
+    private static func keptScene(_ wish: String) -> String? {
+        if isLatin(wish) {
+            let text = plainApostrophes(wish)
+            return found(text, latinMethodWords) || found(text, knownPlaces) || found(text, #"\b(shorter|longer|faster|slower)\b"#) || keepsEverything(wish)
+                || isGeneric(wish) ? nil : shortName(wish)
+        }
+        guard let object = keptObject(wish), !found(object, methodWords + "|^声$|^話$|言葉|セリフ|会話$|^(動画|映像|全体|全部|何|なに|どこ|一つ|勝手)"),
+              !found(object, mannerWords), !found(object, knownPlaces), !isGeneric(object) else { return nil }
+        return sceneName(object) ?? shortName(object)
+    }
+
     /// クリップ 1 つの編集ではできない頼みか(字幕・曲・題名・色・切る時刻・話の整理など。編集画面でする)
     private static func needsEditor(_ part: String, _ wish: String, _ touched: Touched) -> Bool {
         let text = wish.lowercased()
@@ -694,6 +857,7 @@ extension AutoEditOrder {
         applyKeywords(wish, to: &settings, touched: &touched)
         touched.music = false
         touched.title = false
+        touched.duration = false
         // 「エモい曲に」は、色のことではない
         if found(wish.lowercased(), songWords) { touched.look = false }
         return touched != Touched() || AutoEditTalk.followUpLength(wish, current: 60, footage: 600) != nil
@@ -727,7 +891,13 @@ extension AutoEditOrder {
 
     /// 「字幕をつけて笑っている所を多めに」を、「字幕をつけて」と「笑っている所を多めに」に分ける
     private static func splitAfterVerbs(_ part: String) -> [String] {
-        guard !part.contains(where: { "「『“\"([".contains($0) }), let regex = try? NSRegularExpression(pattern: verbEnd) else { return [part] }
+        guard !part.contains(where: { "「『“\"([".contains($0) }) else { return [part] }
+        if isLatin(part) {
+            // 「don't remove the captions but make it shorter」
+            guard refusal(in: part) != nil else { return [part] }
+            return part.replacingOccurrences(of: latinJoint, with: "\n", options: [.regularExpression, .caseInsensitive]).components(separatedBy: "\n")
+        }
+        guard let regex = try? NSRegularExpression(pattern: verbEnd + "|" + refusalEnd) else { return [part] }
         var result: [String] = []
         var from = part.startIndex
         for match in regex.matches(in: part, range: NSRange(part.startIndex..., in: part)) {
@@ -745,7 +915,7 @@ extension AutoEditOrder {
 
     /// 優先して選んでほしい、映っているもの(「料理を多めに」「猫を中心に」)。端末の中で見分けられるものだけ
     static func subject(in raw: String) -> AutoEditSubject? {
-        let text = raw.precomposedStringWithCompatibilityMapping.lowercased()
+        let text = asked(raw).precomposedStringWithCompatibilityMapping.lowercased()
         guard found(text, #"多め|多く|たくさん|いっぱい|中心|メイン|優先|主役|\b(more|mostly|focus|lots)\b|\bmás\b|sobre todo|\bmais\b|principalmente"#)
                 || found(text, #"(料理|グルメ|食べ歩き|スイーツ|犬|猫|ねこ|いぬ|わんこ|にゃんこ|ペット|動物|景色|風景|絶景)の?(動画|vlog|ブイログ|ビデオ|ムービー|映像)"#) else {
             return nil
@@ -767,7 +937,7 @@ extension AutoEditOrder {
 
     /// 曲の雰囲気(「明るい曲で」「元気な感じに」)。言っていなければ nil
     static func musicMood(_ raw: String) -> BGMMood? {
-        let text = raw.precomposedStringWithCompatibilityMapping.lowercased()
+        let text = asked(raw).precomposedStringWithCompatibilityMapping.lowercased()
         // 「画面を明るく」は、曲のことではない
         guard !found(text, "画面|映像を|画質|色を|顔を") else { return nil }
         let words: [(BGMMood, String)] = [
@@ -786,9 +956,17 @@ extension AutoEditOrder {
         return words.first { found(text, $0.1) }?.0
     }
 
+    /// 「30秒で明るい曲にして」のように、ほかの頼みと一緒に、別の曲を頼んでいるか
+    static func wantsOtherSong(_ raw: String) -> Bool {
+        parts(raw).contains { part in
+            let wish = withoutTitle(part)
+            return refusal(in: part) == nil && musicMood(wish) != nil && found(wish, songWords) && !explicitlyRemovesMusic(wish)
+        }
+    }
+
     // MARK: 見分けに使う言葉
 
-    private static func found(_ text: String, _ pattern: String) -> Bool {
+    static func found(_ text: String, _ pattern: String) -> Bool {
         text.range(of: pattern, options: [.regularExpression, .caseInsensitive]) != nil
     }
 
@@ -835,9 +1013,11 @@ extension AutoEditOrder {
         + #"|\b(talking|speaking) (parts?|bits?|scenes?|moments?)\b|\b(parts?|scenes?|moments?|shots?) with (faces|talking)\b"#
         + #"|\b(partes|momentos|escenas|cenas) (hablando|habladas|falando|faladas|con rostros|com rostos)\b"#
 
+    private static let captionWords = #"字幕|テロップ|キャプション|文字起こし|\b(subtitles?|captions?|subtítulos?|legendas?)\b"#
+
     /// 字幕を付けてほしいか。字幕のことを言っていなければ nil
     private static func captionWish(_ text: String) -> Bool? {
-        guard found(text, #"字幕|テロップ|キャプション|文字起こし|\b(subtitles?|captions?|subtítulos?|legendas?)\b"#) else { return nil }
+        guard found(text, captionWords) else { return nil }
         if found(text, #"なし|無し|邪魔|じゃま|いらない|要らない|不要|付けない|つけない|消|外し|取って|なくし|オフ|\b(no|without|remove|delete|hide|sin|sem|quita\w*|elimina\w*|tir[ae]\w*|remov\w*)\b"#) { return false }
         if found(text, #"付け|つけ|入れ|いれ|追加|ほしい|欲しい|あり|作っ|\b(add|with|put|con|com|pon|poner|añad\w*|agreg\w*|coloc\w*|adicion\w*)\b"#) { return true }
         return found(text, sceneNouns) ? nil : true

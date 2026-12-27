@@ -433,7 +433,9 @@ enum AutoEditor {
         }
         var titleCards: [TitleCard] = []
         for card in snapshot.titleCards {
-            guard let time = mapper.map(card.start) else { continue }
+            // 始まりに出すタイトルは、始まりの場面を使わなくても、始まりに出す(新しいタイトルを出すときは、そちらを使う)
+            let isOpening = card.start < 0.05 && !settings.addTitleCard
+            guard let time = isOpening ? 0 : mapper.map(card.start) else { continue }
             var moved = card
             moved.start = time
             titleCards.append(moved)

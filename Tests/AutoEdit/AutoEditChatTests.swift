@@ -387,6 +387,225 @@ final class AutoEditChatTests: XCTestCase {
         XCTAssertNil(AutoEditChat.Touch(recorded: "?"))
     }
 
+    // MARK: 「〜しないで」
+
+    /// 「字幕は消さないで」は、することが無い。反対のこと(字幕を消す)をしない
+    func testThingsToLeaveAloneAreNotChanged() {
+        let wishes = [
+            "字幕は消さないで", "字幕を消さないで", "字幕は消さずに", "字幕はそのままで", "テロップは消さないでほしい", "曲は変えないで", "BGMは消さないで", "音楽はそのままで",
+            "色はそのままで", "色は変えないで", "明るさは変えないで", "明るくしないで", "暗くしないで", "白黒にしないで", "縦にしないで", "声を小さくしないで", "音を消さないで",
+            "タイトルは消さないで", "タイトルは変えないで", "短くしないで", "これ以上短くしないで", "もう切らないで", "短くしすぎないで", "切りすぎないで", "長くしないで",
+            "長さはそのままで", "テンポは変えないで", "順番は変えないで", "字幕は残して", "曲は残して", "話は切らないで", "言葉は切らないで", "このままで", "字幕は消したくない", "曲は変えちゃだめ",
+            "Don't remove the captions", "don’t change the music", "Do not touch the colors", "Don't make it shorter", "never cut the voice", "Keep the music", "leave the captions",
+            "don't change anything", "No quites los subtítulos", "no cambies la música", "sin cortar la voz", "no lo acortes", "Mantén los subtítulos",
+            "Não tire as legendas", "não mude a música", "não corte a voz", "Mantenha as legendas",
+        ]
+        for wish in wishes {
+            XCTAssertEqual(AutoEditOrder.refusal(in: wish), .leave, wish)
+            XCTAssertNil(AutoEditChat.actions(in: wish), wish)
+            let reading = AutoEditOrder.reading(wish, isChange: true)
+            XCTAssertEqual(reading.leaves.count, 1, wish)
+            XCTAssertEqual(reading.unread + reading.unsupported + reading.unclear, [], wish)
+            XCTAssertNil(reading.captions, wish)
+            XCTAssertNil(reading.title, wish)
+            XCTAssertEqual(reading.touches, [], wish)
+            XCTAssertEqual(reading.cuts, [], wish)
+            XCTAssertFalse(reading.wantsSong, wish)
+            XCTAssertNil(AutoEditTalk.followUpLength(wish, current: 60, footage: 600), wish)
+            XCTAssertFalse(AutoEditOrder.explicitlyRemovesMusic(wish), wish)
+            // 最初の頼みでも、反対のことをしない
+            let first = AutoEditOrder.reading(wish)
+            XCTAssertEqual(first.unread + first.unsupported + first.unclear, [], wish)
+            XCTAssertNil(first.captions, wish)
+            XCTAssertNil(first.title, wish)
+            XCTAssertEqual(first.touches, [], wish)
+            XCTAssertEqual(first.cuts, [], wish)
+            XCTAssertFalse(first.wantsSong, wish)
+            XCTAssertNil(AutoEditOrder.musicMood(wish), wish)
+        }
+    }
+
+    /// 「BGMは入れないで」「字幕は入れないで」は、付けない・外す頼み
+    func testThingsToLeaveOutAreRemoved() async {
+        let table: [(Action, [String])] = [
+            (.noSong, ["BGMは入れないで", "曲は付けないで", "音楽を入れないで", "曲はかけないで", "Don't add music", "don't use any music", "no pongas música", "não coloque música"]),
+            (.noCaptions, ["字幕は入れないで", "字幕を付けないで", "テロップは出さないで", "字幕を入れずに", "Don't add captions", "don’t show subtitles", "No pongas subtítulos",
+                           "não coloque legendas"]),
+            (.title(.remove), ["タイトルは入れないで", "タイトルを付けないで", "題名は出さないで", "Don't add a title", "no pongas título", "não coloque título"]),
+        ]
+        for (action, wishes) in table {
+            for wish in wishes {
+                XCTAssertEqual(AutoEditOrder.refusal(in: wish), .without, wish)
+                XCTAssertEqual(AutoEditChat.actions(in: wish), [action], wish)
+                let first = AutoEditOrder.reading(wish)
+                XCTAssertEqual(first.unread + first.unsupported + first.unclear + first.leaves, [], wish)
+            }
+        }
+        for wish in ["トランジションは入れないで", "切り替え効果は付けないで", "Don't use transitions", "no uses transiciones", "não use transições"] {
+            var settings = AutoEditSettings()
+            settings.addTransitions = true
+            let result = await AutoEditOrder.interpret(wish, current: settings)
+            XCTAssertFalse(result.settings.addTransitions, wish)
+            XCTAssertEqual(AutoEditOrder.reading(wish).unread, [], wish)
+        }
+        let quiet = await AutoEditOrder.interpret("30秒で、BGMは入れないで", current: AutoEditSettings())
+        XCTAssertEqual(quiet.settings.wantsMusic, false)
+        XCTAssertEqual(quiet.settings.targetDuration, 30)
+    }
+
+    /// 「言い直しは切らないで」は、切る設定を外す
+    func testCleanUpsCanBeRefused() async {
+        var settings = AutoEditSettings()
+        settings.cutRetakes = true
+        settings.cutNonSpeech = true
+        settings.cutLookups = true
+        for wish in ["言い直しは切らないで", "テンポよく、言い直しは切らないで", "言い直しも残して", "don't cut the retakes"] {
+            let result = await AutoEditOrder.interpret(wish, current: settings)
+            XCTAssertFalse(result.settings.cutRetakes, wish)
+            XCTAssertTrue(result.settings.cutNonSpeech, wish)
+            XCTAssertTrue(AutoEditOrder.reading(wish, isChange: true).changesSettings, wish)
+        }
+        for wish in ["無言の所は切らないで", "間は詰めないで", "沈黙は切らないで", "don't cut the pauses"] {
+            let result = await AutoEditOrder.interpret(wish, current: settings)
+            XCTAssertFalse(result.settings.cutNonSpeech, wish)
+            XCTAssertTrue(result.settings.cutRetakes, wish)
+            XCTAssertEqual(AutoEditOrder.reading(wish, isChange: true).unread, [], wish)
+        }
+        // 何も切らないでほしいとき
+        let whole = await AutoEditOrder.interpret("切らないで、字幕も付けて", current: settings)
+        XCTAssertFalse(whole.settings.cutRetakes || whole.settings.cutNonSpeech || whole.settings.cutLookups)
+        XCTAssertEqual(AutoEditOrder.reading("切らないで、字幕も付けて").captions, true)
+        // 切る頼みは、今までどおり
+        let cuts = await AutoEditOrder.interpret("言い直しは切って", current: AutoEditSettings())
+        XCTAssertTrue(cuts.settings.cutRetakes)
+    }
+
+    /// 「最初の5秒は切らないで」は、切る頼みと読まない
+    func testTimesToKeep() {
+        for wish in ["最初の5秒は切らないで", "最初の5秒はカットしないで", "最初の5秒は残して", "冒頭5秒は消さないで", "Don't cut the first 5 seconds", "keep the first 5 seconds",
+                     "no cortes los primeros 5 segundos", "não corte os primeiros 5 segundos"] {
+            for isChange in [false, true] {
+                let reading = AutoEditOrder.reading(wish, isChange: isChange)
+                XCTAssertEqual(reading.keepTimes, [.first(5)], wish)
+                XCTAssertEqual(reading.cuts, [], wish)
+                XCTAssertEqual(reading.unread + reading.unsupported + reading.unclear, [], wish)
+            }
+            XCTAssertNil(AutoEditChat.actions(in: wish), wish)
+            XCTAssertNil(AutoEditTalk.followUpLength(wish, current: 60, footage: 600), wish)
+        }
+        XCTAssertEqual(AutoEditOrder.reading("10秒から15秒は切らないで").keepTimes, [.between(10, 15)])
+        XCTAssertEqual(AutoEditOrder.reading("最後の3秒は残して").keepTimes, [.last(3)])
+        // ほかを切る頼み
+        XCTAssertEqual(AutoEditOrder.reading("最初の5秒だけ残して").keepTimes, [])
+        XCTAssertEqual(AutoEditOrder.reading("最初の5秒を切って").keepTimes, [])
+        XCTAssertEqual(AutoEditOrder.reading("最初の5秒を切って").cuts, [.first(5)])
+    }
+
+    /// 「くしゃみは切らないで」は、残してほしい場面
+    func testScenesToKeep() {
+        for (wish, name) in ["くしゃみは切らないで": "くしゃみ", "犬の所は切らないで": "犬の所", "笑っている所はカットしないで": "笑っている所", "乾杯の場面は消さないで": "乾杯の場面"] {
+            XCTAssertEqual(AutoEditOrder.reading(wish).scenes, [name], wish)
+            XCTAssertEqual(AutoEditOrder.reading(wish, isChange: true).scenes, [name], wish)
+            XCTAssertNil(AutoEditChat.actions(in: wish), wish)
+        }
+        XCTAssertEqual(AutoEditOrder.reading("don't cut the dog scene").scenes, ["don't cut the dog scene"])
+        // できるか分からない頼みは、「そのままにします」と答えない
+        for wish in ["寂しくならないように", "途中で切らないで"] { XCTAssertEqual(AutoEditOrder.reading(wish, isChange: true).unread.count, 1, wish) }
+        // どこのことか分からない
+        XCTAssertEqual(AutoEditOrder.reading("ここは切らないで", isChange: true).unclear.count, 1)
+    }
+
+    /// 「〜しないで」と、ほかの頼みを、続けて書いたとき
+    func testRefusalsAreSplitFromOtherWishes() {
+        XCTAssertEqual(AutoEditOrder.parts("字幕は消さないで短くして"), ["字幕は消さないで", "短くして"])
+        XCTAssertEqual(AutoEditOrder.parts("字幕は消さずに短くして"), ["字幕は消さずに", "短くして"])
+        XCTAssertEqual(AutoEditOrder.parts("don't remove the captions but make it shorter"), ["don't remove the captions", "make it shorter"])
+        for whole in ["字幕は消さないでください", "切らないでほしい", "消さないでね", "変えないでおいて", "寂しくならないようにして", "a song that is not too loud"] {
+            XCTAssertEqual(AutoEditOrder.parts(whole), [whole])
+        }
+        XCTAssertEqual(AutoEditChat.actions(in: "字幕は消さないで短くして"), [.quick(.shorter)])
+        XCTAssertEqual(AutoEditChat.actions(in: "曲はそのままで短くして"), [.quick(.shorter)])
+        XCTAssertEqual(AutoEditChat.actions(in: "Don't remove the captions but make it shorter"), [.quick(.shorter)])
+        let left = AutoEditChat.split("字幕は消さないで")
+        XCTAssertTrue(left.leaves)
+        XCTAssertEqual(left.actions, [])
+        XCTAssertEqual(left.rest, "")
+        let time = AutoEditChat.split("最初の5秒は切らないで、もう少し短く")
+        XCTAssertEqual(time.keepTimes, [.first(5)])
+        XCTAssertEqual(time.actions, [.quick(.shorter)])
+        XCTAssertEqual(time.rest, "")
+        // AI に頼むときは、「〜しないで」も一緒に伝える
+        let mixed = AutoEditChat.split("笑っている所を多めに、曲は変えないで")
+        XCTAssertEqual(mixed.actions, [])
+        XCTAssertEqual(mixed.rest, "笑っている所を多めに\n曲は変えないで")
+        // 「ありがとう」だけの所は、しないでほしいことがあれば出さない
+        XCTAssertEqual(AutoEditChat.split("いいね、曲は変えないで").actions, [])
+    }
+
+    /// 題名の中の「〜しないで」や、題名を後ろに書いたとき
+    func testTitlesMayContainRefusals() {
+        for (wish, title) in ["タイトルは「行かないで」": "行かないで", "「夏の思い出」というタイトルを付けて": "夏の思い出", "「夏の思い出」のタイトルで": "夏の思い出"] {
+            XCTAssertEqual(AutoEditOrder.titleWish(wish), .set(title), wish)
+            XCTAssertNil(AutoEditOrder.refusal(in: wish), wish)
+            XCTAssertEqual(AutoEditChat.actions(in: wish), [.title(.set(title))], wish)
+        }
+        XCTAssertNil(AutoEditOrder.titleWish("タイトルは消さないで"))
+        XCTAssertEqual(AutoEditOrder.titleWish("タイトルは入れないで"), .remove)
+    }
+
+    /// 長さが 2 つ書いてあるときは、できあがりの方を読む
+    func testReadsTheWantedLength() {
+        let lengths: [String: Double?] = [
+            "10分の動画を3分にまとめて": 180, "10分の動画を3分に": 180, "turn my 10 minute video into 3 minutes": 180, "3分にして、元は10分の動画です": 180,
+            "10分ある動画を1分のショートに": 60, "resume este video de 10 minutos en 1 minuto": 60, "10分の動画を短くまとめて": nil,
+            "3分の動画": 180, "1分の動画を作って": 60, "30秒のショート動画": 30, "1分10秒の所を切って": nil, "最初の5秒に商品を見せて、全体は45秒で": 45,
+        ]
+        for (wish, length) in lengths { XCTAssertEqual(AutoEditOrder.parseDuration(wish), length, wish) }
+        func length(_ text: String) -> Double? { AutoEditTalk.followUpLength(text, current: 100, footage: 300) }
+        for wish in ["30秒がいい", "30秒の動画にして", "30秒くらいで", "30秒", "30秒でお願い", "make it 30 seconds", "que dure 30 segundos", "30 seconds please", "deixe com 30 segundos"] {
+            XCTAssertEqual(length(wish), 30, wish)
+        }
+        XCTAssertEqual(length("あと10秒短く"), 90)
+        XCTAssertEqual(length("20秒長くして"), 120)
+        XCTAssertEqual(length("10秒足して"), 110)
+        XCTAssertEqual(length("1分より長くしないで"), 60)
+        XCTAssertEqual(length("全部使って"), 0)
+        XCTAssertNil(length("30秒の所を切って"))
+        // 最初の頼み
+        func first(_ text: String) -> Double? { AutoEditTalk.firstLength(text, automatic: 60, footage: 300) }
+        XCTAssertEqual(first("短くしないで"), 0)
+        XCTAssertEqual(first("切らないで"), 0)
+        XCTAssertEqual(first("あまり短くしないで"), 84)
+        XCTAssertEqual(first("切りすぎないで"), 84)
+        XCTAssertEqual(first("長くしないで"), 42)
+        XCTAssertEqual(first("10秒短くして"), 290)
+        XCTAssertNil(first("くしゃみは切らないで"))
+        XCTAssertNil(first("字幕は消さないで"))
+    }
+
+    /// その場では直せなかったときに作り直す長さ。短すぎる動画・もう全部使っている動画では、作り直さない
+    func testLengthsForRemaking() {
+        XCTAssertEqual(AutoEditTalk.remakeLength(.shorter, current: 60, footage: 600), 42)
+        XCTAssertEqual(AutoEditTalk.remakeLength(.shorter, current: 6, footage: 600), 5)
+        XCTAssertNil(AutoEditTalk.remakeLength(.shorter, current: 5.5, footage: 600))
+        XCTAssertNil(AutoEditTalk.remakeLength(.shorter, current: 4, footage: 600))
+        XCTAssertEqual(AutoEditTalk.remakeLength(.faster, current: 50, footage: 600), 44)
+        XCTAssertEqual(AutoEditTalk.remakeLength(.longer, current: 50, footage: 600), 70)
+        XCTAssertEqual(AutoEditTalk.remakeLength(.longer, current: 50, footage: 55), 55)
+        XCTAssertNil(AutoEditTalk.remakeLength(.longer, current: 50, footage: 50.4))
+        XCTAssertNil(AutoEditTalk.remakeLength(.slower, current: 50, footage: 600))
+    }
+
+    /// 数字で頼まれた長さ(届かなかったら伝える)。「短めに」や「1分以内」は、短くてもよい
+    func testStatedLengths() {
+        for (text, seconds) in [("1分にして", 60.0), ("30秒で", 30), ("BGMなしで2分にして", 120), ("make it 45 seconds", 45), ("10分の動画を3分に", 180)] {
+            XCTAssertEqual(AutoEditTalk.statedLength(text), seconds, text)
+        }
+        for text in ["短めに", "もう少し長く", "1分以内に", "1分より長くしないで", "最大1分にして", "under 1 minute", "10秒短くして", "全部使って", "もっと明るく", ""] {
+            XCTAssertNil(AutoEditTalk.statedLength(text), text)
+        }
+    }
+
     // MARK: 切る時刻
 
     func testCutRangesStayInsideTheMovie() {

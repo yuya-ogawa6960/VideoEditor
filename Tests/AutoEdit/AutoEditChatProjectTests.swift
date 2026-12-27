@@ -123,18 +123,18 @@ final class AutoEditChatProjectTests: XCTestCase {
     func testTitleIsAddedReplacedAndRemoved() {
         let settings = AutoEditSettings()
         let plain = snapshot([clip("a", seconds: 10)])
-        let titled = AutoEditChat.titled(plain, .set("夏の思い出"), settings: settings)
+        let titled = AutoEditChat.titled(plain, .set("夏の思い出"), settings: settings, opening: nil)
         XCTAssertEqual(titled.titleCards.map(\.title), ["夏の思い出"])
         XCTAssertEqual(titled.titleCards.first?.start, 0)
         XCTAssertEqual(titled.clips, plain.clips)
 
         var chapters = titled
         chapters.titleCards.append(TitleCard(start: 5, heading: "第2章", title: "帰り道"))
-        XCTAssertEqual(AutoEditChat.titled(chapters, .set("冬の旅"), settings: settings).titleCards.map(\.title), ["冬の旅", "帰り道"])
+        XCTAssertEqual(AutoEditChat.titled(chapters, .set("冬の旅"), settings: settings, opening: nil).titleCards.map(\.title), ["冬の旅", "帰り道"])
         // 途中の章の題名は消さない
-        XCTAssertEqual(AutoEditChat.titled(chapters, .remove, settings: settings).titleCards.map(\.title), ["帰り道"])
-        XCTAssertEqual(AutoEditChat.titled(plain, .remove, settings: settings), plain)
-        XCTAssertEqual(AutoEditChat.titled(titled, .unclear, settings: settings), titled)
+        XCTAssertEqual(AutoEditChat.titled(chapters, .remove, settings: settings, opening: nil).titleCards.map(\.title), ["帰り道"])
+        XCTAssertEqual(AutoEditChat.titled(plain, .remove, settings: settings, opening: nil), plain)
+        XCTAssertEqual(AutoEditChat.titled(titled, .unclear, settings: settings, opening: nil), titled)
     }
 
     /// 「流行りの作り方」で出した最初の文字があれば、もう 1 つ題名を重ねずに、その文字を替える
@@ -143,14 +143,86 @@ final class AutoEditChatProjectTests: XCTestCase {
         let opening = TextClip(text: "おでかけ", start: 0), note = TextClip(text: "メモ", start: 4)
         var trendy = plain
         trendy.textClips = [opening, note]
-        var report = AutoEditReport(original: plain, recipe: AutoEditReport.Recipe(settings: AutoEditSettings(), order: "", keeps: []))
-        report.additions = AutoEditReport.Additions(opening: opening.id)
-        trendy.autoEditReport = report
 
-        let changed = AutoEditChat.titled(trendy, .set("海の日"), settings: AutoEditSettings())
+        let changed = AutoEditChat.titled(trendy, .set("海の日"), settings: AutoEditSettings(), opening: opening.id)
         XCTAssertEqual(changed.textClips.map { $0.text.replacingOccurrences(of: "\n", with: "") }, ["海の日", "メモ"])
         XCTAssertTrue(changed.titleCards.isEmpty)
-        XCTAssertEqual(AutoEditChat.titled(trendy, .remove, settings: AutoEditSettings()).textClips.map(\.text), ["メモ"])
+        XCTAssertEqual(AutoEditChat.titled(trendy, .remove, settings: AutoEditSettings(), opening: opening.id).textClips.map(\.text), ["メモ"])
+    }
+
+    /// 元の動画から作り直しても、同じタイトルで作る。出した文字を替えたときは、題名のカードを重ねない
+    func testTitlesAreRemembered() {
+        var settings = AutoEditSettings()
+        var trend = TrendPick(style: .cafe, title: "おでかけ")
+        AutoEditChat.remember(.set("海の日"), replacesOpening: true, settings: &settings, trend: &trend)
+        XCTAssertEqual(trend.title, "海の日")
+        XCTAssertFalse(settings.addTitleCard)
+        XCTAssertEqual(settings.titleText, "")
+
+        AutoEditChat.remember(.set("冬の旅"), replacesOpening: false, settings: &settings, trend: &trend)
+        XCTAssertEqual(trend.title, "海の日")
+        XCTAssertTrue(settings.addTitleCard)
+        XCTAssertEqual(settings.titleText, "冬の旅")
+
+        let (same, kept) = (settings, trend)
+        AutoEditChat.remember(.unclear, replacesOpening: false, settings: &settings, trend: &trend)
+        XCTAssertEqual(settings, same)
+        XCTAssertEqual(trend, kept)
+
+        AutoEditChat.remember(.remove, replacesOpening: false, settings: &settings, trend: &trend)
+        XCTAssertEqual(trend.title, "")
+        XCTAssertFalse(settings.addTitleCard)
+    }
+
+    /// 始まりの場面を切っても、始まりのタイトルは、始まりに元の長さで出す。途中の題名は動かさない
+    func testTheOpeningTitleStaysAtTheStart() {
+        var before = snapshot([clip("a", seconds: 10)])
+        before.titleCards = [TitleCard(start: 0, heading: "", title: "夏の思い出"), TitleCard(start: 5, heading: "", title: "帰り道")]
+        before.titleCards[0].duration = 3
+        var after = snapshot([clip("a", seconds: 6)])
+        var later = before.titleCards[1]
+        later.start = 1
+        after.titleCards = [later]
+        let kept = TrendFinisher.keepingOpeningCards(of: before, in: after)
+        XCTAssertEqual(kept.titleCards.map(\.title), ["夏の思い出", "帰り道"])
+        XCTAssertEqual(kept.titleCards.map(\.start), [0, 1])
+        XCTAssertEqual(kept.titleCards.first?.duration, 3)
+        // 短い動画では、動画より長く出さない
+        XCTAssertEqual(TrendFinisher.keepingOpeningCards(of: before, in: snapshot([clip("a", seconds: 2)])).titleCards.map(\.duration), [2])
+        // 始まりに題名が無ければ、何もしない
+        before.titleCards.removeFirst()
+        XCTAssertEqual(TrendFinisher.keepingOpeningCards(of: before, in: after), after)
+    }
+
+    // MARK: できあがりの下に出す結果
+
+    /// 直しのときは、その回に頼まれたことだけを出す(「BGMなし」とだけ頼んだのに、「目標 1 分」や「テンポよく」を並べない)
+    func testAFollowUpShowsOnlyWhatWasAsked() {
+        let movie = snapshot([clip("a", seconds: 20), clip("b", seconds: 20)])
+        var before = AutoEditSettings()
+        before.pace = .fast
+        before.automaticLength = false
+        before.targetDuration = 40
+        before.wantsMusic = true
+        before.addTitleCard = true
+        var asked = before
+        asked.wantsMusic = false
+        func names(_ before: AutoEditSettings?, asksLength: Bool) -> [String] {
+            AutoEditFreeVerification.evaluate(original: movie, output: movie, settings: asked, keeps: [], wish: "", reading: AutoEditOrder.Reading(),
+                                              before: before, asksLength: asksLength).map(\.request)
+        }
+        XCTAssertEqual(names(before, asksLength: false), [String(localized: "BGMなし")])
+        XCTAssertEqual(names(before, asksLength: true).count, 2)
+        // 最初に作るときは、全部
+        XCTAssertEqual(names(nil, asksLength: true).count, 4)
+    }
+
+    func testShortfallIsToldOnlyWhenItIsLarge() {
+        XCTAssertNil(AutoEditChat.shortfall(asked: 60, actual: 58))
+        XCTAssertNil(AutoEditChat.shortfall(asked: 60, actual: 90))
+        XCTAssertNil(AutoEditChat.shortfall(asked: 0, actual: 30))
+        let asked = AutoEditOrder.durationText(120), actual = AutoEditOrder.durationText(25)
+        XCTAssertEqual(AutoEditChat.shortfall(asked: 120, actual: 25.3), String(localized: "\(asked)には届かず、\(actual)です。"))
     }
 
     // MARK: 時刻と場面

@@ -207,7 +207,8 @@ final class CaptionSoundTests: XCTestCase {
             let first = try XCTUnwrap(samples.firstIndex { abs($0) > peak * 0.02 }, item.id)
             let milliseconds = Double(first) / file.processingFormat.sampleRate * 1000
             XCTAssertGreaterThan(milliseconds, 11.5, "\(item.id): 音の出だしが、消える所にかかっている")
-            XCTAssertLessThan(milliseconds, 25, "\(item.id): 音が遅れて聞こえる")
+            // シャボン玉は、1 秒あまりかけて大きくなる音なので、聞こえ始めも少しあとになる
+            XCTAssertLessThan(milliseconds, item.id == "bubble_soap" ? 60 : 25, "\(item.id): 音が遅れて聞こえる")
         }
     }
 
