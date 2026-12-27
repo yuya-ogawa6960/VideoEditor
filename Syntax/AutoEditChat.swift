@@ -737,7 +737,11 @@ struct AutoEditChat: Equatable {
 
     static func headline(seconds: Double, original: Double) -> String {
         guard seconds.isFinite, original.isFinite, seconds < original * 0.97 else { return String(localized: "できました。") }
-        return String(localized: "\(AutoEditOrder.durationText(max(1, seconds.rounded())))にまとめました。")
+        return fitted(seconds)
+    }
+
+    static func fitted(_ seconds: Double) -> String {
+        String(localized: "\(AutoEditOrder.durationText(max(1, seconds.rounded())))にまとめました。")
     }
 
     /// 頼まれた長さに届かなかったときの一言(だいたい届いていれば nil)

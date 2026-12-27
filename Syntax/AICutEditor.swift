@@ -589,6 +589,8 @@ enum AICutEditor {
         var order = ""
         /// 長さを AI に任せるか
         var automaticLength = false
+        /// これより長くしない秒数(いまのプランで書き出せる長さ)
+        var longest: Double?
         /// 必ず残す場面(元素材上の秒)
         var keeps: [AutoEditShotHint] = []
         /// 案件で言う約束の言葉・使わない言葉
@@ -653,6 +655,7 @@ enum AICutEditor {
             if !current.isEmpty { payload["current"] = current }
         }
         if wishes.automaticLength { payload["length"] = "auto" }
+        if let longest = wishes.longest { payload["longest"] = longest }
         let order = Self.order(wishes.order, for: input.clips).trimmingCharacters(in: .whitespacesAndNewlines)
         if !order.isEmpty { payload["order"] = String(order.prefix(AutoEditTalk.maxOrderCharacters)) }
         if !wishes.must.isEmpty { payload["must"] = wishes.must }

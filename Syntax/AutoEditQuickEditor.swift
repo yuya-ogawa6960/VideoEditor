@@ -43,7 +43,7 @@ enum AutoEditQuickEditor {
     }
 
     /// 解析に時間がかかる場合も、呼び出し側の作品には触れない。
-    /// seconds: 長くする秒数(「1 分にして」と頼まれたとき。nil なら少しだけ)
+    /// seconds: 長くする・短くする秒数(「1 分にして」と頼まれたとき。nil なら少しだけ)
     static func make(
         change: AutoEditTalk.QuickChange,
         snapshot: ProjectSnapshot,
@@ -56,6 +56,10 @@ enum AutoEditQuickEditor {
         let original = report.original.first,
         !snapshot.clips.isEmpty else {
             return nil
+        }
+
+        if change == .shorter, let seconds {
+            return try await shorten(snapshot, by: seconds, original: original, recipe: recipe)
         }
 
         switch change {
@@ -80,6 +84,32 @@ enum AutoEditQuickEditor {
                 seconds: seconds
             )
         }
+    }
+
+    /// ちょうど seconds 秒短くする。静かな所を詰めるだけで届くときだけ(場面は減らさない)
+    private static func shorten(
+        _ snapshot: ProjectSnapshot,
+        by seconds: Double,
+        original: ProjectSnapshot,
+        recipe: AutoEditReport.Recipe
+    ) async throws -> Result? {
+        let length = CompositionBuilder.playbackDuration(for: snapshot)
+        guard length - seconds >= minimumResult,
+        case .done(let made) = try await LengthFit.fitProject(snapshot, to: length - seconds),
+        !made.cuts.isEmpty else {
+            return nil
+        }
+        let message = String(localized: "約 \(max(1, Int(made.removed.rounded()))) 秒短くしました(ポイントは使っていません)。")
+        var result = made.snapshot
+        result.autoEditReport?.notes = [message]
+        result.autoEditReport?.requests = AutoEditFreeVerification.quickResult(
+            original: original,
+            before: snapshot,
+            after: made.snapshot,
+            recipe: recipe,
+            change: .shorter
+        )
+        return Result(snapshot: result, seekTime: max(0, made.cuts[0].start - 0.5), message: message)
     }
 
     /// 手で置いた項目は、短縮の対象から除外する。
@@ -801,7 +831,7 @@ enum AutoEditQuickEditor {
         return AutoEditScenes.merged(remaining)
     }
 
-    private static func automaticHints(
+    static func automaticHints(
         from report: AutoEditReport
     ) -> [AutoEditShotHint] {
         guard let original = report.original.first else { return [] }
