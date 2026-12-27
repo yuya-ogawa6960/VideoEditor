@@ -3158,7 +3158,8 @@ struct AutoEditSheetView: View {
                 let fitted = try await LengthFit.fit(completedSnapshot, to: most,
                                                      keeps: AutoEditScenes.outputRanges(of: untouched, originals: original.clips, in: completedSnapshot),
                                                      onBeat: current.useBGMBeats)
-                if case .done(let result) = fitted {
+                // 手で直した所を守れないときは、長いままにする
+                if case .done(let result) = fitted, job.protected.map({ VM3Keep.valid($0, result.snapshot) }) ?? true {
                     reasons += LengthFit.reasons(for: result.cuts, in: completedSnapshot, originals: original.clips)
                     completedSnapshot = result.snapshot
                 }
@@ -3488,7 +3489,7 @@ final class AutoEditChatProbe {
     /// 「続きを作らなくていいですか？」と聞いているか
     fileprivate(set) var asksToGiveUp = false
     /// それへの答え(true: 作らない)
-    var givesUp: Bool?
+    var givesUp: Bool? { didSet { if givesUp != nil { isBusy = true } } }
     /// 入力欄に残っている文
     fileprivate(set) var text = ""
 }

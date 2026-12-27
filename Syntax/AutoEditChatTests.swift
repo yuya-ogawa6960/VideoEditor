@@ -417,6 +417,15 @@ final class AutoEditChatTests: XCTestCase {
         XCTAssertFalse(AutoEditChat.cancels("いいです"))
     }
 
+    /// 編集画面の「5分に収める」から送る文は、どの言葉でも長さとして読める
+    func testTheFitWishIsReadAsALengthInEveryLanguage() {
+        for wish in ["5分に収めて", "Fit it into 5 minutes", "Que dure 5 minutos", "Deixe em 5 minutos"] {
+            XCTAssertEqual(AutoEditTalk.followUpLength(wish, current: 320, footage: 900), 300, wish)
+            XCTAssertEqual(AutoEditTalk.firstLength(wish, automatic: 60, footage: 900), 300, wish)
+        }
+        XCTAssertEqual(AutoEditTalk.followUpLength("10分に収めて", current: 700, footage: 900), 600)
+    }
+
     /// 画面の向きは、ほかの頼みと一緒に書かれても読める
     func testShapesInsideOtherWishes() {
         for (wish, shape) in [("TikTok用に縦で30秒", CanvasAspect.portrait9x16), ("30秒の縦動画で、BGMは明るく", .portrait9x16), ("16:9で", .landscape16x9),

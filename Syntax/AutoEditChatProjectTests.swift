@@ -409,6 +409,7 @@ final class AutoEditChatProjectTests: XCTestCase {
         var wishes = AICutEditor.Wishes()
         wishes.order = "楽しく"
         wishes.automaticLength = true
+        wishes.longest = 300
         wishes.current = [AutoEditShotHint(clipID: ids[1], start: 3.04, end: 9.96), AutoEditShotHint(clipID: UUID(), start: 0, end: 1)]
         let body = AICutEditor.payload(input, targetSeconds: 60, wishes: wishes, clipIDs: ids, price: 50)
         XCTAssertTrue(JSONSerialization.isValidJSONObject(body))
@@ -418,6 +419,7 @@ final class AutoEditChatProjectTests: XCTestCase {
         XCTAssertEqual(body["heard"] as? Bool, true)
         XCTAssertEqual(body["current"] as? [[Double]], [[1, 3, 10]])
         XCTAssertEqual(body["length"] as? String, "auto")
+        XCTAssertEqual(body["longest"] as? Double, 300)
         XCTAssertEqual(body["seconds"] as? Double, 0)
         XCTAssertEqual(body["order"] as? String, "楽しく")
     }
@@ -431,7 +433,7 @@ final class AutoEditChatProjectTests: XCTestCase {
         let body = AICutEditor.payload(input, targetSeconds: 30, wishes: wishes, clipIDs: [id], price: 50)
         XCTAssertEqual(body["mode"] as? String, "video")
         XCTAssertEqual(body["seconds"] as? Double, 30)
-        for key in ["plan", "price", "heard", "current", "length"] { XCTAssertNil(body[key], key) }
+        for key in ["plan", "price", "heard", "current", "length", "longest"] { XCTAssertNil(body[key], key) }
     }
 
     /// 曲や字幕はアプリがするので、AI の「できない」をそのまま出さない

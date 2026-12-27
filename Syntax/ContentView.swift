@@ -542,6 +542,8 @@ struct ContentView: View {
                     autoEditClipID = nil
                     patternLaunch = nil
                     activeSheet = .autoEdit
+                } else {
+                    AutoEditDraft.wish = nil
                 }
                 return
             }
@@ -7359,6 +7361,10 @@ struct ContentView: View {
     /// 「5分に収める」: 静かな所だけを詰めて、いまのプランで書き出せる長さにする
     private func fitToPlan(_ minutes: Int) {
         guard audioToolProgress == nil else { return }
+        guard !analysis.isRunning else {
+            showToast(Self.analysisBusyReason, style: .info)
+            return
+        }
         audioToolTask?.cancel()
         player.pause()
         audioToolTask = Task { @MainActor in
@@ -7377,6 +7383,8 @@ struct ContentView: View {
     /// 静かな所だけでは足りないとき: おまかせ編集の会話で、残す場面を選び直してもらう
     private func rechooseScenes(_ minutes: Int) {
         AutoEditDraft.wish = PlanLengthFit.wish(minutes)
+        player.pause()
+        activePanel = nil
         autoEditClipID = nil
         patternLaunch = nil
         activeSheet = .autoEdit

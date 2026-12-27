@@ -288,13 +288,16 @@ enum LengthFit {
         }
         let cutsAtHead = isCut(index - 1) && clip.audio.audioLeadIn == 0
         let cutsAtEnd = isCut(index) && clip.audio.audioTailOut == 0
-        // トランジションの重なりの近くは切らない(removeOutputRanges と同じ)
-        let headOverlap = index > 0 && clips[index - 1].transition.isActive
-            ? 2 * CompositionBuilder.transitionOverlap(from: clips[index - 1], to: clip) + 0.1 : 0
-        let endOverlap = !isLast && clip.transition.isActive
-            ? 2 * CompositionBuilder.transitionOverlap(from: clip, to: clips[index + 1]) + 0.1 : 0
+        /// つなぎ目 k のトランジションの近くの、切らない長さ(重なりの 2 倍は removeOutputRanges と同じ。重ならないつなぎ方でも、
+        /// 切り替わっている間に見えている所は切らない)
+        func margin(_ k: Int) -> Double {
+            guard k >= 0, k + 1 < clips.count, clips[k].transition.isActive else { return 0 }
+            return max(2 * CompositionBuilder.transitionOverlap(from: clips[k], to: clips[k + 1]), clips[k].transition.duration) + 0.1
+        }
+        let headMargin = margin(index - 1)
+        let endMargin = margin(index)
 
-        /// 音の無い場面・音の変わらない場面は、終わりを少しだけ
+        /// 話していない場面(quiet: 終わりの、話していない長さ)は、終わりを少しだけ
         func shot(quiet: Double) -> [Place] {
             guard cutsAtEnd else { return [] }
             let most = max(0, min(length - 1.2, quiet))
@@ -303,31 +306,37 @@ enum LengthFit {
                           gentle: isLast ? 0 : min(0.5, length * 0.08, most), tight: min(clip.isStill ? 1.5 : 2, length * 0.2, most))]
         }
 
-        guard case .levels(let levels) = sound else { return shot(quiet: length) }
-        let heard = threshold(levels)
-        let runs = AudioAnalysis.silenceRanges(levels: levels, window: AudioAnalysis.silenceWindow, origin: clip.startTime,
-                                               limit: clip.endTime, thresholdDB: heard.limit, minimumDuration: 0.2, padding: 0)
-            .map { (start: from + clip.outputOffset(atSourceTime: $0.start), end: from + clip.outputOffset(atSourceTime: $0.end)) }
-        let edge = 0.03
-        if heard.isSteady || runs.contains(where: { $0.start <= from + edge && $0.end >= to - edge }) {
-            guard let last = runs.last, last.end >= to - edge, last.end - last.start >= 0.3 else { return [] }
-            return shot(quiet: last.start <= from + edge ? length : last.end - last.start - 0.16)
+        guard case .levels(let levels) = sound, !isSilent(levels) else { return shot(quiet: length) }
+        var runs: [Range] = []
+        if let limit = quietLimit(levels) {
+            runs = AudioAnalysis.silenceRanges(levels: levels, window: AudioAnalysis.silenceWindow, origin: clip.startTime,
+                                               limit: clip.endTime, thresholdDB: limit, minimumDuration: 0.2, padding: 0)
+                .map { (start: from + clip.outputOffset(atSourceTime: $0.start), end: from + clip.outputOffset(atSourceTime: $0.end)) }
         }
-
+        let edge = 0.03
+        // ほとんど音のしない場面(ときどき物音がするだけ)
+        if runs.contains(where: { $0.start <= from + edge && $0.end >= to - edge }) { return shot(quiet: length) }
         var result: [Place] = []
+        if runs.last.map({ $0.end < to - edge }) ?? true {
+            // まわりがうるさい所で、話が終わったあと(波・街・機械の音だけの所)
+            let calm = to - from - clip.outputOffset(atSourceTime: clip.endTime - calmTail(levels))
+            if calm >= 1 { result += shot(quiet: calm - 0.5) }
+        }
         for run in runs {
             let touchesHead = run.start <= from + edge
             let touchesEnd = run.end >= to - edge
             if touchesHead, cutsAtHead {
+                let quiet = run.end - from
                 result.append(Place(kind: .edge, clip: index, start: from, end: run.end,
-                                    gentle: run.end - from - 0.25, tight: run.end - from - 0.16))
+                                    gentle: min(4, quiet - 0.25), tight: min(4, quiet - 0.16)))
             } else if touchesEnd, cutsAtEnd {
                 // 動画の終わりの余韻は残す
+                let quiet = to - run.start
                 result.append(Place(kind: .edge, clip: index, start: run.start, end: to, atEnd: true,
-                                    gentle: to - run.start - (isLast ? 1 : 0.25), tight: to - run.start - (isLast ? 0.5 : 0.16)))
+                                    gentle: min(4, quiet - (isLast ? 1 : 0.25)), tight: min(4, quiet - (isLast ? 0.5 : 0.16))))
             } else {
-                let start = max(run.start, from + headOverlap)
-                let end = min(run.end, to - endOverlap)
+                let start = max(run.start, from + headMargin)
+                let end = min(run.end, to - endMargin)
                 let quiet = end - start
                 guard quiet >= 0.62 else { continue }
                 result.append(Place(kind: .inside, clip: index, start: start, end: end,
@@ -337,16 +346,46 @@ enum LengthFit {
         return result
     }
 
-    /// 静かと見なす大きさ(dBFS)。まわりがうるさい所で撮った動画では、話していない間も静かにはならないので、
-    /// その動画の中でいちばん静かな辺りから決める。isSteady: 大きさがほとんど変わらない(波・街・機械の音など)
-    static func threshold(_ levels: [Float]) -> (limit: Float, isSteady: Bool) {
-        let sorted = levels.sorted()
-        guard !sorted.isEmpty else { return (-43, true) }
-        func level(_ share: Double) -> Float { sorted[Int(Double(sorted.count - 1) * share)] }
-        let floor = level(0.1)
-        let loud = level(0.95)
-        if loud - floor < 12 { return (max(-43, floor + 5), true) }
-        return (max(-43, min(floor + 6, loud - 10, -26)), false)
+    /// どこも聞こえないほど小さいか
+    static func isSilent(_ levels: [Float]) -> Bool { loudness(levels) < -43 }
+
+    /// 話している所と比べて静かだと言える大きさ(dBFS)。これより小さい所を「間」とみなす。
+    /// まわりがうるさくて、話していない所との差がはっきりしないとき・間が無いときは nil(小さな声を間と取り違えないように)
+    static func quietLimit(_ levels: [Float]) -> Float? {
+        let stretch = 10
+        guard levels.count >= stretch else { return nil }
+        // いちばん静かな 0.2 秒の中の、いちばん大きい所
+        var floor = Float.greatestFiniteMagnitude
+        for start in 0...(levels.count - stretch) {
+            floor = min(floor, levels[start..<(start + stretch)].max() ?? floor)
+        }
+        let loud = loudness(levels)
+        guard loud - floor >= 16 else { return nil }
+        return min(max(floor + 6, -43), -30, loud - 12)
+    }
+
+    /// 終わりから数えて、音の大きさが話し声のように細かく上がり下がりしていない長さ(秒)
+    static func calmTail(_ levels: [Float]) -> Double {
+        // 0.1 秒ごとの大きさと、その変わり方。話し声は 1 秒に 4〜5 回、大きく上がり下がりする
+        let size = 5
+        let means = stride(from: 0, to: levels.count - size + 1, by: size).map { start in
+            levels[start..<(start + size)].reduce(0, +) / Float(size)
+        }
+        let changes = zip(means, means.dropFirst()).map { abs($1 - $0) }
+        let second = 10
+        guard changes.count >= second else { return 0 }
+        var calm = 0
+        for end in stride(from: changes.count, through: second, by: -1) {
+            guard changes[(end - second)..<end].reduce(0, +) / Float(second) < 1.8 else { break }
+            calm = changes.count - (end - second) + 1
+        }
+        return Double(calm * size) * AudioAnalysis.silenceWindow
+    }
+
+    /// 大きい所(上から 5%)の大きさ
+    private static func loudness(_ levels: [Float]) -> Float {
+        guard !levels.isEmpty else { return -120 }
+        return levels.sorted()[Int(Double(levels.count - 1) * 0.95)]
     }
 
     // MARK: - 詰める
