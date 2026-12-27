@@ -134,6 +134,11 @@ final class AccountService {
     /// 「AIボイス」(OpenAI の声の名前)で「話し方」の指示が効くか(/v1/me の speechInstructions。わかるまでは true)。
     /// サーバーが Google の声で代わりに読むとき(OpenAI の読み上げの終了に備えた切り替え)は false
     private(set) var voiceStyleAvailable: Bool = true
+    /// AI の編集が、App Store 版でも使えるか(/v1/me と /v1/config の aiCut。前に聞いた答えを覚えておく)
+    private(set) var aiCutIsOpen: Bool = UserDefaults.standard.bool(forKey: "vm.aiCutIsOpen") {
+        didSet { UserDefaults.standard.set(aiCutIsOpen, forKey: "vm.aiCutIsOpen") }
+    }
+    @ObservationIgnored private var askedConfig = false
     var lastError: String?
 
     /// クラウド AI をどちらで使うか
@@ -378,6 +383,8 @@ final class AccountService {
             if let serverPrices = json["prices"] as? [String: Int] { prices = serverPrices }
             if let flag = json["googleTTS"] as? Bool { googleVoicesAvailable = flag }
             if let flag = json["speechInstructions"] as? Bool { voiceStyleAvailable = flag }
+            // TestFlight 版への答え(いつも「使える」)は覚えない
+            if !AdsManager.usesTestAds, let flag = json["aiCut"] as? Bool, flag != aiCutIsOpen { aiCutIsOpen = flag }
             applyAdState(json)
         } catch {
             lastError = error.localizedDescription
@@ -386,6 +393,16 @@ final class AccountService {
         await retryPendingTrialRefunds()
         // サインインし直したあとなど、起動時に返せなかった分もここで返す
         await refundLeftoverTrials()
+    }
+
+    /// サインインしていない人にも「AIで作る」を見せてよいかを、サーバーに聞く(起動ごとに 1 回。だれの端末かは送らない)
+    @MainActor
+    func askWhatIsOpen() async {
+        guard isAvailable, !isSignedIn, !askedConfig, !AdsManager.usesTestAds else { return }
+        askedConfig = true
+        guard let json = try? await request("v1/config", method: "GET", body: nil, authorized: false),
+              let flag = json["aiCut"] as? Bool, flag != aiCutIsOpen else { return }
+        aiCutIsOpen = flag
     }
 
     @MainActor

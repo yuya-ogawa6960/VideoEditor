@@ -18,6 +18,7 @@ final class AutoEditChatFlowTests: XCTestCase {
     private final class Talk {
         let project = EditorProject()
         let history = EditorHistory()
+        let player = PlayerController()
         let probe = AutoEditChatProbe()
         private(set) var exports = 0
         /// 編集画面に出す一言
@@ -31,7 +32,7 @@ final class AutoEditChatFlowTests: XCTestCase {
             let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first, "画面が無い")
             project.restore(snapshot)
             AutoEditSheetView.probe = probe
-            let sheet = AutoEditSheetView(project: project, player: PlayerController(), history: history, recoveryProjectID: id, onlyClipID: clip,
+            let sheet = AutoEditSheetView(project: project, player: player, history: history, recoveryProjectID: id, onlyClipID: clip,
                                           onExport: { [weak self] in self?.exports += 1 },
                                           onApplied: { [weak self] note in if let note { self?.notes.append(note) } })
             let window = UIWindow(windowScene: scene)
@@ -349,6 +350,42 @@ final class AutoEditChatFlowTests: XCTestCase {
             UserDefaults.standard.set(agreed, forKey: consent)
             for item in ProjectLibrary.shared.projects where !known.contains(item.id) { ProjectLibrary.shared.delete(id: item.id) }
         }
+    }
+
+    /// AI が残した見どころを、できあがりで言う。押すと、そこから再生する。切った所のことは言わない
+    @MainActor
+    func testKeptMomentsAreNamedAndPlayed() throws {
+        forgetDraft()
+        let place = AIPlace()
+        defer { place.leave() }
+        var plan = Self.plan
+        plan.moments = [.init(clip: 1, start: 4, end: 8, words: "最後の笑顔を残しました"),
+                        .init(clip: 0, start: 3, end: 6, words: "箱を開けた所を残しました"),
+                        .init(clip: 0, start: 10, end: 13, words: "切った所")]
+        AICutEditor.testServer = AICutEditor.FakeServer(points: 500) { _ in plan }
+        let talk = try Talk(sample(), id: place.id)
+        defer { talk.close() }
+
+        talk.send("BGMなしで、笑っている所を多めに")
+        talk.act(.makeWithAI)
+        XCTAssertEqual(talk.stage, .result)
+        let card = try XCTUnwrap(talk.probe.result)
+        XCTAssertEqual(card.moments.map(\.text), ["箱を開けた所を残しました", "最後の笑顔を残しました"])
+        XCTAssertFalse(card.rows.contains { $0.result == .done })
+        let last = try XCTUnwrap(card.moments.last)
+        talk.act(.play(last.time))
+        XCTAssertGreaterThan(talk.player.currentTime, last.time - 1)
+        XCTAssertEqual(talk.stage, .result)
+        talk.player.pause()
+
+        // その場の直し・元に戻すのあとも、いまの動画に合わせる
+        talk.act(.quick(.shorter))
+        let after = try XCTUnwrap(talk.probe.result)
+        XCTAssertEqual(after.moments, Array((talk.project.autoEditReport?.shownMoments(in: talk.project.snapshot()) ?? []).prefix(3)))
+        XCTAssertTrue(after.moments.allSatisfy { $0.time < talk.seconds })
+        talk.act(.undo)
+        XCTAssertEqual(talk.probe.result?.moments, card.moments)
+        checkLinesAreShort(talk)
     }
 
     /// 答えが届かないままポイントが引かれていたら、「もう一度」は無料。同じものを同じ印で送り直す(サーバーは二重に引かない)

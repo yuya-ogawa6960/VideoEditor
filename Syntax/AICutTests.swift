@@ -9,6 +9,14 @@ import XCTest
 
 final class AICutTests: XCTestCase {
 
+    /// 残した見どころ(前の版のサーバーの答えには無い)
+    func testMomentsInTheAnswerAreOptional() throws {
+        XCTAssertNil(try JSONDecoder().decode(AICutPlan.self, from: Data(#"{"keep":[]}"#.utf8)).moments)
+        let json = #"{"keep":[],"moments":[{"clip":0,"start":1.5,"end":4,"words":"箱を開けた所を残しました"}]}"#
+        let plan = try JSONDecoder().decode(AICutPlan.self, from: Data(json.utf8))
+        XCTAssertEqual(plan.moments, [.init(clip: 0, start: 1.5, end: 4, words: "箱を開けた所を残しました")])
+    }
+
     func testAnswerDecodesAndBecomesExclusiveHints() async throws {
         let urls = try await FootageLibrary.shared.shortSet()
         let input = try await AutoEditHarness.loadInput(urls: urls, bgmURL: nil)

@@ -164,6 +164,7 @@ final class DesignSnapshotTests: XCTestCase {
             ], recipe: AutoEditReport.Recipe(settings: AutoEditSettings(), order: "", keeps: []))
             report.fillReasons(current: project.clips)
             report.doubts = [.init(clip: 0, start: project.clips[0].startTime, end: project.clips[0].endTime, kind: "again")]
+            if aspect == .portrait9x16 { report.moments = moments(in: project.clips) }
             project.autoEditReport = report
             let player = PlayerController()
             player.update(with: project.snapshot())
@@ -175,15 +176,26 @@ final class DesignSnapshotTests: XCTestCase {
         }
     }
 
+    /// AI が残した見どころの見本(言葉は AI が書くので、アプリの文の一覧には無い)
+    @MainActor
+    private func moments(in clips: [Clip]) -> [AutoEditReport.Moment] {
+        let words = Locale.preferredLanguages.first?.hasPrefix("ja") == true
+            ? ["ひと口目の表情を残しました", "言葉を探す間も残しました"] : ["Kept your face at the first bite", "Kept the pause before the punch line"]
+        return zip(words, clips).enumerated().map { index, item in
+            AutoEditReport.Moment(clip: index, start: item.1.startTime + 0.5, end: item.1.startTime + 2, text: item.0)
+        }
+    }
+
     /// できあがりの画面の「切るか迷って残した所」
     @MainActor
     func testDoubts() throws {
         let snapshot = try videoSample()
-        for (name, type, height) in [("7-doubts.png", DynamicTypeSize.large, 1300.0), ("7-doubts-large.png", DynamicTypeSize.accessibility2, 2000.0)] {
+        for (name, type, height) in [("7-doubts.png", DynamicTypeSize.large, 1450.0), ("7-doubts-large.png", DynamicTypeSize.accessibility2, 2300.0)] {
             let project = EditorProject()
             project.restore(snapshot)
             var report = AutoEditReport(original: snapshot, notes: [String(localized: "言い直し \(2) か所")])
             report.doubts = [.init(clip: 0, start: 2, end: 14, kind: "again"), .init(clip: 1, start: 3, end: 9, kind: "search")]
+            report.moments = moments(in: project.clips)
             project.autoEditReport = report
             try render(name: name, wait: 2, size: CGSize(width: 393, height: height)) {
                 AnyView(AutoEditReportView(project: project, player: PlayerController(), history: EditorHistory())

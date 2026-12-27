@@ -143,6 +143,16 @@ struct AutoEditReport: Equatable {
         }
     }
 
+    /// AI が「ここが見どころ」として残した所。本当に残っているものだけを、できあがりに出す(shownMoments)
+    struct Moment: Codable, Equatable {
+        /// 元の作品のクリップの番号と、元素材上の秒
+        var clip: Int
+        var start: Double
+        var end: Double
+        /// 利用者に見せる一言
+        var text: String
+    }
+
     /// おまかせ編集がこの作品に足したもの。別の作り方で作り直すとき、手で付けたものと区別して、前の回の分だけを外す
     struct Additions: Codable, Equatable {
         /// アプリが選んで付けた曲のファイル名
@@ -206,6 +216,8 @@ struct AutoEditReport: Equatable {
     var doubts: [Doubt]? = nil
     /// この作品に足してあるもの(前の回までの分も。前の版で作った作品には無い)
     var additions: Additions? = nil
+    /// AI が残した見どころ(AI で作ったときだけ。前の版で作った作品には無い)
+    var moments: [Moment]? = nil
 
     /// 元の作品は大きいので比較しない。
     /// 作成後に変更する記録は、履歴と保存の変更判定に含める。
@@ -218,6 +230,7 @@ struct AutoEditReport: Equatable {
             && lhs.usedAI == rhs.usedAI
             && lhs.doubts == rhs.doubts
             && lhs.additions == rhs.additions
+            && lhs.moments == rhs.moments
     }
 
     /// おまかせ編集を 1 度もかけていないときの作品(クリップ 1 つの編集しかしていなければ nil)
@@ -556,7 +569,8 @@ extension AutoEditReport {
         guard recipe != nil, !cuts.isEmpty, let first = firstOriginal else { return }
         let found = EditKeeps.unseen(VM3Keep.rebase(cuts, from: place, to: first), originals: first.clips, in: shown)
         guard !found.isEmpty else { return }
-        recipe?.askedCuts = AutoEditScenes.merged((recipe?.askedCuts ?? []) + found)
+        let known = recipe?.askedCuts ?? []
+        recipe?.askedCuts = AutoEditScenes.merged(known + found)
     }
 
     /// 会話で切ってもらった所(target のクリップと秒)
@@ -631,6 +645,70 @@ extension AutoEditReport {
         (doubts ?? []).filter { $0.removed == nil }.compactMap { doubt in
             place(of: doubt, in: snapshot).map { (doubt: doubt, start: $0.start, end: $0.end) }
         }.sorted { $0.start < $1.start }
+    }
+}
+
+// MARK: - 残した見どころ
+
+/// できあがりに残っている見どころ 1 つ(押すと、そこから再生する)
+struct AutoEditShownMoment: Identifiable, Equatable {
+    var id: Int
+    var text: String
+    /// できあがりの秒
+    var time: Double
+}
+
+extension AutoEditReport {
+    /// いまの動画に残っている見どころ(できあがりの順)。あとで切った所・半分も残っていない所は出さない
+    func shownMoments(in current: ProjectSnapshot) -> [AutoEditShownMoment] {
+        guard let before = original.first, let moments, !moments.isEmpty else { return [] }
+        let layout = CompositionBuilder.timelineLayout(for: current)
+        var result: [AutoEditShownMoment] = []
+        for (number, moment) in moments.enumerated() where before.clips.indices.contains(moment.clip) && moment.end > moment.start {
+            let source = before.clips[moment.clip]
+            let key = ClipOrigin.key(source)
+            var shown: [(start: Double, end: Double)] = []
+            // 映っている所(間を詰めて分かれただけの続きは、1 つと数える)
+            var places: [(length: Double, time: Double, clip: Int, end: Double)] = []
+            for (index, clip) in current.clips.enumerated() where index < layout.count && ClipOrigin.key(clip) == key {
+                if source.isStill {
+                    shown = [(moment.start, moment.end)]
+                    places.append((0, layout[index].start, index, 0))
+                    continue
+                }
+                let from = max(moment.start, clip.startTime)
+                let to = min(moment.end, clip.endTime)
+                guard to > from else { continue }
+                shown.append((from, to))
+                if let last = places.last, last.clip == index - 1, from >= last.end - 0.05, from - last.end < 3 {
+                    places[places.count - 1] = (last.length + to - from, last.time, index, to)
+                } else {
+                    places.append((to - from, layout[index].start + clip.shownOutputRange(from: from, to: to).start, index, to))
+                }
+            }
+            // いちばん長く映っている所。出だしに見せ場を先に出している動画では、あとの(話の流れの中の)方
+            var best: (length: Double, time: Double, clip: Int, end: Double)? = nil
+            for place in places where place.length >= (best?.length ?? 0) - 0.05 { best = place }
+            let lost = EditorProject.subtracting(shown, from: [(moment.start, moment.end)], minimumLength: 0)
+                .reduce(0) { $0 + $1.end - $1.start }
+            guard let best, lost <= (moment.end - moment.start) * 0.5, !result.contains(where: { $0.text == moment.text }) else { continue }
+            result.append(AutoEditShownMoment(id: number, text: moment.text, time: best.time))
+        }
+        return result.sorted { $0.time < $1.time }
+    }
+
+    /// 無料の直しで作り直したとき: 前に AI が残した見どころを、この回の作品の番号に直して引きつぐ
+    mutating func inheritMoments(from previous: AutoEditReport?) {
+        guard let previous, let old = previous.moments, let from = previous.original.first, let to = original.first else { return }
+        let moved: [Moment] = old.compactMap { item in
+            guard from.clips.indices.contains(item.clip) else { return nil }
+            let hint = AutoEditShotHint(clipID: from.clips[item.clip].id, start: item.start, end: item.end)
+            // 途中を詰めてあって 2 つ以上に分かれているときは、いちばん長い所
+            guard let part = VM3Keep.rebase([hint], from: from, to: to).max(by: { $0.end - $0.start < $1.end - $1.start }),
+                  let index = to.clips.firstIndex(where: { $0.id == part.clipID }) else { return nil }
+            return Moment(clip: index, start: part.start, end: part.end, text: item.text)
+        }
+        moments = moved.isEmpty ? nil : moved
     }
 }
 

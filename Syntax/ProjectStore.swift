@@ -3201,6 +3201,8 @@ private struct StoredAutoEditReport: Codable {
     var doubts: Data?
     /// 足したものの JSON(recipe と同じ扱い)
     var additions: Data?
+    /// AI が残した見どころの JSON(recipe と同じ扱い)
+    var moments: Data?
 
     init(_ report: AutoEditReport) {
         id = report.id
@@ -3216,6 +3218,7 @@ private struct StoredAutoEditReport: Codable {
         recipe = report.recipe.flatMap { try? JSONEncoder().encode($0) }
         doubts = report.doubts.flatMap { $0.isEmpty ? nil : try? JSONEncoder().encode($0) }
         additions = report.additions.flatMap { try? JSONEncoder().encode($0) }
+        moments = report.moments.flatMap { $0.isEmpty ? nil : try? JSONEncoder().encode($0) }
     }
 
     /// 元の作品のクリップがそろわないとき(画像が作れないなど)は、番号がずれるので使わない
@@ -3267,6 +3270,7 @@ private struct StoredAutoEditReport: Codable {
         )
         report.doubts = doubts.flatMap { try? JSONDecoder().decode([AutoEditReport.Doubt].self, from: $0) }
         report.additions = additions.flatMap { try? JSONDecoder().decode(AutoEditReport.Additions.self, from: $0) }
+        report.moments = moments.flatMap { try? JSONDecoder().decode([AutoEditReport.Moment].self, from: $0) }
         // いちばん最初の作品。そろって読めないときは、この回の前の作品だけで続ける
         if original.count > 1, let file = original.last {
             let first = file.makeSnapshot()

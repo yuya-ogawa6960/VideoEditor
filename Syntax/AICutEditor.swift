@@ -53,7 +53,16 @@ struct AICutPlan: Decodable, Equatable {
         var end: Double
     }
 
+    /// 残した見どころと、利用者に見せる一言(「ひと口目の表情を残しました」など)
+    struct Moment: Decodable, Equatable {
+        var clip: Int
+        var start: Double
+        var end: Double
+        var words: String
+    }
+
     var pauses: [Pause]?
+    var moments: [Moment]?
     var removed: [Removed]?
     /// 注文の 1 つずつと、できたか
     var requests: [AutoEditReport.Request]?
@@ -163,13 +172,13 @@ enum AICutEditor {
 
     // MARK: - 使えるか・値段
 
-    /// AI カットを選べるか(ポイントで使う設定でサインイン済み、かつ TestFlight 版。
-    /// サーバーの AI_CUT を "1" にしたら、AdsManager.usesTestAds の条件を外す)
+    /// AI カットを選べるか(ポイントで使う設定のとき。サインインは、「AIで作る」を押したときにすすめる)。
+    /// TestFlight 版ではいつでも。App Store 版では、サーバーの AI_CUT を "1" にしたときから(アプリは直さなくてよい)
     static var isAvailable: Bool {
         #if DEBUG
         if fakeServer != nil { return true }
         #endif
-        return CloudAIGateway.usesPoints && AdsManager.usesTestAds
+        return CloudAIGateway.prefersPoints && (AdsManager.usesTestAds || AccountService.shared.aiCutIsOpen)
     }
 
     #if DEBUG
@@ -191,6 +200,14 @@ enum AICutEditor {
         case points(Int), signedOut
         /// 通信できなかったなど
         case unknown
+    }
+
+    /// AI に頼む前に、サインインが要るか
+    static var needsSignIn: Bool {
+        #if DEBUG
+        if fakeServer != nil { return false }
+        #endif
+        return !AccountService.shared.isSignedIn
     }
 
     /// 残りのポイントを、サーバーに確かめる

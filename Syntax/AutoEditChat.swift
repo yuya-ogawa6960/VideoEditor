@@ -874,6 +874,8 @@ enum AutoEditChatAction: Equatable {
     case removePick(AutoEditChatPick.Kind)
     case quick(AutoEditTalk.QuickChange)
     case undo, cuts, doubts, export
+    /// 見どころの行: できあがりの、この秒から再生する
+    case play(Double)
     /// 頼むのをやめて、いまのできあがりに戻る
     case forget
 }
@@ -932,6 +934,8 @@ struct AutoEditChatResult: Equatable {
     var before: Double
     var after: Double
     var rows: [AutoEditChat.Row] = []
+    /// AI が残した見どころ(多くても 3 つ)
+    var moments: [AutoEditShownMoment] = []
     /// 切った場面の数
     var cuts = 0
     /// 切るか迷って残した所の数

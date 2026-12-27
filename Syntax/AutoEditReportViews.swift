@@ -249,6 +249,25 @@ struct AutoEditKeepPickerView: View {
 
 // MARK: - 結果
 
+/// 「くわしい結果」の、残した見どころ
+struct AutoEditMomentsCard: View {
+    let moments: [AutoEditShownMoment]
+    let play: (Double) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: VM.Space.m) {
+            Text("残した見どころ")
+                .font(VM.Font.heading)
+                .foregroundStyle(VM.Palette.textPrimary)
+            ForEach(moments) { moment in
+                AutoEditMomentRow(moment: moment, showsTime: true) { play(moment.time) }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .vmCard()
+    }
+}
+
 struct AutoEditReportView: View {
     @Bindable var project: EditorProject
     let player: PlayerController
@@ -270,6 +289,8 @@ struct AutoEditReportView: View {
     @State private var restoredNote: String?
     /// 切るか迷って残した所(まだ選んでいないもの)
     @State private var doubts: [DoubtPlace] = []
+    /// AI が残した見どころ
+    @State private var moments: [AutoEditShownMoment] = []
     /// 「聞く」で流している所
     @State private var listening: UUID?
     @State private var showsSponsor = false
@@ -282,6 +303,7 @@ struct AutoEditReportView: View {
                 LazyVStack(alignment: .leading, spacing: VM.Space.l) {
                     if let report {
                         preview
+                        if !moments.isEmpty { AutoEditMomentsCard(moments: moments, play: play) }
                         summaryCard(report)
                         if !doubts.isEmpty {
                             DoubtsCard(places: doubts, playing: listening, isBusy: quickChange != nil,
@@ -364,9 +386,17 @@ struct AutoEditReportView: View {
 
     private func refresh() {
         scenes = report?.cutScenes(current: project.clips) ?? []
+        moments = report?.shownMoments(in: project.snapshot()) ?? []
         doubts = (report?.openDoubts(in: project.snapshot()) ?? []).map {
             DoubtPlace(doubt: $0.doubt, start: $0.start, end: $0.end)
         }
+    }
+
+    /// 見どころを、少し前から再生する
+    private func play(from time: Double) {
+        stopListening()
+        player.seek(to: max(0, time - 0.3))
+        player.play()
     }
 
     // MARK: 切るか迷って残した所
