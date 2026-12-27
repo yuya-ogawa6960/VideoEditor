@@ -509,7 +509,6 @@ struct AutoEditSheetView: View {
                 adoptRecipe()
                 refreshFirstBase()
                 if isDraftOfThis { orderText = AutoEditDraft.order }
-                if waiting == nil { chat.say(String(localized: "直したい所はありますか？")) }
                 settle()
                 if let waiting { sendNow(waiting) }
                 return
@@ -671,7 +670,7 @@ struct AutoEditSheetView: View {
     }
 
     private var greeting: String {
-        if onlyClipID != nil { return String(localized: "このクリップをどうしますか？") }
+        if onlyClipID != nil { return String(localized: "この場面をどうしますか？") }
         guard let pattern = activeVideoPattern else { return String(localized: "どんな動画にしますか？") }
         return String(localized: "「\(pattern.name)」の型で作ります。")
     }
@@ -894,8 +893,6 @@ struct AutoEditSheetView: View {
         switch suggestion {
         case .automatic:
             send(orderText)
-        case .trend:
-            openStyles()
         case .short:
             chat.say(suggestion.label, as: .user)
             begin(suggestion.label) { settings in
@@ -1499,9 +1496,7 @@ struct AutoEditSheetView: View {
         let original = report?.firstOriginal ?? report?.original.first
         var card = AutoEditChatResult(before: original.map { CompositionBuilder.totalDuration(for: $0) } ?? after, after: after)
         card.rows = AutoEditChat.rows(report?.requests ?? [])
-        card.moments = Array((report?.shownMoments(in: present) ?? []).prefix(3))
-        // 見どころを出すときは、できたことをもう一度は並べない(できなかったことは、いつも出す)
-        if !card.moments.isEmpty { card.rows.removeAll { $0.result == .done || $0.result == .read } }
+        card.moments = Array((report?.shownMoments(in: present) ?? []).prefix(2))
         card.cuts = report?.cutScenes(current: present.clips).count ?? 0
         card.doubts = report?.openDoubts(in: present).count ?? 0
         card.canUndo = history.canUndo && history.steps > stepsAtOpening
@@ -2064,6 +2059,7 @@ struct AutoEditSheetView: View {
                 next.note = look(job.source) == .video
                     ? String(localized: "小さくした動画をAIに送ります。使った分だけ引きます。")
                     : String(localized: "写真と話した言葉をAIに送ります。")
+                if !reading.unread.isEmpty { next.freeNote = String(localized: "\(AutoEditChat.quoted(reading.unread))は入りません。") }
             }
         }
         offer = next

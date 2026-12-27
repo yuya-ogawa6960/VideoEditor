@@ -77,7 +77,7 @@ final class AutoEditChatTests: XCTestCase {
     /// 大きな問いかけは、言葉の途中で 2 行に分かれない
     func testBreaksTheQuestionBetweenWords() {
         XCTAssertEqual(AutoEditChat.twoLines("どんな動画にしますか？"), "どんな動画に\nしますか？")
-        XCTAssertEqual(AutoEditChat.twoLines("このクリップをどうしますか？"), "このクリップを\nどうしますか？")
+        XCTAssertEqual(AutoEditChat.twoLines("この場面をどうしますか？"), "この場面を\nどうしますか？")
         XCTAssertEqual(AutoEditChat.twoLines("「カフェの日記」の型で作ります。"), "「カフェの日記」の\n型で作ります。")
         XCTAssertNil(AutoEditChat.twoLines("What kind of video do you want?"))
         XCTAssertNil(AutoEditChat.twoLines(""))
@@ -105,7 +105,7 @@ final class AutoEditChatTests: XCTestCase {
         XCTAssertEqual(AutoEditOrder.reading("字幕をつけて、半分に", inClip: true).unsupported, ["字幕をつけて"])
         XCTAssertEqual(AutoEditOrder.reading("笑っている所を多めに", inClip: true).scenes, ["笑っている所"])
         XCTAssertEqual(AutoEditChatSuggestion.chips(forClip: true), [.half, .snappy])
-        XCTAssertEqual(AutoEditChatSuggestion.chips(forClip: false), [.short, .snappy, .trend])
+        XCTAssertEqual(AutoEditChatSuggestion.chips(forClip: false), [.short, .snappy])
     }
 
     /// 画面に出す例は、どの言語の訳でも読める(テストは 1 つの言語でしか動かないので、訳をそのまま書く)
@@ -867,15 +867,17 @@ final class AutoEditChatTests: XCTestCase {
         XCTAssertEqual(chat.lines.filter { $0.speaker != .user }.map { chat.startsTurn($0) }, [true, false, true])
     }
 
-    func testRowsShowWhatWasMissedFirst() {
+    /// できあがりに出すのは、できなかったことだけ(多くても 2 つ)
+    func testRowsShowOnlyWhatWasMissed() {
         func request(_ text: String, _ result: AutoEditReport.Request.Result) -> AutoEditReport.Request {
             AutoEditReport.Request(request: text, result: result, note: "")
         }
         let rows = AutoEditChat.rows([
             request("長さ", .done), request("テンポ", .read), request("笑っている所", .notDone), request("字幕を付ける", .done), request("犬", .partly), request(" ", .notDone),
         ])
-        XCTAssertEqual(rows.map(\.text), ["笑っている所", "犬", "長さ"])
-        XCTAssertEqual(AutoEditChat.rows([request("テンポ", .read)]), [])
+        XCTAssertEqual(rows.map(\.text), ["笑っている所", "犬"])
+        XCTAssertEqual(AutoEditChat.rows([request("テンポ", .read), request("長さ", .done)]), [])
+        XCTAssertEqual(AutoEditChat.rows((1...4).map { request("場面\($0)", .notMine) }).count, 2)
     }
 
     func testWorkingTextFollowsTheRealSteps() {

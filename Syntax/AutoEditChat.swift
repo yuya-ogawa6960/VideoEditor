@@ -733,8 +733,9 @@ struct AutoEditChat: Equatable {
         var result: AutoEditReport.Request.Result
     }
 
+    /// 頼まれたのに、できなかったこと(多くても 2 つ)。できたことは、動画を見れば分かるので並べない(全部は「くわしい結果」)
     static func rows(_ requests: [AutoEditReport.Request]) -> [Row] {
-        let order: [AutoEditReport.Request.Result] = [.notDone, .partly, .notMine, .done]
+        let order: [AutoEditReport.Request.Result] = [.notDone, .partly, .notMine]
         var rows: [Row] = []
         for result in order {
             for (index, item) in requests.enumerated() where item.result == result {
@@ -743,7 +744,7 @@ struct AutoEditChat: Equatable {
                 rows.append(Row(id: index, text: text, result: result))
             }
         }
-        return Array(rows.prefix(3))
+        return Array(rows.prefix(2))
     }
 
     /// 作っている間の一言。title は、言葉を文字にしているなど、いま時間のかかっていることの名前(無ければ nil)
@@ -915,23 +916,22 @@ enum AutoEditChatAction: Equatable {
     case forget
 }
 
-/// 最初の問いかけの下のボタン(「おまかせ」と、その下に並べる 2〜3 個)
+/// 最初の問いかけの下のボタン(「おまかせ」と、その下に並べる 2 個)。どれも、押すとすぐ作り始める
 enum AutoEditChatSuggestion: String, Identifiable {
-    case automatic, short, half, snappy, trend
+    case automatic, short, half, snappy
     var id: String { rawValue }
 
     /// 「おまかせ」の下に並べるもの。forClip: クリップ 1 つのときか
     static func chips(forClip: Bool) -> [AutoEditChatSuggestion] {
-        forClip ? [.half, .snappy] : [.short, .snappy, .trend]
+        forClip ? [.half, .snappy] : [.short, .snappy]
     }
 
     var label: String {
         switch self {
-        case .automatic: return String(localized: "おまかせ")
+        case .automatic: return String(localized: "おまかせ(無料)")
         case .short: return String(localized: "30秒で")
         case .half: return String(localized: "半分に")
         case .snappy: return String(localized: "テンポよく")
-        case .trend: return String(localized: "流行りの作り方")
         }
     }
 }
@@ -959,6 +959,8 @@ struct AutoEditChatOffer: Equatable {
     var note: String? = nil
     /// アプリだけでも作れるか(AI にしかできない頼みだけなら false。押しても何も変わらないボタンを出さない)
     var canMakeFree = true
+    /// 無料で作ると、入らない頼み(「「笑っている所」は入りません。」)
+    var freeNote: String? = nil
     /// 残す場面を自分で選べるか(AI に頼めないとき)
     var canPickKeeps = false
     /// 頼むのをやめて、いまのできあがりに戻れるか
@@ -976,8 +978,9 @@ struct AutoEditShownMoment: Identifiable, Equatable {
 struct AutoEditChatResult: Equatable {
     var before: Double
     var after: Double
+    /// 頼まれたのに、できなかったこと
     var rows: [AutoEditChat.Row] = []
-    /// AI が残した見どころ(多くても 3 つ)
+    /// AI が残した見どころ(多くても 2 つ)
     var moments: [AutoEditShownMoment] = []
     /// 切った場面の数
     var cuts = 0

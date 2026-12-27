@@ -305,6 +305,10 @@ final class AutoEditChatFlowTests: XCTestCase {
         XCTAssertEqual(talk.stage, .offer)
         XCTAssertEqual(talk.probe.offer.price, String(localized: "\(50.formatted())ポイント"))
         XCTAssertTrue(talk.probe.offer.canMakeFree)
+        // 無料で作ると何が入らないかも、押す前に分かる
+        let missed = AutoEditChat.quoted(AutoEditOrder.reading("笑っている所を多めに").scenes)
+        XCTAssertFalse(missed.isEmpty)
+        XCTAssertEqual(talk.probe.offer.freeNote, String(localized: "\(missed)は入りません。"))
         talk.act(.makeWithAI)
         XCTAssertEqual(talk.stage, .trouble(.signIn, offersFree: true))
         XCTAssertEqual(talk.answers.last, String(localized: "サインインが必要です。"))
@@ -458,7 +462,7 @@ final class AutoEditChatFlowTests: XCTestCase {
         // その場の直し・元に戻すのあとも、いまの動画に合わせる
         talk.act(.quick(.shorter))
         let after = try XCTUnwrap(talk.probe.result)
-        XCTAssertEqual(after.moments, Array((talk.project.autoEditReport?.shownMoments(in: talk.project.snapshot()) ?? []).prefix(3)))
+        XCTAssertEqual(after.moments, Array((talk.project.autoEditReport?.shownMoments(in: talk.project.snapshot()) ?? []).prefix(2)))
         XCTAssertTrue(after.moments.allSatisfy { $0.time < talk.seconds })
         talk.act(.undo)
         XCTAssertEqual(talk.probe.result?.moments, card.moments)
@@ -876,7 +880,7 @@ final class AutoEditChatFlowTests: XCTestCase {
         let again = try Talk(made)
         defer { again.close() }
         XCTAssertEqual(again.stage, .result)
-        XCTAssertEqual(again.answers, [String(localized: "直したい所はありますか？")])
+        XCTAssertEqual(again.answers, [])
         // 開く前にしたことは、ここでは戻せない
         XCTAssertEqual(again.probe.result?.canUndo, false)
         XCTAssertEqual(again.project.snapshot(), made)

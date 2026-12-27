@@ -62,6 +62,7 @@ enum SoundCleaner {
         let core = try SoundCleanCore(source: source, plan: plan)
         try core.study()
         let sink = try FileSoundSink(url: output, format: source.format)
+        defer { sink.close() }
         try core.process { data, count in try sink.write(data, count) }
         return core.findings
     }
@@ -139,6 +140,9 @@ private final class FileSoundSink {
         }
         buffer = made
     }
+
+    /// 書き終えたら、すぐ閉じる(閉じるまで、終わりの部分はファイルに入っていない)
+    func close() { file.close() }
 
     func write(_ data: [UnsafeMutablePointer<Float>], _ count: Int) throws {
         guard let out = buffer.floatChannelData else { throw AudioEffectsRendererError.cannotCreateBuffer }

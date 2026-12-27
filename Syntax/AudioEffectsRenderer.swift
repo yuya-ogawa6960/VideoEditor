@@ -452,6 +452,8 @@ enum AudioEffectsRenderer {
                                          settings: outputSettings,
                                          commonFormat: format.commonFormat,
                                          interleaved: format.isInterleaved)
+        // ここを抜けるときに必ず閉じる(閉じるまで、終わりの部分はファイルに入っていない。放すだけでは、閉じるのが遅れることがある)
+        defer { outputFile.close() }
         guard let buffer = AVAudioPCMBuffer(pcmFormat: engine.manualRenderingFormat,
                                             frameCapacity: engine.manualRenderingMaximumFrameCount) else {
             throw AudioEffectsRendererError.cannotCreateBuffer
@@ -900,6 +902,7 @@ private final class AudioEffectsSpectralDenoiser {
         }
         let writer = try AVAudioFile(forWriting: output, settings: fileSettings,
                                      commonFormat: .pcmFormatFloat32, interleaved: false)
+        defer { writer.close() }
         let outCapacity = blockFrames + AVAudioFrameCount(n)
         guard let outBuffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: outCapacity) else {
             throw AudioEffectsRendererError.cannotCreateBuffer
