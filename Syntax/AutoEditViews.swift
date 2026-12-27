@@ -1575,6 +1575,17 @@ struct AutoEditSheetView: View {
             used.keeps = AutoEditScenes.merged(used.keeps + scenes)
         }
         if showsMade { refreshResult() }
+        // 戻した場面で話していることにも、字幕を付ける
+        let added = TrendFinisher.uncaptioned(in: project.snapshot(), since: before)
+        guard !added.isEmpty, quickTask == nil, !analysis.isRunning, chat.stage == .result else { return }
+        player.pause()
+        quickTask = Task { @MainActor in
+            await addCaptions(to: added)
+            guard !Task.isCancelled else { return }
+            quickTask = nil
+            quickWork = nil
+            settle()
+        }
     }
 
     // MARK: その場で終わる直し

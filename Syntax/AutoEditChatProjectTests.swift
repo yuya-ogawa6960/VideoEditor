@@ -424,6 +424,17 @@ final class AutoEditChatProjectTests: XCTestCase {
         }
     }
 
+    /// 写真は、残りの秒数だけ見せる。一瞬だけの写真は足さない
+    func testLengtheningWithPhotosStopsAtTheAskedLength() async throws {
+        var photos = (0..<4).map { clip("photo\($0)", seconds: 5) }
+        for index in photos.indices { photos[index].stillImageURL = URL(fileURLWithPath: "/tmp/photo\(index).jpg") }
+        let current = edited([photos[0], photos[2]], from: photos)
+        for (more, length) in [(5.0, 15.0), (8, 18), (6, 15), (.infinity, 20)] {
+            let made = try await AutoEditQuickEditor.expand(snapshot: current, change: .longer, seconds: more)
+            XCTAssertEqual(CompositionBuilder.totalDuration(for: try XCTUnwrap(made).snapshot), length, accuracy: 0.05, "\(more)")
+        }
+    }
+
     /// 途中で終わらせるときは、言葉の切れ目で
     func testLengtheningEndsBetweenWords() {
         var levels = [Float](repeating: -20, count: 75)
@@ -438,26 +449,49 @@ final class AutoEditChatProjectTests: XCTestCase {
         XCTAssertEqual(AutoEditQuickEditor.calmPlace([], from: 10, near: 11.5), 11.5)
     }
 
-    /// はじめて出てくる素材の音も、ほかの場面と同じにする
-    func testAddedFootageSoundsLikeTheRest() {
-        var quiet = [clip("a", seconds: 5), clip("b", seconds: 5)]
-        for index in quiet.indices { quiet[index].isMuted = true }
-        var added = clip("c", seconds: 5)
-        AutoEditQuickEditor.matchSound(of: &added, to: quiet)
-        XCTAssertTrue(added.isMuted)
+    /// 戻した場面の音は、となりの同じ素材と同じ。はじめて出てくる素材なら、全部の場面で同じものだけ
+    func testAddedScenesSoundLikeTheRest() {
+        // 全部消してある
+        var clips = [clip("a", seconds: 5), clip("b", seconds: 5), clip("c", seconds: 5)]
+        clips[0].isMuted = true
+        clips[1].isMuted = true
+        AutoEditQuickEditor.matchSound(in: &clips, at: 2)
+        XCTAssertTrue(clips[2].isMuted)
 
-        var clean = [clip("a", seconds: 5), clip("b", seconds: 5)]
-        for index in clean.indices { clean[index].audio.effects.cleanup = SoundCleanup(.voice, noise: 0.75) }
-        added = clip("c", seconds: 5)
-        AutoEditQuickEditor.matchSound(of: &added, to: clean)
-        XCTAssertFalse(added.isMuted)
-        XCTAssertEqual(added.audio.effects.cleanup, SoundCleanup(.voice, noise: 0.75))
+        // 全部同じ「音をきれいに」
+        clips = [clip("a", seconds: 5), clip("b", seconds: 5), clip("c", seconds: 5)]
+        for index in 0..<2 { clips[index].audio.effects.cleanup = SoundCleanup(.voice, noise: 0.75) }
+        AutoEditQuickEditor.matchSound(in: &clips, at: 2)
+        XCTAssertFalse(clips[2].isMuted)
+        XCTAssertEqual(clips[2].audio.effects.cleanup, SoundCleanup(.voice, noise: 0.75))
 
         // 場面ごとに違うときは、そのまま(演奏に、声の処理をかけない)
-        clean[1].audio.effects.cleanup = SoundCleanup(.music, noise: 0.5)
-        added = clip("c", seconds: 5)
-        AutoEditQuickEditor.matchSound(of: &added, to: clean)
-        XCTAssertNil(added.audio.effects.cleanup)
+        clips[1].audio.effects.cleanup = SoundCleanup(.music, noise: 0.5)
+        clips[2].audio.effects.cleanup = nil
+        AutoEditQuickEditor.matchSound(in: &clips, at: 2)
+        XCTAssertNil(clips[2].audio.effects.cleanup)
+
+        // 同じ素材があれば、いちばん近い場面と同じ。となりまで音を続ける設定は写さない
+        let source = clip("a", seconds: 30)
+        var far = source, near = source.duplicated(), added = source.duplicated()
+        (far.startTime, far.endTime) = (0, 5)
+        (near.startTime, near.endTime) = (20, 30)
+        (added.startTime, added.endTime) = (14, 20)
+        far.audio.volume = 0.3
+        near.audio.volume = 1.4
+        near.audio.audioTailOut = 0.5
+        near.audio.effects.cleanup = SoundCleanup(.music)
+        clips = [far, added, near]
+        AutoEditQuickEditor.matchSound(in: &clips, at: 1)
+        XCTAssertEqual(clips[1].audio.volume, 1.4)
+        XCTAssertEqual(clips[1].audio.audioTailOut, 0)
+        XCTAssertEqual(clips[1].audio.effects.cleanup, SoundCleanup(.music))
+        // 「くわしい結果」で戻すときは、音量は戻す側で決めてある
+        clips[1].audio.volume = 0.8
+        AutoEditQuickEditor.matchSound(in: &clips, at: 1, keepsVolume: true)
+        XCTAssertEqual(clips[1].audio.volume, 0.8)
+        XCTAssertEqual(clips[1].audio.effects.cleanup, SoundCleanup(.music))
+        XCTAssertEqual(clips[2].audio.audioTailOut, 0.5)
     }
 
     /// 字幕の付いた動画を長くしたら、足した場面にも字幕が要る。自分で 1 行だけ書いた動画には足さない

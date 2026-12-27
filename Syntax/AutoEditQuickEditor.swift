@@ -634,21 +634,11 @@ enum AutoEditQuickEditor {
                 continue
             }
 
-            // 手動のミュート・音量があるときは、隣接する同じ素材から引き継ぐ。
-            let sourceKey = ClipOrigin.key(source)
-            let neighbour = beforeInsert.clips
-                .filter { ClipOrigin.key($0) == sourceKey }
-                .min { lhs, rhs in
-                distance(lhs, to: scene) < distance(rhs, to: scene)
-            }
-
-            if let neighbour {
-                draft.clips[inserted].isMuted = neighbour.isMuted
-                draft.clips[inserted].audio = neighbour.audio
-                draft.clips[inserted].audio.audioLeadIn = 0
-                draft.clips[inserted].audio.audioTailOut = 0
-            } else {
-                matchSound(of: &draft.clips[inserted], to: beforeInsert.clips)
+            // 手動のミュート・音量・「音をきれいに」は、隣接する同じ素材から引き継ぐ。
+            matchSound(in: &draft.clips, at: inserted)
+            // 曲のために小さくした場面のとなりでも、話している場面は小さくしない(前は、声が聞こえなくなった)
+            if draft.clips[inserted].audio.ownVolume != nil, try await isTalking(draft.clips[inserted], in: snapshot) {
+                draft.clips[inserted].audio.undoLowering()
             }
 
             let afterInsert = draft.snapshot()
@@ -745,8 +735,14 @@ enum AutoEditQuickEditor {
         current: [Clip],
         allowed: [AutoEditShotHint]
     ) async -> AutoEditScene? {
-        guard !source.isStill else { return item }
         var scene = item
+        if source.isStill {
+            // 写真は、残りの秒数だけ見せる。短すぎるなら足さない
+            guard item.duration > seconds + slack else { return item }
+            guard seconds >= 1.5 else { return nil }
+            scene.end = source.sourceTime(atOutputOffset: source.outputOffset(atSourceTime: item.start) + seconds)
+            return scene
+        }
 
         // 残っている場面の、すぐ前とすぐ後ろ
         let key = ClipOrigin.key(source)
@@ -819,14 +815,45 @@ enum AutoEditQuickEditor {
         return place
     }
 
-    /// はじめて出てくる素材の音も、ほかの場面と同じにする(全部消してある・全部同じ「音をきれいに」のとき)
-    static func matchSound(of clip: inout Clip, to others: [Clip]) {
-        let sounded = others.filter { $0.hasAudio && !$0.isStill }
-        guard clip.hasAudio, let first = sounded.first else { return }
-        if sounded.allSatisfy(\.isMuted) { clip.isMuted = true }
-        if let cleanup = first.audio.effects.cleanup, sounded.allSatisfy({ $0.audio.effects.cleanup == cleanup }) {
-            clip.audio.effects.clean(cleanup)
+    /// 戻した場面 clips[index] の音を、ほかの場面にそろえる(消音・音の効果。keepsVolume でなければ音量も)。
+    /// 同じ素材の場面があれば、いちばん近いものと同じに。はじめて出てくる素材なら、全部の場面で同じものだけ
+    static func matchSound(in clips: inout [Clip], at index: Int, keepsVolume: Bool = false) {
+        guard clips.indices.contains(index) else { return }
+        let made = clips[index]
+        let others = clips.enumerated().filter { $0.offset != index }.map(\.element)
+        let key = ClipOrigin.key(made)
+        func gap(_ other: Clip) -> Double {
+            min(abs(other.endTime - made.startTime), abs(other.startTime - made.endTime))
         }
+        if let near = others.filter({ ClipOrigin.key($0) == key }).min(by: { gap($0) < gap($1) }) {
+            var audio = near.audio
+            // となりの場面まで音を続けるのは、その場面だけのこと
+            audio.audioLeadIn = 0
+            audio.audioTailOut = 0
+            if keepsVolume {
+                audio.gain = made.audio.gain
+                audio.volume = made.audio.volume
+                audio.ownVolume = made.audio.ownVolume
+            }
+            clips[index].isMuted = near.isMuted
+            clips[index].audio = audio
+            return
+        }
+        let sounded = others.filter { $0.hasAudio && !$0.isStill }
+        guard made.hasAudio, let first = sounded.first else { return }
+        if sounded.allSatisfy(\.isMuted) { clips[index].isMuted = true }
+        if let cleanup = first.audio.effects.cleanup, sounded.allSatisfy({ $0.audio.effects.cleanup == cleanup }) {
+            clips[index].audio.effects.clean(cleanup)
+        }
+    }
+
+    /// 話し声の入っている場面か(この場面の音だけを調べる)
+    private static func isTalking(_ clip: Clip, in snapshot: ProjectSnapshot) async throws -> Bool {
+        var alone = snapshot
+        alone.clips = [clip]
+        alone.subtitles = []
+        try await HighlightAnalyzer.ensureVoiceRuns(snapshot: alone, progress: nil)
+        return SpeechGuard(snapshot: alone, pad: 0).speechCoverage(start: clip.startTime, end: clip.endTime, clip: 0) >= 0.3
     }
 
     private static func sortedScenes(
