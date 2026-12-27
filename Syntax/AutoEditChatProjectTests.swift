@@ -174,6 +174,27 @@ final class AutoEditChatProjectTests: XCTestCase {
         XCTAssertFalse(settings.addTitleCard)
     }
 
+    /// 会話で替えた「最初の文字」は、そのあとの直しでも、始まりに出し続ける。自分で直した文字は、自分のものとして扱う
+    func testAReplacedOpeningStaysTheOpening() {
+        var movie = snapshot([clip("a", seconds: 20)])
+        movie.textClips = [TextClip(text: "おでかけ", start: TrendStyle.openingStart, duration: 2.5)]
+        let opening = movie.textClips[0]
+        let added = AutoEditReport.Additions(opening: opening.id, openingMark: VM4Baseline.mark(opening))
+        let changed = AutoEditChat.titled(movie, .set("海の日"), settings: AutoEditSettings(), opening: opening.id)
+        XCTAssertNil(added.untouchedOpening(in: changed))
+        let next = added.followingOpening(from: movie, to: changed)
+        XCTAssertEqual(next.untouchedOpening(in: changed)?.text.filter { !$0.isWhitespace }, "海の日")
+        XCTAssertEqual(TrendFinisher.keepingOpening(next, of: changed, in: snapshot([clip("a", seconds: 8)])).textClips.count, 1)
+
+        var edited = movie
+        edited.textClips[0].start = 3
+        let again = AutoEditChat.titled(edited, .set("海の日"), settings: AutoEditSettings(), opening: opening.id)
+        XCTAssertEqual(added.followingOpening(from: edited, to: again), added)
+        // 消したら、覚えていた印はそのまま(もう無い文字なので、出したままとは見なさない)
+        let none = AutoEditChat.titled(movie, .remove, settings: AutoEditSettings(), opening: opening.id)
+        XCTAssertNil(added.followingOpening(from: movie, to: none).untouchedOpening(in: none))
+    }
+
     /// 始まりの場面を切っても、始まりのタイトルは、始まりに元の長さで出す。途中の題名は動かさない
     func testTheOpeningTitleStaysAtTheStart() {
         var before = snapshot([clip("a", seconds: 10)])

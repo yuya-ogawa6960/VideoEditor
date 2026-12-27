@@ -1668,6 +1668,8 @@ struct AutoEditSheetView: View {
         // 元の動画から作り直しても、このタイトルで作る
         AutoEditChat.remember(wish, replacesOpening: opening != nil, settings: &settings, trend: &trend)
         if opening != nil || wish == .remove { used.trend.title = trend.title }
+        let added = before.autoEditReport?.additions?.followingOpening(from: before, to: after)
+        after.autoEditReport?.additions = added
         after.autoEditReport?.recipe?.settings.titleText = settings.titleText
         after.autoEditReport?.recipe?.settings.addTitleCard = settings.addTitleCard
         after.autoEditReport?.recipe?.trendPick = trend
@@ -2875,8 +2877,12 @@ struct AutoEditSheetView: View {
             let titleWish = submittedTalk.isFollowUp ? submittedReading.title : nil
             let opening = Self.shownOpening(added, in: completedSnapshot)
                 ?? Self.shownOpening(beforeBuilding.autoEditReport?.additions, in: completedSnapshot)
+            var addedBefore = beforeBuilding.autoEditReport?.additions
             if let titleWish {
-                completedSnapshot = AutoEditChat.titled(completedSnapshot, titleWish, settings: chosenSettings, opening: opening)
+                let plain = completedSnapshot
+                completedSnapshot = AutoEditChat.titled(plain, titleWish, settings: chosenSettings, opening: opening)
+                added = added.followingOpening(from: plain, to: completedSnapshot)
+                addedBefore = addedBefore?.followingOpening(from: plain, to: completedSnapshot)
             }
             let finalLength = CompositionBuilder.totalDuration(for: completedSnapshot)
             guard !completedSnapshot.clips.isEmpty, finalLength.isFinite, finalLength > 0.05 else {
@@ -2984,7 +2990,7 @@ struct AutoEditSheetView: View {
                 + submittedReading.touches.compactMap(\.recordName)
             edit.recipe?.looks = looks.isEmpty ? nil : looks
             if usesTrend { edit.recipe?.trendPick = recordedTrend }
-            edit.additions = AutoEditReport.Additions.merged(added, beforeBuilding.autoEditReport?.additions, in: completedSnapshot)
+            edit.additions = AutoEditReport.Additions.merged(added, addedBefore, in: completedSnapshot)
             edit.inheritFirst(from: beforeBuilding.autoEditReport)
             edit.doubts = doubts.isEmpty ? nil : doubts
             edit.fillReasons(current: completedSnapshot.clips)
@@ -3321,6 +3327,25 @@ struct AutoEditChoiceRow<Choice: View>: View {
         .padding(.horizontal, VM.Space.m)
         .padding(.vertical, 6)
         .frame(minHeight: 48)
+    }
+}
+
+/// その行の右に出す、いま選んでいるもの(押すとメニューが開く)
+struct AutoEditChoiceLabel: View {
+    let text: String
+
+    var body: some View {
+        HStack(spacing: VM.Space.xs) {
+            Text(text)
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+            Image(systemName: "chevron.up.chevron.down")
+                .imageScale(.small)
+        }
+        .font(VM.Font.caption.weight(.semibold))
+        .foregroundStyle(VM.Palette.accent)
+        .frame(minHeight: 36)
+        .contentShape(Rectangle())
     }
 }
 

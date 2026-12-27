@@ -46,19 +46,24 @@ struct VM3SpeakerPicker: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             AutoEditChoiceRow(title: String(localized: "話す人ごとに好みを覚える")) {
-                Picker("話す人ごとに好みを覚える", selection: $speaker) {
-                    Text("覚えない").tag(0)
-                    ForEach(1...8, id: \.self) { i in Text("話す人 \(i)").tag(i) }
+                Menu {
+                    Picker("話す人ごとに好みを覚える", selection: $speaker) {
+                        Text("覚えない").tag(0)
+                        ForEach(1...8, id: \.self) { i in Text("話す人 \(i)").tag(i) }
+                    }
+                } label: {
+                    AutoEditChoiceLabel(text: speakerName)
                 }
-                .labelsHidden()
-                .fixedSize()
-                .tint(VM.Palette.accent)
-                // 見た目を切り替えたときに、色を付け直す
-                .id(VM.skin)
+                .accessibilityLabel(Text("話す人ごとに好みを覚える"))
+                .accessibilityValue(Text(speakerName))
             }
             if speaker > 0 { memory }
         }
         .onChange(of: speaker) { _, _ in revision = 0 }
+    }
+
+    private var speakerName: String {
+        speaker > 0 ? String(localized: "話す人 \(speaker)") : String(localized: "覚えない")
     }
 
     /// 選んだ人について覚えていること
