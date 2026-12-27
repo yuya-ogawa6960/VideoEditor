@@ -88,9 +88,9 @@ enum BGMGenerator {
         if FileManager.default.fileExists(atPath: url.path) {
             try? FileManager.default.removeItem(at: url)
         }
-        // file はこの関数を抜けると閉じられる
         let file = try AVAudioFile(forWriting: url, settings: settings,
                                    commonFormat: .pcmFormatFloat32, interleaved: false)
+        defer { file.close() }
         // 曲全体ぶんのバッファは作らず、1 秒(44100 フレーム)のバッファを使い回して少しずつ書き出す
         let chunk = Int(sampleRate)
         guard let format = AVAudioFormat(standardFormatWithSampleRate: sampleRate, channels: 2),

@@ -92,6 +92,7 @@ extension SoundEffectSynth {
         ]
         let file = try AVAudioFile(forWriting: url, settings: settings,
                                    commonFormat: .pcmFormatFloat32, interleaved: false)
+        defer { file.close() }
         let count = AVAudioFrameCount(left.count)
         guard let buffer = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: count),
               let channels = buffer.floatChannelData, file.processingFormat.channelCount == 2 else {

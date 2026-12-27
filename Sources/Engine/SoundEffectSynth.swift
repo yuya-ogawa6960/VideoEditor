@@ -206,9 +206,9 @@ enum SoundEffectSynth {
             AVLinearPCMIsBigEndianKey: false,
             AVLinearPCMIsNonInterleaved: false
         ]
-        // file はこの関数を抜けると閉じられる
         let file = try AVAudioFile(forWriting: url, settings: settings,
                                    commonFormat: .pcmFormatFloat32, interleaved: false)
+        defer { file.close() }
         let count = AVAudioFrameCount(samples.count)
         guard let buffer = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: count),
               let channel = buffer.floatChannelData?[0] else {

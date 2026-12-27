@@ -86,6 +86,7 @@ enum AudioVoiceIsolator {
                                       settings: renderFormat.settings,
                                       commonFormat: renderFormat.commonFormat,
                                       interleaved: renderFormat.isInterleaved)
+        defer { outFile.close() }
 
         // 音声分離の遅れの分だけ先頭を捨て、その分だけ最後まで多めに描く
         let latencySeconds = max(0, isolation.auAudioUnit.latency)

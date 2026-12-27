@@ -648,6 +648,7 @@ enum MediaTools {
                                      settings: outputSettings,
                                      commonFormat: format.commonFormat,
                                      interleaved: format.isInterleaved)
+        defer { output.close() }
         let blockFrames: AVAudioFrameCount = 65_536
         guard let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: blockFrames) else {
             throw MediaToolsError.readFailed(String(localized: "バッファを確保できません"))

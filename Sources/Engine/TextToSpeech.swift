@@ -546,6 +546,7 @@ private final class TextToSpeechWriteSession {
     /// lock を保持した状態で呼ぶ
     private func finishLocked(error: Error?) {
         finished = true
+        file?.close()
         file = nil
         let cont = continuation
         continuation = nil

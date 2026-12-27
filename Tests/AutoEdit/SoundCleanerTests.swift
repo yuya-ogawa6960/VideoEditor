@@ -24,6 +24,7 @@ final class SoundCleanerTests: XCTestCase {
         let url = place("caf")
         let format = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: rate, channels: AVAudioChannelCount(sound.count)))
         let file = try AVAudioFile(forWriting: url, settings: format.settings, commonFormat: .pcmFormatFloat32, interleaved: false)
+        defer { file.close() }
         let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(sound[0].count)))
         buffer.frameLength = buffer.frameCapacity
         let data = try XCTUnwrap(buffer.floatChannelData)
@@ -34,10 +35,16 @@ final class SoundCleanerTests: XCTestCase {
 
     private func read(_ url: URL) throws -> [[Float]] {
         let file = try AVAudioFile(forReading: url)
-        let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: AVAudioFrameCount(file.length)))
-        try file.read(into: buffer)
+        let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: 65_536))
         let data = try XCTUnwrap(buffer.floatChannelData)
-        return (0..<Int(file.processingFormat.channelCount)).map { Array(UnsafeBufferPointer(start: data[$0], count: Int(buffer.frameLength))) }
+        var sound = [[Float]](repeating: [], count: Int(file.processingFormat.channelCount))
+        // 1 回で全部は読めないことがある
+        while file.framePosition < file.length {
+            try file.read(into: buffer)
+            if buffer.frameLength == 0 { break }
+            for c in sound.indices { sound[c] += UnsafeBufferPointer(start: data[c], count: Int(buffer.frameLength)) }
+        }
+        return sound
     }
 
     /// いちばん大きい所
