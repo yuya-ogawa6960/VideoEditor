@@ -400,6 +400,7 @@ struct AutoEditReportView: View {
             refresh()
             return
         }
+        HandEdits.settle(draft, from: before)
         history.record(project)
         project.restore(draft.snapshot())
         // 話す人を選んで作ったときは、言い直しの切り方の好みとして覚える(VM3Retake)
@@ -867,6 +868,7 @@ struct AutoEditReportView: View {
         }
 
         draft.autoEditReport = current
+        HandEdits.settle(draft, from: before)
 
         guard project.snapshot() == before else { return }
 

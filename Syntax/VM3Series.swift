@@ -263,6 +263,9 @@ struct VM3Series: View {
         VideoPatternRules.stamp(&report, pattern: pattern, previousID: nil, result: result)
         report.recipe?.manualBaseline = VM4Baseline.capture(result)
         result.autoEditReport = report
+        work.restore(result)
+        HandEdits.remember(work)
+        result = work.snapshot()
         try Task.checkCancellation()
         let library = ProjectLibrary.shared
         let meta = library.create(name: Self.name(pattern.name, index: index))

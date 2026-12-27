@@ -181,29 +181,50 @@ struct AutoEditChat: Equatable {
         return found.rest.isEmpty && !found.actions.isEmpty ? found.actions : nil
     }
 
-    /// その場で終わる頼み(actions)と、作り直しなどが要る残り(rest)に分ける
-    static func split(_ raw: String) -> (actions: [Action], rest: String) {
+    /// できあがりへの頼みを、することで分けたもの
+    struct Split: Equatable {
+        /// その場で終わる頼み
         var actions: [Action] = []
+        /// 作り直しなどが要る残り
+        var rest = ""
+        /// いまのままでよいこと(「字幕は消さないで」)だけがあったか
+        var leaves = false
+        /// 切らない所(「最初の5秒は切らないで」。いまの動画の秒)
+        var keepTimes: [Cut] = []
+    }
+
+    static func split(_ raw: String) -> Split {
+        var split = Split()
         var rest: [String] = []
+        var left: [String] = []
         for part in AutoEditOrder.parts(raw) {
-            if let action = action(in: part) {
-                if !actions.contains(action) { actions.append(action) }
+            let reading = AutoEditOrder.reading(part, isChange: true)
+            if !reading.leaves.isEmpty || !reading.keepTimes.isEmpty {
+                left.append(part)
+                split.keepTimes += reading.keepTimes
+            } else if let action = action(in: part, reading) {
+                if !split.actions.contains(action) { split.actions.append(action) }
             } else {
                 rest.append(part)
             }
         }
         // 「いいね。もう少し短くして」は、直すだけ
-        if actions.count + rest.count > 1 { actions.removeAll { $0 == .thanks } }
+        if split.actions.count + rest.count + left.count > 1 { split.actions.removeAll { $0 == .thanks } }
         // 書き出す・はじめから作り直すのは、直してから自分で押してもらう
-        if !rest.isEmpty { actions.removeAll { [.export, .cuts, .restart].contains($0) } }
-        return (actions, rest.joined(separator: "\n"))
+        if !rest.isEmpty { split.actions.removeAll { [.export, .cuts, .restart].contains($0) } }
+        split.leaves = !left.isEmpty
+        // AI に頼むときは、「〜しないで」も伝える
+        split.rest = (rest.isEmpty ? [] : rest + left).joined(separator: "\n")
+        return split
     }
 
-    private static func action(in part: String) -> Action? {
+    private static func action(in part: String, _ reading: AutoEditOrder.Reading) -> Action? {
         let text = plain(part)
-        for (action, words) in phrases where words.contains(text) { return action }
-        for (action, pattern) in patterns where groups(pattern, in: text) != nil { return action }
-        let reading = AutoEditOrder.reading(part, isChange: true)
+        // 「長い所は切らないで」を、「長い所を切って」と読まない
+        if AutoEditOrder.refusal(in: part) == nil {
+            for (action, words) in phrases where words.contains(text) { return action }
+            for (action, pattern) in patterns where groups(pattern, in: text) != nil { return action }
+        }
         if let touch = reading.touches.first { return .touch(touch) }
         if let cut = reading.cuts.first { return .cut(cut) }
         if reading.wantsSong { return .song(nil) }
@@ -343,7 +364,7 @@ struct AutoEditChat: Equatable {
 
     /// どこのことか分からない頼み(「ここを切って」)への一言
     static func unclear(_ name: String) -> String {
-        name.contains("残") ? String(localized: "残したい場面は、＋から選べます。")
+        name.contains("残") || AutoEditOrder.refusal(in: name) == .leave ? String(localized: "残したい場面は、＋から選べます。")
             : String(localized: "「\(name)」は、時刻で書いてください。例: 10秒から15秒を切って")
     }
 
@@ -354,17 +375,29 @@ struct AutoEditChat: Equatable {
     }
 
     static func cut(in part: String) -> Cut? {
-        cutRange(plain(part))
+        AutoEditOrder.refusal(in: part) == nil ? cutRange(plain(part)) : nil
+    }
+
+    /// 「最初の5秒は切らないで」「10秒から15秒は残して」の、切らない所。「最初の5秒だけ残して」は、ほかを切る頼みなので読まない
+    static func keepTime(in part: String) -> Cut? {
+        let text = plain(AutoEditOrder.plainApostrophes(part))
+        let keeps = groups(#"残|キープ|そのまま|\b(keep|leave|conserva|mantén|mantenha|deixe)\b|^deja\b"#, in: text) != nil
+        guard keeps || AutoEditOrder.refusal(in: part) == .leave, groups(#"だけ|のみ|\b(only|just|solo|só|apenas)\b"#, in: text) == nil else { return nil }
+        let wish = text.replacingOccurrences(of: #"^(don't|dont|do not|never|no|não|nao|nunca) (lo |la |me )?|^(keep|leave|conserva|mantén|mantenha|deixe|deja) "#,
+                                             with: "cut ", options: .regularExpression)
+        return cutRange(wish, verbs: "切|カット|削|消|けさ|外|省|飛ば|取|抜|変|いじ|弄|触|さわ|残|キープ|そのまま")
     }
 
     /// 「最初の5秒を切って」「1分10秒から1分20秒を消して」
-    private static func cutRange(_ raw: String) -> Cut? {
-        // 「1:10」は「1分10秒」
+    private static func cutRange(_ raw: String, verbs: String = "切|カット|削|消|いらない|要らない|不要|飛ば|取って|なくし") -> Cut? {
+        // 「1:10」は「1分10秒」。英語などの、打ち消したあとの形(「don't cut」「no cortes」)もそろえる
         let text = raw.replacingOccurrences(of: #"(\d+):(\d\d)"#, with: "$1分$2秒", options: .regularExpression)
-        let removes = #"\s*(を|は|が)?\s*(全部)?(切|カット|削|消|いらない|要らない|不要|飛ば|取って|なくし)"#
-        if let found = groups(#"^(最初|冒頭|はじめ|初め|始め|頭|最後|ラスト|終わり|おわり|末尾)の?\s*約?(\d+(?:\.\d+)?)\s*秒(間|くらい|ぐらい|ほど|だけ)?"# + removes, in: text),
+            .replacingOccurrences(of: #"^cut (cut|remove|trim|drop|delete|skip|touch|change|cortes?|quites?|elimines?|recortes?|borres?|toques?|cambies|tires?|remova|apague)\b"#,
+                                  with: "cut", options: .regularExpression)
+        let removes = #"\s*(を|は|が|も)?\s*(全部|絶対に?|必ず)?("# + verbs + ")"
+        if let found = groups(#"^(最初|冒頭|はじめ|初め|始め|頭|最後|ラスト|終わり|おわり|末尾|後ろ|うしろ)(?:の|から)?\s*約?(\d+(?:\.\d+)?)\s*秒(間|くらい|ぐらい|ほど|だけ)?"# + removes, in: text),
            let seconds = found[2].flatMap(Double.init), seconds > 0 {
-            return ["最後", "ラスト", "終わり", "おわり", "末尾"].contains(found[1] ?? "") ? .last(seconds) : .first(seconds)
+            return ["最後", "ラスト", "終わり", "おわり", "末尾", "後ろ", "うしろ"].contains(found[1] ?? "") ? .last(seconds) : .first(seconds)
         }
         let time = #"(?:(\d+)分)?(?:(\d+(?:\.\d+)?)秒?)?(?:目|くらい|ぐらい)?"#
         /// 分・秒・分・秒の順に入っている、始まりと終わり
@@ -387,7 +420,11 @@ struct AutoEditChat: Equatable {
            let seconds = found[2].flatMap(Double.init), seconds > 0 {
             return found[1] == "last" ? .last(seconds) : .first(seconds)
         }
-        if let found = groups(#"^(?:corta|quita|elimina|recorta|corte|tire|remova)(?: los| os)? (primeros|últimos|primeiros) (\d+(?:\.\d+)?) segundos$"#, in: text),
+        if let found = groups(#"^(?:cut|trim|remove)(?: out| off)? (\d+(?:\.\d+)?) ?(?:s|secs?|seconds?) (?:from|off|at)(?: of)? the (start|beginning|end)$"#, in: text),
+           let seconds = found[1].flatMap(Double.init), seconds > 0 {
+            return found[2] == "end" ? .last(seconds) : .first(seconds)
+        }
+        if let found = groups(#"^(?:cut|corta|quita|elimina|recorta|corte|tire|remova)(?: los| os)? (primeros|últimos|primeiros) (\d+(?:\.\d+)?) segundos$"#, in: text),
            let seconds = found[2].flatMap(Double.init), seconds > 0 {
             return found[1] == "últimos" ? .last(seconds) : .first(seconds)
         }

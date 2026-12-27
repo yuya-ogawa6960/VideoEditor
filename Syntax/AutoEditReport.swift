@@ -79,6 +79,11 @@ struct AutoEditReport: Equatable {
         /// 元の動画から作り直すときに、付け直す
         var looks: [String]? = nil
 
+        /// できあがったときの動画の印(ProjectStore.mark)。あとから手で直したかを見分ける(HandEdits)
+        var finished: Data? = nil
+        /// 手で直した所を残したまま、作り直してあるか
+        var hasHandEdits: Bool? = nil
+
         /// クリップの途中を外すと、うしろ側は新しいクリップになる。分ける前に自動で短くしてよかったものは、うしろ側も同じにする。
         /// before: 外す前にあったクリップの ID
         mutating func followSplits(in clips: [Clip], before: Set<UUID>) {

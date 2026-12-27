@@ -8,7 +8,7 @@ import SwiftUI
 struct TrendStylePicker: View {
     @Binding var pick: TrendPick
     let captionWork: TrendFinisher.CaptionWork
-    /// 前に作った作品を、元の動画から作り直すことになるか
+    /// 作り直すと、手で直した所が消えるか
     let restarts: Bool
     /// 選んで、説明が下に開いたとき
     var onOpen: () -> Void = {}
@@ -37,7 +37,13 @@ struct TrendStylePicker: View {
                 }
             }
             if let style = pick.style {
-                TrendStyleOptions(style: style, pick: $pick, captionWork: captionWork, restarts: restarts)
+                TrendStyleOptions(style: style, pick: $pick, captionWork: captionWork)
+            }
+            if restarts {
+                Text("手で直した所は、作り直しになります。")
+                    .font(VM.Font.caption)
+                    .foregroundStyle(VM.Palette.warning)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
     }
@@ -55,7 +61,6 @@ private struct TrendStyleOptions: View {
     let style: TrendStyle
     @Binding var pick: TrendPick
     let captionWork: TrendFinisher.CaptionWork
-    let restarts: Bool
 
     @FocusState private var isTyping: Bool
 
@@ -67,10 +72,6 @@ private struct TrendStyleOptions: View {
                 .fixedSize(horizontal: false, vertical: true)
             titleField
             if captionWork != .hidden { captionSwitch }
-            if restarts {
-                note("おまかせ編集をかける前の動画から作り直します。手で直した所は消えますが、「元に戻す」で戻せます。")
-                    .foregroundStyle(VM.Palette.warning)
-            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .vmCard()
