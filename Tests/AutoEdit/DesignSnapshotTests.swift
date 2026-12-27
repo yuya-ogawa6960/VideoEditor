@@ -6,9 +6,12 @@ import UIKit
 
 /// デザインの見本画像(2026-12 リニューアル「D 夜のコーラル + ロボット」)。
 /// 主な 5 画面を iPhone の大きさで描いて AUTO_EDIT_OUTPUT_DIR/design/ に PNG で置く。
-/// 画素の確かめはしない(ファイルが書ければ通る)。CI の成果物 auto-edit-samples に入る
+/// 画素の確かめはしない(ファイルが書ければ通る)。CI の成果物 auto-edit-samples に入る。
+/// 環境変数 AUTO_EDIT_LOOK を cool か cute にすると、全部の画面をその見た目(AppSkin)で描く。
+/// パネル・タイムライン・設定などの画面は DesignSnapshotLookTests.swift
 final class DesignSnapshotTests: XCTestCase {
-    private static let size = CGSize(width: 393, height: 852)
+    static let size = CGSize(width: 393, height: 852)
+    static let look = AppSkin(rawValue: ProcessInfo.processInfo.environment["AUTO_EDIT_LOOK"] ?? "") ?? .standard
 
     private var outputDirectory: URL? {
         guard let dir = ProcessInfo.processInfo.environment["AUTO_EDIT_OUTPUT_DIR"], !dir.isEmpty else { return nil }
@@ -21,7 +24,7 @@ final class DesignSnapshotTests: XCTestCase {
     func testHome() throws {
         try render(name: "1-home.png") {
             AnyView(ProjectLibraryView(openedPackageURL: .constant(nil), onOpen: { _, _, _ in })
-                .preferredColorScheme(.dark))
+                .vmSkinRoot())
         }
     }
 
@@ -31,7 +34,7 @@ final class DesignSnapshotTests: XCTestCase {
         defer { ProjectLibrary.shared.delete(id: meta.id) }
         try render(name: "2-editor.png", wait: 2.5) {
             AnyView(ContentView(projectID: meta.id, onClose: { _ in })
-                .preferredColorScheme(.dark))
+                .vmSkinRoot())
         }
     }
 
@@ -41,7 +44,7 @@ final class DesignSnapshotTests: XCTestCase {
         try render(name: "3-autoedit.png") {
             AnyView(AutoEditSheetView(project: project, player: player, history: EditorHistory(),
                                       onApplied: { _ in })
-                .preferredColorScheme(.dark))
+                .vmSkinRoot())
         }
     }
 
@@ -51,7 +54,7 @@ final class DesignSnapshotTests: XCTestCase {
         try render(name: "4-captions.png") {
             AnyView(SubtitleEditorView(project: project, player: player)
                 .environment(\.captionScopes, CaptionScopes(project: nil, pattern: nil, hasBrief: false))
-                .preferredColorScheme(.dark))
+                .vmSkinRoot())
         }
     }
 
@@ -60,7 +63,7 @@ final class DesignSnapshotTests: XCTestCase {
         let (project, player) = try loadedSample()
         try render(name: "5-export.png") {
             AnyView(ExportView(project: project, player: player, projectID: nil, history: EditorHistory())
-                .preferredColorScheme(.dark))
+                .vmSkinRoot())
         }
     }
 
@@ -82,7 +85,7 @@ final class DesignSnapshotTests: XCTestCase {
             try render(name: name, wait: 2, size: CGSize(width: 393, height: height)) {
                 AnyView(ProposalSample(plan: plan, clips: clips, text: plan.summary, choices: ["s1": .keep])
                     .environment(\.dynamicTypeSize, type)
-                    .preferredColorScheme(.dark))
+                    .vmSkinRoot())
             }
         }
     }
@@ -100,7 +103,7 @@ final class DesignSnapshotTests: XCTestCase {
             try render(name: name, wait: 2, size: CGSize(width: 393, height: height)) {
                 AnyView(AutoEditReportView(project: project, player: PlayerController(), history: EditorHistory())
                     .environment(\.dynamicTypeSize, type)
-                    .preferredColorScheme(.dark))
+                    .vmSkinRoot())
             }
         }
         try render(name: "7-doubts-tile.png", wait: 0.5, size: CGSize(width: 393, height: 260)) {
@@ -112,7 +115,7 @@ final class DesignSnapshotTests: XCTestCase {
             .padding(VM.Space.l)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .vmScreenBackground()
-            .preferredColorScheme(.dark))
+            .vmSkinRoot())
         }
     }
 
@@ -207,7 +210,7 @@ final class DesignSnapshotTests: XCTestCase {
                     .ignoresSafeArea()
                     .tint(VM.Palette.accent)
                     .environment(\.dynamicTypeSize, size)
-                    .preferredColorScheme(.dark))
+                    .vmSkinRoot())
             }
         }
         try panel("8-caption-panel.png", title: String(localized: "字幕デザイン"), height: 820) {
@@ -238,7 +241,7 @@ final class DesignSnapshotTests: XCTestCase {
             try render(name: name) {
                 AnyView(NavigationStack { CaptionTermListView() }
                     .environment(\.dynamicTypeSize, size)
-                    .preferredColorScheme(.dark))
+                    .vmSkinRoot())
             }
         }
     }
@@ -265,7 +268,7 @@ final class DesignSnapshotTests: XCTestCase {
                     .tint(VM.Palette.accent)
                 }
                 .environment(\.dynamicTypeSize, size)
-                .preferredColorScheme(.dark))
+                .vmSkinRoot())
             }
         }
     }
@@ -290,7 +293,7 @@ final class DesignSnapshotTests: XCTestCase {
             try render(name: name, wait: 1.5, size: CGSize(width: 393, height: height)) {
                 AnyView(AutoEditSheetView(project: project, player: PlayerController(), history: EditorHistory(), onApplied: { _ in })
                     .environment(\.dynamicTypeSize, type)
-                    .preferredColorScheme(.dark))
+                    .vmSkinRoot())
             }
         }
         for (name, loading) in [("9-trends-cards.png", false), ("9-trends-loading.png", true)] {
@@ -299,14 +302,14 @@ final class DesignSnapshotTests: XCTestCase {
                     .padding(VM.Space.l)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                     .vmScreenBackground()
-                    .preferredColorScheme(.dark))
+                    .vmSkinRoot())
             }
         }
         let project = EditorProject()
         project.restore(snapshot)
         project.audio.bed = SoundBed()
         try render(name: "9-bed.png", size: CGSize(width: 393, height: 1100)) {
-            AnyView(AudioSettingsView(project: project).preferredColorScheme(.dark))
+            AnyView(AudioSettingsView(project: project).vmSkinRoot())
         }
     }
 
@@ -383,7 +386,7 @@ final class DesignSnapshotTests: XCTestCase {
     }
 
     @MainActor
-    private func makeSample() throws -> ProjectMeta {
+    func makeSample() throws -> ProjectMeta {
         guard let meta = SampleProject.create(library: .shared) else {
             throw XCTSkip("サンプル作品を作れなかった")
         }
@@ -392,7 +395,7 @@ final class DesignSnapshotTests: XCTestCase {
 
     /// サンプル作品の中身を EditorProject に入れたもの(一覧には足さない)
     @MainActor
-    private func loadedSample() throws -> (EditorProject, PlayerController) {
+    func loadedSample() throws -> (EditorProject, PlayerController) {
         guard let images = SampleProject.prepareImages(in: MediaStore.mediaDirectory),
               let snapshot = SampleProject.snapshot(images: images) else {
             throw XCTSkip("サンプル作品の素材を作れなかった")
@@ -404,9 +407,10 @@ final class DesignSnapshotTests: XCTestCase {
 
     // MARK: 描いて書き出す
 
+    /// ignoresSafeArea: 部品を並べた絵では、端末の右の列や下の余白のぶん中身がずれて左が切れるので true にする
     @MainActor
-    private func render(name: String, wait: TimeInterval = 1.0, size: CGSize = DesignSnapshotTests.size,
-                        view make: () -> AnyView) throws {
+    func render(name: String, wait: TimeInterval = 1.0, size: CGSize = DesignSnapshotTests.size, scale: CGFloat = 3,
+                ignoresSafeArea: Bool = false, look: AppSkin = DesignSnapshotTests.look, view make: () -> AnyView) throws {
         guard let directory = outputDirectory else {
             throw XCTSkip("AUTO_EDIT_OUTPUT_DIR が無いので書き出さない")
         }
@@ -414,11 +418,18 @@ final class DesignSnapshotTests: XCTestCase {
             throw XCTSkip("画面が無いので描けない")
         }
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        AppSkinStore.shared.choose(look)
+        SkinChrome.apply(look)
+        defer {
+            AppSkinStore.shared.choose(.standard)
+            SkinChrome.apply(.standard)
+        }
 
         let host = UIHostingController(rootView: make())
+        if ignoresSafeArea { host.safeAreaRegions = [] }
         let window = UIWindow(windowScene: scene)
         window.frame = CGRect(origin: .zero, size: size)
-        window.overrideUserInterfaceStyle = .dark
+        window.overrideUserInterfaceStyle = look.colorScheme == .light ? .light : .dark
         window.rootViewController = host
         window.isHidden = false
         host.view.frame = window.bounds
@@ -431,7 +442,7 @@ final class DesignSnapshotTests: XCTestCase {
         }
 
         let format = UIGraphicsImageRendererFormat()
-        format.scale = 3
+        format.scale = scale
         format.opaque = true
         let image = UIGraphicsImageRenderer(size: size, format: format).image { context in
             UIColor.black.setFill()

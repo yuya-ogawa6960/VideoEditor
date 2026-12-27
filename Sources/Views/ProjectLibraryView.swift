@@ -1020,7 +1020,7 @@ private enum PackageShare {
 // MARK: - 比率を選ぶシート
 
 /// 「新しいプロジェクト」を押したときの画面の形の選択(大きなアイコンを 3 つずつ並べる)
-private struct NewProjectAspectSheet: View {
+struct NewProjectAspectSheet: View {
     @Binding var selected: CanvasAspect
     /// 動画の置き場所(前のプロジェクトで変えたものが引き継がれるので、黙って使わずにここに出す)
     let mediaMode: ProjectMediaMode
