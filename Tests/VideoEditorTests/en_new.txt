@@ -66,3 +66,5 @@ cut from 1 minute to the end
 cut the second half
 corta todo después de 1 minuto
 corte do início até 0:30
+no music in the second half
+captions after 1 minute

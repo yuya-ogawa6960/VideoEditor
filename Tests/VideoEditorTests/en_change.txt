@@ -167,3 +167,9 @@ corte do início até 0:30
 corte a segunda metade
 cut on 30 seconds
 make the second half faster
+no music after 1 minute
+add captions to the second half
+sin música después de 1 minuto
+sem música depois de 1 minuto
+mute everything after 30 seconds
+turn down the music in the second half

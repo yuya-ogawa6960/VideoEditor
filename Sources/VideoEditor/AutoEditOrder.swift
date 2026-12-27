@@ -1201,11 +1201,15 @@ extension AutoEditOrder {
         return rest.count == all.count ? raw : rest.joined(separator: "\n")
     }
 
-    /// 「最初の5秒」「10秒から15秒」のような、動画の一部
+    /// 「最初の5秒」「10秒から15秒」「1分以降」「後半」のような、動画の一部
     private static let partOfMovie = #"(最初|冒頭|はじめ|初め|始め|頭|最後|ラスト|終わり|おわり)(の|から)?\s*([0-9]+分)?([0-9]+秒|[0-9]+分)(?!の(動画|ショート|リール))"#
         + #"|([0-9]+分([0-9]+秒)?|[0-9]+秒?|[0-9]{1,2}:[0-5][0-9])\s*(から|〜|~|-)\s*([0-9]+分([0-9]+秒)?|[0-9]+秒|[0-9]{1,2}:[0-5][0-9])"#
+        + #"|([0-9]+分([0-9]+秒)?|[0-9]+秒|[0-9]{1,2}:[0-5][0-9])\s*(以降|以後|以前|より(も)?(前|まえ|手前|後|あと|うしろ|先)|(から|〜|~|-)\s*(最後|ラスト|終わり|おわり|後|あと|先))"#
+        + #"|(前半|後半)(の|は|だけ|に|から|も)"#
         + #"|\b(first|last|primeros|últimos|primeiros) [0-9]+ ?(s|secs?|seconds?|mins?|minutes?|segundos?|minutos?)\b"#
         + #"|\b(from|between|de|entre) [0-9:]+ ?(s|secs?|seconds?|segundos?)? ?(to|and|a|y|e) [0-9:]+"#
+        + #"|\b(after|before|past|después de|despues de|depois de|antes de) ([0-9]+ ?(s|secs?|seconds?|mins?|minutes?|segundos?|minutos?)|[0-9]{1,2}:[0-5][0-9])\b"#
+        + #"|\b(first|second|last|primera|segunda|última|primeira) (half|mitad|metade)\b"#
 
     /// 英語・スペイン語・ポルトガル語の、動画の中の一点(「remove the cough at 0:45」「the part between 10 and 20 seconds is boring」)
     private static let latinMoment = #"\b(at|around|near|en|em|no|na|aos?|às|a los?|from|since|desde)( the| el| la)? ?(minute |minuto |second |segundo )?[0-9]{1,2}:[0-5][0-9]\b"#
