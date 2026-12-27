@@ -593,7 +593,9 @@ private struct SkinHomeBarModifier: ViewModifier {
     private static let barHeight: CGFloat = 54
 
     func body(content: Content) -> some View {
-        edge(content).overlay(alignment: .top) { band }
+        edge(content)
+            .overlay(alignment: .top) { band }
+            .background { StandardHomeTitle(isStandard: AppSkinStore.shared.skin == .standard).accessibilityHidden(true) }
     }
 
     /// 一覧がバーの下を通るときの、iPhone のぼかし(iOS 26 から)は、帯で隠すので要らない
@@ -618,6 +620,47 @@ private struct SkinHomeBarModifier: ViewModifier {
         }
         .allowsHitTesting(false)
         .accessibilityHidden(true)
+    }
+}
+
+/// 標準の見た目の、一覧の大きな題名の大きさ。右に時刻などの列がある iPhone(iPhone Duo)では、バーを色で塗らないと
+/// 題名がひとまわり小さくなるので、塗っていたとき(1.12.140 まで)と同じ大きさを入れる。
+/// ほかの iPhone は何もしなくても同じ大きさで、ほかの見た目の文字は SkinChrome が入れる
+private struct StandardHomeTitle: UIViewControllerRepresentable {
+    let isStandard: Bool
+
+    func makeUIViewController(context: Context) -> Holder {
+        let holder = Holder()
+        holder.view.isUserInteractionEnabled = false
+        return holder
+    }
+
+    func updateUIViewController(_ holder: Holder, context: Context) {
+        holder.isStandard = isStandard
+        holder.dress()
+    }
+
+    final class Holder: UIViewController {
+        var isStandard = false
+
+        override func viewIsAppearing(_ animated: Bool) {
+            super.viewIsAppearing(animated)
+            dress()
+        }
+
+        /// 折りたたみの iPhone を開いた・閉じたとき
+        override func viewSafeAreaInsetsDidChange() {
+            super.viewSafeAreaInsetsDidChange()
+            dress()
+        }
+
+        func dress() {
+            guard isStandard, let window = view.window, let bar = navigationController?.navigationBar else { return }
+            let hasSideColumn = max(window.safeAreaInsets.left, window.safeAreaInsets.right) > 40
+            let font = hasSideColumn ? UIFontMetrics(forTextStyle: .largeTitle).scaledFont(for: .systemFont(ofSize: 34, weight: .bold)) : nil
+            guard bar.largeTitleTextAttributes?[.font] as? UIFont != font else { return }
+            bar.largeTitleTextAttributes = font.map { [.font: $0] }
+        }
     }
 }
 
