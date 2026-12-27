@@ -290,7 +290,7 @@ struct AutoEditChat: Equatable {
     }
 
     /// 「間を詰めて」「無言の所を切って」
-    private static let tighter = "^\(more)(無音|無言|沈黙|間|(話して|しゃべって|喋って)(い)?ない|黙って(い)?る|静かな)(の)?(所|ところ|とこ|部分|場面|シーン)?(を|は|が|も)?(もっと|全部|すべて)?(詰め|つめ|切|カット|削|消|なくし|減ら|短く).{0,6}$"
+    private static let tighter = "^\(more)(無音|無言|沈黙|間|(話して|しゃべって|喋って)(い)?ない|黙って(い)?る|静かな)(の)?(所|ところ|とこ|部分|場面|シーン)?(を|は|が|も)?(もっと|全部|すべて)?(詰め|つめ|切|カット|削|消|なくし|減ら|短く)(?!.{0,4}(すぎ|過ぎ|え[てた]|れ[てた]|った|て(い)?る$|ちゃった|てしまった)).{0,6}$"
         + #"|^(cut|remove|trim)( out)?( the| all)?( the)? (silences?|silent parts?|pauses?|dead air)$|^(quita|corta|corte|tire|remova)( los| las| os| as)? (silencios|pausas|silêncios)$"#
 
     /// 曲を替えるだけの頼みか(「曲を変えて」「別の曲がいい」)。「ジャズに変えて」のような、選べない注文は含めない
@@ -479,14 +479,24 @@ struct AutoEditChat: Equatable {
     ]
 
     static func cut(in part: String) -> Cut? {
-        guard AutoEditOrder.refusal(in: part) == nil else { return nil }
-        let text = plain(part)
-        return cutRange(text) ?? onlyTime(text).map { .allBut($0) }
+        // 「最初の5秒は使わないで」は、切る頼み
+        guard let refusal = AutoEditOrder.refusal(in: part) else {
+            // 「just cut the first 5 seconds」の just は、そこだけを残すことではない
+            let text = plain(part).replacingOccurrences(of: "^(\(onlyWords)) (?=(\(cutVerbs))\\b)", with: "", options: .regularExpression)
+                .replacingOccurrences(of: "^((\(cutVerbs))( out| off)?) (\(onlyWords)) ", with: "$1 ", options: .regularExpression)
+            return cutRange(text) ?? onlyTime(text).map { .allBut($0) }
+        }
+        return refusal == .without ? cutRange(plain(part), verbs: unused) : nil
     }
+
+    private static let onlyWords = "only|just|solo|sólo|solamente|só|somente|apenas"
+    private static let cutVerbs = "cut|remove|trim|drop|delete|skip|corta|quita|elimina|recorta|corte|tire|tira|remova"
+    /// 「使わないで」「残さなくていい」
+    private static let unused = "使わな|つかわな|残さな|見せな|入れな|出さな|流さな"
 
     /// 「最初の30秒だけ使って」「3分から5分の所だけ残して」「use only the first 30 seconds」の、残す所
     private static func onlyTime(_ text: String) -> Cut? {
-        let used = #"(を|に|で)?(使.{0,6}|つか.{0,6}|残.{0,6}|切り(取|抜|出).{0,6}|抜き出.{0,4}|見せ.{0,4}|いい|良い|ok|し)?$"#
+        let used = #"(を|に|で)?(使(?!わな|いたくな).{0,6}|つか(?!わな|いたくな).{0,6}|残(?!さな|したくな).{0,6}|切り(取|抜|出).{0,6}|抜き出.{0,4}|見せ.{0,4}|いい|良い|ok|し)?$"#
         if let place = groups(#"^(.+?)(の(間|所|ところ|とこ|部分|場面|シーン))?(だけ|のみ)"# + used, in: text)?[1] { return cutRange(place + "を切って") }
         let latin = #"^(use |keep |leave |usa |deja |conserva |deixe |mantenha )?(only|just|solo|sólo|solamente|só|somente|apenas) (use |keep |usa |deja )?(.+)$"#
         return groups(latin, in: text)?[4].flatMap { cutRange("cut " + $0) }
@@ -495,7 +505,7 @@ struct AutoEditChat: Equatable {
     /// 「最初の5秒は切らないで」「10秒から15秒は残して」の、切らない所。「最初の5秒だけ残して」は、ほかを切る頼みなので読まない
     static func keepTime(in part: String) -> Cut? {
         let text = plain(AutoEditOrder.plainApostrophes(part))
-        let keeps = groups(#"残|キープ|そのまま|\b(keep|leave|conserva|mantén|mantenha|deixe)\b|^deja\b"#, in: text) != nil
+        let keeps = groups(#"残(?!さな)|キープ|そのまま|\b(keep|leave|conserva|mantén|mantenha|deixe)\b|^deja\b"#, in: text) != nil
         guard keeps || AutoEditOrder.refusal(in: part) == .leave, groups(#"だけ|のみ|\b(only|just|solo|só|apenas)\b"#, in: text) == nil else { return nil }
         let wish = text.replacingOccurrences(of: #"^(don't|dont|do not|never|no|não|nao|nunca) (lo |la |me )?|^(keep|leave|conserva|mantén|mantenha|deixe|deja) "#,
                                              with: "cut ", options: .regularExpression)
@@ -503,7 +513,7 @@ struct AutoEditChat: Equatable {
     }
 
     /// 「最初の5秒を切って」「1分10秒から1分20秒を消して」
-    private static func cutRange(_ raw: String, verbs: String = "切|カット|削|消|いらない|要らない|不要|飛ば|取って|なくし") -> Cut? {
+    private static func cutRange(_ raw: String, verbs: String = "切|カット|削|消|いらない|要らない|不要|飛ば|取って|なくし|\(unused)") -> Cut? {
         // 「1:10」は「1分10秒」。英語などの、打ち消したあとの形(「don't cut」「no cortes」)もそろえる
         let text = raw.replacingOccurrences(of: #"(\d+):(\d\d)"#, with: "$1分$2秒", options: .regularExpression)
             .replacingOccurrences(of: #"\b(first|last) (?=(minute|second)$)"#, with: "$1 1 ", options: .regularExpression)
@@ -511,6 +521,8 @@ struct AutoEditChat: Equatable {
             .replacingOccurrences(of: #"\b(el |o )?último minuto$"#, with: "últimos 1 minutos", options: .regularExpression)
             .replacingOccurrences(of: #"^cut (cut|remove|trim|drop|delete|skip|touch|change|cortes?|quites?|elimines?|recortes?|borres?|toques?|cambies|tires?|remova|apague)\b"#,
                                   with: "cut", options: .regularExpression)
+            .replacingOccurrences(of: #"^(cut|remove|trim|drop|delete|skip|corta|quita|elimina|recorta|corte|tire|remova)( out)? (the|la|a) (part|section|bit|parte) (?=(from|between|de|del|entre) )"#,
+                                  with: "$1 ", options: .regularExpression)
         let removes = #"\s*(を|は|が|も)?\s*(全部|絶対に?|必ず)?("# + verbs + ")"
         if let found = groups(#"^(最初|冒頭|はじめ|初め|始め|頭|最後|ラスト|終わり|おわり|末尾|後ろ|うしろ)(?:の|から)?\s*約?(?:(\d+)分(半)?)?(?:(\d+(?:\.\d+)?)\s*秒)?(間|くらい|ぐらい|ほど|だけ)?"# + removes, in: text),
            case let seconds = (found[2].flatMap(Double.init) ?? 0) * 60 + (found[3] == nil ? 0 : 30) + (found[4].flatMap(Double.init) ?? 0), seconds > 0 {
@@ -583,19 +595,28 @@ struct AutoEditChat: Equatable {
 
     /// 言い方がいろいろあるもの。「長い」は「長すぎる」の意味で、「もっと長い」は「長くして」の意味で書かれる
     private static let patterns: [(Action, String)] = {
-        let shorter = "^((話|しゃべり|喋り|トーク|会話|尺|時間|長さ)(が|は|も|を)?)?(\(more)(短く|縮め(て)?)|\(bit)長(い|\(over))|\(more)短(い|め)\(better)|(もっと|もう少し|もうちょっと)短い(の|やつ)?|\(bit)長く(し|なり)?\(over))$"
-        let longer = "^((尺|時間|長さ)(が|は|も|を)?)?(\(bit)足りない|\(more)(長く|伸ばし?(て)?|のばし?(て)?)|\(bit)短(い|\(over))|\(more)長(い|め)\(better)|(もっと|もう少し|もうちょっと)長い(の|やつ)?|\(bit)(短く(し|なり)?|切り|カットし|削り)\(over))$"
+        let time = "\(more)((動画|映像|全体)の)?(尺|時間|長さ)"
+        let shorter = "^((話|しゃべり|喋り|トーク|会話|\(time))(が|は|も|を)?)?(\(more)(短く|縮め(て)?)|\(bit)長(い|\(over))|\(more)短(い|め)\(better)|(もっと|もう少し|もうちょっと)短い(の|やつ)?|\(bit)長く(し|なり)?\(over))$"
+        let longer = "^(\(time)(が|は|も|を)?)?(\(bit)足りない|\(more)(長く|伸ばし?(て)?|のばし?(て)?)|\(bit)短(い|\(over))|\(more)長(い|め)\(better)|(もっと|もう少し|もうちょっと)長い(の|やつ)?|\(bit)(短く(し|なり)?|切り|カットし|削り)\(over))$"
         let dull = "^\(more)(" + AutoEditOrder.dullPlaces + ")(を|は|が)?(もっと|全部|すべて)?(切|カット|削|消|省|除|なくし|減ら|短く|詰め|多).{0,8}$"
         let dullLatin = "^(cut|remove|trim|skip|delete|quita|elimina|corta|tira|corte|remova)( out)?( all)?( the| las| as)? (" + AutoEditOrder.dullPlaces + ")$"
-        let tempo = "(テンポ|展開|(場面の)?切り?替え|カット)(が|は|を|も)?"
+        let tempo = "(テンポ|スピード|展開|(場面の)?切り?替え|カット)(が|は|を|も)?"
+        /// 「〜すぎて見づらい」「〜から疲れる」のような、わけ
+        let glad = "(?!.{0,6}(いい|良い|よい|好き|最高|気に入|見やす|楽し))"
+        let why = "((て|から|ので|し|けど|んで)\(glad).{1,16})?"
+        /// 「間を詰めすぎ」「間が消えてる」
+        let gone = "(無音|無言|沈黙|間|静かな(所|ところ|とこ|部分))(を|が|は|も|まで)?\(bit)((詰め|つめ|切り|カットし|削り|消し|なくし|減らし)\(over)|(消え|(な|無)くなっ|切れ|切られ|カットされ|削られ|消され)(て(い)?る|た|ちゃった|てしまった)|詰まりすぎ)"
         let cutCount = "カット(の数)?(が|は|を)?"
-        let wantsFast = "\(more)(速く|早く|テンポ(を|が)?(速く|早く|良く|よく|上げて?))|テンポ(を|が)?\(more)(速く|早く|上げて?)|\(tempo)\(more)(速く|早く|(速|早)め(に|で)?)"
+        let wantsFast = "\(more)(速く|早く|(テンポ|スピード)(を|が)?(速く|早く|良く|よく|上げて?|アップ))|(テンポ|スピード)(を|が)?\(more)(速く|早く|上げて?|アップ|2倍(に|で)?|倍(に|で)?)|\(tempo)\(more)(速く|早く|(速|早)め(に|で)?)"
             + "|\(cutCount)(\(more)(増やし?(て)?|多く|多め(に|で)?)|\(bit)少(ない|な\(over)))"
         let isSlow = "\(tempo)\(bit)(悪い|遅い|おそい|遅\(over))|\(bit)(遅い|おそい|遅\(over)|だるい|もたもたする|モタモタする|だらだら(する|して(い)?る)|ダラダラ(する|して(い)?る)|間延び(する|してる|している)?)"
-            + "|間が\(bit)(長い|長\(over)|多い|多\(over)|空(いて(い)?る|き\(over)|く))"
-        let slower = "^((\(bit)|\(tempo)\(bit))((速|早)(い|\(over))|せわしない|慌ただしい|せかせか(し(て(い)?る)?|する)?)|\(tempo)\(more)(ゆっくり(に)?|ゆったり|遅く|長く|長め(に|で)?)"
-            + "|\(cutCount)(\(more)(減らし?(て)?|少なく|少なめ(に|で)?)|\(bit)(多い|多\(over)|細かい|細か\(over)))|詰め\(over)|間が\(bit)(ない|無い|短い|短\(over)|足りない)"
-            + "|\(more)(間|余韻)(を|が)\(more)(空け|あけ|開け|取|とっ|入れ|作|残|持たせ|足し|ほしい|足りない).{0,3})$"
+            + "|間が\(bit)(長い|長\(over)|多い|多\(over)|空(いて(い)?る|き\(over)|く))|\(tempo)\(bit)(落とし|下げ|遅くし|ゆっくりし)\(over)|\(bit)(ゆっくり|ゆったり)し?\(over)"
+            + "|\(cutCount)\(bit)(減らし\(over)|長(い|\(over)))|\(tempo)\(bit)(遅|長|少な)くて\(glad).{1,16}"
+        let wantsSlow = "\(tempo)\(more)(ゆっくり(に)?|ゆったり|遅く|長く|長め(に|で)?)|\(cutCount)\(more)(減らし?(て)?|少なく|少なめ(に|で)?)"
+            + "|\(more)(間|余韻)(を|が)\(more)(空け|あけ|開け|取|とっ|入れ|作|残|持たせ|足し|ほしい|足りない).{0,3}"
+        let isFast = "(\(bit)|\(tempo)\(bit))((速|早)(い|\(over))|せわしない|慌ただしい|せかせか(し(て(い)?る)?|する)?)|\(tempo)\(bit)(速|早|多|細か|短)くて\(glad).{1,16}"
+            + "|\(cutCount)\(bit)(多い|多\(over)|細かい|細か\(over))|詰め\(over)|間が\(bit)(ない|無い|短い|短\(over)|足りない)|\(gone)"
+            + "|\(tempo)\(bit)(上げ|速くし|早くし)\(over)|\(bit)(速くし|早くし|(サクサク|さくさく)し?|テンポが?(良|よ))\(over)|\(cutCount)\(bit)(増やし|多くし)\(over)"
         let undo = "^(さっき|前|まえ|元|もと|ひとつ前|一つ前|1つ前)(の|に)?(ほう|方|やつ|まま|動画)?(が|で)?(いい|良い|よい|よかった|良かった|好き|戻す|戻して)$"
         let cutPlace = "(さっき|前に|勝手に)?(切|カットし|削|消し|外し)(った|た|ちゃった)(場面|所|ところ|とこ|部分|シーン|もの|やつ)"
         let cuts = "^(\(cutPlace)(を|は|が)?(全部|すべて|もう一度)?(見せ.{0,2}|見たい|見る|見れる|確認.{0,3}|どこ.{0,3}|教えて|戻.{0,4}|復活.{0,3}|直.{0,2})?"
@@ -615,7 +636,7 @@ struct AutoEditChat: Equatable {
             + "|^(share|post|download)( it| this| the video)?$"
         return [
             (.previousSong, backSong), (.thanks, happy), (.export, share), (.cuts, cuts), (.cuts, cutsLatin), (.quick(.shorter), shorter), (.quick(.longer), longer), (.quick(.shorter), dull), (.quick(.shorter), dullLatin), (.quick(.shorter), wasteful),
-            (.quick(.faster), "^(\(wantsFast)|\(isSlow))$"), (.quick(.slower), slower),
+            (.quick(.slower), "^(\(wantsSlow)|(\(isFast))\(why))$"), (.quick(.faster), "^(\(wantsFast)|(\(isSlow))\(why))$"),
             (.undo, undo), (.restart, restart),
         ]
     }()
@@ -632,14 +653,14 @@ struct AutoEditChat: Equatable {
         let music = "\(more)(曲|音楽|bgm)\(size)"
         let voice = "\(more)(声|話し声|話|しゃべり|喋り)\(size)"
         let sound = "\(more)((動画|全体)の)?(音声|音量|音|ボリューム)(を|が|は|も)?"
-        let up = "\(more)(大きく|大きめ(に|で)?|上げて?)|\(bit)(小さい|小さ\(over)|聞こえない)"
-        let down = "\(more)(小さく|小さめ(に|で)?|下げて?|控えめ(に|で)?)|\(bit)(大きい|大き\(over)|うるさい|うるさ\(over))"
+        let up = "\(more)(大きく|大きめ(に|で)?|上げて?)|\(bit)(小さい|(小さ(くし|くなり)?|下げ)\(over)|聞こえない)"
+        let down = "\(more)(小さく|小さめ(に|で)?|下げて?|控えめ(に|で)?)|\(bit)(大きい|(大き(くし|くなり)?|上げ)\(over)|うるさい|うるさ\(over))"
         let turn = "(向き|長|動画|画面)?(に|で)(変えて?|変更)?$"
         let ratio = "((画面|動画|比率|サイズ|アスペクト比|縦横比)(を|は)?)?"
         return [
-            (.brighter, "^\(picture)(\(more)明るく|\(bit)暗(い|く(し|なり)\(over)|\(over)))$|^明るさ(を|は|も)?\(more)(上げ|あげ|強く|足し).{0,2}$"),
-            (.darker, "^\(picture)(\(more)暗く|\(bit)(明る(く(し|なり))?\(over)|まぶしい|眩しい))$|^明るさ(を|は|も)?\(more)(下げ|さげ|落と|抑え|控えめ).{0,2}$"),
-            (.vivid, "^彩度(を|は|も)?\(more)(上げ|あげ|強く).{0,2}$|^\(picture)(\(more)(鮮やかに?|くっきり|カラフルに|濃く)|\(bit)薄い)$"),
+            (.brighter, "^\(picture)(\(more)明るく|\(bit)暗(い|く(し|なり)\(over)|\(over)))$|^明るさ(を|は|も)?\(more)(上げ|あげ|強く|足し)(?!すぎ|過ぎ|しすぎ).{0,2}$|^明るさ(を|は|が)?\(bit)(下げ|さげ|落とし|抑え|足りな)(い|\(over))$"),
+            (.darker, "^\(picture)(\(more)暗く|\(bit)(明る(く(し|なり))?\(over)|まぶしい|眩しい))$|^明るさ(を|は|も)?\(more)(下げ|さげ|落と(?!しすぎ|し過ぎ)|抑え|控えめ)(?!すぎ|過ぎ).{0,2}$|^明るさ(を|は|が)?\(bit)(上げ|あげ|強(くし)?|足し)\(over)$"),
+            (.vivid, "^彩度(を|は|も)?\(more)(上げ|あげ|強く)(?!すぎ|過ぎ|しすぎ).{0,2}$|^\(picture)(\(more)(鮮やかに?|くっきり|カラフルに|濃く)|\(bit)薄い)$"),
             (.mono, "^(白黒|モノクロ)(に|で)?$"),
             (.quieterMusic, "^\(music)(\(down))$"),
             (.louderMusic, "^\(music)(\(up))$"),
