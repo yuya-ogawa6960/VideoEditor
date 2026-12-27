@@ -87,7 +87,7 @@ struct DoubtsCard: View {
                 Text("切るか迷って残した所")
                     .font(VM.Font.heading)
                     .foregroundStyle(VM.Palette.textPrimary)
-                Text("おもしろい間かもしれないので、切らずに残しました。聞いて選んでください。")
+                Text("聞いて選んでください。")
                     .font(VM.Font.caption)
                     .foregroundStyle(VM.Palette.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)

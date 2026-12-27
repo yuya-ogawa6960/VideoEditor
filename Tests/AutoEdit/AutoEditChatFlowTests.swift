@@ -231,9 +231,11 @@ final class AutoEditChatFlowTests: XCTestCase {
         let talk = try Talk(sample(), id: place.id)
         defer { talk.close() }
         let whole = talk.seconds
+        // 数字で頼まれた長さは、超えない(前は 16 秒でもできたことにしていた)
         talk.send("BGMなしで15秒に")
         XCTAssertEqual(talk.stage, .result)
-        XCTAssertEqual(talk.seconds, 15, accuracy: 3)
+        XCTAssertLessThanOrEqual(talk.seconds, 15.04)
+        XCTAssertGreaterThan(talk.seconds, 12)
 
         for _ in 0..<2 {
             let before = talk.seconds
@@ -248,9 +250,13 @@ final class AutoEditChatFlowTests: XCTestCase {
         XCTAssertEqual(talk.seconds, whole, accuracy: 3)
 
         // 2 回続けて短く作り直すと、いまの回の記録には 15 秒分しか無い
-        talk.send("15秒にして")
-        talk.send("7秒にして")
-        XCTAssertEqual(talk.seconds, 7, accuracy: 2)
+        // 静かな所だけでは足りないときは、少し長いままのことがある(8% まで)
+        for wanted in [15.0, 7] {
+            talk.send("\(Int(wanted))秒にして")
+            print("CHAT length \(wanted): \(talk.seconds)")
+            XCTAssertLessThanOrEqual(talk.seconds, wanted * 1.08 + 0.05)
+            XCTAssertGreaterThan(talk.seconds, wanted * 0.75)
+        }
         talk.project.textClips.append(TextClip(text: "手で足した文字", start: 1))
         let present = talk.project.snapshot()
 
@@ -330,7 +336,7 @@ final class AutoEditChatFlowTests: XCTestCase {
         XCTAssertEqual(first.stage, .result)
         XCTAssertEqual(first.seconds, 15, accuracy: 3)
         let made = first.project.snapshot()
-        let length = Int(first.seconds.rounded(.down)) - 1
+        let length = Int((first.seconds + 0.05).rounded(.down)) - 1
         first.close()
 
         AutoEditDraft.wish = "\(length)秒にして"

@@ -562,12 +562,8 @@ enum AutoEditOrder {
                 return false
             }
 
-            if before.hasSuffix("開始から")
-                || before.hasSuffix("冒頭から")
-                || before.hasSuffix("最初から")
-                || before.hasSuffix("終わりから") {
-                return false
-            }
+            // 「30秒より前を切って」「1分までは消して」「cut from the start to 0:30」「corta de 1 minuto hasta el final」も、動画の一部
+            if found(after, partAfter) || found(before, partBefore) { return false }
 
             let clause = before.components(
                 separatedBy: CharacterSet(charactersIn: "、。,.!\n")
@@ -628,6 +624,11 @@ enum AutoEditOrder {
         return "^(?:くらい|ぐらい|ほど|前後|あたり|辺り|付近|頃|ごろ|ころ)*(?:\(into)|\(place))"
     }()
     private static let shortens = #"\b(resum|res[uú]m|acort|ac[oó]rt|reduc|reduz|encurt|shorten|condens|trim (it|this|the video)|cut (it|this|the video)|make|hazlo|haz|faça|deja(lo)?|v[ií]deos?|clips?)"#
+
+    private static let partAfter = #"^(以後|より(も)?(前|まえ|手前|後|あと|うしろ|先)|まで(は|の(間|所|ところ|とこ|部分))\s*(全部|ぜんぶ)?(切|カット|削|消|いらない|要らない|不要|飛ば))"#
+        + #"|^((to|until|till|through|hasta|até|al?|ao|-) (the |el |o )?(very )?(end|final|fin|fim)|onwards?|en adelante|em diante)\b"#
+    private static let partBefore = #"(開始|スタート|冒頭|最初|はじめ|初め|始め|頭|終わり)(から|〜|~)$"#
+        + #"|\b(start|beginning|inicio|principio|comienzo|início|começo) (to|until|till|through|up to|hasta|até|al?)$|\b(después|despues|depois|antes|a partir) (de|do|dos)$"#
 
     /// できあがりの長さに付くことば(「3分に」「30秒くらいがいい」「全体は45秒」「into 3 minutes」)
     private static let underAfter = #"^未満\s*(に|で(?!切り?替)|が(いい|良い|よい)|の(動画|映像|ムービー|ビデオ|ショート|リール|vlog|長さ|尺)|[、。,.!?\s]|$)"#
@@ -1191,7 +1192,8 @@ extension AutoEditOrder {
     /// 会話ではできないので、全部に付けたり、全部から外したりしない(編集画面でしてもらう)
     static func isForPart(_ part: String) -> Bool {
         let text = withoutTitle(part).lowercased()
-        return found(text, partOfMovie) && found(text, captionWords + "|" + songWords + "|(?<![録発])音(?!読)|声(を|は|が)")
+        return found(text, partOfMovie)
+            && found(text, captionWords + "|" + songWords + #"|(?<![録発])音(?!読)|声(を|は|が)|\b(mute|sound|audio|volume|volumen|silencia|sonido|áudio|som)\b"#)
     }
 
     private static func withoutPartWishes(_ raw: String) -> String {
@@ -1200,11 +1202,15 @@ extension AutoEditOrder {
         return rest.count == all.count ? raw : rest.joined(separator: "\n")
     }
 
-    /// 「最初の5秒」「10秒から15秒」のような、動画の一部
+    /// 「最初の5秒」「10秒から15秒」「1分以降」「後半」のような、動画の一部
     private static let partOfMovie = #"(最初|冒頭|はじめ|初め|始め|頭|最後|ラスト|終わり|おわり)(の|から)?\s*([0-9]+分)?([0-9]+秒|[0-9]+分)(?!の(動画|ショート|リール))"#
         + #"|([0-9]+分([0-9]+秒)?|[0-9]+秒?|[0-9]{1,2}:[0-5][0-9])\s*(から|〜|~|-)\s*([0-9]+分([0-9]+秒)?|[0-9]+秒|[0-9]{1,2}:[0-5][0-9])"#
+        + #"|([0-9]+分([0-9]+秒)?|[0-9]+秒|[0-9]{1,2}:[0-5][0-9])\s*(以降|以後|以前|より(も)?(前|まえ|手前|後|あと|うしろ|先)|(から|〜|~|-)\s*(最後|ラスト|終わり|おわり|後|あと|先))"#
+        + #"|(前半|後半)(の|は|だけ|に|から|も)"#
         + #"|\b(first|last|primeros|últimos|primeiros) [0-9]+ ?(s|secs?|seconds?|mins?|minutes?|segundos?|minutos?)\b"#
         + #"|\b(from|between|de|entre) [0-9:]+ ?(s|secs?|seconds?|segundos?)? ?(to|and|a|y|e) [0-9:]+"#
+        + #"|\b(after|before|past|después de|despues de|depois de|antes de) ([0-9]+ ?(s|secs?|seconds?|mins?|minutes?|segundos?|minutos?)|[0-9]{1,2}:[0-5][0-9])\b"#
+        + #"|\b(first|second|last|primera|segunda|última|primeira) (half|mitad|metade)\b"#
 
     /// 英語・スペイン語・ポルトガル語の、動画の中の一点(「remove the cough at 0:45」「the part between 10 and 20 seconds is boring」)
     private static let latinMoment = #"\b(at|around|near|en|em|no|na|aos?|às|a los?|from|since|desde)( the| el| la)? ?(minute |minuto |second |segundo )?[0-9]{1,2}:[0-5][0-9]\b"#

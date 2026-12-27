@@ -135764,29 +135764,6 @@
         }
       }
     },
-    "おもしろい間かもしれないので、切らずに残しました。聞いて選んでください。": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "These may be fun pauses, so they weren't cut. Listen and choose."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Pueden ser pausas divertidas, así que no se cortaron. Escucha y elige."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Podem ser pausas divertidas, então não foram cortadas. Ouça e escolha."
-          }
-        }
-      }
-    },
     "%@ から約%lld秒": {
       "extractionState": "manual",
       "localizations": {
@@ -143410,6 +143387,29 @@
           "stringUnit": {
             "state": "translated",
             "value": "É preciso cortar mais %@."
+          }
+        }
+      }
+    },
+    "聞いて選んでください。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Listen and choose."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Escucha y elige."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ouça e escolha."
           }
         }
       }
