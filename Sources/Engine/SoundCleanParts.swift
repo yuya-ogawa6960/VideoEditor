@@ -127,7 +127,7 @@ final class HumListener {
         return max(s, 0.1)
     }
 
-    func find() -> [HumTrack] {
+    func find() throws -> [HumTrack] {
         for c in 0..<channels { tail[c].append(contentsOf: [Float](repeating: 0, count: reach)) }
         thin()
         let count = low.map(\.count).min() ?? 0
@@ -144,6 +144,7 @@ final class HumListener {
         let levels = SoundMatrix(used, top + 2)
         let frame = SoundMatrix(1, size), re = SoundMatrix(1, size / 2), im = SoundMatrix(1, size / 2), power = SoundMatrix(1, size / 2)
         for t in 0..<used {
+            try Task.checkCancellation()
             frame.clear()
             let from = (all <= 240 ? t : t * all / used) * hop
             mono.withUnsafeBufferPointer { SoundMath.multiply($0.baseAddress! + from, window, frame[0], span) }
@@ -197,12 +198,20 @@ final class HumListener {
                 if score > best.score + 1e-9 { best = (score, lines, rises) }
             }
         }
-        guard best.lines.count >= 2 || (best.rises.first ?? 0) > 18 else { return [] }
-        return best.lines.map { follow($0, count) }
+        guard isMains(best.lines, best.rises) else { return [] }
+        return try best.lines.map { try follow($0, count) }
+    }
+
+    /// 電源の音と言えるか。1 本だけなら、50 / 60 / 100 / 120 Hz のどれかのとき。ずっと伸ばしている音も同じように見えて、
+    /// ファ(349 Hz)は 50 Hz の 7 倍に重なる
+    private func isMains(_ lines: [SoundCleanCore.HumLine], _ rises: [Double]) -> Bool {
+        guard let first = lines.first, let rise = rises.first else { return false }
+        if lines.count >= 3 { return true }
+        return lines.count == 2 ? first.frequency < 185 : first.frequency < 125 && rise > 18
     }
 
     /// 1 本の線の大きさと向きを、8 秒の窓で追う。大きな音が鳴っている所は、ほとんど数えない
-    private func follow(_ line: SoundCleanCore.HumLine, _ count: Int) -> HumTrack {
+    private func follow(_ line: SoundCleanCore.HumLine, _ count: Int) throws -> HumTrack {
         let block = Int(lowRate / 16), blocks = count / block + 2, group = 8, reachBlocks = 64
         let window = (0..<(2 * block)).map { 0.5 - 0.5 * cos(2 * Double.pi * Double($0) / Double(2 * block)) }
         let total = window.reduce(0, +)
@@ -210,23 +219,26 @@ final class HumListener {
         let size = line.size * response(line.frequency), back = 1 / response(line.frequency)
         let points = blocks / group + 2
         var res: [[Float]] = [], ims: [[Float]] = []
-        let wave = (0..<count).map { i -> (c: Double, s: Double) in
+        // 1 区間ぶんの波。区間の頭の向きは、足し終えてから回す(長い録音で、全部の波を置いておかない)
+        let wave = (0..<(2 * block)).map { i -> (c: Double, s: Double) in
             let p = turn * Double(i)
             return (cos(p), sin(p))
         }
         for c in 0..<channels {
+            try Task.checkCancellation()
             var a = [(re: Double, im: Double, ok: Bool)](repeating: (0, 0, false), count: blocks)
             for b in 0..<blocks {
                 var x = 0.0, y = 0.0, w = 0.0
-                for i in 0..<(2 * block) {
-                    let n = (b - 1) * block + i
-                    guard n >= 0, n < count else { continue }
-                    let v = Double(low[c][n]) * window[i]
-                    x += v * wave[n].c
-                    y -= v * wave[n].s
+                let start = (b - 1) * block
+                for i in max(0, -start)..<max(max(0, -start), min(2 * block, count - start)) {
+                    let v = Double(low[c][start + i]) * window[i]
+                    x += v * wave[i].c
+                    y -= v * wave[i].s
                     w += window[i]
                 }
-                if w > 0.3 * total { a[b] = (x / w, y / w, true) }
+                guard w > 0.3 * total else { continue }
+                let p = turn * Double(start), pc = cos(p), ps = sin(p)
+                a[b] = ((x * pc + y * ps) / w, (y * pc - x * ps) / w, true)
             }
             var re = [Float](repeating: 0, count: points), im = re
             for j in 0..<points {

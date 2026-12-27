@@ -256,6 +256,30 @@ final class SoundCleanTests: XCTestCase {
         XCTAssertTrue(try Self.clean([drone, drone], SoundCleanPlan(hum: 1)).findings.hum.isEmpty)
     }
 
+    /// 伸ばした和音の「ファ」(349 Hz)は、50 Hz の 7 倍にとても近い。ずっと鳴っていても、消さない
+    func testHeldNotesAreNotTakenForHum() throws {
+        let names = ["ファ・ラ・ド": [[349.23, 440, 523.25]],
+                     "ファが続く進行": [[349.23, 440, 523.25], [293.66, 349.23, 440], [233.08, 293.66, 349.23], [174.61, 220, 349.23]]]
+        for (name, chords) in names {
+            let seconds = 16.0, n = Int(seconds * Self.rate), length = n / chords.count
+            var pad = [Double](repeating: 0, count: n)
+            for (j, chord) in chords.enumerated() {
+                for f in chord {
+                    for i in 0..<length {
+                        let edge = min(1, Double(i) / 4800, Double(length - i) / 4800), at = j * length + i
+                        pad[at] += 0.05 * edge * (Self.sine(f, at) + 0.3 * Self.sine(2 * f, at) + 0.1 * Self.sine(3 * f, at))
+                    }
+                }
+            }
+            let x = Self.plus([pad.map { Float($0) }, pad.map { Float($0) }], Self.hiss(seconds, dB: -62, seed: 12))
+            let (y, found) = try Self.clean(x, SoundCleanPlan(hum: 1))
+            let change = Self.tone(y[0], 349.23, 1, 3) - Self.tone(x[0], 349.23, 1, 3)
+            show("\(name): 見つけた線 \(found.hum.map(\.frequency))、ファの大きさの差 \(change) dB")
+            XCTAssertTrue(found.hum.isEmpty, name)
+            XCTAssertLessThan(abs(change), 0.1, name)
+        }
+    }
+
     // MARK: 風
 
     /// 低い所だけの、左右でばらばらな揺れ
