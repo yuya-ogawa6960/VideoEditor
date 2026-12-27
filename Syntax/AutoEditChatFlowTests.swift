@@ -258,6 +258,14 @@ final class AutoEditChatFlowTests: XCTestCase {
         XCTAssertEqual(talk.seconds, 25, accuracy: 4)
         XCTAssertFalse(talk.project.textClips.contains { $0.text == "手で足した文字" })
 
+        // 長くしたあとでも短くできる。「テンポよく」も、無言の所がもう無いからと断らない
+        for change in [AutoEditTalk.QuickChange.longer, .shorter, .faster, .faster] {
+            let before = talk.seconds
+            talk.act(.quick(change))
+            XCTAssertEqual(talk.answers, [AutoEditChat.done(change)])
+            XCTAssertTrue(change.addsFootage ? talk.seconds > before + 0.4 : talk.seconds < before - 0.2, "\(before) → \(talk.seconds)")
+        }
+
         // 元の動画より長くはできない: できるだけ長くして、足りなかったと言う
         talk.send("2分にして")
         XCTAssertEqual(talk.seconds, whole, accuracy: 3)

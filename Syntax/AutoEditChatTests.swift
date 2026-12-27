@@ -583,6 +583,19 @@ final class AutoEditChatTests: XCTestCase {
         XCTAssertNil(first("字幕は消さないで"))
     }
 
+    /// その場では直せなかったときに作り直す長さ。短すぎる動画・もう全部使っている動画では、作り直さない
+    func testLengthsForRemaking() {
+        XCTAssertEqual(AutoEditTalk.remakeLength(.shorter, current: 60, footage: 600), 42)
+        XCTAssertEqual(AutoEditTalk.remakeLength(.shorter, current: 6, footage: 600), 5)
+        XCTAssertNil(AutoEditTalk.remakeLength(.shorter, current: 5.5, footage: 600))
+        XCTAssertNil(AutoEditTalk.remakeLength(.shorter, current: 4, footage: 600))
+        XCTAssertEqual(AutoEditTalk.remakeLength(.faster, current: 50, footage: 600), 44)
+        XCTAssertEqual(AutoEditTalk.remakeLength(.longer, current: 50, footage: 600), 70)
+        XCTAssertEqual(AutoEditTalk.remakeLength(.longer, current: 50, footage: 55), 55)
+        XCTAssertNil(AutoEditTalk.remakeLength(.longer, current: 50, footage: 50.4))
+        XCTAssertNil(AutoEditTalk.remakeLength(.slower, current: 50, footage: 600))
+    }
+
     /// 数字で頼まれた長さ(届かなかったら伝える)。「短めに」や「1分以内」は、短くてもよい
     func testStatedLengths() {
         for (text, seconds) in [("1分にして", 60.0), ("30秒で", 30), ("BGMなしで2分にして", 120), ("make it 45 seconds", 45), ("10分の動画を3分に", 180)] {

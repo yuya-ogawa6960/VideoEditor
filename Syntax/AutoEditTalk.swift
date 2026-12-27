@@ -257,7 +257,20 @@ struct AutoEditTalk: Equatable {
     }
 
     static func shorter(_ current: Double) -> Double { max(5, (current * 0.7).rounded()) }
-    private static func longer(_ current: Double, footage: Double) -> Double { min(max(5, footage), (current * 1.4).rounded()) }
+    static func longer(_ current: Double, footage: Double) -> Double { min(max(5, footage), (current * 1.4).rounded()) }
+
+    /// その場では直せなかったときに、残す所を選び直して作る長さ。変えようが無いほど短い(もう全部使っている)なら nil。
+    /// footage: 元の動画の長さ
+    static func remakeLength(_ change: QuickChange, current: Double, footage: Double) -> Double? {
+        let length: Double
+        switch change {
+        case .shorter: length = shorter(current)
+        case .faster: length = max(5, (current * 0.88).rounded())
+        case .longer: length = longer(current, footage: footage)
+        case .slower: return nil
+        }
+        return abs(length - current) > 0.9 && (length > current) == change.addsFootage ? length : nil
+    }
 
     /// 「半分にして」「半分くらいの長さに」(「前半分」「音を半分に」「半分に分けて」は別)
     private static func wantsHalf(_ order: String) -> Bool {

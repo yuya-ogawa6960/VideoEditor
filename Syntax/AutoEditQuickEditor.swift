@@ -629,14 +629,7 @@ enum AutoEditQuickEditor {
             added += newLength - beforeLength
             restoredCount += 1
 
-            // 自動で戻した場面も、次の文による作り直しで保持する。
-            let hint = AutoEditShotHint(
-                clipID: scene.clipID,
-                start: scene.start,
-                end: scene.end
-            )
-            recipe.keeps = AutoEditScenes.merged(recipe.keeps + [hint])
-
+            // 戻した場面を「必ず残す場面」にはしない(次に「短くして」と頼まれたときに、短くできなくなる)
             var ids = recipe.editableClipIDs ?? snapshot.clips.map(\.id)
             ids.append(draft.clips[inserted].id)
             recipe.editableClipIDs = ids

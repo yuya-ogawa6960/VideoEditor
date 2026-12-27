@@ -166,6 +166,12 @@ struct AutoEditSheetView: View {
         var knowsLoss = false
     }
 
+    /// その場では直せなかったので、残す所を選び直して作り直すもの
+    private struct Remake {
+        var change: AutoEditTalk.QuickChange
+        var length: Double
+    }
+
     /// 作る元の動画と、その設定
     private struct Job {
         var source: ProjectSnapshot
@@ -949,13 +955,13 @@ struct AutoEditSheetView: View {
     }
 
     /// できあがりを直す。その場で終わる直しは先に済ませて、残りだけを作り直しに回す。
-    /// isRest: その残りか。shorter: その場では短くできなかったときの、作り直す長さ
-    private func change(_ wish: String, isRest: Bool = false, shorter: Double? = nil) {
+    /// isRest: その残りか。remake: その場では直せなかったもの
+    private func change(_ wish: String, isRest: Bool = false, remake: Remake? = nil) {
         let split = AutoEditChat.split(wish)
         if !isRest { keep(split.keepTimes) }
         if !split.actions.isEmpty {
             dropPending()
-            perform(split.actions, next: split.rest.isEmpty ? nil : { change(split.rest, isRest: true, shorter: $0) })
+            perform(split.actions, next: split.rest.isEmpty ? nil : { change(split.rest, isRest: true, remake: $0) })
             return
         }
         // 「字幕は消さないで」だけなら、することは無い(AI に頼むところなら、その頼みに足す)
@@ -970,7 +976,7 @@ struct AutoEditSheetView: View {
         let present = project.snapshot()
         let current = CompositionBuilder.totalDuration(for: present)
         let footage = max(current, firstBase.map { CompositionBuilder.totalDuration(for: $0) } ?? 0)
-        let length = (wish.isEmpty ? nil : AutoEditTalk.followUpLength(wish, current: current, footage: footage)) ?? shorter
+        let length = (wish.isEmpty ? nil : AutoEditTalk.followUpLength(wish, current: current, footage: footage)) ?? remake?.length
         let stated = AutoEditTalk.statedLength(wish)
         if adds {
             forgetAnswer()
@@ -982,6 +988,7 @@ struct AutoEditSheetView: View {
         } else {
             let picked = lengthPickedByHand ? settings.targetDuration : nil
             startChange(Round(wish: wish, isChange: true, length: length ?? picked, stated: length == nil ? picked : stated))
+            if remake?.change == .faster { settings.pace = .fast }
         }
         talk = followUp(round.wish)
         chat.stage = .reading
@@ -1145,7 +1152,11 @@ struct AutoEditSheetView: View {
             } else {
                 chat.say(asksScene ? String(localized: "\(names)は、AIに頼むと探せます。") : String(localized: "\(names)は、AIに頼むと伝わります。"))
             }
-            if round.isChange, hasHandEdits { chat.say(String(localized: "手で直した所は、作り直しになります。")) }
+            if round.isChange, hasHandEdits {
+                chat.say(String(localized: "手で直した所は、作り直しになります。"))
+                // 無料で作るときも元の動画からなら、もう一度は言わない
+                round.knowsLoss = round.startsOver
+            }
             chat.stage = .offer
             return
         }
@@ -1399,18 +1410,21 @@ struct AutoEditSheetView: View {
     // MARK: その場で終わる直し
 
     /// 順に行う(どれも無料で、「元に戻す」で 1 つずつ戻せる)。seconds: 長くする秒数。
-    /// next: そのあとに続けて作り直すとき(渡すのは、その場では短くできなかったときの、作り直す長さ)
-    private func perform(_ actions: [AutoEditChat.Action], seconds: Double? = nil, next: ((Double?) -> Void)? = nil) {
+    /// next: そのあとに続けて作り直すとき(渡すのは、その場では直せなかったもの)
+    private func perform(_ actions: [AutoEditChat.Action], seconds: Double? = nil, next: ((Remake?) -> Void)? = nil) {
         guard quickTask == nil, !analysis.isRunning else { return }
         player.pause()
         chat.stage = .reading
         quickTask = Task { @MainActor in
-            var shorter: Double?
+            var left: Remake?
             for action in actions {
                 guard !Task.isCancelled else { return }
                 switch action {
                 case .undo: undo()
-                case .quick(let change): shorter = await adjust(change, seconds: seconds) ?? shorter
+                case .quick(let change):
+                    guard let found = await adjust(change, seconds: seconds) else { continue }
+                    // 「短く、テンポよく」のどちらもできなかったときは、短い方の長さで
+                    left = Remake(change: found.change, length: min(found.length, left?.length ?? found.length))
                 case .captions: await addCaptions()
                 case .noCaptions: removeCaptions()
                 case .cut(let cut): cutOut(cut)
@@ -1426,11 +1440,11 @@ struct AutoEditSheetView: View {
             quickTask = nil
             quickWork = nil
             if let next {
-                next(shorter)
+                next(left)
                 return
             }
-            if let shorter {
-                remake(shorterThan: shorter)
+            if let left {
+                make(left)
                 return
             }
             settle()
@@ -1462,23 +1476,32 @@ struct AutoEditSheetView: View {
         }
     }
 
-    /// 声の無い所だけでは短くできなかったとき: 残す所を選び直して、短く作り直す(無料。手で直した所は守る)
-    private func remake(shorterThan length: Double) {
-        startChange(Round(isChange: true, length: length, quick: .shorter))
-        talk = followUp(AutoEditTalk.QuickChange.shorter.label)
+    /// 声の無い所や切った場面だけでは直せなかったとき: 残す所を選び直して作り直す(無料)
+    private func make(_ remake: Remake) {
+        startChange(Round(isChange: true, length: remake.length, quick: remake.change))
+        if remake.change == .faster { settings.pace = .fast }
+        talk = followUp(remake.change.label)
         makeFree()
     }
 
-    /// 戻り値: その場では(ほとんど)短くできないときの、作り直す長さ
-    private func adjust(_ change: AutoEditTalk.QuickChange, seconds: Double?) async -> Double? {
+    /// 戻り値: その場では直せないので、作り直すもの。seconds: 長くする秒数(頼まれた長さがあるとき)
+    private func adjust(_ change: AutoEditTalk.QuickChange, seconds: Double?) async -> Remake? {
         if change.addsFootage { await loadCutVideos() }
         let before = project.snapshot()
         let present = CompositionBuilder.totalDuration(for: before)
-        let shorter = change == .shorter && AutoEditTalk.shorter(present) < present - 0.9 ? AutoEditTalk.shorter(present) : nil
+        /// 作り直せば直せる長さ。長くするのは、前の回に切った場面が元の動画にあるときだけ
+        var remake: Double? {
+            let reach = project.autoEditReport?.original.first.map { CompositionBuilder.totalDuration(for: $0) } ?? present
+            let whole = first.map { CompositionBuilder.totalDuration(for: $0) } ?? reach
+            guard seconds == nil, !change.addsFootage || whole > reach + 1 else { return nil }
+            return AutoEditTalk.remakeLength(change, current: present, footage: whole)
+        }
         do {
             let found = try await AutoEditQuickEditor.make(change: change, snapshot: before, seconds: seconds)
             guard !Task.isCancelled else { return nil }
-            if let shorter, found.map({ CompositionBuilder.totalDuration(for: $0.snapshot) > present * 0.95 }) ?? true { return shorter }
+            // 「短く」なのに少ししか短くならないときも、残す所を選び直す
+            let isSmall = change == .shorter && found.map { CompositionBuilder.totalDuration(for: $0.snapshot) > present * 0.95 } == true
+            if found == nil || isSmall, let length = remake { return Remake(change: change, length: length) }
             guard var made = found else {
                 chat.say(AutoEditChat.cannot(change), as: .trouble)
                 return nil
@@ -1569,9 +1592,11 @@ struct AutoEditSheetView: View {
         history.record(project)
         project.subtitles.removeAll()
         // 元の動画から作り直しても、また付けない
-        trend.captions = false
-        used.trend.captions = false
-        project.autoEditReport?.recipe?.trendPick = trend
+        if trend.style != nil {
+            trend.captions = false
+            used.trend.captions = false
+            project.autoEditReport?.recipe?.trendPick = trend
+        }
         follow(from: present)
         chat.say(String(localized: "字幕を消しました。"))
     }
@@ -2858,10 +2883,13 @@ struct AutoEditSheetView: View {
                 tell(String(localized: "残せる場面がなかったので、変えていません。"), fix: .none)
                 return
             }
-            // 「もう少し短く」なのに短くならないなら、何も変えない
-            if submittedRound.quick == .shorter, finalLength > CompositionBuilder.totalDuration(for: beforeBuilding) - 0.4 {
-                tell(AutoEditChat.cannot(.shorter), fix: .none)
-                return
+            // 「もう少し短く」なのに短くならないようなときは、何も変えない
+            if let quick = submittedRound.quick {
+                let difference = finalLength - CompositionBuilder.totalDuration(for: beforeBuilding)
+                guard quick.addsFootage ? difference > 0.4 : difference < -0.4 else {
+                    tell(AutoEditChat.cannot(quick), fix: .none)
+                    return
+                }
             }
             // 素材が頼んだ長さに足りないときは、そう伝える(黙って短い動画になると、長さを無視したように見える)
             var notes: [String] = aiNotes
