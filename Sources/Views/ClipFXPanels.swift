@@ -10,7 +10,7 @@ import Observation
 //   - EditorClipAnimationPanel : イン・アウトのアニメーション
 //   - EditorGeometryPanel      : 切り抜き / 回転 / 反転 / ズーム
 //   - EditorSpeedCurvePanel    : 速度カーブ(プリセット + ドラッグできるグラフ)
-//   - EditorAudioEffectsPanel  : 音声効果(EQ・ピッチ・ボイス・ノイズ低減)。0.6 秒待ってから処理
+//   - EditorAudioEffectsPanel  : 音声効果(音をきれいに・声の変化・EQ・ピッチ)
 //   - EditorBeatDetectPanel    : ビート検出(マーカー追加 / ビートで分割)
 //   - EditorHSLPanel           : HSL(8 つの色相帯)
 //   - EditorLUTPanel           : LUT(.cube の読み込みと強さ)
@@ -770,9 +770,8 @@ struct SpeedCurveGraphView: View {
 
 // MARK: - 音声効果(クリップ / ナレーション共通)
 
-/// EQ・ピッチ・ボイスプリセット・ノイズ低減。
-/// スライダーはローカルの下書きを動かし、0.6 秒止まったら AudioEffectsRenderer で処理してから
-/// 本体(Binding)に書き込む(書き込みで再生プレビューが作り直される)。
+/// 音をきれいに・声の変化・EQ・ピッチ。
+/// 動かしている間は下書き(SoundPanelWork)だけを変え、手が止まったら作品に入れる。音は裏で計算して、できたらプレビューに入る
 struct EditorAudioEffectsPanel: View {
     /// 「音をきれいに」だけを出すか、声の変化・EQ なども出すか
     enum Part {
@@ -785,22 +784,13 @@ struct EditorAudioEffectsPanel: View {
     let itemID: UUID
     let name: String
     @Binding var effects: AudioEffects
-    /// ✕ / 元に戻す で開いたときの状態に戻されたか(restoreCount)を見るため。無ければ閉じるときにそのまま反映する
     var project: EditorProject? = nil
-    /// パネルを閉じたあとの反映が失敗したときに知らせる(閉じたパネルの中には出せないので、呼び出し側でトーストにする)
-    var onBackgroundError: ((String) -> Void)? = nil
 
-    @State private var draft = AudioEffects()
-    @State private var didLoad = false
-    @State private var isProcessing = false
-    @State private var errorText: String?
-    /// 「音をきれいに」で、消す雑音が無かった
-    @State private var hadNoNoise = false
-    @State private var debounceTask: Task<Void, Never>?
-    /// 最後に頼んだ反映の番号(古い反映が終わっても「処理中…」を消さない)
-    @State private var commitGeneration = 0
+    @State private var work = SoundPanelWork()
     /// 開いたときの restoreCount。閉じるときに変わっていたら、戻した状態を下書きで上書きしない
     @State private var restoreCountAtOpen = 0
+
+    private var draft: Binding<AudioEffects> { Binding(get: { work.draft }, set: { work.change(to: $0) }) }
 
     private func db(_ value: Double) -> String {
         if abs(value) < 0.05 { return String(localized: "そのまま") }
@@ -809,10 +799,12 @@ struct EditorAudioEffectsPanel: View {
     }
 
     var body: some View {
+        let now = work.draft
+        let isProcessing = SoundProgress.shared.isRunning(url, now)
         VStack(alignment: .leading, spacing: 14) {
             // 雑音を消す・音をととのえる(無料)
             if part == .all { EditorSectionTitle(title: String(localized: "音をきれいに")) }
-            SoundCleanSection(draft: $draft, choose: chooseKind)
+            SoundCleanSection(work: work, choose: chooseKind)
 
             // 声の変化・低音/中音/高音・ピッチは Standard の機能(音声効果)。無料プランでは、王冠を付けてプランの画面へ
             if part == .clean {
@@ -823,21 +815,21 @@ struct EditorAudioEffectsPanel: View {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 8) {
                             ForEach(VoicePreset.allCases) { preset in
-                                EditorChip(title: preset.displayName, isSelected: draft.voicePreset == preset) {
-                                    draft.voicePreset = preset
+                                EditorChip(title: preset.displayName, isSelected: now.voicePreset == preset) {
+                                    draft.voicePreset.wrappedValue = preset
                                 }
                             }
                         }
                     }
                 }
 
-                EditorSliderRow(title: String(localized: "低音"), value: $draft.eqLow, range: -12...12, display: db(draft.eqLow))
-                EditorSliderRow(title: String(localized: "中音"), value: $draft.eqMid, range: -12...12, display: db(draft.eqMid))
-                EditorSliderRow(title: String(localized: "高音"), value: $draft.eqHigh, range: -12...12, display: db(draft.eqHigh))
+                EditorSliderRow(title: String(localized: "低音"), value: draft.eqLow, range: -12...12, display: db(now.eqLow))
+                EditorSliderRow(title: String(localized: "中音"), value: draft.eqMid, range: -12...12, display: db(now.eqMid))
+                EditorSliderRow(title: String(localized: "高音"), value: draft.eqHigh, range: -12...12, display: db(now.eqHigh))
                 EditorSliderRow(title: String(localized: "ピッチ"),
-                                value: $draft.pitchSemitones,
+                                value: draft.pitchSemitones,
                                 range: -12...12,
-                                display: String(format: "%+.1f", draft.pitchSemitones))
+                                display: String(format: "%+.1f", now.pitchSemitones))
             } else {
                 Button {
                     PlanPaywall.present(for: .audioEffects)
@@ -865,12 +857,7 @@ struct EditorAudioEffectsPanel: View {
                         .font(.caption)
                         .foregroundStyle(VM.Palette.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
-                } else if let errorText {
-                    Text(errorText)
-                        .font(.caption)
-                        .foregroundStyle(VM.Palette.danger)
-                        .fixedSize(horizontal: false, vertical: true)
-                } else if hadNoNoise {
+                } else if AudioEffectsRenderer.hadNoNoise(url, effects: now) {
                     Text("消せる雑音はありませんでした")
                         .font(.caption)
                         .foregroundStyle(VM.Palette.textSecondary)
@@ -880,42 +867,30 @@ struct EditorAudioEffectsPanel: View {
                 // 「音をきれいに」だけのときは、「なし」で戻せる
                 if part == .all {
                     EditorChip(title: String(localized: "リセット"), isSelected: false) {
-                        draft = AudioEffects()
+                        draft.wrappedValue = AudioEffects()
                     }
-                    .disabled(draft.isIdentity)
-                    .opacity(draft.isIdentity ? 0.4 : 1)
+                    .disabled(now.isIdentity)
+                    .opacity(now.isIdentity ? 0.4 : 1)
                 }
             }
         }
         .padding(.top, 6)
         .onAppear {
-            if !didLoad {
-                didLoad = true
-                draft = effects
-                hadNoNoise = AudioEffectsRenderer.hadNoNoise(url, effects: effects)
+            if !work.isOpen {
                 restoreCountAtOpen = project?.restoreCount ?? 0
+                // 画面(self)ごと持たせない(work と持ち合いになり、閉じても作品がメモリに残る)
+                let place = $effects, source = url, owner = project
+                work.open(read: { place.wrappedValue }, save: { [weak owner] value in
+                    place.wrappedValue = value
+                    if let owner { AudioEffectsRenderer.prepareFirst(source, effects: value, in: owner.snapshot()) }
+                })
             }
-        }
-        .onChange(of: draft) { _, newValue in
-            schedule(newValue)
+            EditorPendingAudioWork.soundPanel = work
         }
         .onDisappear {
-            debounceTask?.cancel()
-            debounceTask = nil
             // ✕ / 元に戻す / やり直す で開いたときの状態に戻されていたら、下書きで上書きしない
-            if let project, project.restoreCount != restoreCountAtOpen { return }
-            // 閉じたときに未反映の変更があれば、待たずに反映する
-            let pending = draft
-            if pending != effects {
-                let report = onBackgroundError
-                Task { @MainActor in
-                    let ok = await commit(pending)
-                    // 閉じたあとに失敗したら、パネルの中の赤い文は見えないので、呼び出し側に知らせる
-                    if !ok {
-                        report?(String(localized: "音声効果を反映できませんでした。もう一度お試しください"))
-                    }
-                }
-            }
+            if let project, project.restoreCount != restoreCountAtOpen { work.drop() } else { work.finish() }
+            if EditorPendingAudioWork.soundPanel === work { EditorPendingAudioWork.soundPanel = nil }
         }
     }
 
@@ -928,57 +903,6 @@ struct EditorAudioEffectsPanel: View {
             return await SoundKindFinder.find(url: sound.url, ranges: [(sound.sourceStart, sound.sourceEnd)])
         }
         return nil
-    }
-
-    private func schedule(_ newValue: AudioEffects) {
-        debounceTask?.cancel()
-        debounceTask = Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 600_000_000)
-            if Task.isCancelled { return }
-            await commit(newValue)
-        }
-    }
-
-    /// 戻り値: 失敗したときだけ false(同じ値・取り消し・書かずに終わったときは true)
-    @MainActor
-    @discardableResult
-    private func commit(_ newValue: AudioEffects) async -> Bool {
-        if newValue == effects { return true }
-        hadNoNoise = false
-        if newValue.isIdentity {
-            effects = newValue
-            return true
-        }
-        isProcessing = true
-        errorText = nil
-        // 「処理中…」を消すのは最後に頼んだ処理だけ(前は古い処理が終わった時点で消え、終わったと勘違いしやすかった)
-        commitGeneration += 1
-        let generation = commitGeneration
-        defer {
-            if generation == commitGeneration { isProcessing = false }
-        }
-        do {
-            // 前の値の処理は止める(AudioEffectsRenderer)
-            guard let project else { return true }
-            let plan = FXPlan(project.snapshot(), changing: itemID, to: newValue)
-            let r = await plan.resolve(.init(url: url, fx: newValue))
-            try Task.checkCancellation()
-            let quiet = try await FXPlan.$span.withValue(r) {
-                _ = try await AudioEffectsRenderer.processedURL(for: url, effects: newValue, supersedesPrevious: true)
-                return AudioEffectsRenderer.hadNoNoise(url, effects: newValue)
-            }
-            // 待っている間に ✕ で閉じられた / 次の変更が入ったら、この結果は書かない
-            guard !Task.isCancelled else { return true }
-            hadNoNoise = quiet
-            effects = newValue
-            return true
-        } catch is CancellationError {
-            // 何もしない
-            return true
-        } catch {
-            errorText = String(localized: "音声効果を反映できませんでした。もう一度お試しください(\(error.localizedDescription))")
-            return false
-        }
     }
 }
 

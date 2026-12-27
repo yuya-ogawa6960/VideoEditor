@@ -235,6 +235,8 @@ enum SoundKindFinder {
                   let request = try? SNClassifySoundRequest(classifierIdentifier: .version1),
                   let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(samples.count)),
                   let data = buffer.floatChannelData?[0] else { continue }
+            // 初めの設定(3 秒ずつ)だと、それより短い音は何も返ってこない
+            request.windowDuration = CMTime(seconds: 1, preferredTimescale: 600)
             for i in samples.indices { data[i] = samples[i] }
             buffer.frameLength = AVAudioFrameCount(samples.count)
             let listener = Listener(), analyzer = SNAudioStreamAnalyzer(format: format)

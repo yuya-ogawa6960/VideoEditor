@@ -2,6 +2,7 @@ import Foundation
 import AVFoundation
 import Accelerate
 import CryptoKit
+import Observation
 
 // =====================================================================
 // 音声エフェクト(EQ・ピッチ・ボイスプリセット・ノイズ低減)の事前レンダリング。
@@ -28,14 +29,35 @@ final class FXPlan {
     @TaskLocal static var span: Range<Double>? = nil
     private var bounds: [Key: Range<Double>] = [:]
     private var full = Set<Key>()
+    /// 使うファイル。start: 元の素材の、どの秒から始まっているか
     typealias File = (url: URL, start: Double)
-    var files: [Key: File?] = [:]
+    /// 見つけたファイル(まだ無ければ url は nil)と、その範囲(nil なら素材の全部)
+    typealias Found = (url: URL?, range: Range<Double>?)
+    var found: [Key: Found] = [:]
 
     static func source(_ c: Clip) -> URL {
         c.isReversed ? (c.reversedURL ?? c.url) : c.url
     }
 
-    init(_ s: ProjectSnapshot, changing id: UUID? = nil, to value: AudioEffects? = nil) {
+    /// 作品で使っている音と効果
+    static func uses(_ s: ProjectSnapshot) -> Set<Key> {
+        var uses = Set<Key>()
+        for c in s.clips where !c.audio.effects.isIdentity {
+            uses.insert(Key(url: c.url, fx: c.audio.effects))
+            uses.insert(Key(url: source(c), fx: c.audio.effects))
+        }
+        for n in s.narration where !n.effects.isIdentity { uses.insert(Key(url: n.url, fx: n.effects)) }
+        return uses
+    }
+
+    /// 「比較」で鳴らす元の音の、ファイルの中の秒。offset: 素材の秒(逆再生のファイルは、終わりから並んでいる)
+    static func original(_ c: Clip, at offset: Double) -> (from: Double, to: Double) {
+        guard c.isReversed, c.reversedURL != nil else { return (offset, c.endTime) }
+        let end = c.reversedCoverage.upperBound
+        return (offset - c.startTime + end - c.endTime, end - c.startTime)
+    }
+
+    init(_ s: ProjectSnapshot) {
         func include(_ k: Key, _ a: Double, _ b: Double) {
             guard !k.fx.isIdentity else { return }
             guard a.isFinite, b.isFinite, b > a else { full.insert(k); return }
@@ -43,7 +65,7 @@ final class FXPlan {
             bounds[k] = min(r.lowerBound, a)..<max(r.upperBound, b)
         }
         for (i, c) in s.clips.enumerated() {
-            let fx = c.id == id ? (value ?? c.audio.effects) : c.audio.effects
+            let fx = c.audio.effects
             if fx.isIdentity { continue }
             let k = Key(url: c.url, fx: fx)
             if c.speedCurve.enabled || c.isReversed {
@@ -57,10 +79,7 @@ final class FXPlan {
             include(k, c.startTime - max(before * speed, c.audio.audioLeadIn),
                 c.endTime + max(after * speed, c.audio.audioTailOut))
         }
-        for n in s.narration {
-            let fx = n.id == id ? (value ?? n.effects) : n.effects
-            include(Key(url: n.url, fx: fx), n.sourceStart, n.sourceEnd)
-        }
+        for n in s.narration { include(Key(url: n.url, fx: n.effects), n.sourceStart, n.sourceEnd) }
     }
 
     func range(_ k: Key, duration: Double) -> Range<Double>? {
@@ -88,12 +107,14 @@ final class FXPlan {
 enum AudioEffectsRendererError: LocalizedError {
     case noAudioTrack
     case cannotCreateBuffer
+    case noSpace
     case renderFailed(String)
 
     var errorDescription: String? {
         switch self {
         case .noAudioTrack: return String(localized: "音声トラックがありません")
         case .cannotCreateBuffer: return String(localized: "音声バッファを確保できませんでした")
+        case .noSpace: return String(localized: "iPhone の空き容量が足りません")
         case .renderFailed(let detail): return String(localized: "音声効果の処理に失敗しました: \(detail)")
         }
     }
@@ -103,27 +124,46 @@ extension Notification.Name {
     /// 合成に使う材料(音声効果の処理済みファイル・声の区間・BGM の拍)を裏で作り終えた。
     /// PlayerController が受けて、同じ内容でもプレビューを作り直す
     static let compositionMaterialsDidChange = Notification.Name("VideoMania.compositionMaterialsDidChange")
-    /// プレビューのための音声効果を作れなかった(userInfo["url"] に元の音のファイル)。編集画面が受けて知らせる
+    /// プレビューのための音声効果を作れなかった(userInfo["url"] に元の音のファイル、["noSpace"] に空き容量が足りなかったか)。
+    /// 編集画面が受けて知らせる
     static let audioEffectsDidFail = Notification.Name("VideoMania.audioEffectsDidFail")
+}
+
+/// いま計算している音(パネルの「処理中…」)
+@MainActor
+@Observable
+final class SoundProgress {
+    static let shared = SoundProgress()
+    private var running: [FXPlan.Key: Int] = [:]
+
+    func isRunning(_ url: URL, _ effects: AudioEffects) -> Bool { running[FXPlan.Key(url: url, fx: effects)] != nil }
+
+    fileprivate func add(_ step: Int, _ use: FXPlan.Key) {
+        let count = (running[use] ?? 0) + step
+        running[use] = count > 0 ? count : nil
+    }
 }
 
 enum AudioEffectsRenderer {
     private static let lock = NSLock()
-    private static var inFlight: [String: Task<URL, Error>] = [:]
-    /// 音声効果パネルが最後に頼んだ処理(素材ごと)。新しい値が来たら前の値の処理を止める
-    private static var panelRequests: [String: (key: String, task: Task<URL, Error>)] = [:]
+    /// 計算しているもの(ファイルのキーごと)
+    private static var inFlight: [String: (use: FXPlan.Key, task: Task<URL, Error>)] = [:]
+    /// 書き出しなど、できあがるまで先へ進めない人の数(キーごと)。いる間は止めない
+    private static var waiters: [String: Int] = [:]
     /// プレビューのために裏で作り始めたキー(失敗しても起動中は試し直さない。作り直しのくり返しを防ぐ)
-    private static var backgroundKeys: Set<String> = []
-    /// パネル以外(書き出し・プレビューの合成)で処理を待っている数(キーごと)。待っている人がいる処理はパネルの値の変更で止めない
-    private static var otherWaiters: [String: Int] = [:]
-    /// 「音をきれいに」で、消す雑音が見つからなかったもの(キー)
-    private static var noiseless: Set<String> = []
+    private static var claims: [String: (use: FXPlan.Key, id: UUID)] = [:]
+    /// パネルでいま決めている音(先に計算する)
+    private static var front: FXPlan.Key?
+    /// 作れなかったもの
+    private static var failed: Set<FXPlan.Key> = []
+    /// 「音をきれいに」で、消す雑音が見つからなかったもの
+    private static var noiseless: Set<FXPlan.Key> = []
+    /// プレビューで、部品(クリップ・追加した音)がいま鳴らしているファイル
+    private static var playing: [UUID: (source: URL, file: URL, range: Range<Double>?)] = [:]
 
     /// 消す雑音が無かったか(この起動の間に処理したものだけ分かる)
     static func hadNoNoise(_ url: URL, effects: AudioEffects) -> Bool {
-        guard let cleanup = effects.cleanup, cleanup.kind != .voice, cleanup.noise > 0 else { return false }
-        let key = cacheKey(for: url, effects: effects)
-        return lock.withLock { noiseless.contains(key) }
+        lock.withLock { noiseless.contains(FXPlan.Key(url: url, fx: effects)) }
     }
 
     /// Caches/ProcessedAudio(必要に応じて作成)
@@ -206,67 +246,82 @@ enum AudioEffectsRenderer {
         }
     }
 
-    /// 処理済みファイルを返す(無ければ作る)。effects が identity なら元の URL をそのまま返す。
-    /// supersedesPrevious: 音声効果パネルから(同じ素材で前に頼んだ別の値の処理は要らないので止める)
-    static func processedURL(for url: URL, effects: AudioEffects, supersedesPrevious: Bool = false) async throws -> URL {
+    /// 処理済みファイルを返す(無ければ、できあがるまで待つ)。effects が identity なら元の URL をそのまま返す
+    static func processedURL(for url: URL, effects: AudioEffects) async throws -> URL {
         if effects.isIdentity { return url }
-        let key = cacheKey(for: url, effects: effects)
-        let target = cacheDirectory.appendingPathComponent(key + ".m4a")
-        if FileManager.default.fileExists(atPath: target.path) { return target }
-
-        let task = startTask(key: key, source: url, effects: effects, target: target,
-                             supersedesPrevious: supersedesPrevious)
-        defer { finishTask(key: key, task: task, countedWaiter: !supersedesPrevious) }
-        return try await task.value
+        return try await make(cacheKey(for: url, effects: effects), FXPlan.Key(url: url, fx: effects), isNeeded: true)
     }
 
-    /// 処理を始める(同じキーが処理中ならそれを使う)
-    private static func startTask(key: String, source: URL, effects: AudioEffects, target: URL,
-                                  supersedesPrevious: Bool) -> Task<URL, Error> {
-        lock.lock()
-        defer { lock.unlock() }
-        let sourceKey = source.standardizedFileURL.path
-        if supersedesPrevious, let previous = panelRequests[sourceKey], previous.key != key {
-            // スライダーを動かして値が変わった: 前の値の処理は止める(素材全体の処理が重なり、何分も待たされていた)。
-            // ただし書き出しなどほかに待っている処理があれば止めない(止めると書き出しが失敗する)
-            if (otherWaiters[previous.key] ?? 0) == 0 {
-                previous.task.cancel()
+    /// isNeeded: できあがるまで先へ進めない(作品から消えても止めない)
+    private static func make(_ key: String, _ use: FXPlan.Key, isNeeded: Bool) async throws -> URL {
+        let target = cacheDirectory.appendingPathComponent(key + ".m4a")
+        if FileManager.default.fileExists(atPath: target.path) { return target }
+        let task = start(key, use, target, isNeeded: isNeeded)
+        defer {
+            lock.withLock {
+                if isNeeded { waiters[key] = waiters[key].flatMap { $0 > 1 ? $0 - 1 : nil } }
+                if inFlight[key]?.task == task { inFlight[key] = nil }
             }
-            panelRequests[sourceKey] = nil
         }
-        if !supersedesPrevious {
-            otherWaiters[key, default: 0] += 1
-        }
-        let task: Task<URL, Error>
-        if let existing = inFlight[key], !existing.isCancelled {
-            task = existing
-        } else {
-            task = Task(priority: .userInitiated) { () async throws -> URL in
+        let made = try await task.value
+        _ = lock.withLock { failed.remove(use) }
+        return made
+    }
+
+    /// 計算を始める(同じものを計算中なら、それを使う)
+    private static func start(_ key: String, _ use: FXPlan.Key, _ target: URL, isNeeded: Bool) -> Task<URL, Error> {
+        lock.withLock {
+            if isNeeded { waiters[key, default: 0] += 1 }
+            if let now = inFlight[key], !now.task.isCancelled { return now.task }
+            let queue = front == use ? SoundQueue.panel : SoundQueue.others
+            let task = Task(priority: .userInitiated) { () async throws -> URL in
                 if FileManager.default.fileExists(atPath: target.path) { return target }
-                try await withTaskExecutorPreference(supersedesPrevious ? SoundQueue.panel : SoundQueue.others) {
-                    try await AudioEffectsRenderer.render(source: source, effects: effects, to: target)
+                do {
+                    try await withTaskExecutorPreference(queue) {
+                        try await AudioEffectsRenderer.render(source: use.url, effects: use.fx, to: target)
+                    }
+                } catch {
+                    // 止めたあとの失敗は、どこで起きても「止めた」にする(「かけられませんでした」と知らせない)
+                    if Task.isCancelled { throw CancellationError() }
+                    throw error
                 }
                 return target
             }
-            inFlight[key] = task
+            inFlight[key] = (use, task)
+            return task
         }
-        if supersedesPrevious {
-            panelRequests[sourceKey] = (key: key, task: task)
-        }
-        return task
     }
 
-    private static func finishTask(key: String, task: Task<URL, Error>, countedWaiter: Bool) {
-        lock.lock()
-        defer { lock.unlock() }
-        if countedWaiter {
-            let remaining = (otherWaiters[key] ?? 1) - 1
-            otherWaiters[key] = remaining > 0 ? remaining : nil
+    /// 作品で使わなくなった計算を止める(値を変えた・元に戻した・クリップを消した)。
+    /// 前は最後まで続いていたので、長い動画では、次に頼んだ音がいつまでも始まらなかった
+    static func stopUnused(by snapshot: ProjectSnapshot) {
+        guard lock.withLock({ !inFlight.isEmpty }) else { return }
+        let uses = FXPlan.uses(snapshot)
+        lock.withLock {
+            for (key, now) in inFlight where waiters[key] == nil && !uses.contains(now.use) {
+                now.task.cancel()
+                inFlight[key] = nil
+                claims[key] = nil
+            }
         }
-        guard inFlight[key] == task else { return }
-        inFlight[key] = nil
-        for (sourceKey, request) in panelRequests where request.key == key {
-            panelRequests[sourceKey] = nil
+    }
+
+    // MARK: - プレビュー
+
+    /// パネルで決めた音を、ほかより先に計算し始める(プレビューの作り直しを待たない)
+    static func prepareFirst(_ url: URL, effects: AudioEffects, in snapshot: ProjectSnapshot) {
+        let use = FXPlan.Key(url: url, fx: effects)
+        lock.withLock {
+            front = use
+            // 前に作れなかったものも、選び直したら、もう一度試す
+            if failed.remove(use) != nil { claims = claims.filter { $0.value.use != use } }
+        }
+        guard !effects.isIdentity else { return }
+        Task(priority: .userInitiated) {
+            let range = await FXPlan(snapshot).resolve(use)
+            FXPlan.$span.withValue(range) {
+                if cachedProcessedURL(for: url, effects: effects) == nil { prepareInBackground(url, effects: effects) }
+            }
         }
     }
 
@@ -275,34 +330,61 @@ enum AudioEffectsRenderer {
     /// 前は表示だけ残って音に入らなかった)。書き出しは CompositionBuilder が processedURL を待つ
     static func prepareInBackground(_ url: URL, effects: AudioEffects) {
         guard !effects.isIdentity else { return }
-        let key = cacheKey(for: url, effects: effects)
-        guard claimBackgroundKey(key) else { return }
+        let use = FXPlan.Key(url: url, fx: effects)
+        let key = cacheKey(for: url, effects: effects), id = UUID()
+        let isNew = lock.withLock { () -> Bool in
+            guard claims[key] == nil else { return false }
+            claims[key] = (use, id)
+            return true
+        }
+        guard isNew else { return }
         Task(priority: .utility) {
-            do {
-                _ = try await AudioEffectsRenderer.processedURL(for: url, effects: effects)
-                NotificationCenter.default.post(name: .compositionMaterialsDidChange, object: nil)
-            } catch is CancellationError {
-                // パネルの新しい値で止められた: 次に合成を作るときにまた試す
-                AudioEffectsRenderer.releaseBackgroundKey(key)
-            } catch {
-                // 作れなかった: 起動中は試し直さない(元の音のまま)。黙っていると、かかったと思ったままになるので知らせる
-                NotificationCenter.default.post(name: .audioEffectsDidFail, object: nil, userInfo: ["url": url])
+            await SoundProgress.shared.add(1, use)
+            var trouble: Error?
+            do { _ = try await make(key, use, isNeeded: false) } catch { trouble = error }
+            lock.withLock {
+                if let trouble, !(trouble is CancellationError) {
+                    failed.insert(use)
+                } else if claims[key]?.id == id {
+                    // できた・止めた: ファイルが無くなったり、また要るようになったりしたら、作り直せるように
+                    claims[key] = nil
+                }
             }
+            await SoundProgress.shared.add(-1, use)
+            if trouble is CancellationError { return }
+            NotificationCenter.default.post(name: .compositionMaterialsDidChange, object: nil)
+            // 作れなかった: 起動中は試し直さない(元の音のまま)。黙っていると、かかったと思ったままになるので知らせる
+            guard let trouble else { return }
+            var isFull = false
+            if case AudioEffectsRendererError.noSpace = trouble { isFull = true }
+            NotificationCenter.default.post(name: .audioEffectsDidFail, object: nil, userInfo: ["url": url, "noSpace": isFull])
         }
     }
 
-    private static func claimBackgroundKey(_ key: String) -> Bool {
-        lock.lock()
-        defer { lock.unlock() }
-        if backgroundKeys.contains(key) { return false }
-        backgroundKeys.insert(key)
-        return true
+    /// プレビューで部品 item が鳴らすファイル。新しい音を計算している間は、いま鳴らしているものを続ける
+    /// (一度元の音に戻ると、効果が消えたように聞こえる)。無ければ nil(元の音)
+    static func heard(_ found: FXPlan.Found, _ use: FXPlan.Key, by item: UUID) -> FXPlan.File? {
+        lock.withLock {
+            if let url = found.url {
+                playing[item] = (use.url, url, found.range)
+                return (url, found.range?.lowerBound ?? 0)
+            }
+            if !failed.contains(use), let now = playing[item], now.source == use.url, covers(now.range, found.range),
+               FileManager.default.fileExists(atPath: now.file.path) {
+                return (now.file, now.range?.lowerBound ?? 0)
+            }
+            playing[item] = nil
+            return nil
+        }
     }
 
-    private static func releaseBackgroundKey(_ key: String) {
-        lock.lock()
-        backgroundKeys.remove(key)
-        lock.unlock()
+    /// 部品 item は、もう効果を使っていない
+    static func heardOriginal(by item: UUID) { _ = lock.withLock { playing.removeValue(forKey: item) } }
+
+    private static func covers(_ range: Range<Double>?, _ other: Range<Double>?) -> Bool {
+        guard let range else { return true }
+        guard let other else { return false }
+        return range.lowerBound <= other.lowerBound && range.upperBound >= other.upperBound
     }
 
     /// キャッシュをすべて削除する
@@ -316,7 +398,24 @@ enum AudioEffectsRenderer {
 
     // MARK: - レンダリング
 
+    /// 前の起動で途中になった計算の残り(長い動画では数百 MB になる)を片づける。この起動の最初の計算の前に 1 回だけ
+    private static let removeLeftovers: Void = {
+        let fm = FileManager.default
+        for name in (try? fm.contentsOfDirectory(atPath: fm.temporaryDirectory.path)) ?? [] where name.hasPrefix("fx_") {
+            try? fm.removeItem(at: fm.temporaryDirectory.appendingPathComponent(name))
+        }
+    }()
+
+    /// 声を分けた音は、圧縮しないで一度書く(長い動画では数百 MB になる)。入りきらないなら、始める前にやめる
+    private static func checkSpace(for input: URL, files: Int) throws {
+        guard files > 0, let file = try? AVAudioFile(forReading: input) else { return }
+        let bytes = Int64(file.length) * Int64(file.processingFormat.channelCount) * 4 * Int64(files)
+        let free = StorageEstimator.availableBytes()
+        if free > 0, free < bytes + 100 * 1024 * 1024 { throw AudioEffectsRendererError.noSpace }
+    }
+
     private static func render(source: URL, effects: AudioEffects, to target: URL) async throws {
+        _ = removeLeftovers
         let fm = FileManager.default
         let tempDirectory = fm.temporaryDirectory
         let extracted = tempDirectory.appendingPathComponent("fx_\(UUID().uuidString).m4a")
@@ -340,15 +439,16 @@ enum AudioEffectsRenderer {
             var others = effects
             others.cleanup = nil
             let last = others.isIdentity && cleanup.space <= 0
+            try checkSpace(for: extracted, files: (cleanup.kind == .voice && cleanup.noise > 0 ? 1 : 0) + (last ? 0 : 1))
             chainInput = try cleaned(extracted, cleanup, final: last ? rendered : nil, work: tempDirectory) { found in
-                if !found.hasNoise { lock.withLock { _ = noiseless.insert(target.deletingPathExtension().lastPathComponent) } }
+                let use = FXPlan.Key(url: source, fx: effects)
+                let isClean = cleanup.kind != .voice && cleanup.noise > 0 && !found.hasNoise
+                lock.withLock {
+                    noiseless.remove(use)
+                    if isClean { noiseless.insert(use) }
+                }
             }
-            if last {
-                try? fm.removeItem(at: target)
-                try fm.moveItem(at: rendered, to: target)
-                trimCache()
-                return
-            }
+            if last { return try place(rendered, at: target) }
         } else if effects.noiseReduction > 0 {
             do {
                 try AudioVoiceIsolator.process(input: extracted, output: denoised, amount: effects.noiseReduction)
@@ -369,10 +469,16 @@ enum AudioEffectsRenderer {
         }
         defer { if chainInput != extracted, chainInput != denoised { try? fm.removeItem(at: chainInput) } }
         try renderBlocking(input: chainInput, output: rendered, effects: effects)
-        if fm.fileExists(atPath: target.path) {
-            try? fm.removeItem(at: target)
+        try place(rendered, at: target)
+    }
+
+    /// できた音を、決まった名前で置く。止めた計算とやり直した計算が重なって、先にできていたら、それを使う
+    private static func place(_ rendered: URL, at target: URL) throws {
+        try Task.checkCancellation()
+        let fm = FileManager.default
+        if !fm.fileExists(atPath: target.path) {
+            do { try fm.moveItem(at: rendered, to: target) } catch where fm.fileExists(atPath: target.path) {}
         }
-        try fm.moveItem(at: rendered, to: target)
         trimCache()
     }
 

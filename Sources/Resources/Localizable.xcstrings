@@ -104313,29 +104313,6 @@
         }
       }
     },
-    "音声効果を反映できませんでした。もう一度お試しください(%@)": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Could not apply the audio effect. Please try again (%@)"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "No se pudo aplicar el efecto de audio. Inténtalo de nuevo (%@)"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Não foi possível aplicar o efeito de áudio. Tente de novo (%@)"
-          }
-        }
-      }
-    },
     "音声合成": {
       "extractionState": "manual",
       "localizations": {
@@ -131509,29 +131486,6 @@
         }
       }
     },
-    "音声効果を反映できませんでした。もう一度お試しください": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Couldn't apply the audio effect. Please try again"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "No se pudo aplicar el efecto de audio. Inténtalo de nuevo"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Não foi possível aplicar o efeito de áudio. Tente de novo"
-          }
-        }
-      }
-    },
     "音声認識に必要なデータをダウンロード中です。初回は時間がかかることがあります。": {
       "extractionState": "manual",
       "localizations": {
@@ -139238,29 +139192,6 @@
         }
       }
     },
-    "直したい所はありますか？": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Anything to change?"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "¿Quieres cambiar algo?"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Quer mudar algo?"
-          }
-        }
-      }
-    },
     "作成を止めますか?": {
       "extractionState": "manual",
       "localizations": {
@@ -141699,29 +141630,6 @@
         }
       }
     },
-    "確認する %lld": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Check: %lld"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Revisar: %lld"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Conferir: %lld"
-          }
-        }
-      }
-    },
     "切った場面 %lld": {
       "extractionState": "manual",
       "localizations": {
@@ -142053,29 +141961,6 @@
                 }
               }
             }
-          }
-        }
-      }
-    },
-    "このクリップをどうしますか？": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "What do you want to do with this clip?"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "¿Qué quieres hacer con este clip?"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "O que você quer fazer com este clipe?"
           }
         }
       }
@@ -142977,29 +142862,6 @@
         }
       }
     },
-    "あと%@、短くする必要があります。": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "It still needs to be %@ shorter."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Aún hay que acortarlo %@."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ainda é preciso encurtar %@."
-          }
-        }
-      }
-    },
     "場面を選び直す": {
       "extractionState": "manual",
       "localizations": {
@@ -143479,6 +143341,52 @@
           "stringUnit": {
             "state": "translated",
             "value": "Não será incluído: %@."
+          }
+        }
+      }
+    },
+    "静かな所のほかに、あと%@切る必要があります。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Besides the quiet parts, you need to cut another %@."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Además de las partes en silencio, hay que quitar otros %@."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Além das partes silenciosas, é preciso cortar mais %@."
+          }
+        }
+      }
+    },
+    "「%@」に音声効果をかけられませんでした。iPhone の空き容量が足りません": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn't apply the audio effect to “%@”. Your iPhone doesn't have enough free space"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo aplicar el efecto de audio a «%@». El iPhone no tiene espacio suficiente"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível aplicar o efeito de áudio a “%@”. O iPhone não tem espaço suficiente"
           }
         }
       }

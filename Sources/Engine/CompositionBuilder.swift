@@ -492,8 +492,10 @@ enum CompositionBuilder {
             if !clip.isMuted && clip.hasAudio && clipAudioAudible(clip) {
                 var audioURL = sourceURL
                 var origin = CMTime.zero
-                if !clip.audio.effects.isIdentity {
-                    if let f = await processedAudioURL(fxPlan, sourceURL, clip.audio.effects, purpose) {
+                if clip.audio.effects.isIdentity {
+                    AudioEffectsRenderer.heardOriginal(by: clip.id)
+                } else {
+                    if let f = await processedAudioURL(fxPlan, sourceURL, clip.audio.effects, clip.id, purpose) {
                         audioURL = f.url
                         origin = CMTime(seconds: f.start, preferredTimescale: timescale)
                     } else if purpose == .export || waitsForAudioMaterials,
@@ -1718,8 +1720,10 @@ enum CompositionBuilder {
             guard timelineDuration > 0.01 else { continue }
 
             var url = clip.url
-            if !clip.effects.isIdentity {
-                if let f = await processedAudioURL(fxPlan, clip.url, clip.effects, purpose) {
+            if clip.effects.isIdentity {
+                AudioEffectsRenderer.heardOriginal(by: clip.id)
+            } else {
+                if let f = await processedAudioURL(fxPlan, clip.url, clip.effects, clip.id, purpose) {
                     url = f.url
                     sourceStartSec -= f.start
                 } else if purpose == .export || waitsForAudioMaterials {
@@ -1790,28 +1794,34 @@ enum CompositionBuilder {
 
     // MARK: - 音声効果・声の区間(無ければ作る)
 
-    /// 音声効果の処理済みファイル。無ければ、書き出しは作り終えるのを待ち、プレビューは元の音のまま作って裏で作る
-    /// (できたら .compositionMaterialsDidChange でプレビューを作り直す)
-    private static func processedAudioURL(_ plan: FXPlan, _ url: URL, _ fx: AudioEffects,
+    /// 部品 item(クリップ・追加した音)の、音声効果の処理済みファイル。無ければ、書き出しは作り終えるのを待ち、
+    /// プレビューは裏で作る(できたら .compositionMaterialsDidChange でプレビューを作り直す。それまでは、いま鳴らしている音か元の音)
+    private static func processedAudioURL(_ plan: FXPlan, _ url: URL, _ fx: AudioEffects, _ item: UUID,
         _ purpose: RenderPurpose) async -> FXPlan.File? {
         let k = FXPlan.Key(url: url, fx: fx)
-        if let saved = plan.files[k] { return saved }
-        let r = await plan.resolve(k)
-        let file: URL? = await FXPlan.$span.withValue(r) {
-            if let hit = AudioEffectsRenderer.cachedProcessedURL(for: url, effects: fx) { return hit }
-            if purpose == .export || waitsForAudioMaterials {
-                if let made = try? await AudioEffectsRenderer.processedURL(for: url, effects: fx) { return made }
-                // 一時的な失敗(メモリ不足など)のことがあるので、もう一度だけ試す。
-                // それでもだめなら nil(呼び出し側が、書き出す前に止めて知らせる)
-                if Task.isCancelled { return nil }
-                return try? await AudioEffectsRenderer.processedURL(for: url, effects: fx)
+        let waits = purpose == .export || waitsForAudioMaterials
+        let found: FXPlan.Found
+        if let known = plan.found[k] {
+            found = known
+        } else {
+            let r = await plan.resolve(k)
+            let file: URL? = await FXPlan.$span.withValue(r) {
+                if let hit = AudioEffectsRenderer.cachedProcessedURL(for: url, effects: fx) { return hit }
+                if waits {
+                    if let made = try? await AudioEffectsRenderer.processedURL(for: url, effects: fx) { return made }
+                    // 一時的な失敗(メモリ不足など)のことがあるので、もう一度だけ試す。
+                    // それでもだめなら nil(呼び出し側が、書き出す前に止めて知らせる)
+                    if Task.isCancelled { return nil }
+                    return try? await AudioEffectsRenderer.processedURL(for: url, effects: fx)
+                }
+                AudioEffectsRenderer.prepareInBackground(url, effects: fx)
+                return nil
             }
-            AudioEffectsRenderer.prepareInBackground(url, effects: fx)
-            return nil
+            found = (file, r)
+            plan.found[k] = found
         }
-        let result = file.map { (url: $0, start: r?.lowerBound ?? 0) }
-        plan.files.updateValue(result, forKey: k)
-        return result
+        if waits { return found.url.map { ($0, found.range?.lowerBound ?? 0) } }
+        return AudioEffectsRenderer.heard(found, k, by: item)
     }
 
     /// クリップの音の中で声が続いている区間(出力タイムライン秒)。音から見つけた声の区間(HighlightAnalyzer)を使うので、

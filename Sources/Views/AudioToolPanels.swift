@@ -63,6 +63,8 @@ enum EditorPendingAudioWork {
     static var renderingCount = 0
     /// 録音中のパネルが置く「録音を止めてナレーションを足す」処理(録音していなければ nil)
     static var finishRecording: (() -> Void)?
+    /// 開いている音のパネル(✓・一覧へ戻る・書き出しの前に、まだ入れていない値を作品に入れる。✕ なら捨てる)
+    @MainActor static weak var soundPanel: SoundPanelWork?
 
     static var isRendering: Bool { renderingCount > 0 }
 }

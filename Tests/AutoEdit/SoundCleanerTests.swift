@@ -121,6 +121,134 @@ final class SoundCleanerTests: XCTestCase {
         }
     }
 
+    /// 長い素材の一部だけを直したときも、伝えられる
+    func testNothingToRemoveIsKnownForAPart() async throws {
+        let input = try write(Core.song(6, rests: [0...1]))
+        var effects = AudioEffects()
+        effects.clean(SoundCleanup(.scene))
+        made.append(try await FXPlan.$span.withValue(0..<4) {
+            try await AudioEffectsRenderer.processedURL(for: input, effects: effects)
+        })
+        XCTAssertTrue(AudioEffectsRenderer.hadNoNoise(input, effects: effects))
+    }
+
+    // MARK: 計算を始める・止める
+
+    @MainActor
+    private func wait(_ seconds: Double, until done: () -> Bool) async -> Bool {
+        let end = Date().addingTimeInterval(seconds)
+        while Date() < end {
+            if done() { return true }
+            try? await Task.sleep(for: .milliseconds(20))
+        }
+        return done()
+    }
+
+    /// 作品で使わなくなった計算は、すぐ止まる。また使えば、始めからやり直す。書き出しが待っている計算は止めない
+    @MainActor
+    func testACalculationNobodyUsesIsStopped() async throws {
+        let tone = (0..<48_000 * 40).map { Float(0.1 * sin(Double($0) * 0.05)) }
+        let long = try write([tone]), short = try write([Array(tone[..<(48_000 * 4)])])
+        var effects = AudioEffects()
+        effects.clean(SoundCleanup(.voice))
+        let project = EditorProject()
+        var sound = NarrationClip(url: long, name: "話", start: 0, duration: 40)
+        sound.effects = effects
+        project.narration = [sound]
+        let used = project.snapshot(), empty = EditorProject().snapshot()
+        let isRunning = { SoundProgress.shared.isRunning(long, effects) }
+
+        for _ in 0..<2 {
+            AudioEffectsRenderer.prepareInBackground(long, effects: effects)
+            let started = await wait(5, until: isRunning)
+            XCTAssertTrue(started)
+            try await Task.sleep(for: .milliseconds(200))
+            AudioEffectsRenderer.stopUnused(by: used)
+            try await Task.sleep(for: .milliseconds(200))
+            XCTAssertTrue(isRunning(), "使っている計算は続ける")
+            let asked = Date()
+            AudioEffectsRenderer.stopUnused(by: empty)
+            let stopped = await wait(10, until: { !isRunning() })
+            print("LAB stop \(Date().timeIntervalSince(asked)) 秒")
+            XCTAssertTrue(stopped)
+            XCTAssertNil(AudioEffectsRenderer.cachedProcessedURL(for: long, effects: effects))
+        }
+
+        async let waited = AudioEffectsRenderer.processedURL(for: short, effects: effects)
+        try await Task.sleep(for: .milliseconds(100))
+        AudioEffectsRenderer.stopUnused(by: empty)
+        let url = try await waited
+        made.append(url)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: url.path))
+    }
+
+    /// 作れなかったら 1 回だけ知らせて、くり返さない。選び直したら、もう一度試す
+    @MainActor
+    func testAFailureIsToldOnce() async {
+        let missing = URL(fileURLWithPath: "/tmp/not-there-\(UUID().uuidString).m4a")
+        var effects = AudioEffects()
+        effects.clean(SoundCleanup(.scene))
+        func told() -> XCTestExpectation {
+            expectation(forNotification: .audioEffectsDidFail, object: nil) { $0.userInfo?["url"] as? URL == missing }
+        }
+        let first = told()
+        AudioEffectsRenderer.prepareInBackground(missing, effects: effects)
+        await fulfillment(of: [first], timeout: 20)
+        let repeated = told()
+        repeated.isInverted = true
+        AudioEffectsRenderer.prepareInBackground(missing, effects: effects)
+        await fulfillment(of: [repeated], timeout: 0.5)
+        let again = told()
+        AudioEffectsRenderer.prepareFirst(missing, effects: effects, in: EditorProject().snapshot())
+        await fulfillment(of: [again], timeout: 20)
+    }
+
+    /// 新しい音ができるまで、いまの音を続ける(元の音に戻って、効果が消えたように聞こえないように)
+    func testTheSoundStaysUntilTheNewOneIsReady() throws {
+        let source = URL(fileURLWithPath: "/tmp/show.mov")
+        let file = try write([[Float](repeating: 0, count: 4_800)])
+        var soft = AudioEffects(), strong = AudioEffects()
+        soft.clean(SoundCleanup(.music, noise: 0.3))
+        strong.clean(SoundCleanup(.music, noise: 0.8))
+        let now = FXPlan.Key(url: source, fx: soft), next = FXPlan.Key(url: source, fx: strong), item = UUID()
+        func heard(_ url: URL?, _ range: Range<Double>?, _ use: FXPlan.Key) -> FXPlan.File? {
+            AudioEffectsRenderer.heard((url: url, range: range), use, by: item)
+        }
+        XCTAssertNil(heard(nil, 90..<330, now))
+        XCTAssertEqual(heard(file, 90..<330, now)?.start, 90)
+        let kept = heard(nil, 120..<300, next)
+        XCTAssertEqual(kept?.url, file)
+        XCTAssertEqual(kept?.start, 90)
+        // いまの音に入っていない所を使う・別の素材に替えた・効果を外した: 元の音
+        XCTAssertNil(heard(nil, 60..<300, next))
+        _ = heard(file, 90..<330, now)
+        XCTAssertNil(heard(nil, nil, next))
+        _ = heard(file, nil, now)
+        XCTAssertEqual(heard(nil, 60..<300, next)?.start, 0)
+        XCTAssertNil(heard(nil, nil, FXPlan.Key(url: URL(fileURLWithPath: "/tmp/other.mov"), fx: strong)))
+        _ = heard(file, nil, now)
+        AudioEffectsRenderer.heardOriginal(by: item)
+        XCTAssertNil(heard(nil, nil, next))
+    }
+
+    /// 「比較」の元の音は、逆再生のクリップでも同じ所から鳴る
+    func testComparingAReversedClip() {
+        var back = clip("back")
+        back.startTime = 2
+        back.endTime = 6
+        XCTAssertEqual(FXPlan.original(back, at: 3).from, 3)
+        XCTAssertEqual(FXPlan.original(back, at: 3).to, 6)
+        back.isReversed = true
+        back.reversedURL = URL(fileURLWithPath: "/tmp/back-reversed.mov")
+        // 10 秒の素材を、終わりから並べたファイル: 6 秒の所は 4、2 秒の所は 8
+        XCTAssertEqual(FXPlan.original(back, at: 2).from, 4)
+        XCTAssertEqual(FXPlan.original(back, at: 5).from, 7)
+        XCTAssertEqual(FXPlan.original(back, at: 2).to, 8)
+        back.reversedRange = 1...7
+        XCTAssertEqual(FXPlan.original(back, at: 2).from, 1)
+        XCTAssertEqual(FXPlan.original(back, at: 2).to, 5)
+    }
+
     private static func waitUntilCancelled() -> Bool {
         if Thread.isMainThread { return false }
         let end = Date().addingTimeInterval(20)
@@ -207,6 +335,17 @@ final class SoundCleanerTests: XCTestCase {
         XCTAssertEqual(SoundKindFinder.choose([nothing, guitar, guitar, nothing, nothing]), .music)
         XCTAssertEqual(SoundKindFinder.choose([nothing]), .scene)
         XCTAssertEqual(SoundKindFinder.choose([]), .scene)
+    }
+
+    /// 3 秒より短い音も、聞き分けられる
+    func testShortSoundsAreHeard() async throws {
+        let short = try write([(0..<48_000 * 2).map { i -> Float in
+            let t = Double(i) / 48_000
+            return Float([262.0, 330, 392].reduce(0) { $0 + 0.15 * sin(2 * .pi * $1 * t) } * exp(-2 * t.truncatingRemainder(dividingBy: 0.5)))
+        }])
+        let kind = await SoundKindFinder.find(url: short, ranges: [(0, 2)])
+        print("LAB kind of a short sound: \(kind)")
+        XCTAssertEqual(kind, .music)
     }
 
     func testOnlyTheUsedPartIsHeard() {

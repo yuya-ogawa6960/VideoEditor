@@ -40,12 +40,10 @@ final class FXPlanTests: XCTestCase {
         XCTAssertEqual(FXPlan(p.snapshot()).range(k, duration: 900), 90..<330)
         var n = NarrationClip(url: url, name: "N", start: 0, sourceStart: 400, duration: 9)
         p.narration = [n]
-        n.effects = fx
-        let panel = FXPlan(p.snapshot(), changing: n.id, to: fx)
         XCTAssertEqual(FXPlan(p.snapshot()).range(k, duration: 900), 90..<330)
+        n.effects = fx
         p.narration = [n]
-        XCTAssertEqual(panel.range(k, duration: 900), 90..<420)
-        XCTAssertEqual(panel.range(k, duration: 900), FXPlan(p.snapshot()).range(k, duration: 900))
+        XCTAssertEqual(FXPlan(p.snapshot()).range(k, duration: 900), 90..<420)
         p.clips[10].speedCurve.enabled = true
         XCTAssertNil(FXPlan(p.snapshot()).range(k, duration: 900))
         p.clips[10].speedCurve.enabled = false

@@ -449,6 +449,7 @@ struct ContentView: View {
         AnyView(content
         .onChange(of: project.snapshot()) { previous, newSnapshot in
             player.update(with: newSnapshot)
+            AudioEffectsRenderer.stopUnused(by: newSnapshot)
             if let restored = restoredSnapshot {
                 // 開いた直後の復元による変化は保存しない(内容は保存済みのものと同じ)
                 restoredSnapshot = nil
@@ -827,7 +828,9 @@ struct ContentView: View {
         // 音声効果を裏で作れなかった(プレビューは元の音のまま。書き出しは、もう一度作ってみてだめなら止まって知らせる)
         .onReceive(NotificationCenter.default.publisher(for: .audioEffectsDidFail).receive(on: DispatchQueue.main)) { note in
             guard let url = note.userInfo?["url"] as? URL, let name = nameOfSound(url) else { return }
-            showToast(String(localized: "「\(name)」に音声効果をかけられませんでした。プレビューは元の音のままです"), style: .warning)
+            showToast(note.userInfo?["noSpace"] as? Bool == true
+                      ? String(localized: "「\(name)」に音声効果をかけられませんでした。iPhone の空き容量が足りません")
+                      : String(localized: "「\(name)」に音声効果をかけられませんでした。プレビューは元の音のままです"), style: .warning)
         }
         // 取り込めずに残したカメラの撮影の置き場所を覚えておく(アプリが終了しても、次に開いたときにまた聞けるように)
         .onChange(of: keptCameraTakes) { _, takes in
@@ -1083,6 +1086,7 @@ struct ContentView: View {
     /// 書き出し画面を開く(上部バーの「書き出し」と、書き出し中のバナーのタップから)
     private func openExport() {
         player.pause()
+        EditorPendingAudioWork.soundPanel?.finish()
         // 手書きの途中なら、描いた線を追加してから閉じる
         if isDrawingNew {
             finishDrawing()
@@ -1549,6 +1553,8 @@ struct ContentView: View {
             activePanel = nil
         }
         Analytics.shared.trackUndo(source: "button")
+        // 決めたばかりの音の値も 1 回の変更として入れてから戻す(入れないと、その前の操作まで戻ってしまう)
+        EditorPendingAudioWork.soundPanel?.finish()
         history.undo(project)
         // 戻した変更が画面の外にあっても、押せたことが分かるように知らせる(触覚なし)
         showToast(String(localized: "元に戻しました"), style: .info)
@@ -2684,6 +2690,7 @@ struct ContentView: View {
     /// パネルの ✓(完了)。手書き中なら描いた線を追加してから閉じる
     private func closePanel(_ panel: EditorPanel) {
         Analytics.shared.noteAction(Self.analyticsName(of: panel))
+        EditorPendingAudioWork.soundPanel?.finish()
         if panel == .drawingCanvas {
             finishDrawing(announce: true)
         } else {
@@ -2772,6 +2779,8 @@ struct ContentView: View {
     /// パネルの ✕「キャンセル」。開いたときの状態に戻して閉じる
     private func cancelPanel(_ panel: EditorPanel) {
         Analytics.shared.track("panel_cancel", ["name": Self.analyticsName(of: panel)])
+        // 決めたばかりで、まだ作品に入れていない音の値は捨てる(前は、ここで閉じても、あとから入っていた)
+        EditorPendingAudioWork.soundPanel?.drop()
         if panel == .drawingCanvas {
             cancelDrawing()
             return
@@ -2803,7 +2812,7 @@ struct ContentView: View {
 
     /// 何も変えずにパネルを閉じたときは、開くときに記録した履歴を捨てる(↶ が空振りしないように)。
     /// 閉じたあとに書き込みが残るパネルでは捨てない(捨てると、その書き込みを「元に戻す」で戻せなくなる):
-    /// オーディオエフェクトは閉じたあとに未反映の変更を書き込み、
+    /// 音のパネルは「おまかせ」で聞き分けている間に閉じると、そのあとで選んだものを書き込み、
     /// オートリフレーム・スタビライザー・カラーマッチは解析が閉じたあとに終わって結果を書き込むことがあり、
     /// ロゴ・透かしは選んだ写真の読み込みが閉じたあとに終わって書き込むことがある
     private func discardOpenHistoryEntryIfUnchanged(after panel: EditorPanel) {
@@ -2935,8 +2944,7 @@ struct ContentView: View {
                 EditorAudioEffectsPanel(url: FXPlan.source(clip.wrappedValue), itemID: clipID,
                                         name: clip.wrappedValue.name,
                                         effects: clip.audio.effects,
-                                        project: project,
-                                        onBackgroundError: { text in showToast(text, style: .warning) })
+                                        project: project)
             } else {
                 EditorMissingPanelContent()
             }
@@ -2945,8 +2953,7 @@ struct ContentView: View {
                 EditorAudioEffectsPanel(part: .clean, url: FXPlan.source(clip.wrappedValue), itemID: clipID,
                                         name: clip.wrappedValue.name,
                                         effects: clip.audio.effects,
-                                        project: project,
-                                        onBackgroundError: { text in showToast(text, style: .warning) })
+                                        project: project)
             } else {
                 EditorMissingPanelContent()
             }
@@ -3102,8 +3109,7 @@ struct ContentView: View {
                                         url: narration.wrappedValue.url, itemID: narrationID,
                                         name: narration.wrappedValue.name,
                                         effects: narration.effects,
-                                        project: project,
-                                        onBackgroundError: { text in showToast(text, style: .warning) })
+                                        project: project)
             } else {
                 EditorMissingPanelContent()
             }
@@ -4115,8 +4121,8 @@ struct ContentView: View {
             if project.sourceTime(timelineTime: player.currentTime, inClip: id) == nil, let start = project.clipTimelineStart(id: id) {
                 player.seek(to: start)
             }
-            let offset = project.sourceTime(timelineTime: player.currentTime, inClip: id) ?? clip.startTime
-            soundCompare.start(player, url: FXPlan.source(clip), from: offset, to: clip.endTime, speed: clip.speed,
+            let place = FXPlan.original(clip, at: project.sourceTime(timelineTime: player.currentTime, inClip: id) ?? clip.startTime)
+            soundCompare.start(player, url: FXPlan.source(clip), from: place.from, to: place.to, speed: clip.speed,
                                volume: Double(clip.audio.gain * clip.audio.volume * project.audio.originalVolume))
         }
     }
@@ -7819,6 +7825,7 @@ struct ContentView: View {
         }
         // 録音中なら、止めてナレーションを足してから保存する(パネルが閉じたあとに足すと保存されない)
         EditorPendingAudioWork.finishRecording?()
+        EditorPendingAudioWork.soundPanel?.finish()
         // 取り込み中に閉じたかは、片付けの前に控えておく
         let wasImporting: Bool = isImporting || isLoadingPhotoMedia
         player.pause()

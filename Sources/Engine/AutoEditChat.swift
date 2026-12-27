@@ -633,6 +633,7 @@ struct AutoEditChat: Equatable {
             + "|^(もう一度|もう一回|もっかい|新しく|一から|ゼロから)作(って|る|り)?$"
         let happy = "^(この|今の|いまの)(曲|bgm|音楽|字幕|動画|感じ)(が|は|も|で)?(すごく|とても)?(いい|良い|最高|好き|気に入った|気に入りました|完璧)$"
             + "|^(曲|bgm|音楽|字幕|動画)(は|も|が)(最高|好き|気に入った|気に入りました|完璧)$"
+            + "|^(この|今の|いまの)?(演奏|歌声?|声|音声?|音質)(が|は|も)?(すごく|とても|だいぶ|ずいぶん)?((いい|良い|よい|きれい|綺麗|最高|完璧)|(よく|良く|きれいに|綺麗に|聞きやすく)なった|聞きやすい)$"
             + "|^(すごく|とても)?(いい|良い|最高の|素敵な|すてきな)(曲|bgm|音楽|動画|映像|仕上がり)(だ|になった|になりました)?$"
         let backSong = "^(さっき|前|まえ|元|もと|ひとつ前|一つ前|1つ前|最初)の\(song)(に|が|の(方|ほう)が)?(戻し?|戻す|戻して|いい|良い|よい|よかった|良かった|好き)$"
             + "|^(go back to |use |bring back )?(the )?(previous|old|last) (music|song|track)( was better| again)?$|^(vuelve a |pon )?la (música|canción) anterior$|^(volta (a|à|para a) |coloca )?a (música|trilha) anterior$"
@@ -654,17 +655,32 @@ struct AutoEditChat: Equatable {
 
     /// 音をきれいにする頼み。「周りの音を消して」は声だけを残し、「雑音を消して」は、その動画に合わせる
     private static let cleanPatterns: [(Touch, String)] = {
-        let less = "(を|は|が|も)?\(more)(全部|できるだけ|なるべく)?((消|け)(し|す|して)?|(取|と)(って|る|り除(いて|く))|除(いて|去)|減ら(して|す)?|へら(して|す)?|(抑|おさ)えて?|(な|無)く(して|す)?|カット|小さく|下げて?)$"
+        let less = "(を|は|が|も)?\(more)(全部|できるだけ|なるべく)?((消|け)(し|す|して)?|(取|と)(って|る|り除(いて|く))|除(いて|去)|(軽減|低減|カット)(して|する)?"
+            + "|減ら(して|す)?|へら(して|す)?|(抑|おさ)えて?|弱(く|めて?)|(な|無)く(して|す)?|(な|無)し(で|に)?|(いら|要ら)ない|不要|小さく|下げて?)$"
         let there = "(が|は|も)?\(bit)(ひどい|多い|大きい|うるさい|気になる|目立つ|邪魔|じゃま|入って(い)?る|残って(い)?る|ある|する|聞こえる)$"
-        // 「声がきれい」は、ほめているだけ
-        let clear = "(を|は|が|も)?\(more)((きれい|綺麗|キレイ|クリア|クリーン|鮮明|いい音|良い音)に|(よ|良)く)(直して?|なおして?)?$"
-        let around = "((周り|まわり|周囲|後ろ|うしろ|背景|外)の(音|騒音|ざわざわ)|環境音|生活音|騒音|((車|電車|バイク|飛行機|工事)の音))"
-        let noise = "((風|かぜ)の音|風切り音|(エアコン|空調|換気扇|冷蔵庫|パソコン|ファン)の音|(周り|まわり|後ろ|背景|風)?の?(雑音|ノイズ)|ホワイトノイズ|「?(サー|ザー|シャー|ブーン|ジー)ー*」?(っていう|という|って)?(音|雑音|ノイズ)?)"
-        let playing = "((生)?演奏|歌声?|ライブ|(ピアノ|ギター|バイオリン|ドラム|ベース|サックス|フルート|トランペット|ウクレレ|三味線|琴|吹奏楽|合唱|楽器|バンド)(の(音|演奏))?)(の音)?"
+        // 「声がきれい」「声が聞きやすい」は、ほめているだけ
+        let clear = "(を|は|が|も)?\(more)(((きれい|綺麗|キレイ|クリア|クリーン)(な(音|音声|声))?|鮮明|いい音|良い音)に|(よ|良)く)(直して?|なおして?)?$"
+        let easy = "(を|は|が|も)?\(more)((聞き|聴き)(取り|とり)?|聞こえ)やすく$"
+        let hard = "(が|は|も)?\(bit)(聞き|聴き)(づらい|にくい|苦しい)$"
+        let tidy = "(を|は|も)?\(more)(整え|ととのえ)て?$"
+        let only = "だけ(を|に|が)?(残(して|す)?|聞こえるように)?$"
+        let noises = "(の?(雑音|ノイズ))(\(less)|\(there))"
+        let others = "以外(の(音|雑音|ノイズ))?\(less)"
+        let around = "((周り|まわり|周囲|後ろ|うしろ|背景|外)の(音|騒音|ざわざわ)|背景音|環境音|生活音|騒音|雑踏(の音)?|ざわざわ|(ガヤガヤ|がやがや)|((車|電車|バイク|飛行機|工事)の音))"
+        let noise = "((風|かぜ)の音|風切り音|(エアコン|空調|換気扇|冷蔵庫|パソコン|ファン)の音|((周り|まわり|後ろ|背景|風|動画|映像|音|音声|録音|マイク|全体)の?)?(雑音|ノイズ)"
+            + "|ホワイトノイズ|「?(サー|ザー|シャー|ブーン|ジー)ー*」?(っていう|という|って)?(音|雑音|ノイズ)?)"
+        let recorded = "((録音|録画|撮影)した|撮った)?"
+        let playing = "\(recorded)((生)?演奏|歌声?|ライブ|(ピアノ|ギター|バイオリン|ドラム|ベース|サックス|フルート|トランペット|ウクレレ|三味線|琴|吹奏楽|合唱|楽器|バンド)(の(音|演奏))?)(の音)?"
+        let voice = "((人|自分|私|僕|俺)の)?(声|話し声|会話|セリフ|ナレーション)"
         return [
-            (.clean(.voice), "^\(more)\(around)(\(less)|\(there))|^(声|話し声|会話)だけ(を|に|が)?(残(して|す)?|聞こえるように)$|^\(more)(声|話し声|話|会話|しゃべり)\(clear)|^\(more)(声|話し声|会話)(を|が)?\(more)((聞き(取り)?|聴き(取り)?|聞こえ)やすく|くっきり|はっきり(させて|聞こえるように)?|際立たせて|目立たせて)$"),
-            (.clean(.music), "^\(more)\(playing)(\(clear)|(の)?音質(を|は)?\(more)(上げて?|よく|良く)$)"),
-            (.clean(nil), "^\(more)\(noise)(\(less)|\(there))|^\(more)(動画の)?(音|音声|サウンド|録音)\(clear)|^(動画の)?音質(を|は|が)?(\(more)(上げて?|あげて?|よく|良く|改善|きれいに|綺麗に)|\(bit)(悪い|わるい|ひどい))$|^(音|音声|声)(が|は)?\(bit)(悪い|わるい|こもって(い)?る|こもる)$"),
+            (.clean(.voice), "^\(more)\(around)(\(less)|\(there))"
+                + "|^\(more)\(voice)(\(only)|\(others)|\(clear)|\(easy)|\(hard)|\(tidy)|\(noises)|(を|が)?\(more)(くっきり|はっきり(させて|聞こえるように)?|際立たせて|目立たせて)$)"
+                + "|^\(more)(話|しゃべり|喋り|トーク)(\(clear)|\(easy)|\(hard))"),
+            (.clean(.music), "^\(more)\(playing)(\(only)|\(others)|\(clear)|\(easy)|\(hard)|\(tidy)|\(noises)|(の)?音質(を|は)?\(more)(上げて?|よく|良く)$)"),
+            (.clean(nil), "^\(more)\(noise)(\(less)|\(there))|^(ノイズ(キャンセル|キャンセリング|リダクション)|ノイキャン)(を|も)?(して|かけて|入れて)?$"
+                + "|^\(more)\(recorded)(動画の)?(音|音声|サウンド|録音)(\(clear)|\(easy)|\(hard)|\(tidy))|^(\(more)(聞き|聴き)やすく|\(bit)(聞き|聴き)(づらい|にくい))$"
+                + "|^(動画の)?音質(を|は|が)?(\(more)(上げて?|あげて?|よく|良く|改善|(整|ととの)えて?|きれいに|綺麗に)|\(bit)(悪い|わるい|ひどい))$"
+                + "|^(音|音声|声)(が|は)?\(bit)(悪い|わるい|こもって(い)?る|こもる)$"),
         ]
     }()
 
@@ -685,7 +701,7 @@ struct AutoEditChat: Equatable {
             (.mono, "^(白黒|モノクロ)(に|で)?$"),
             (.quieterMusic, "^\(music)(\(down))$"),
             (.louderMusic, "^\(music)(\(up))$"),
-            (.louderVoice, "^\(voice)(\(up)|\(bit)(聞こえにくい|聞き取れない|聞き取りにくい|聞こえづらい))$"),
+            (.louderVoice, "^\(voice)(\(up)|\(bit)(聞こえにくい|聞き取れない|聞き取りにくい|聞き取りづらい|聞こえづらい))$"),
             (.louder, "^\(sound)(\(up)|\(bit)聞こえにくい)$"),
             (.quieter, "^(\(sound)(\(down))|\(bit)うるさい|\(more)静かに)$"),
             (.mute, "^(曲|音楽|bgm)だけ(に|で|が(いい|良い)|(を)?(流|残)(し|す)?(て)?)?$|^((動画|元|もと|映像|撮影)の)?(音|音声|声|話し声)(を|は)?(全部|すべて)?(消(し|す|して)?|ミュート|なし(で|に)?|無し(で|に)?|いらない|要らない|オフに?|なくして?|切って?)$|^(ミュート|無音)(に|で)?$"),
@@ -713,14 +729,22 @@ struct AutoEditChat: Equatable {
         (.shape(.landscape16x9), ["horizontal", "make it horizontal", "landscape", "en horizontal", "na horizontal"]),
         (.shape(.square), ["square", "make it square", "cuadrado", "quadrado"]),
         (.clean(.voice), ["clearer voice", "clear voice", "make the voice clearer", "make the voice clear", "isolate the voice", "only the voice", "keep only the voice",
-                          "voz más clara", "aclara la voz", "haz la voz más clara", "voz mais clara", "deixa a voz mais clara", "deixe a voz mais clara"]),
+                          "voice only", "just the voice", "clean up the voice", "clean up my voice", "enhance the voice", "make the voice easier to hear", "make the voice easier to understand",
+                          "remove background sounds", "remove the background sounds", "remove the background sound",
+                          "voz más clara", "aclara la voz", "haz la voz más clara", "solo la voz", "deja solo la voz", "limpia la voz", "mejora la voz", "quita el sonido de fondo", "quita los sonidos de fondo",
+                          "voz mais clara", "deixa a voz mais clara", "deixe a voz mais clara", "só a voz", "deixa só a voz", "deixe só a voz", "limpa a voz", "limpe a voz", "melhora a voz", "melhore a voz",
+                          "tira o som de fundo", "tire o som de fundo", "remova o som de fundo"]),
+        (.clean(.music), ["clean up the performance", "clean up the singing", "clean up the vocals", "make the singing clearer", "make the vocals clearer", "make the performance clearer",
+                          "make the performance sound better", "limpia el canto", "mejora el canto", "limpia la actuación", "mejora el sonido de la actuación",
+                          "limpa o canto", "melhora o canto", "limpa a apresentação", "melhora o som da apresentação"]),
         (.clean(nil), ["remove noise", "remove the noise", "remove background noise", "remove the background noise", "reduce noise", "reduce the noise",
-                       "reduce background noise", "reduce the background noise", "less noise", "less background noise", "too noisy", "it's too noisy", "too much noise", "denoise",
+                       "reduce background noise", "reduce the background noise", "get rid of the noise", "get rid of the background noise", "noise reduction", "noise cancelling",
+                       "noise cancellation", "enhance the audio", "enhance the sound", "less noise", "less background noise", "too noisy", "it's too noisy", "too much noise", "denoise",
                        "clean up the audio", "clean up the sound", "clean the audio", "clean the sound", "better audio", "better sound", "improve the audio", "improve the sound",
                        "remove the wind", "remove wind noise", "remove the wind noise", "remove the hiss", "remove the hum",
-                       "quita el ruido", "quitar el ruido", "quita el ruido de fondo", "elimina el ruido", "elimina el ruido de fondo", "reduce el ruido", "menos ruido",
+                       "quita el ruido", "quitar el ruido", "quita el ruido de fondo", "elimina el ruido", "elimina el ruido de fondo", "reduce el ruido", "reduce el ruido de fondo", "quita los ruidos", "reducción de ruido", "menos ruido",
                        "limpia el audio", "limpia el sonido", "mejora el audio", "mejora el sonido", "quita el viento",
-                       "tira o ruído", "tire o ruído", "tira o ruído de fundo", "remove o ruído", "remova o ruído", "remova o ruído de fundo", "reduz o ruído", "reduza o ruído", "menos ruído",
+                       "tira o ruído", "tire o ruído", "tira o ruído de fundo", "remove o ruído", "remova o ruído", "remova o ruído de fundo", "reduz o ruído", "reduza o ruído", "reduz o ruído de fundo", "tira os ruídos", "redução de ruído", "menos ruído",
                        "limpa o áudio", "limpe o áudio", "limpa o som", "limpe o som", "melhora o áudio", "melhore o áudio", "melhora o som", "melhore o som", "tira o vento"]),
     ]
 
