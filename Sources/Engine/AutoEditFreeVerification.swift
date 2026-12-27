@@ -15,15 +15,16 @@ enum AutoEditFreeVerification {
         // 直しのときの、頼まれる前の設定。前から決まっていたことを、いま頼まれてできたことのように並べない
         before: AutoEditSettings? = nil,
         // 長さを頼まれたか(「BGMなしで」のような直しに、「目標 1 分」とは出さない)
-        asksLength: Bool = true
+        asksLength: Bool = true,
+        limit: Double? = nil
     ) -> [Request] {
         var result: [Request] = []
         func isAsked<Value: Equatable>(_ value: KeyPath<AutoEditSettings, Value>) -> Bool {
             before.map { $0[keyPath: value] != settings[keyPath: value] } ?? true
         }
 
-        let actual = CompositionBuilder.totalDuration(for: output)
-        let originalSeconds = CompositionBuilder.totalDuration(for: original)
+        let actual = CompositionBuilder.playbackDuration(for: output)
+        let originalSeconds = CompositionBuilder.playbackDuration(for: original)
 
         if !asksLength {
             // 頼まれていないので、何も出さない
@@ -35,7 +36,8 @@ enum AutoEditFreeVerification {
                     settings: settings,
                     actual: actual,
                     originalSeconds: originalSeconds,
-                    wish: wish
+                    wish: wish,
+                    limit: limit
                 )
             )
         } else {
@@ -167,13 +169,15 @@ enum AutoEditFreeVerification {
         )
     }
 
+    /// limit: いまのプランで書き出せる長さ(秒)。頼まれた長さに近くても、これを超えていたらできたことにしない
     static func lengthResult(
         original: ProjectSnapshot,
         output: ProjectSnapshot,
         settings: AutoEditSettings,
         actual: Double,
         originalSeconds: Double,
-        wish: String
+        wish: String,
+        limit: Double? = nil
     ) -> Request {
         let measured = AutoEditOrder.durationText(actual.rounded())
         let requested = settings.targetDuration
@@ -264,15 +268,7 @@ enum AutoEditFreeVerification {
         let target = AutoEditOrder.durationText(requested.rounded())
 
         // 「1分より長くしないで」は「1分以内に」
-        let normalized = AutoEditOrder.asked(wish).precomposedStringWithCompatibilityMapping
-            .lowercased()
-
-        let upperLimit = normalized.range(
-            of: #"(秒|分|分半)\s*(以内|以下|まで)"#,
-            options: .regularExpression
-        ) != nil && !AutoEditOrder.hasSceneTime(normalized)
-
-        if upperLimit {
+        if AutoEditTalk.hasCeiling(wish) {
             let achieved = actual <= requested + 0.04
 
             return Request(
@@ -287,7 +283,9 @@ enum AutoEditFreeVerification {
 
         let status: Result
 
-        if difference <= tolerance {
+        if let limit, actual > limit + 0.5 {
+            status = .notDone
+        } else if difference <= tolerance {
             status = .done
         } else if difference <= max(2, requested * 0.15) {
             status = .partly
@@ -454,8 +452,8 @@ enum AutoEditFreeVerification {
         recipe: AutoEditReport.Recipe,
         change: AutoEditTalk.QuickChange
     ) -> [Request] {
-        let oldLength = CompositionBuilder.totalDuration(for: before)
-        let newLength = CompositionBuilder.totalDuration(for: after)
+        let oldLength = CompositionBuilder.playbackDuration(for: before)
+        let newLength = CompositionBuilder.playbackDuration(for: after)
 
         let oldText = AutoEditOrder.durationText(oldLength.rounded())
         let newText = AutoEditOrder.durationText(newLength.rounded())

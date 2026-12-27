@@ -101,6 +101,10 @@ enum AutoEditQuickEditor {
         }
         let message = String(localized: "約 \(max(1, Int(made.removed.rounded()))) 秒短くしました(ポイントは使っていません)。")
         var result = made.snapshot
+        // このあとの直しで、元の長さに戻らないように
+        let reached = CompositionBuilder.totalDuration(for: result)
+        result.autoEditReport?.recipe?.settings.targetDuration = reached
+        result.autoEditReport?.recipe?.settings.automaticLength = false
         result.autoEditReport?.notes = [message]
         result.autoEditReport?.requests = AutoEditFreeVerification.quickResult(
             original: original,

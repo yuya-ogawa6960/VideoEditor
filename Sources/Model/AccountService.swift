@@ -139,6 +139,7 @@ final class AccountService {
         didSet { UserDefaults.standard.set(aiCutIsOpen, forKey: "vm.aiCutIsOpen") }
     }
     @ObservationIgnored private var askedConfig = false
+    @ObservationIgnored private var isAskingConfig = false
     var lastError: String?
 
     /// クラウド AI をどちらで使うか
@@ -395,14 +396,17 @@ final class AccountService {
         await refundLeftoverTrials()
     }
 
-    /// サインインしていない人にも「AIで作る」を見せてよいかを、サーバーに聞く(起動ごとに 1 回。だれの端末かは送らない)
+    /// サインインしていない人にも「AIで作る」を見せてよいかを、サーバーに聞く(答えが届くのは起動ごとに 1 回。だれの端末かは送らない)
     @MainActor
     func askWhatIsOpen() async {
-        guard isAvailable, !isSignedIn, !askedConfig, !AdsManager.usesTestAds else { return }
-        askedConfig = true
+        guard isAvailable, !isSignedIn, !askedConfig, !isAskingConfig, !AdsManager.usesTestAds else { return }
+        isAskingConfig = true
+        defer { isAskingConfig = false }
+        // 答えが届かなかったら(電波が無いなど)、次に開いたときに、もう一度聞く
         guard let json = try? await request("v1/config", method: "GET", body: nil, authorized: false),
-              let flag = json["aiCut"] as? Bool, flag != aiCutIsOpen else { return }
-        aiCutIsOpen = flag
+              let flag = json["aiCut"] as? Bool else { return }
+        askedConfig = true
+        if flag != aiCutIsOpen { aiCutIsOpen = flag }
     }
 
     @MainActor

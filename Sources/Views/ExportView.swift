@@ -372,11 +372,7 @@ struct ExportView: View {
     private func fitAndExport(_ minutes: Int) {
         guard fitTask == nil else { return }
         fitTask = Task { @MainActor in
-            let started = Date()
             let outcome = await PlanLengthFit.run(project, history: history, minutes: minutes) { fitProgress = $0 }
-            // いま押した確認が閉じきってから、次の確認を出す(重なると、次の方が出ない)
-            let rest = 0.5 - Date().timeIntervalSince(started)
-            if rest > 0 { try? await Task.sleep(for: .seconds(rest)) }
             fitProgress = nil
             fitTask = nil
             switch outcome {

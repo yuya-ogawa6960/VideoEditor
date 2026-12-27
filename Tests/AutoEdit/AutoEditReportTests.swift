@@ -1218,6 +1218,38 @@ final class AutoEditReportTests: XCTestCase {
         XCTAssertEqual(report.first?.result, .notDone)
     }
 
+    /// 頼まれた長さに近くても、いまのプランで書き出せないなら「できた」にしない
+    func testFreeReportKnowsTheLimitOfThePlan() {
+        let source = clip("plan-limit", seconds: 400)
+        var kept = source
+        kept.endTime = 304
+        var settings = AutoEditSettings()
+        settings.targetDuration = 300
+        settings.automaticLength = false
+        for (limit, isDone) in [(nil, true), (600, true), (300, false)] as [(Double?, Bool)] {
+            let request = AutoEditFreeVerification.lengthResult(
+                original: snapshot([source]), output: snapshot([kept]), settings: settings, actual: 304, originalSeconds: 400,
+                wish: "5分にして", limit: limit
+            )
+            XCTAssertEqual(request.result == .done, isDone, "\(String(describing: limit))")
+        }
+    }
+
+    /// 声が映像より後まで続くときは、声の終わりまでを長さとして見る(書き出した動画と同じ)
+    func testFreeReportCountsAVoiceAfterThePicture() {
+        let source = clip("voice-after", seconds: 30)
+        var kept = source
+        kept.endTime = 14
+        var output = snapshot([kept])
+        output.narration = [NarrationClip(url: URL(fileURLWithPath: "/tmp/voice.m4a"), name: "声", start: 10, duration: 10)]
+        var settings = AutoEditSettings()
+        settings.targetDuration = 15
+        settings.automaticLength = false
+        let report = AutoEditFreeVerification.evaluate(original: snapshot([source]), output: output, settings: settings, keeps: [],
+                                                       wish: "15秒以内にして", reading: AutoEditOrder.reading("15秒以内にして"))
+        XCTAssertEqual(report.first?.result, .notDone)
+    }
+
     func testFreeReportChecksKeptFootage() {
         let source = clip("kept", seconds: 20)
         let original = snapshot([source])

@@ -143,6 +143,7 @@ enum PlanLengthFit {
     /// 静かな所だけを詰めて、minutes 分にする(「元に戻す」で戻せる)。調べている間に作品が変わったら、何もしない
     static func run(_ project: EditorProject, history: EditorHistory?, minutes: Int,
                     progress: @escaping @MainActor (AudioToolProgress) -> Void) async -> Outcome {
+        let started = Date()
         let before = project.snapshot()
         let title = String(localized: "\(minutes)分に収めています")
         progress(AudioToolProgress(title: title, done: 0, total: max(1, before.clips.count)))
@@ -150,7 +151,10 @@ enum PlanLengthFit {
             let found = try await LengthFit.fitProject(before, to: Double(minutes * 60)) { done, total in
                 progress(AudioToolProgress(title: title, done: done, total: total))
             }
-            guard !Task.isCancelled else { return .cancelled }
+            // いま押した確認が閉じきってから、次の確認を出す(重なると、次の方が出ない)。待つ間にキャンセルしたら、何も変えない
+            let rest = 0.5 - Date().timeIntervalSince(started)
+            if rest > 0 { try await Task.sleep(for: .seconds(rest)) }
+            try Task.checkCancellation()
             switch found {
             case .short(let seconds):
                 return .short(PlanLengthShortage(minutes: minutes, seconds: seconds))
@@ -184,7 +188,7 @@ extension View {
             Button("プランを見る") { onPlans() }
             Button("キャンセル", role: .cancel) {}
         } message: { item in
-            Text("あと\(AutoEditOrder.durationText(max(1, item.seconds.rounded(.up))))、短くする必要があります。")
+            Text("静かな所のほかに、あと\(AutoEditOrder.durationText(max(1, item.seconds.rounded(.up))))切る必要があります。")
         }
     }
 }
