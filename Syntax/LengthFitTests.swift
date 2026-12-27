@@ -60,6 +60,26 @@ final class LengthFitTests: XCTestCase {
         XCTAssertEqual(LengthFit.choose(places, guards: [], room: [9, 9, 9], need: 0.5, onBeat: true).cuts.map { $0.start }, [40])
     }
 
+    /// 間の途中に小さな音があっても、その前と後ろは使える
+    func testAPauseIsUsedOnBothSidesOfASmallSound() {
+        let click = Guarded(start: 14, end: 14.3, canLose: 0), caption = Guarded(start: 9, end: 30, canLose: 3)
+        let parts = LengthFit.split([pause(0, 10, 20), edge(1, 30, 33)], around: [click, caption])
+        XCTAssertEqual(parts.map(\.kind), [.inside, .inside, .edge])
+        XCTAssertEqual(parts.map(\.start), [10, 14.3, 30])
+        XCTAssertEqual(parts.map(\.end), [14, 20, 33])
+        // 短すぎる切れ端は使わない
+        XCTAssertTrue(LengthFit.split([pause(0, 10, 12)], around: [Guarded(start: 10.4, end: 11.6, canLose: 0)]).isEmpty)
+    }
+
+    /// 作ったものは目ざした長さより少し長くなることがあるので、上限の手前を目ざす
+    func testTheAimStaysBelowTheCeiling() {
+        for ceiling in [15.0, 30, 60, 300, 600] {
+            let aim = LengthFit.aim(under: ceiling)
+            XCTAssertLessThan(aim * 1.03, ceiling)
+            XCTAssertGreaterThan(aim, ceiling * 0.94)
+        }
+    }
+
     func testVoicesKeptScenesAndCaptionsAreGuarded() {
         let place = edge(0, 10, 13)
         // 触れてはいけない所
@@ -192,6 +212,36 @@ final class LengthFitTests: XCTestCase {
         XCTAssertTrue(places(clips, 0, .none).isEmpty)
         XCTAssertTrue(places(clips, 0, sound(10, quiet: [(9, 10)])).isEmpty)
         XCTAssertEqual(places(clips, 0, sound(10, quiet: [(4, 6)])).count, 1)
+    }
+
+    /// ほとんど何も聞こえない場面の終わりに、ひとことだけ話している: その言葉は切らない
+    func testOneLineAtTheEndOfAQuietShotIsKept() throws {
+        let clips = [clip("a", 0, 20), clip("b", 0, 10)]
+        func quiet(_ line: Range<Int>) -> LengthFit.Sound { .levels((0..<1000).map { index -> Float in line.contains(index) ? -20 : -60 }) }
+        // 18〜18.8 秒に話している: 詰めるのは、そのあとだけ
+        let found = places(clips, 0, quiet(900..<940))
+        XCTAssertEqual(found.map(\.kind), [.shot])
+        let place = try XCTUnwrap(found.first)
+        XCTAssertGreaterThanOrEqual(place.end - max(place.gentle, place.tight), 19)
+        // 終わりぎりぎりまで話している
+        XCTAssertTrue(places(clips, 0, quiet(955..<995)).isEmpty)
+        // 小さな物音だけ
+        XCTAssertEqual(try XCTUnwrap(places(clips, 0, quiet(990..<992)).first).tight, 2, accuracy: 0.001)
+    }
+
+    /// 切り替わりのすぐそばの間は、切れ端が一瞬だけ映らないように切る。長い間は、足りないときには 6 割まで詰める
+    func testPausesLeaveNoFlashesAndLongOnesGiveMore() throws {
+        let clips = [clip("a", 0, 10), clip("b", 0, 20), clip("c", 0, 10)]
+        let head = try XCTUnwrap(places(clips, 1, sound(20, quiet: [(0.3, 2.3)])).first)
+        XCTAssertEqual(head.kind, .inside)
+        XCTAssertEqual(head.start, 10.7, accuracy: 0.001)
+        XCTAssertEqual(head.end, 12.3, accuracy: 0.03)
+        let end = try XCTUnwrap(places(clips, 1, sound(20, quiet: [(17.5, 19.6)])).first)
+        XCTAssertEqual(end.kind, .inside)
+        XCTAssertEqual(end.end, 29.3, accuracy: 0.001)
+        let long = try XCTUnwrap(places(clips, 1, sound(20, quiet: [(4, 14)])).first)
+        XCTAssertEqual(long.gentle, 4, accuracy: 0.001)
+        XCTAssertEqual(long.tight, 6, accuracy: 0.03)
     }
 
     // MARK: 動画で
@@ -335,6 +385,21 @@ final class LengthFitTests: XCTestCase {
         XCTAssertGreaterThan(shortage.seconds, 30)
         XCTAssertEqual(long.snapshot(), same)
         XCTAssertFalse(other.canUndo)
+    }
+
+    /// 確認が閉じるのを待つ間にキャンセルしたら、何も変えない(前は、そのまま書き出しが始まった)
+    @MainActor
+    func testCancellingWhileItWaitsChangesNothing() async throws {
+        let project = EditorProject()
+        project.restore(try await talkingMovie())
+        let before = project.snapshot()
+        let history = EditorHistory()
+        let task = Task { @MainActor in await PlanLengthFit.run(project, history: history, minutes: 1) { _ in } }
+        try await Task.sleep(for: .milliseconds(100))
+        task.cancel()
+        guard case .cancelled = await task.value else { return XCTFail("キャンセルしたのに続いた") }
+        XCTAssertEqual(project.snapshot(), before)
+        XCTAssertFalse(history.canUndo)
     }
 
     // MARK: プランの上限

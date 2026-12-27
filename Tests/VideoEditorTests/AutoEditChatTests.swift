@@ -320,10 +320,16 @@ final class AutoEditChatTests: XCTestCase {
             (.clean(nil), ["雑音を消して", "ノイズを消して", "雑音をもっと消して", "雑音がひどい", "まだノイズが入ってる", "ノイズを減らしてほしい", "周りの雑音を取って", "雑音を除去して",
                            "サーって音を消して", "「サー」を消して", "ブーンという音を取って", "風の音を消して", "風切り音がうるさい", "エアコンの音を消して", "ホワイトノイズをなくして",
                            "音をきれいにして", "動画の音をもっときれいに", "音をクリアにして", "音質を良くして", "音質が悪い", "音がこもってる",
+                           "ノイズを軽減して", "ノイズ除去して", "ノイズなしで", "雑音はいらない", "マイクのノイズを取って", "ノイズキャンセリングして", "音をととのえて", "音質を整えて", "録画した音声をきれいな音声にして",
+                           "聞きやすくして", "音が聞きづらい", "noise reduction", "Get rid of the noise", "Reduce el ruido de fondo", "Redução de ruído",
                            "remove the noise", "Remove background noise, please", "clean up the audio", "too noisy", "Quita el ruido", "Limpia el audio", "Tira o ruído", "Melhore o som"]),
             (.clean(.voice), ["周りの音を消して", "まわりの音がうるさい", "環境音を消して", "車の音を消して", "声だけ残して", "声をクリアにして", "声をもっとはっきりさせて", "声を聞き取りやすくして",
-                              "話し声をきれいに", "make the voice clearer", "voz más clara", "voz mais clara"]),
-            (.clean(.music), ["演奏をきれいにして", "生演奏をきれいに", "ピアノの音をきれいにして", "歌をもっときれいに", "ライブの音質を上げて", "ギターの音をクリアに"]),
+                              "話し声をきれいに", "make the voice clearer", "voz más clara", "voz mais clara",
+                              "声だけにして", "人の声だけ残して", "声以外を消して", "声以外の音はいらない", "声が聞きづらい", "話を聞きやすくして", "声のノイズを消して", "声をととのえて", "背景音を消して", "ざわざわを消して",
+                              "voice only", "Solo la voz", "Deixa só a voz"]),
+            (.clean(.music), ["演奏をきれいにして", "生演奏をきれいに", "ピアノの音をきれいにして", "歌をもっときれいに", "ライブの音質を上げて", "ギターの音をクリアに",
+                              "演奏だけ残して", "演奏だけにして", "歌声だけ残して", "演奏の雑音を消して", "ライブのノイズを減らして", "歌を聞きやすくして", "演奏をととのえて", "録画した演奏をきれいにして", "演奏以外の音を消して",
+                              "Make the singing clearer"]),
         ]
         for (touch, wishes) in table {
             for wish in wishes {
@@ -334,7 +340,7 @@ final class AutoEditChatTests: XCTestCase {
         }
         XCTAssertEqual(AutoEditChat.actions(in: "雑音を消して明るくして"), [.touch(.clean(nil)), .touch(.brighter)])
         // ほめているだけ・ある時刻のこと・別のこと
-        for wish in ["声がきれい", "音がいい", "音がきれい", "ノイズが入っている所を切って", "0:45に雑音が入ってる", "音を消して", "曲をきれいに", "雑音は消さないで", "風の音を残して", "there's a noise 45 seconds in"] {
+        for wish in ["声が聞きやすい", "演奏がきれい", "声だけ大きくして", "声だけ消して", "話を整えて", "背景音楽を消して", "音だけにして", "歌だけ変えて", "曲だけにして", "声がきれい", "音がいい", "音がきれい", "ノイズが入っている所を切って", "0:45に雑音が入ってる", "音を消して", "曲をきれいに", "雑音は消さないで", "風の音を残して", "there's a noise 45 seconds in"] {
             let touches = (AutoEditChat.actions(in: wish) ?? []).filter { if case .touch(.clean) = $0 { return true } else { return false } }
             XCTAssertEqual(touches, [], wish)
         }
@@ -469,6 +475,17 @@ final class AutoEditChatTests: XCTestCase {
             XCTAssertEqual(AutoEditTalk.firstLength(wish, automatic: 60, footage: 900), 300, wish)
         }
         XCTAssertEqual(AutoEditTalk.followUpLength("10分に収めて", current: 700, footage: 900), 600)
+    }
+
+    /// できあがりがその長さを超えてはいけない頼みか。場面の時刻(「最初の30秒まで」)は、長さの頼みではない
+    func testUpperLimitsAreUnderstood() {
+        for wish in ["1分以内に", "3分以下で", "30秒まで", "5分に収めて", "5分におさめて", "最長1分で", "1分より長くしないで", "1分未満にして",
+                     "Fit it into 5 minutes", "under a minute", "no more than 30 seconds", "menos de 1 minuto", "até 30 segundos"] {
+            XCTAssertTrue(AutoEditTalk.hasCeiling(wish), wish)
+        }
+        for wish in ["1分にして", "1分くらいで", "最初の30秒まで使って", "もっと短く", "", "Make it 1 minute", "until the end"] {
+            XCTAssertFalse(AutoEditTalk.hasCeiling(wish), wish)
+        }
     }
 
     /// 画面の向きは、ほかの頼みと一緒に書かれても読める

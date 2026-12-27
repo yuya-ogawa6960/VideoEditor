@@ -4,25 +4,19 @@ import AVFoundation
 // 「音をきれいに」: 残したい音を選ぶだけ。強さは、選んだあとに動かせる
 
 struct SoundCleanSection: View {
-    @Binding var draft: AudioEffects
+    let work: SoundPanelWork
     /// おまかせ: 音を聞き分けて選ぶ。戻り値: 選んだ種類(選べなかったら nil)
     let choose: () async -> SoundCleanup.Kind?
 
-    @State private var isChoosing = false
-    @State private var task: Task<Void, Never>?
-
     var body: some View {
-        let shown = draft.shownCleanup
+        let shown = work.draft.shownCleanup
         VStack(alignment: .leading, spacing: 14) {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
-                    EditorChip(title: String(localized: "なし"), isSelected: shown == nil && !isChoosing) {
-                        stop()
-                        draft.clean(nil)
-                    }
-                    EditorChip(title: String(localized: "おまかせ"), isSelected: isChoosing) { start() }
+                    EditorChip(title: String(localized: "なし"), isSelected: shown == nil && !work.isListening) { work.pick(nil) }
+                    EditorChip(title: String(localized: "おまかせ"), isSelected: work.isListening) { work.listen(choose) }
                         .overlay(alignment: .trailing) {
-                            if isChoosing {
+                            if work.isListening {
                                 ProgressView()
                                     .controlSize(.mini)
                                     .tint(VM.Palette.onAccent)
@@ -30,10 +24,7 @@ struct SoundCleanSection: View {
                             }
                         }
                     ForEach(SoundCleanup.Kind.allCases) { kind in
-                        EditorChip(title: kind.displayName, isSelected: shown?.kind == kind && !isChoosing) {
-                            stop()
-                            pick(kind)
-                        }
+                        EditorChip(title: kind.displayName, isSelected: shown?.kind == kind && !work.isListening) { work.pick(kind) }
                     }
                 }
             }
@@ -50,39 +41,18 @@ struct SoundCleanSection: View {
                 }
             }
         }
-        .onDisappear { stop() }
     }
 
     private func percent(_ v: Double) -> String { "\(Int((v * 100).rounded()))%" }
 
     private func amount(_ path: WritableKeyPath<SoundCleanup, Double>, _ shown: SoundCleanup) -> Binding<Double> {
-        Binding(get: { (draft.shownCleanup ?? shown)[keyPath: path] }, set: { value in
-            var next = draft.shownCleanup ?? shown
-            next[keyPath: path] = value
-            draft.clean(next)
+        Binding(get: { (work.draft.shownCleanup ?? shown)[keyPath: path] }, set: { value in
+            var cleanup = work.draft.shownCleanup ?? shown
+            cleanup[keyPath: path] = value
+            var next = work.draft
+            next.clean(cleanup)
+            work.change(to: next)
         })
-    }
-
-    private func pick(_ kind: SoundCleanup.Kind) {
-        if draft.shownCleanup?.kind == kind { return }
-        draft.clean(draft.shownCleanup?.changed(to: kind) ?? SoundCleanup(kind))
-    }
-
-    private func start() {
-        guard !isChoosing else { return }
-        isChoosing = true
-        task = Task { @MainActor in
-            let kind = await choose()
-            guard !Task.isCancelled else { return }
-            isChoosing = false
-            if let kind { pick(kind) }
-        }
-    }
-
-    private func stop() {
-        task?.cancel()
-        task = nil
-        isChoosing = false
     }
 }
 
@@ -90,7 +60,8 @@ struct SoundCleanSection: View {
 @MainActor
 final class SoundCompare {
     private var original: AVPlayer?
-    private weak var muted: AVPlayer?
+    /// 音を消したプレビュー(押している間にプレイヤーが作り直されても、いまのプレイヤーの音を戻す)
+    private weak var muted: PlayerController?
 
     /// from: いまの再生位置に当たる、元の素材の秒。to: クリップの終わり
     func start(_ player: PlayerController, url: URL, from: Double, to: Double, speed: Double, volume: Double) {
@@ -104,7 +75,7 @@ final class SoundCompare {
         // 録音中など、もう音を消しているときは、離しても消えたままにする
         if !player.player.isMuted {
             player.player.isMuted = true
-            muted = player.player
+            muted = player
         }
         if !player.isPlaying { player.play() }
         other.playImmediately(atRate: Float(min(max(speed, 0.25), 4)))
@@ -113,7 +84,7 @@ final class SoundCompare {
     func stop() {
         original?.pause()
         original = nil
-        muted?.isMuted = false
+        muted?.player.isMuted = false
         muted = nil
     }
 }

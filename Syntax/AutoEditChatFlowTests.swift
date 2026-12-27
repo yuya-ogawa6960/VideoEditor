@@ -345,6 +345,8 @@ final class AutoEditChatFlowTests: XCTestCase {
         XCTAssertEqual(again.answers, [AutoEditChat.fitted(Double(length))])
         XCTAssertLessThanOrEqual(again.seconds, Double(length) + 0.0051)
         XCTAssertGreaterThan(again.seconds, Double(length) - 0.31)
+        // 次の直しで、元の長さに戻らない
+        XCTAssertEqual(again.project.autoEditReport?.recipe?.settings.targetDuration ?? 0, again.seconds, accuracy: 0.01)
         XCTAssertTrue(Set(made.clips.map(\.id)).isSubset(of: again.project.clips.map(\.id)))
         XCTAssertFalse(HandEdits.exist(in: again.project.snapshot()))
         // 一度で戻せる
@@ -353,23 +355,31 @@ final class AutoEditChatFlowTests: XCTestCase {
         checkLinesAreShort(again)
     }
 
-    /// 5 分 30 秒の動画で「5分に収めて」: 無料のまま書き出せる長さでできあがる
+    /// 5 分 30 秒・5 分 4 秒の動画で「5分に収めて」: 無料のまま書き出せる長さでできあがる
+    /// (前は、ほんの少しだけ長い動画だと、ほとんど同じ長さなので全部使ってよいことになり、書き出せないままだった)
     @MainActor
     func testFitsTheLengthOfThePlan() throws {
-        forgetDraft()
         let limit = try XCTUnwrap(PlanStore.shared.exportLimit)
-        var long = try sample()
-        let pair = long.clips
-        long.clips = (0..<Int(limit / 30) + 1).flatMap { _ in pair.map { $0.duplicated() } }
-        AutoEditDraft.wish = PlanLengthFit.wish(Int(limit / 60))
-        let started = Date()
-        let talk = try Talk(long)
-        defer { talk.close() }
-        XCTAssertEqual(talk.stage, .result)
-        let length = CompositionBuilder.playbackDuration(for: talk.project.snapshot())
-        print("LAB plan \(length) s, made in \(Date().timeIntervalSince(started)) s")
-        XCTAssertGreaterThan(length, limit * 0.8)
-        XCTAssertNil(PlanStore.shared.exportBlock(resolution: .hd720, duration: length))
+        for over in [30.0, 4] {
+            forgetDraft()
+            var long = try sample()
+            let pair = long.clips
+            long.clips = (0..<Int(limit / 30) + 1).flatMap { _ in pair.map { $0.duplicated() } }
+            while let last = long.clips.last, CompositionBuilder.totalDuration(for: long) - last.outputDuration >= limit + over { long.clips.removeLast() }
+            long.clips[long.clips.count - 1].endTime -= max(0, CompositionBuilder.totalDuration(for: long) - limit - over)
+            XCTAssertEqual(CompositionBuilder.playbackDuration(for: long), limit + over, accuracy: 0.05)
+            AutoEditDraft.wish = PlanLengthFit.wish(Int(limit / 60))
+            let started = Date()
+            let talk = try Talk(long)
+            defer { talk.close() }
+            XCTAssertEqual(talk.stage, .result)
+            let length = CompositionBuilder.playbackDuration(for: talk.project.snapshot())
+            print("LAB plan +\(over): \(length) s, made in \(Date().timeIntervalSince(started)) s")
+            XCTAssertGreaterThan(length, limit * 0.8)
+            XCTAssertNil(PlanStore.shared.exportBlock(resolution: .hd720, duration: length), "\(length) 秒")
+            // 頼んだ長さは、頼んだとおりに覚えている
+            XCTAssertEqual(talk.project.autoEditReport?.recipe?.settings.targetDuration, limit)
+        }
     }
 
     /// 「〜しないで」で、反対のことをしない。切らないでと言われた所は、そのあとの直しでも切らない
