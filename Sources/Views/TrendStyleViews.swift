@@ -56,7 +56,7 @@ struct TrendStylePicker: View {
     }
 }
 
-/// 選んだ作り方の説明と、いっしょに決めること
+/// 選んだ作り方といっしょに決めること(どんな作り方かは、カードの一言だけにする)
 private struct TrendStyleOptions: View {
     let style: TrendStyle
     @Binding var pick: TrendPick
@@ -66,10 +66,6 @@ private struct TrendStyleOptions: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: VM.Space.l) {
-            Text(style.detail)
-                .font(VM.Font.body)
-                .foregroundStyle(VM.Palette.textPrimary)
-                .fixedSize(horizontal: false, vertical: true)
             titleField
             if captionWork != .hidden { captionSwitch }
         }
@@ -95,28 +91,14 @@ private struct TrendStyleOptions: View {
                 .onChange(of: pick.title) { _, value in
                     if value.count > TrendPick.maxTitle { pick.title = String(value.prefix(TrendPick.maxTitle)) }
                 }
-            note("空欄なら出しません。")
-                .foregroundStyle(VM.Palette.textSecondary)
         }
     }
 
     private var captionSwitch: some View {
-        VStack(alignment: .leading, spacing: VM.Space.xs) {
-            Toggle(captionWork == .make ? "話した言葉を字幕にする" : "字幕の見た目もそろえる", isOn: $pick.captions)
-                .font(VM.Font.body)
-                .foregroundStyle(VM.Palette.textPrimary)
-                .tint(VM.Palette.accent)
-            if captionWork == .make {
-                note("iPhone の中だけで文字にします。ポイントは使いません。")
-                    .foregroundStyle(VM.Palette.textSecondary)
-            }
-        }
-    }
-
-    private func note(_ text: LocalizedStringKey) -> some View {
-        Text(text)
-            .font(VM.Font.caption)
-            .fixedSize(horizontal: false, vertical: true)
+        Toggle(captionWork == .make ? "話した言葉を字幕にする" : "字幕の見た目もそろえる", isOn: $pick.captions)
+            .font(VM.Font.body)
+            .foregroundStyle(VM.Palette.textPrimary)
+            .tint(VM.Palette.accent)
     }
 }
 

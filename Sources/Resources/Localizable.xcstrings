@@ -137397,121 +137397,6 @@
         }
       }
     },
-    "1〜2秒の短い場面を、かわいい曲に合わせてつなぎます。字幕は小さめの丸い文字を真ん中に出し、出るたびに小さく「ぽこっ」と鳴ります。": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Joins short 1–2 second scenes to a cute song. Captions are small rounded letters in the center, with a soft bloop each time one appears."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Une escenas de 1 o 2 segundos con una canción tierna. Los subtítulos son letras redondas y pequeñas en el centro, con un suave «bloop» cada vez que aparecen."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Une cenas de 1 a 2 segundos com uma música fofa. As legendas são letras redondas e pequenas no centro, com um leve \"bloop\" sempre que aparecem."
-          }
-        }
-      }
-    },
-    "景色のきれいな場面を先頭にして、2秒くらいずつつなぎます。色は少しあざやかに、字幕は下にすっきり出します。": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Puts the most beautiful view first, then joins scenes of about 2 seconds each. Colors are a little more vivid, with clean captions at the bottom."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Pone primero la vista más bonita y une escenas de unos 2 segundos. Los colores son algo más vivos y los subtítulos, sencillos, van abajo."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Coloca a vista mais bonita primeiro e une cenas de uns 2 segundos. As cores ficam um pouco mais vivas, com legendas simples embaixo."
-          }
-        }
-      }
-    },
-    "料理が映っている場面を優先して、いちばん良い場面から始めます。食べる音や店の音は残し、字幕は太い文字にします。": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Prefers scenes that show food and opens with the best one. Keeps the sounds of eating and of the café, with bold captions."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Da prioridad a las escenas con comida y empieza con la mejor. Conserva el sonido al comer y el del local, con subtítulos gruesos."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Dá prioridade às cenas com comida e começa com a melhor. Mantém os sons de comer e do lugar, com legendas em letras grossas."
-          }
-        }
-      }
-    },
-    "泡の音を曲のうしろでずっと流します。字幕はぷっくりした丸い文字で、出るたびに「ぷくっ」と鳴ります。色は明るくやわらかめです。": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Bubble sounds keep playing behind the song. Captions are round, puffy letters that pop each time one appears. Colors are bright and soft."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "El sonido de burbujas suena todo el tiempo detrás de la canción. Los subtítulos son letras redondas e infladas que hacen «pop» al aparecer. Los colores son claros y suaves."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "O som de bolhas toca o tempo todo atrás da música. As legendas são letras redondas e fofinhas que fazem \"pop\" ao aparecer. As cores ficam claras e suaves."
-          }
-        }
-      }
-    },
-    "動物が映っている場面を優先して、撮った順にゆったり見せます。鳴き声はそのまま残し、字幕は茶色のふちの丸い文字にします。": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Prefers scenes that show animals and plays them at an easy pace in the order you filmed. Keeps their voices as they are, with round brown-edged captions."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Da prioridad a las escenas con animales y las muestra con calma en el orden en que las grabaste. Conserva sus sonidos, con subtítulos redondos de borde marrón."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Dá prioridade às cenas com animais e mostra tudo com calma, na ordem em que você gravou. Mantém os sons deles, com legendas redondas de contorno marrom."
-          }
-        }
-      }
-    },
     "例: 休日の過ごし方": {
       "extractionState": "manual",
       "localizations": {
@@ -137857,29 +137742,6 @@
         }
       }
     },
-    "空欄なら出しません。": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Leave it empty for no text."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Déjalo vacío para no mostrar texto."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Deixe vazio para não mostrar texto."
-          }
-        }
-      }
-    },
     "話した言葉を字幕にする": {
       "extractionState": "manual",
       "localizations": {
@@ -137922,29 +137784,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Igualar também o visual das legendas"
-          }
-        }
-      }
-    },
-    "iPhone の中だけで文字にします。ポイントは使いません。": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "This happens only on your iPhone and uses no points."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Se hace solo en tu iPhone y no usa puntos."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Isso é feito só no seu iPhone e não usa pontos."
           }
         }
       }
