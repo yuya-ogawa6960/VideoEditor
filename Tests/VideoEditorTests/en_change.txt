@@ -52,3 +52,33 @@ troca a música
 tira as legendas
 desfazer
 mais rápido
+trim the beginning
+cut the intro
+cut the last minute
+only use the first 30 seconds
+keep only the first minute
+make the captions bigger
+captions are too small
+move the captions up
+I don't like the music
+other music
+no sound
+more energy
+make it more fun
+slow it down
+speed it up
+add transitions
+no transitions
+fewer transitions
+blur my face
+start with the beach
+show me what you cut
+bring back the cut parts
+twice as long
+half the length
+make it vertical and 30 seconds
+cancel
+never mind
+that's perfect
+cut the silences
+remove the pauses

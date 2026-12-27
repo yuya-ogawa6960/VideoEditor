@@ -84,6 +84,8 @@ struct AutoEditChat: Equatable {
     enum Action: Equatable {
         case undo, export, cuts, restart
         case quick(AutoEditTalk.QuickChange)
+        /// 「無言の所を切って」。もう切る設定で作ってあるので、できあがりからもう少し切る(頼みの文)
+        case tighten(String)
         case captions, noCaptions
         /// できあがりの、この時刻の所を切る
         case cut(Cut)
@@ -258,11 +260,11 @@ struct AutoEditChat: Equatable {
         let text = plain(part)
         // 「長い所は切らないで」を、「長い所を切って」と読まない
         if AutoEditOrder.refusal(in: part) == nil {
-            if tightens, groups(tighter, in: text) != nil { return .quick(.faster) }
+            if tightens, groups(tighter, in: text) != nil { return .tighten(AutoEditOrder.shortName(part)) }
             for (action, words) in phrases where words.contains(text) { return action }
             for (action, pattern) in patterns where groups(pattern, in: text) != nil { return action }
         }
-        if let touch = reading.touches.first { return .touch(touch) }
+        if let touch = touch(in: AutoEditOrder.withoutTitle(part)) { return .touch(touch) }
         if let cut = reading.cuts.first { return .cut(cut) }
         if reading.wantsSong { return .song(nil) }
         guard reading.unread.isEmpty, reading.unsupported.isEmpty, reading.unclear.isEmpty, !reading.wantsAI,
@@ -279,7 +281,8 @@ struct AutoEditChat: Equatable {
         }
         // 「もっと楽しい感じに」: 曲で雰囲気を変える
         if mood != nil, text.count <= 12 { return .song(mood) }
-        return nil
+        // 「インスタ用に縦で」
+        return reading.touches.first.map { .touch($0) }
     }
 
     /// 「間を詰めて」「無言の所を切って」
@@ -413,6 +416,27 @@ struct AutoEditChat: Equatable {
     static func touch(in part: String) -> Touch? {
         let text = plain(part)
         return touchPhrases.first { $0.1.contains(text) }?.0 ?? touchPatterns.first { groups($0.1, in: text) != nil }?.0
+    }
+
+    /// ほかの頼みといっしょに書いた画面の形(「TikTok用に縦で30秒」)と、残りの文。「縦で撮った動画」は、撮り方のこと
+    static func shape(in wish: String) -> (touch: Touch, rest: String)? {
+        for (touch, pattern) in shapeWords {
+            guard let range = wish.range(of: pattern, options: [.regularExpression, .caseInsensitive]) else { continue }
+            return (touch, wish.replacingCharacters(in: range, with: " ").trimmingCharacters(in: .whitespaces))
+        }
+        return nil
+    }
+
+    private static let shapeWords: [(Touch, String)] = [
+        (.shape(.portrait9x16), #"(縦|たて)(向き|長|型|画面|動画)?(で|に(して|する)?)(?!撮|とっ|なっ|並|写|映|走|揺|し|変)|(?<![\d:])9:16(?![\d:])(で|の)?|\bvertical\b|\bportrait (?=video|format|mode)"#),
+        (.shape(.landscape16x9), #"(横|よこ)(向き|長|型|画面|動画)(で|に(して|する)?)(?!撮|とっ|なっ|並|写|映|し|変)|(横|よこ)(で(?=\s*\d)|にして)|(?<![\d:])16:9(?![\d:])(で|の)?|\bhorizontal\b|\blandscape (?=video|format|mode)"#),
+        (.shape(.square), #"(正方形|スクエア)(で|に(して|する)?)(?!し|変)|(?<![\d:])1:1(?![\d:])(で|の)?|\bsquare (?=video|format)"#),
+        (.shape(.portrait4x5), #"(?<![\d:])4:5(?![\d:])(で|の)?"#),
+    ]
+
+    /// 選んでもらっているときの「やめて」「キャンセル」
+    static func cancels(_ raw: String) -> Bool {
+        groups("^(やっぱり?)?(もう)?(やめて?|やめる|やめとく|取りやめ|キャンセル|なし|いらない|大丈夫|cancel|never ?mind|forget it|no thanks|cancelar|cancela|déjalo|deixa pra lá)$", in: plain(raw)) != nil
     }
 
     static func cut(in part: String) -> Cut? {

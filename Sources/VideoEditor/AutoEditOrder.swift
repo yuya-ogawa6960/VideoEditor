@@ -195,7 +195,7 @@ enum AutoEditOrder {
         + #"|\b(no|without|remove|fewer|less|sin|sem|quita\w*|tira\w*|menos)\b"#
 
     /// 顔を見せたくない頼み(「顔を隠して」「顔が分からないように」「blur the faces」)
-    private static let hiddenFaces = #"顔[^、。\n]{0,8}(隠|ぼか|モザイク|スタンプ|伏せ|塗|見えない|(わか|分か|判)らない|ばれ|バレ)|(隠|ぼか|モザイク)[^、。\n]{0,6}顔"#
+    private static let hiddenFaces = #"顔[^、。\n]{0,8}(隠(?!れて)|ぼか|モザイク|スタンプ|伏せ|塗|(見え|写ら|映ら|(わか|分か|判)ら)な(いよう|い形|い感じ|く)|ばれ|バレ)|(隠(?!れて)|ぼか|モザイク)[^、。\n]{0,6}顔"#
         + #"|\b(blur|hide|cover|censor|pixelate|desenfoca\w*|oculta\w*|tapa\w*|desfoca\w*|esconde\w*)\b.{0,20}\b(faces?|caras?|rostros?|rostos?)\b"#
 
     private static func namesRetakes(_ text: String) -> Bool {
@@ -353,7 +353,7 @@ enum AutoEditOrder {
         // テンポ: 「テンポよく」「サクサク」は 1 カットを短く・つなぎ無しのカットを多めに。「ゆっくり」「じっくり」は長めに
         if contains(text, ["テンポよく", "テンポ良く", "テンポいい", "テンポのいい", "テンポの良い", "テンポ速め", "テンポ早め",
                            "テンポを速", "テンポを早", "サクサク", "さくさく", "短めのカット", "短いカット", "カットは短",
-                           "スピーディ", "スピード感", "fast", "snappy", "quick cut", "fast-paced", "rápido", "rapido", "dinámico", "dinâmico", "ágil"]) {
+                           "スピーディ", "スピード感", "fast", "speed it up", "speed up", "pick up the pace", "snappy", "quick cut", "fast-paced", "rápido", "rapido", "dinámico", "dinâmico", "ágil"]) {
             s.pace = .fast
             t.pace = true
         } else if contains(text, ["ゆっくり", "じっくり", "ゆったり", "長めのカット", "カットは長", "slow", "relaxed", "lento", "devagar"]) {
@@ -756,8 +756,8 @@ extension AutoEditOrder {
                 part = part.replacingCharacters(in: range, with: "").trimmingCharacters(in: .whitespaces)
             }
             guard !part.isEmpty else { continue }
-            let wish = withoutTitle(part)
-            let text = wish.lowercased()
+            var wish = withoutTitle(part)
+            var text = wish.lowercased()
             let keepsPlace = found(text, #"残|多め|中心|\b(keep|more|mostly)\b"#)
             var settings = AutoEditSettings()
             var touched = Touched()
@@ -779,8 +779,15 @@ extension AutoEditOrder {
             let missed = result.missed
             defer { if result.missed == missed, changesSettings(wish, touched) { result.changesSettings = true } }
             if let title = titleWish(part) { result.title = title }
+            // 「TikTok用に縦で30秒」: 画面の形を先に読んで、残りを読む
+            if !inClip, AutoEditChat.touch(in: wish) == nil, let shape = AutoEditChat.shape(in: wish) {
+                if !result.touches.contains(shape.touch) { result.touches.append(shape.touch) }
+                wish = shape.rest
+                text = wish.lowercased()
+                if wish.isEmpty || AutoEditChat.saysNothing(wish) { continue }
+            }
             if let touch = AutoEditChat.touch(in: wish) {
-                result.touches.append(touch)
+                if !result.touches.contains(touch) { result.touches.append(touch) }
             } else if let cut = AutoEditChat.cut(in: wish) {
                 result.cuts.append(cut)
             } else if AutoEditChat.isSongChange(wish) {
@@ -1065,6 +1072,8 @@ extension AutoEditOrder {
     private static let somewhere = pointer + #"(だけ)?(を|は|が|も|の|いらない|要らない|切|カット|消|残|長|短|$)"#
         + "|^(" + vaguePlaces + ")" + #"(だけ)?(を|は|が|も)?(全部|もっと|もう少し|もうちょっと|少し|ちょっと)?(いらない|要らない|不要|切(?!れ|り替)|カット|消|削|短く|長い|長すぎ|長過ぎ)"#
         + #"|^(cut|trim|remove|shorten|delete)( off| out)?( the| my)? (start|beginning|intro|opening|middle|ending|end|outro|(first|last) (part|scene|clip))$"#
+        + #"|^(don.?t|do not|never) (cut|trim|remove|shorten|delete)( off| out)?( the| my)? (start|beginning|intro|opening|middle|ending|end|outro)$"#
+        + #"|^(no|não|nao) (cortes?|quites?|recortes?|tires?|remova)( el| la| o| a)? (principio|inicio|comienzo|final|intro|início|começo|fim)$"#
         + #"|^(corta|quita|recorta|corte|tire|remova)( el| la| o| a)? (principio|inicio|comienzo|final|intro|início|começo|fim)$"#
         + #"|^(this|that) (part|scene|bit|moment)\b|^(cut|remove|delete|trim) (this|that|it|here)( part| scene| bit)?$|^(corta|quita|elimina|corte|tire|remova) (esto|esta parte|isto|isso|aqu[ií])\b"#
 

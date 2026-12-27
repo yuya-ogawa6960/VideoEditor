@@ -762,6 +762,13 @@ struct AutoEditSheetView: View {
         let isNew = startsNew || !showsMade || changesStyle
         chat.say(wish.isEmpty ? emptyWish(isNew: isNew) : wish, as: .user)
         orderText = ""
+        // AI に頼むかを選んでもらっているときの「やめて」は、その頼みをやめるだけ(できあがりは戻さない)
+        if isPending || !showsMade, AutoEditChat.cancels(wish) {
+            cancelTalk()
+            chat.say(String(localized: "キャンセルしました。"))
+            forgetWish()
+            return
+        }
         if isNew {
             begin(wish)
         } else {
@@ -1440,6 +1447,7 @@ struct AutoEditSheetView: View {
                     guard let found = await adjust(change, seconds: seconds) else { continue }
                     // 「短く、テンポよく」のどちらもできなかったときは、短い方の長さで
                     left = Remake(change: found.change, length: min(found.length, left?.length ?? found.length))
+                case .tighten(let wish): _ = await adjust(.faster, seconds: nil, wish: wish)
                 case .captions: await addCaptions()
                 case .noCaptions: removeCaptions()
                 case .cut(let cut): cutOut(cut)
@@ -1499,8 +1507,9 @@ struct AutoEditSheetView: View {
         makeFree()
     }
 
-    /// 戻り値: その場では直せないので、作り直すもの。seconds: 長くする秒数(頼まれた長さがあるとき)
-    private func adjust(_ change: AutoEditTalk.QuickChange, seconds: Double?) async -> Remake? {
+    /// 戻り値: その場では直せないので、作り直すもの。seconds: 長くする秒数(頼まれた長さがあるとき)。
+    /// wish: 「無言の所を切って」。もう見つからなければ、作り直さずに、時刻を書いてもらう
+    private func adjust(_ change: AutoEditTalk.QuickChange, seconds: Double?, wish: String? = nil) async -> Remake? {
         if change.addsFootage { await loadCutVideos() }
         let before = project.snapshot()
         let present = CompositionBuilder.totalDuration(for: before)
@@ -1514,6 +1523,10 @@ struct AutoEditSheetView: View {
         do {
             let found = try await AutoEditQuickEditor.make(change: change, snapshot: before, seconds: seconds)
             guard !Task.isCancelled else { return nil }
+            if found == nil, let wish {
+                chat.say(AutoEditChat.unclear(wish))
+                return nil
+            }
             // 「短く」なのに少ししか短くならないときも、残す所を選び直す
             let isSmall = change == .shorter && found.map { CompositionBuilder.totalDuration(for: $0.snapshot) > present * 0.95 } == true
             if found == nil || isSmall, let length = remake { return Remake(change: change, length: length) }
@@ -1533,7 +1546,7 @@ struct AutoEditSheetView: View {
             follow(from: before)
             player.seek(to: made.seekTime)
             EditorHaptics.success()
-            chat.say(AutoEditChat.done(change))
+            chat.say(wish == nil ? AutoEditChat.done(change) : String(localized: "切りました。"))
             if seconds != nil, let stated = round.stated {
                 round.stated = nil
                 if let short = AutoEditChat.shortfall(asked: stated, actual: CompositionBuilder.totalDuration(for: made.snapshot)) {
