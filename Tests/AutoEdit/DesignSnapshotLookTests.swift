@@ -571,6 +571,7 @@ private struct LookSheetSample: View {
 /// プロジェクト一覧と同じ題名・同じ上のバーの画面から、設定へ進んだり、シートを開いたりできるようにしたもの
 private struct LookRouteSample: View {
     @Bindable var route: LookRoute
+    @State private var screenTop: CGFloat = 0
 
     var body: some View {
         NavigationStack(path: $route.path) {
@@ -585,7 +586,7 @@ private struct LookRouteSample: View {
                 }
                 .padding(VM.Space.l)
             }
-            .vmHomeBarBackground()
+            .vmHomeBarBackground(screenTop: screenTop)
             .vmScreenBackground()
             .navigationTitle("プロジェクト")
             .toolbar {
@@ -596,5 +597,6 @@ private struct LookRouteSample: View {
             .navigationDestination(for: Int.self) { _ in AppSettingsView() }
             .sheet(isPresented: $route.showsSheet) { AppSkinSheet() }
         }
+        .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.top } action: { screenTop = $0 }
     }
 }

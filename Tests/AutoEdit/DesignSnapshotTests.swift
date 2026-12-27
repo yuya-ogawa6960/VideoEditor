@@ -78,7 +78,7 @@ final class DesignSnapshotTests: XCTestCase {
     @MainActor
     func testAutoEditChat() throws {
         let wish = String(localized: "笑っている所を多めに")
-        let scene = "「\(AutoEditOrder.reading(wish).scenes.first ?? wish)」"
+        let scene = AutoEditChat.quoted([AutoEditOrder.reading(wish).scenes.first ?? wish])
         let price = String(localized: "\(130.formatted())ポイント")
         func chat(_ stage: AutoEditChat.Stage, _ lines: [(AutoEditChat.Speaker, String)]) -> AutoEditChat {
             var chat = AutoEditChat()

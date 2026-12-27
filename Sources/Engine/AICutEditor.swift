@@ -589,7 +589,7 @@ enum AICutEditor {
     /// サーバーに送る本文
     static func payload(_ input: Input, targetSeconds: Double, wishes: Wishes, clipIDs: [UUID], price: Int?) -> [String: Any] {
         var payload: [String: Any] = ["clips": adding(wishes.keeps, to: input.clips, clipIDs: clipIDs), "frames": input.frames,
-                                      "seconds": wishes.automaticLength ? 0 : max(0, targetSeconds),
+                                      "seconds": wishes.automaticLength ? 0.0 : max(0, targetSeconds),
                                       "mode": input.source == .video ? "video" : "stills"]
         if input.source == .quick {
             payload["plan"] = "quick"

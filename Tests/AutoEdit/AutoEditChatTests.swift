@@ -329,6 +329,15 @@ final class AutoEditChatTests: XCTestCase {
         for change in AutoEditTalk.QuickChange.allCases {
             XCTAssertEqual(AutoEditChat.actions(in: change.label), [.quick(change)], change.label)
         }
+        // ほかの言葉で使っているときのボタン
+        let labels: [(change: AutoEditTalk.QuickChange, texts: [String])] = [
+            (.shorter, ["A bit shorter", "Un poco más corto", "Um pouco mais curto"]),
+            (.longer, ["A bit longer", "Un poco más largo", "Um pouco mais longo"]),
+            (.faster, ["Snappy", "Ágil"]), (.slower, ["Relaxed", "Relajado", "Tranquilo"]),
+        ]
+        for label in labels {
+            for text in label.texts { XCTAssertEqual(AutoEditChat.actions(in: text), [.quick(label.change)], text) }
+        }
     }
 
     func testQuestionsAreToldApartFromWishes() {
