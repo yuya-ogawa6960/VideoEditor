@@ -400,8 +400,9 @@ enum AutoEditOrder {
         } else if contains(packed, ["BGMつけ", "BGMを付け", "BGMをつけ", "BGM付け", "BGM入れ", "BGMを入れ", "BGMをいれ",
                                   "音楽をつけ", "音楽を付け", "音楽つけ", "音楽付け", "音楽を入れ", "音楽入れ", "音楽をいれ",
                                   "曲を入れ", "曲をいれ", "曲をつけ", "曲を付け", "曲付け", "addmusic", "withmusic",
-                                  "addbgm", "conmúsica", "commúsica"])
-                    || found(packed, #"(bgm|音楽|曲)((は|も)?(あり|有り)(?!が)|(を|も|は|が)?((入れ|いれ)(?!替|換|かえ)|つけ|付け|足し|足す|加え|追加|ほし|欲し)(?!な|ず))"#) {
+                                  "addbgm", "conmúsica", "commúsica", "ponmúsica", "ponlemúsica", "añademúsica", "agregamúsica", "colocamúsica", "ponhamúsica",
+                                  "põemúsica", "adicionamúsica", "adicionemúsica", "coloquemúsica"])
+                    || found(packed, #"(bgm|音楽|曲)((は|も)?(あり|有り)(?!が)|(を|も|は|が)?((入れ|いれ)(?!替|換|かえ)|つけ|付け|足し|足す|加え|追加|ほし|欲し)(?!な|ず|く(は|も)?な|る?の(は|を)?(やめ|なし|無し|いや|嫌|だめ|ダメ|禁止)))"#) {
             s.wantsMusic = true
             t.music = true
         }
@@ -475,7 +476,8 @@ enum AutoEditOrder {
         if terms.contains(where: { text.contains($0) }) { return true }
         // 「BGMは入れないで」「曲は使わなくていい」
         let refused = #"(?<!同じ|作|編)(?:bgm|音楽|曲)(?:は|を|も|とか|なんか)?(?:絶対に?|もう|特に)?"#
-            + #"(?:(?:付け|つけ|入れ|いれ|かけ|流さ|使わ|鳴らさ)(?:ない(?:で|よう|方|ほう|こと)|なくて|ず)|(?:付け|つけ|入れ|いれ|かけ|流し|使い|鳴らし)たくない)"#
+            + #"(?:(?:付け|つけ|入れ|いれ|かけ|流さ|使わ|鳴らさ)(?:ない(?:で|よう|方|ほう|こと)|なくて|ず)|(?:付け|つけ|入れ|いれ|かけ|流し|使い|鳴らし)たくない"#
+            + #"|(?:ほし|欲し)く(?:は|も)?な|(?:付ける|つける|入れる|いれる|かける|流す|使う|鳴らす)の(?:は|を|も)?(?:やめ|なし|無し|いや|嫌|だめ|ダメ|禁止))"#
         if found(text, refused) { return true }
         // 「曲なくして」「音楽消して」「BGM止めて」
         let stopped = #"(?<!同じ|作|編)(?:bgm|音楽|曲)(?:を|は|も)?(?:全部|すべて)?"#
@@ -504,6 +506,8 @@ enum AutoEditOrder {
     static func clockAsWords(_ text: String) -> String {
         let clock = text.replacingOccurrences(of: #"(?<![\d:])(?!9:16)(\d{1,2}):([0-5]\d)(?![\d:])(?=\s*(くらい|ぐらい|ほど|以内|以下|未満|を?(超え|越え|こえ|オーバーし)(ない|ず)|(より|以上)も?(長く|に)?(し|なら)(すぎ)?ない|で|に(?!1回)|まで(?!の|を|切|カ|消|削)|$))"#,
                                               with: "$1分$2秒", options: .regularExpression)
+            // 「1分30で」
+            .replacingOccurrences(of: #"(\d{1,2})分([1-5]\d)(?=(で|に|くらい|ぐらい|ほど|以内|以下|まで)|$)"#, with: "$1分$2秒", options: .regularExpression)
         return numberWords.reduce(clock) { $0.replacingOccurrences(of: $1.words, with: $1.number, options: [.regularExpression, .caseInsensitive]) }
     }
 
@@ -625,14 +629,15 @@ enum AutoEditOrder {
             let rangeStart = #"\d+\s*(秒|分|分半)(\s*\d+\s*秒)?\s*(から|〜|～|-)\s*$"#
 
             // 「30秒から1分くらいで」は、できあがりの長さ(「10秒から15秒を消して」は、動画の一部)
-            let isOnlyRange = after.isEmpty && found(before, #"^(だいたい|約)?\d+(秒|分|分半)?(から|〜|~|-)$"#)
+            let isOnlyRange = after.isEmpty && found(before, #"^((動画|映像|全体)?の?(長さ|尺|時間)(は|を|が)?)?(だいたい|約)?\d+(秒|分|分半)?(から|〜|~|-)$"#)
             if clause.range(of: rangeStart, options: .regularExpression) != nil, !isOnlyRange, !found(after, rangeOfLength) {
                 return false
             }
 
+            // 「30秒→15秒」は、15 秒にすること
             if after.hasPrefix("〜")
                 || after.hasPrefix("～")
-                || after.hasPrefix("-") {
+                || after.hasPrefix("-") || found(after, "^(→|⇒|➡|=>)") {
                 return false
             }
 
@@ -650,7 +655,9 @@ enum AutoEditOrder {
             let before = ns.substring(to: match.range.location).trimmingCharacters(in: .whitespaces).lowercased()
             let after = ns.substring(from: match.range.location + match.range.length).trimmingCharacters(in: .whitespaces).lowercased()
             let isAtLeast = length(of: match) >= 10 && (found(after, atLeast) || found(before, leastBefore))
-            guard isAtLeast || !conditions.contains(where: { after.hasPrefix($0) }) else { return nil }
+            // 「30秒から1分の間で」は、できあがりの長さ
+            let isBetween = found(after, between) && found(before, rangeBefore)
+            guard isAtLeast || isBetween || !conditions.contains(where: { after.hasPrefix($0) }) else { return nil }
             // 「2秒未満の無言」「pauses of 2 seconds or less」は、間の長さ。「1分未満で」「make it 30 seconds or less」は、できあがりの長さ
             if after.hasPrefix("未満"), !found(after, underAfter) { return nil }
             if found(after, #"^or (less|under|shorter)\b"#), !found(before, #"(^|[,.!?]|\b(it|this|be|last|to|in|into|under|video|movie|clip|reel|short))$"#) { return nil }
@@ -704,8 +711,10 @@ enum AutoEditOrder {
         let minutes = (Double(group(2)) ?? 0) * 60
         let low = minutes + (kind == "分半" ? value * 60 + 30 : (kind.hasPrefix("分") || kind.hasPrefix("m") ? value * 60 : value))
         guard low > 0, low < high else { return nil }
-        // 「2、3分」「20, 30 seconds」は、近い数のときだけ
-        if joint == "、" || joint == "," { return own.isEmpty && low >= high * 0.5 ? low : nil }
+        // 「2、3分」「20, 30 seconds」は、近い数のときだけ(「top 10, 15 seconds」「part 2 - 30 seconds」は、番号と長さ)
+        let start = Range(match.range, in: before).map { before[..<$0.lowerBound].trimmingCharacters(in: .whitespaces) } ?? ""
+        if joint == "、" || joint == "," { return own.isEmpty && low >= high * 0.5 && !found(start, "[a-zà-ÿ]$") ? low : nil }
+        if own.isEmpty, ["-", "–", "~", "〜", "～"].contains(joint), low < high * 0.15 { return nil }
         // 「30秒か1分」は、どちらか
         if ["か", "or", "o", "ou"].contains(joint) { return own.isEmpty ? low : nil }
         if ["and", "y", "e"].contains(joint) { return group(1).isEmpty ? nil : low }
@@ -717,12 +726,14 @@ enum AutoEditOrder {
     private static let atLeast = #"^以上(に(し|す|な|まと)|で(?!切|カ|消|削)|の(長さ|尺|(動画|映像|ムービー|ビデオ|ショート|リール)(に|で|が(いい|良い|よい|ほし|欲し)|$))|は?(ほし|欲し|必要)|が(いい|良い|よい)|$|[、。])|^(は|を)?(超え|越え|こえ)(たい|てほし|て欲し)"#
     /// 「最低でも(1分)」「at least (1 minute)」
     private static let leastBefore = #"(最低(でも|限)?|少なくとも|せめて|\b(at least|al menos|por lo menos|pelo menos|no m[íi]nimo|m[íi]nimo))、?$"#
+    /// 「30秒から(1分)の間で」(「10秒から20秒の間を切って」は、動画の一部)
+    private static let between = "^の間(くらい|ぐらい)?(で(?!切|カ|消|削)|に(し(?!ゃ)|まと|収|おさ|なる|編集|縮|短)|が(いい|良い|よい)|$)"
     /// 「30秒から(1分)くらいで」
-    private static let rangeOfLength = #"^((くらい|ぐらい|ほど|程度)($|[、。])|(くらい|ぐらい|ほど|程度|以内)*(で(?!切|カ|消|削)|に(し|まと|収|おさ|な|編集|伸|延|のば|短|縮|変)|の(長さ|尺|(動画|映像|ムービー|ビデオ|ショート|リール|vlog)(に|で|が(いい|良い|よい)|$))|が(いい|良い|よい|理想)))"#
+    private static let rangeOfLength = between + #"|^((くらい|ぐらい|ほど|程度)($|[、。])|(くらい|ぐらい|ほど|程度|以内)*(で(?!切|カ|消|削)|に(し|まと|収|おさ|な|編集|伸|延|のば|短|縮|変)|の(長さ|尺|(動画|映像|ムービー|ビデオ|ショート|リール|vlog)(に|で|が(いい|良い|よい)|$))|が(いい|良い|よい|理想)))"#
     /// 1 = between、2 = 分(「1分30秒」のとき)、3 = 数、4 = 単位、5 = つなぎの言葉
     private static let rangeBefore: String = {
         let unit = "(分半|分|秒|seconds?|secs?|s|minutes?|mins?|segundos?|minutos?)?"
-        return #"(\b(?:between|entre) )?(?<![0-9a-z第.])(?:(\d+)分)?(\d+(?:\.\d+)?)\s*\#(unit)\s*(から|〜|～|~|-|–|か|、|,|\b(?:to|or|a|o|ou|até|hasta|and|y|e)\b)\s*$"#
+        return #"(\b(?:between|entre) )?(?<![0-9a-z第./:月-])(?:(\d+)分)?(\d+(?:\.\d+)?)\s*\#(unit)\s*(から|〜|～|~|-|–|か|、|,|\b(?:to|or|a|o|ou|até|hasta|and|y|e)\b)\s*$"#
     }()
     /// 「shorten it from 2 minutes to (30 seconds)」「cut 10 to (15 seconds)」は、幅ではない
     private static let changesFrom = #"\b(cut|remove|trim|drop|delete|skip|shorten|reduce|bring|take|go|extend|lengthen|stretch|expand|change|increase|corta|quita|elimina|recorta|corte|tire|remova|reduc\w*|reduz\w*|acort\w*|encurt\w*|alarg\w*|extiend\w*|estend\w*|aument\w*|pasa\w*|cambia\w*|mud[ae]\w*)\b"#
@@ -1091,7 +1102,7 @@ extension AutoEditOrder {
     /// 「パート2」「第3回」「2日目」「summer 2026」: 何本目か・いつのものかを言っているだけの所
     private static func isNumbered(_ part: String) -> Bool {
         found(AutoEditChat.plain(part), #"^(パート|その|第|part|parte|vol\.?|volume|episode|ep\.?|epis[oó]dio|day|d[ií]a|chapter|cap[ií]tulo|#)\s*([0-9]{1,3}|[一二三四五六七八九十]{1,3})(回|話|弾|章|日目|編|部)?$"#
-            + #"|^[0-9]{1,3}(日目|回目|本目|話目)$|^[a-zà-ÿ][a-zà-ÿ' ]{1,22} (19|20)[0-9]{2}$"#)
+            + #"|^[0-9]{1,3}(日目|回目|本目|話目)$|^(?!(make|add|show|use|only|just|from|in|remove|cut|keep|with|no|not|put|call|name|titled?|t[ií]tulo|pon|usa|use|quita|solo|só) )([a-zà-ÿ']+ ){1,2}(19|20)[0-9]{2}$"#)
     }
 
     /// 「〜しないで」を読む。言葉だけを拾って、反対のことをしない
@@ -1249,7 +1260,7 @@ extension AutoEditOrder {
         guard !part.contains(where: { "「『“\"([".contains($0) }) else { return [part] }
         if isLatin(part) {
             // 「don't remove the captions but make it shorter」
-            guard refusal(in: part) != nil else { return [part] }
+            guard refusal(in: part) != nil || found(part, #"\b(too|muy|demasiado|muito) [a-zà-ÿ]+ (and|y|e) "#) else { return [part] }
             return part.replacingOccurrences(of: latinJoint, with: "\n", options: [.regularExpression, .caseInsensitive]).components(separatedBy: "\n")
         }
         guard let regex = try? NSRegularExpression(pattern: verbEnd + "|" + haveOrNot + "|" + refusalEnd) else { return [part] }

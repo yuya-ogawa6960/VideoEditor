@@ -462,26 +462,47 @@ struct AutoEditTalk: Equatable {
         let words: String = "退屈|飽き|あき(る|た|ちゃ)|眠|だれ(る|て|ち)|つま(ら|ん)|疲|つかれ|しんど|だる|きつ|つら|辛|見て(い)?られ|見る気|最後まで見|聞き取"
             + "|わから|分から|伝わら|足りな|物足|もの足|忙し|慌ただ|せわし|落ち着か|目が回|酔|不安|心配|困|嫌|いや(だ|で|な|$)|やだ|だめ|ダメ|駄目|微妙|いまいち|イマイチ"
             + "|もったいな|寂し|さみし|あっけな|しつこ|くど|間延び|もたつ|重(い|た|すぎ)|変(だ|な|で|$)|イライラ|いらいら|無理|無駄|づら|にく"
-        return "(?!も|[^、。\\n]{0,10}\(fine))[^0-9、。\\n]{0,12}?(\(words)|ない|なくて|なかった|ません)"
+            + "|だらだら|ダラダラ|だらけ|もたもた|モタモタ|ぐだぐだ|グダグダ|冗長|単調|テンポが(悪|遅)|余計|残念|中途半端|説明不足|がっかり|ガッカリ|うんざり|苦痛"
+            + "|(内容|中身)が(薄|無)|薄(い|っぺら)|すぐ(に)?終わ|雑(だ|な|で|に|$)"
+        return "(?!も(?!の足|ったい|た)|[^、。\\n]{0,10}\(fine))[^0-9、。\\n]{0,12}?(\(words)|ない|なくて|なかった|ません)"
     }()
 
     /// 「短い動画にして」「長いのがいい」(「長い動画を短く」「短い動画に合う曲」は別)
-    private static let movieItself = "((動画|映像|ムービー|ビデオ|やつ|バージョン)(に(し|まと|縮|編集|な(?!い)|$)|で(?!す|も|は)|が(いい|良い|よい|ほし|欲し)|$)|の(にし|で(?!す|も|は)|が(いい|良い|よい|ほし|欲し)))"
+    private static let movieItself = "((動画|映像|ムービー|ビデオ|やつ|バージョン)(に(し|まと|縮|編集|な(?!い)|$)|で(?!す|も|は)|が(いい|良い|よい|ほし|欲し)|$)|の(にし|で(お?願|おね|頼|たの[むみ]|いい|良い|よい|ok|大丈夫)|が(いい|良い|よい|ほし|欲し)))"
 
     /// 「短く」「短くていい」「短くてかっこいい動画に」(「短くてわかりやすい」は、ほめているだけ)
     private static func wish(_ word: String) -> String {
         "\(word)(?!て)|\(word)ても?(いい(?!ね)|良い(?!ね)|よい|ok|大丈夫|構わ|かまわ|問題)"
             + "|\(word)て[^、。\\n]{1,16}(動画|映像|ムービー|ビデオ|ショート|リール|感じ|やつ|もの|バージョン)"
+            // 「短くて見やすくして」「短くてかっこよく」
+            + "|\(word)て[^、。\\n]{1,12}(く|に)(し(て|たい|た方)|お?願い|おねがい|頼|まと|仕上|編集|作|$|[、。\\n])"
     }
 
-    /// 「長くて退屈だから最後の5秒を切って」「長すぎるから字幕を減らして」: 長さは、ほかの頼みのわけ。その頼みだけを読む。
-    /// 「長くて退屈だから直して」「長すぎるから切って」「長すぎるから見やすくして」は、長さの頼み
+    /// 「長くて退屈だから最後の5秒を切って」「長すぎるから、弟の所だけ使って」: 長さは、ほかの頼みのわけ。その頼みだけを読む。
+    /// 「長くて退屈だから直して」「長すぎるから適当にカットして」「長いので見やすくして」は、長さの頼み
     private static func withoutReason(_ order: String) -> String {
-        let because: String = "(から|ので|んで)、?"
-        let said: String = "(長|短)(い|(すぎ|過ぎ)(る|た)?|く(て|なりすぎて)((?!\(because))[^0-9、。\\n]){1,16}?)(なの?|な|だ|です)?\(because)"
-        let cut: String = "(切|カット|削|減ら|詰め|縮め)[^、。\\n]{0,4}($|[、。\\n])"
-        let fix: String = "(もっと|もう少し|もうちょっと|ちょっと|少し)?(直|なお|何とか|なんとか|どうにか|調整|見やす|わかりやす|分かりやす|すっきり|コンパクト|まとめ|いい感じ|\(cut))"
-        return order.replacingOccurrences(of: "\(said)(?=[^、。\\s])(?!\(fix))", with: "", options: .regularExpression)
+        // 「、」「。」や改行も、そのまま残す
+        var pieces: [String] = [""]
+        for character in order {
+            if "、。\n".contains(character) {
+                pieces += [String(character), ""]
+            } else {
+                pieces[pieces.count - 1].append(character)
+            }
+        }
+        for index in stride(from: 0, to: pieces.count, by: 2) where AutoEditOrder.found(pieces[index], "長|短") {
+            let piece = pieces[index]
+            let wish = AutoEditChat.withoutReason(piece)
+            guard wish != piece else { continue }
+            if !wish.isEmpty {
+                if !AutoEditChat.isVague(wish) { pieces[index] = wish }
+            } else if AutoEditOrder.found(piece, "(から|ので|んで|ため)$") {
+                // 「長すぎる。曲も変えて」は、どちらもする
+                let next = stride(from: index + 2, to: pieces.count, by: 2).map { pieces[$0] }.filter { !$0.isEmpty }
+                if next.contains(where: { !AutoEditChat.isVague($0) }) { pieces[index] = "" }
+            }
+        }
+        return pieces.joined()
     }
 
     /// 長さの言葉のうち、動画の長さのことではない所を除いた文
@@ -529,8 +550,10 @@ struct AutoEditTalk: Equatable {
         // 「カットを短く」はテンポのこと
         let aboutCuts = AutoEditOrder.found(plain, "カット(を|は|が|も)(もっと|もう少し|もうちょっと|もうちょい|少し|ちょっと|全部|全体的に)?(短|長)|(短|長)(め|い)の?カット|(shorter|longer) cut")
         // 「短くしすぎ」「短くて物足りない」は、長くしてほしい。「長くて退屈」は、その反対
-        let tooShort = AutoEditOrder.found(order, #"短く(し|なり)?(すぎ|過ぎ)|短(すぎ|過ぎ)|短くて"# + complaint)
-        let tooLong = AutoEditOrder.found(order, #"長く(し|なり)?(すぎ|過ぎ)|長(すぎ|過ぎ)|長くて"# + complaint)
+        // 「長いので見やすくして」「長いから直して」(「長いから曲を変えて」の「長いから」は、もう除いてある)
+        let since: String = "いん?(です)?(から|んで|ので(?!お?願|おね|頼|たの[むみ]|いい|良い|よい|ok|大丈夫))"
+        let tooShort = AutoEditOrder.found(order, #"短く(し|なり)?(すぎ|過ぎ)|短(すぎ|過ぎ)|短\#(since)|短くて"# + complaint)
+        let tooLong = AutoEditOrder.found(order, #"長く(し|なり)?(すぎ|過ぎ)|長(すぎ|過ぎ)|長\#(since)|長くて"# + complaint)
         let isShorter = AutoEditOrder.found(plain, wish("短く")) || has(["短め", "短か", "shorter"]) || AutoEditOrder.found(plain, "短い" + movieItself) || AutoEditOrder.found(plain, #"\b(m[aá]s cort|mais curt)[oa]\b"#)
         let isLonger = AutoEditOrder.found(plain, wish("長く")) || has(["長め", "longer"]) || AutoEditOrder.found(plain, "長い" + movieItself) || AutoEditOrder.found(plain, #"\b(m[aá]s larg|mais long)[oa]\b"#)
         let shorter = !aboutCuts && !tooShort && (tooLong || isShorter)

@@ -2492,7 +2492,8 @@ struct AutoEditSheetView: View {
             chat.say(remark.text)
             let (length, most) = (round.length, round.most)
             forgetWish()
-            if remark.isThere, let length { remember(length: length) }
+            // 「10秒短くして」を選んでもらっている間に、もっと短くなっていれば、いまの長さ
+            if remark.isThere, let length { remember(length: present < length - 0.3 ? present : length) }
             if let most { remember(most: most) }
             return
         }

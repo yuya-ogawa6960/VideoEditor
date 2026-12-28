@@ -92,6 +92,8 @@ extension AutoEditOrder {
     private static let kept = "(?:\(methodWords)|声|言い直し|撮り直し|言いよどみ|無言(?:の(?:所|ところ|部分))?|沈黙|(?<![時人期瞬])間)(?:は|を|も)?(?:全部|すべて|ぜんぶ|必ず|絶対に?|ちゃんと)?(?:(?:今|いま|元|もと)の)?(?:(?:その|この|の)?まま|残し|キープ|維持)"
 
     private static let withoutWords = "(?:\(addStems))\(not)|(?:\(addStems)|(?:表示|追加|挿入|使用)せ)ず|(?:\(addForms))\(dislike)"
+        // 「曲を入れるのはやめて」「エフェクトをかけるのはなしで」
+        + "|(?:付ける|つける|入れる|いれる|載せる|のせる|加える|かける|重ねる|見せる|出す|使う|流す|足す|鳴らす|貼る|映す|写す|(?:表示|追加|挿入|使用)する)の(?:は|を|も)?(?:やめ|なし|無し|禁止|だめ|ダメ|駄目|いや|嫌)"
 
     /// 「あまり短くしないで」「切りすぎないで」
     private static let littleWords = #"あまり|あんまり|そんなに|すぎ|過ぎ|\b(too )?much\b|\bdemasiado\b|\bmuito\b"#
@@ -142,5 +144,5 @@ extension AutoEditOrder {
     static let latinMethodWords = #"\b"# + latinThings + #"|\b(?:anything|everything|it|this|them|nada|todo|tudo)\b"#
 
     /// 「〜しないで」が入った文を、次の頼みの前で分ける所(「don't remove the captions but make it shorter」)
-    static let latinJoint = #"\s+(?:but|pero|mas)\s+|\s+(?:and|y|e)\s+(?=(?:then|also|just|make|add|cut|use|put|remove|change|keep|turn|trim|give|set|pon|añad|agreg|haz|cort|quit|usa|cambi|deja|coloqu|adicion|faça|tir|deix|troqu|mud)\w*\b)"#
+    static let latinJoint = #"\s+(?:but|pero|mas)\s+|\s+(?:and|y|e)\s+(?=(?:then|also|just|too (?:dark|bright|loud|quiet|slow|fast|short|long)|speed|slow down|shorten|make|add|cut|use|put|remove|change|keep|turn|trim|give|set|pon|añad|agreg|haz|cort|quit|usa|cambi|deja|coloqu|adicion|faça|tir|deix|troqu|mud)\w*\b)"#
 }
