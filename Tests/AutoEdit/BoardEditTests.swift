@@ -761,8 +761,10 @@ final class BoardEditTests: XCTestCase {
         XCTAssertEqual(talk.stage, .offer, "\(talk.answers)")
         talk.act(.quick(.shorter))
         if talk.stage == .offer {
+            // もう 5 秒より短くなっていれば、長くはしない
+            let goal = min(talk.seconds, before - 5)
             talk.act(.makeFree)
-            XCTAssertEqual(talk.seconds, before - 5, accuracy: 0.15, "\(talk.answers)")
+            XCTAssertEqual(talk.seconds, goal, accuracy: 0.15, "\(talk.answers)")
         }
         XCTAssertEqual(talk.stage, .result, "\(talk.answers)")
         while abs(talk.seconds - before) > 0.05, talk.probe.result?.canUndo == true { talk.act(.undo) }
