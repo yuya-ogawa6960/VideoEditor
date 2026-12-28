@@ -18,7 +18,8 @@ concurrency:
 jobs:
   auto-edit:
     runs-on: xcode-27
-    timeout-minutes: 100
+    # テストは組に分けて順に動かす(下の「Auto-edit sanity tests」)。全部で 3 時間ほど
+    timeout-minutes: 300
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -51,7 +52,7 @@ jobs:
       # 動画は Artifacts の「auto-edit-samples」。ビルドはアーカイブと別の場所(build-tests)でする
       - name: Auto-edit sanity tests (simulator)
         id: autoedit
-        timeout-minutes: 80
+        timeout-minutes: 270
         env:
           AUTO_EDIT_OUT: ${{ runner.temp }}/auto-edit-samples
         run: |
@@ -113,18 +114,38 @@ jobs:
           # テストに渡す環境変数(TEST_RUNNER_ を外した名前でテストに届く)
           export TEST_RUNNER_AUTO_EDIT_OUTPUT_DIR="$AUTO_EDIT_OUT"
           export TEST_RUNNER_AUTO_EDIT_SAMPLES_DIR="$GITHUB_WORKSPACE/Tests/Samples"
-          xcodebuild test \
-            -project VideoEditor.xcodeproj \
-            -scheme AutoEditTests \
-            -configuration Debug \
-            -destination "id=$UDID" \
-            -derivedDataPath build-tests \
-            -parallel-testing-enabled NO \
-            -quiet \
-            CODE_SIGNING_ALLOWED=NO \
-            2>&1 | tee "$AUTO_EDIT_OUT/xcodebuild-test.log"
-          STATUS=${PIPESTATUS[0]}
+          # テストが増えて、ひと続きでは 80 分に収まらなくなった(1.12.139 から時間切れで赤くなっていた)。
+          # 組に分けて順に動かす。Mac の空きが少ないので、ジョブは 1 つのまま(作るのは最初の 1 回だけ)。
+          # 新しく足したテストのクラスは、何も書かなくても「others」の組に入る
+          STATUS=0
+          : > "$AUTO_EDIT_OUT/parts.txt"
+          run_part() {
+            PART="$1"; shift
+            echo "=== $PART: start $(date -u +%H:%M:%S) UTC ==="
+            xcodebuild test \
+              -project VideoEditor.xcodeproj \
+              -scheme AutoEditTests \
+              -configuration Debug \
+              -destination "id=$UDID" \
+              -derivedDataPath build-tests \
+              -parallel-testing-enabled NO \
+              "$@" \
+              -quiet \
+              CODE_SIGNING_ALLOWED=NO \
+              2>&1 | tee -a "$AUTO_EDIT_OUT/xcodebuild-test.log"
+            PART_STATUS=${PIPESTATUS[0]}
+            echo "=== $PART: xcodebuild test exit code $PART_STATUS, end $(date -u +%H:%M:%S) UTC ==="
+            echo "$PART: exit code $PART_STATUS" >> "$AUTO_EDIT_OUT/parts.txt"
+            if [ "$PART_STATUS" -ne 0 ]; then STATUS=$PART_STATUS; fi
+          }
+          # 1) おまかせ編集の出来(この確認のもともとの役目。動画と表はここで出来る)
+          run_part "auto-edit" -only-testing:VideoEditorTests/AutoEditSanityTests
+          # 2) スケボー・スノボの通し(会話から書き出しまで)
+          run_part "board" -only-testing:VideoEditorTests/BoardEditTests
+          # 3) ほかの全部(英語の画面写真もここ)
+          run_part "others" -skip-testing:VideoEditorTests/AutoEditSanityTests -skip-testing:VideoEditorTests/BoardEditTests
           echo "xcodebuild test exit code: $STATUS"
+          cat "$AUTO_EDIT_OUT/parts.txt"
           # デザイン確認用の画面写真を日本語でも撮る(結果には影響させない)
           export TEST_RUNNER_AUTO_EDIT_OUTPUT_DIR="$AUTO_EDIT_OUT/ja"
           mkdir -p "$AUTO_EDIT_OUT/ja"
@@ -175,6 +196,9 @@ jobs:
             tail -n 100 "$AUTO_EDIT_OUT/xcodebuild-test.log" 2>/dev/null
           fi
           echo "" >> "$GITHUB_STEP_SUMMARY"
+          if [ -f "$AUTO_EDIT_OUT/parts.txt" ]; then
+            { echo "Parts (exit code 0 = passed):"; echo ""; sed -e 's/^/- /' "$AUTO_EDIT_OUT/parts.txt"; echo ""; } >> "$GITHUB_STEP_SUMMARY"
+          fi
           echo "Test step outcome: **$AUTO_EDIT_OUTCOME** (does not block the TestFlight upload). Videos: artifact \`auto-edit-samples\`." >> "$GITHUB_STEP_SUMMARY"
           ls -la "$AUTO_EDIT_OUT"
           xcrun simctl shutdown all 2>/dev/null
