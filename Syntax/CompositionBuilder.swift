@@ -108,9 +108,6 @@ enum CompositionBuilder {
 
     // MARK: - renderSize
 
-    /// Output pixel size (even integers). export: short side = canvas.resolution.maxShortSide;
-    /// preview: short side = min(that, 720). Aspect = canvas.aspect.ratio, or for .original the first clip's
-    /// displaySize ratio (9:16 if there are no clips).
     /// クリップの形(幅 ÷ 高さ)。
     /// 「位置・クロップ」で 90° / 270° 回したクリップは縦横が入れ替わる(ClipFramingMath.sourceSize と同じ)。
     /// 前は横長の枠のまま、縦の映像が小さく黒帯付きで書き出されていた
@@ -122,6 +119,9 @@ enum CompositionBuilder {
         return size.width / size.height
     }
 
+    /// Output pixel size (even integers). export: short side = canvas.resolution.maxShortSide;
+    /// preview: short side = min(that, 720). Aspect = canvas.aspect.ratio, or for .original the first clip's
+    /// displaySize ratio (9:16 if there are no clips).
     static func renderSize(for snapshot: ProjectSnapshot, purpose: RenderPurpose) -> CGSize {
         let maxShort = snapshot.canvas.resolution.maxShortSide
         let shortSide: CGFloat

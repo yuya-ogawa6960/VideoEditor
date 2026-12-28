@@ -463,6 +463,101 @@ final class SkatePlanTests: XCTestCase {
         }
     }
 
+    /// 絵で見つけた技は、滑り去る所まで見せる。拍に合わせるために、着地のすぐあとで切らない
+    func testATrickFoundByThePictureIsShownToItsEnd() {
+        var tries: [Try] = []
+        var scenes: [SkatePlan.Scene] = []
+        for k in 0..<6 {
+            let start = 9 * Double(k)
+            var trick = item(5 + start, k == 5 ? 0.9 : 0.5, score: 0.5 + 0.05 * Double(k), length: 0.6)
+            trick.seenFrom = 3.5 + start
+            trick.seenTo = 6.1 + start
+            tries.append(trick)
+            // すぐ後ろに、短い場面にしたい所がある
+            scenes.append(.init(start: 6.55 + start, end: 8.6 + start, score: 0.5))
+        }
+        let sources = [source(0, 56, tries, scenes: scenes, frameRate: 60)]
+        for length in [15.0, 20, 30, 40] {
+            for tempo in [0.7, 1, 1.3] {
+                for period in [0.4, 0.44, 0.469, 0.5, 0.5454, 0.61, 0.66] {
+                    for isExact in [false, true] {
+                        let wish = SkatePlan.Wish(length: length, isExact: isExact, tempo: tempo, period: period, origin: 0.13)
+                        for shot in SkatePlan.shots(from: sources, wish: wish) where shot.role != .replay {
+                            guard let landing = shot.landing else { continue }
+                            XCTAssertGreaterThanOrEqual(shot.end - landing, 0.599, "\(length) \(tempo) \(period) \(isExact): \(shot)")
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// 長い技が入らない短い動画にも、余った長さに入る短い技は入れる
+    func testShortTricksFillAShortMovie() {
+        let runs: [Try] = [item(5, 0, score: 0.9), item(14, 0.5, score: 0.95, length: 1.8), item(24, 0.5, score: 0.9, length: 1.8),
+                           item(34, 0.5, score: 0.45, length: 0.3), item(44, 1, score: 0.9, length: 0.6)]
+        let take = [source(0, 60, runs, seen: true)]
+        for isExact in [false, true] {
+            for tempo in [0.75, 1] {
+                for period in [0.469, 0.5128, 0.6] {
+                    let shots = SkatePlan.shots(from: take, wish: .init(length: 13, isExact: isExact, tempo: tempo, period: period))
+                    let shown = runs.filter { run in shots.contains { $0.role != .replay && $0.start <= run.pop && $0.end >= run.landing } }
+                    XCTAssertEqual(shown.count, 4, "\(isExact) \(tempo) \(period)")
+                }
+            }
+        }
+    }
+
+    /// 「テンポよく」なら、技の終わりは残したまま、1 場面が短くなる
+    func testABriskTempoShortensTheScenes() {
+        func pace(_ tempo: Double, _ period: Double) -> Double {
+            var total = 0.0
+            var count = 0
+            for sources in [samples[0], samples[1]] {
+                let shots = SkatePlan.shots(from: sources, wish: .init(length: 40, tempo: tempo, period: period, origin: 0.13))
+                total += SkatePlan.length(of: shots, sources: sources)
+                count += shots.count
+            }
+            return total / Double(max(1, count))
+        }
+        for period in [0.4, 0.469, 0.5128, 0.6] {
+            let normal = pace(1, period)
+            XCTAssertLessThan(pace(0.75, period), normal * 0.95, "\(period)")
+            XCTAssertGreaterThan(pace(1.35, period), normal, "\(period)")
+        }
+        for (s, sources) in samples.enumerated() where s != 3 {
+            for length in [15.0, 30] {
+                let shots = SkatePlan.shots(from: sources, wish: .init(length: length, isExact: true, tempo: 0.75, period: 0.469))
+                XCTAssertEqual(SkatePlan.length(of: shots, sources: sources), length, accuracy: 0.02, "\(s)")
+            }
+        }
+    }
+
+    /// 頼まれた長さに足りないときは、だれもいない場面を足す前に、滑っている人が見えている所を長めに見せる
+    func testEmptyScenesAreTheLastResort() {
+        func run(_ pop: Double, _ made: Double, _ score: Double, _ length: Double = 0.5) -> Try {
+            var found = Try(pop: pop, landing: pop + length, score: score, made: made)
+            found.seenFrom = pop - 1.6
+            found.seenTo = pop + length + 1.2
+            found.clearBefore = 0.5
+            found.clearAfter = 0.6
+            return found
+        }
+        let runs: [Try] = [run(5, 1, 0.83), run(13.2, 0, 0.97), run(22.1, 1, 0.85), run(30.2, 1, 0.92, 0.65)]
+        let empty: [SkatePlan.Scene] = [.init(start: 0, end: 17, score: 0.08), .init(start: 17.5, end: 38, score: 0.08)]
+        let take = [source(0, 38, runs, scenes: empty, frameRate: 60)]
+        for length in [15.0, 18, 20] {
+            for tempo in [0.75, 1] {
+                for period in [0.469, 0.5128, 0.6] {
+                    let shots = SkatePlan.shots(from: take, wish: .init(length: length, isExact: true, tempo: tempo, period: period))
+                    let name = "\(length) \(tempo) \(period)"
+                    XCTAssertEqual(SkatePlan.length(of: shots, sources: take), length, accuracy: 0.02, name)
+                    XCTAssertFalse(shots.contains { $0.role == .detail }, name)
+                }
+            }
+        }
+    }
+
     /// 頼まれた長さは、素材が足りるかぎり、ちょうど
     func testAskedLengthIsExact() {
         for (s, sources) in samples.enumerated() where s != 3 {

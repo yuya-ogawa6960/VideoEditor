@@ -109,6 +109,9 @@ enum SkatePlan {
         return frameRate >= 28 ? 0.7 : nil
     }
 
+    /// テンポがこれより速いときは、半拍でも切り、板を弾く前も短くする
+    static let brisk = 0.95
+
     /// 曲の拍を、カットに使いやすい長さ(0.34〜0.68 秒)にそろえる
     static func beat(_ period: Double) -> Double {
         guard period.isFinite, period > 0.05 else { return 0.5 }
@@ -155,7 +158,7 @@ enum SkatePlan {
         init(sources: [Source], wish: Wish) {
             self.sources = sources
             self.wish = wish
-            period = SkatePlan.beat(wish.period)
+            period = SkatePlan.beat(wish.period) * (wish.tempo < SkatePlan.brisk ? 0.5 : 1)
             let shift = wish.origin.isFinite ? wish.origin.truncatingRemainder(dividingBy: period) : 0
             origin = shift < 0 ? shift + period : shift
         }
@@ -178,39 +181,47 @@ enum SkatePlan {
             let hasReplay = goal >= 14 && canReplay(best)
 
             // 入るだけの挑戦と、その 9 割ほどの数の短い場面
-            func parts(_ tries: Int, _ shorts: Int, replay: Bool, opens: Bool) -> [Part] {
-                arrange(tries: Array(ranked.prefix(tries)).sorted { $0.order < $1.order }, details: details, count: shorts,
+            func parts(_ tries: [Unit], _ shorts: Int, replay: Bool, opens: Bool) -> [Part] {
+                arrange(tries: tries.sorted { $0.order < $1.order }, details: details, count: shorts,
                         opening: opens ? opening : nil, best: best, replay: replay)
             }
             func seconds(_ list: [Part]) -> Double { length(of: placed(list)) }
 
-            var count = ranked.count
+            var picked = ranked
             var chosen: [Part] = []
             var shorts = 0
             while true {
-                shorts = min(details.count, count == 0 ? 2 : max(1, Int((Double(count) * 0.9).rounded())))
-                chosen = parts(count, shorts, replay: hasReplay, opens: true)
-                if seconds(chosen) <= goal + 0.01 || count == 0 { break }
-                count -= 1
+                shorts = min(details.count, picked.isEmpty ? 2 : max(1, Int((Double(picked.count) * 0.9).rounded())))
+                chosen = parts(picked, shorts, replay: hasReplay, opens: true)
+                if seconds(chosen) <= goal + 0.01 || picked.isEmpty { break }
+                picked.removeLast()
             }
+            let rest = Array(ranked.dropFirst(picked.count))
             var replays = hasReplay
             var opens = true
             // 短い動画では、短い場面・冒頭・スローの順に外す
             while seconds(chosen) > goal + 0.01, shorts > 0 {
                 shorts -= 1
-                chosen = parts(count, shorts, replay: replays, opens: opens)
+                chosen = parts(picked, shorts, replay: replays, opens: opens)
             }
             if seconds(chosen) > goal + 0.01, opening != nil {
                 opens = false
-                chosen = parts(count, shorts, replay: replays, opens: opens)
+                chosen = parts(picked, shorts, replay: replays, opens: opens)
             }
             if seconds(chosen) > goal + 0.01, replays {
                 replays = false
-                chosen = parts(count, shorts, replay: replays, opens: opens)
+                chosen = parts(picked, shorts, replay: replays, opens: opens)
             }
-            // 余った長さに、短い場面を足す(挑戦の 2 倍 + 4 まで)
-            while shorts < min(details.count, 2 * count + 4) {
-                let wider = parts(count, shorts + 1, replay: replays, opens: opens)
+            // 入りきらなかった挑戦のうち、余った長さに入るものを足す
+            for unit in rest {
+                let wider = parts(picked + [unit], shorts, replay: replays, opens: opens)
+                guard seconds(wider) <= goal + 0.01 else { continue }
+                picked.append(unit)
+                chosen = wider
+            }
+            // まだ余っていれば、短い場面も足す(挑戦の 2 倍 + 4 まで)
+            while shorts < min(details.count, 2 * picked.count + 4) {
+                let wider = parts(picked, shorts + 1, replay: replays, opens: opens)
                 guard seconds(wider) <= goal + 0.01 else { break }
                 shorts += 1
                 chosen = wider
@@ -412,7 +423,8 @@ enum SkatePlan {
             // 人がまだいない・もういない所は、のばして見せない
             let head = max(0.15, seen.before - seen.trick + min(0.35, seen.lead))
             let tail = max(0.3, seen.after + min(0.3, seen.tail))
-            return (min(wide.beforePop, head), min(wide.beforeLanding, seen.trick + head), min(wide.after, tail))
+            // 絵で見つけた着地は、本当の終わりより少し早い
+            return (min(wide.beforePop, head), min(wide.beforeLanding, seen.trick + head), min(max(wide.after, 0.8), tail))
         }
 
         /// 滑っている人が見えている長さ(できあがりの秒。着地の前と後ろ)。lead・tail: その外側で、はっきり写っている長さ
@@ -433,7 +445,8 @@ enum SkatePlan {
                 let calm = min(1.2, max(0.85, tempo))
                 return item.isMissed ? (0.6, 1.6, 2.2) : (1.0, 2.4 * calm, 1.5 * calm)
             default:
-                return item.isMissed ? (0.35, 0.95 * tempo, max(0.45, 0.6 * tempo)) : (0.6, 1.5 * tempo, max(0.6, 0.9 * tempo))
+                if item.isMissed { return (0.35, 0.95 * tempo, max(0.45, 0.6 * tempo)) }
+                return (wish.tempo < SkatePlan.brisk ? 0.35 : 0.6, 1.5 * tempo, max(0.6, 0.9 * tempo))
             }
         }
 
@@ -535,14 +548,15 @@ enum SkatePlan {
             }
             let landing = cursor + before
             var after = beat(atOrAfter: landing + needs.after + more * 0.5) - landing
-            if let seen, after > seen.after + min(0.3, seen.tail + 0.1), beat(near: landing + needs.after + more * 0.5) - landing >= 0.3 {
+            if let seen, after > seen.after + min(0.3, seen.tail + 0.1), beat(near: landing + needs.after + more * 0.5) - landing >= 0.6 {
                 after = beat(near: landing + needs.after + more * 0.5) - landing
             }
             if after > space {
-                if let earlier = beat(atOrBefore: landing + space), earlier - landing >= min(0.4, needs.after) {
+                if let earlier = beat(atOrBefore: landing + space), earlier - landing >= min(seen == nil ? 0.4 : 0.6, needs.after) {
                     after = earlier - landing
                 } else {
-                    after = space
+                    // カメラが振られて、だれもいなくなる所までは入れない
+                    after = seen == nil ? space : min(space, needs.after)
                 }
             }
             return Shot(clip: sources[unit.source].clip, start: item.landing - before * speed, end: item.landing + after * speed,
@@ -605,6 +619,8 @@ enum SkatePlan {
                 /// スローを足すと、頼まれた長さを超える挑戦
                 var tired = Set<Int>()
                 var isLoose = false
+                /// 1 拍足しても変わらない場面も、続けて何拍か足してみる
+                var isPatient = false
                 var round = 0
                 while length(of: shots) + period <= goal + 0.01, round < 4_000 {
                     round += 1
@@ -615,15 +631,21 @@ enum SkatePlan {
                         return x != y ? x < y : a < b
                     }
                     if let index = order.first(where: { (extra[$0] ?? 0) < limit(parts[$0], isLoose: isLoose) }) {
-                        var longer = extra
-                        longer[index, default: 0] += 1
-                        let next = placed(parts, extra: longer, isLoose: isLoose)
-                        if length(of: next) - length(of: shots) < 0.01 || length(of: next) > goal + 0.01 {
-                            stuck.insert(index)
-                        } else {
-                            extra = longer
-                            shots = next
+                        let present = length(of: shots)
+                        var isLonger = false
+                        for step in 1...(isPatient ? 3 : 1) {
+                            var longer = extra
+                            longer[index, default: 0] += step
+                            let next = placed(parts, extra: longer, isLoose: isLoose)
+                            guard length(of: next) <= goal + 0.01 else { break }
+                            if length(of: next) - present >= 0.01 {
+                                extra = longer
+                                shots = next
+                                isLonger = true
+                                break
+                            }
                         }
+                        if !isLonger { stuck.insert(index) }
                         continue
                     }
                     let added = unused(leftovers, in: shots, except: refused)
@@ -638,6 +660,10 @@ enum SkatePlan {
                             (parts, extra, stuck) = wider
                             shots = next
                         }
+                    } else if (added?.score ?? 0) <= SkatePlan.spare, !isPatient {
+                        // だれもいない場面を足す前に、いまの場面を、人が見えている所までのばす
+                        isPatient = true
+                        stuck = []
                     } else if let added {
                         // いちばんの技の前に、撮った順のまま足す
                         let place = parts.lastIndex { if case .unit(_, .best) = $0 { return true } else { return false } } ?? parts.count
@@ -735,10 +761,12 @@ enum SkatePlan {
         }
 
         private func limit(_ part: Part, isLoose: Bool) -> Int {
+            // 半拍ずつ足すときは、回数を倍にする
+            let share = wish.tempo < SkatePlan.brisk ? 2 : 1
             switch part {
-            case let .detail(detail, _): return isLoose ? 6 : detail.score > SkatePlan.spare ? 4 : 2
-            case .unit: return 8
-            case .replay: return 1
+            case let .detail(detail, _): return share * (isLoose ? 6 : detail.score > SkatePlan.spare ? 4 : 2)
+            case .unit: return share * 8
+            case .replay: return share
             }
         }
 

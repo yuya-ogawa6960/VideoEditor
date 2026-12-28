@@ -981,6 +981,30 @@ final class AutoEditChatTests: XCTestCase {
     /// 1 行に 1 つずつ書いた文
     private func phrases(_ text: String) -> [String] { text.split(separator: "\n").map(String.init) }
 
+    /// 「元に戻して」「書き出して」は、いまのできあがりのこと。作り方を選んであっても、新しい頼みに足さない
+    func testCommandsAreAboutTheFinishedVideo() {
+        let commands = phrases("""
+            元に戻して
+            書き出して
+            切った場面を見せて
+            最初から作り直して
+            ありがとう
+            いいね
+            undo
+            """)
+        for text in commands { XCTAssertTrue(AutoEditChat.isCommand(text), text) }
+        let wishes = phrases("""
+            もう少し短く
+            曲を小さくして
+            元に戻して、笑っている所を多めに
+            スケボー風にして
+            30秒にして、保存して
+            曲は変えないで
+            """)
+        for text in wishes { XCTAssertFalse(AutoEditChat.isCommand(text), text) }
+        XCTAssertFalse(AutoEditChat.isCommand(""))
+    }
+
     /// 「スケボー風に」「スノボの動画にして」: 作り方を文で選ぶ
     func testBoardStylesAreChosenByWords() {
         let skate = phrases("""
@@ -1018,6 +1042,18 @@ final class AutoEditChatTests: XCTestCase {
             旅行の動画をスケボー風にして
             スケボーの動画をエフェクトなしで
             スケボーの動画だけど、テンポよくして
+            スケボーの場面を多めに、30秒で
+            スケボーの場面だけで作って
+            スケボーしてる所をかっこよく
+            スケボーの場面を短くつないで
+            スケボーのカットをテンポよく
+            スケボーの動画。転んだ所は少なめに
+            スケボーで滑ってる所をテンポよく
+            more of the skateboard scenes
+            manobras no skate park
+            meu primeiro dia no skate park
+            coloca música no vídeo de skate
+            um dia no skate park com 30 segundos
             """)
         for text in skate { XCTAssertEqual(AutoEditOrder.board(in: text, isChange: false), .skate, text) }
         let snow = phrases("""
@@ -1035,6 +1071,10 @@ final class AutoEditChatTests: XCTestCase {
             スノーボードの1日をまとめて
             snowboarding video
             スケボーじゃなくてスノボの動画
+            meu primeiro dia no snowboard
+            スノボで滑ってる所をつないで
+            スノボの思い出を1分で
+            グラトリの場面を多めに
             """)
         for text in snow { XCTAssertEqual(AutoEditOrder.board(in: text, isChange: false), .snow, text) }
         // 氷の上のスケート・旅行や紹介の動画・「〜じゃなくて」・タイトルに出す文字
@@ -1079,6 +1119,28 @@ final class AutoEditChatTests: XCTestCase {
             カフェとスケボーの動画を作って
             """)
         for text in others { XCTAssertNil(AutoEditOrder.board(in: text, isChange: false), text) }
+        // ほかの動画の一部としてだけ出てくるとき(前は、結婚式の動画がスケボー風になった)
+        let scenes = phrases("""
+            結婚式の動画。スケボーの場面も入れて
+            冬の思い出を1分で。スノボの場面は少なめに
+            運動会の動画にして。最後にスケボーのシーンも
+            家族の動画。スノボも入れて
+            スノボの場面は少なめに
+            夏休みの思い出。スケボーの場面を多めに
+            誕生日の動画、スケボーしてる所も少し入れて
+            スケボーの場面はカットして
+            a wedding video. include the skateboard scenes too
+            birthday video with some skateboard clips
+            less of the snowboarding scenes please
+            make a christmas video and include the snowboard parts
+            un video de mi cumpleaños, también las escenas de skate
+            vídeo de aniversário com algumas cenas de skate
+            no skateboard style please
+            make it normal and no skate style
+            no quiero estilo skate
+            pero no skate
+            """)
+        for text in scenes { XCTAssertNil(AutoEditOrder.board(in: text, isChange: false), text) }
         XCTAssertEqual(AutoEditOrder.board(in: "snowboard edit, triple cork at the end", isChange: false), .snow)
     }
 
@@ -1492,6 +1554,9 @@ final class AutoEditChatTests: XCTestCase {
             スケボーの動画をエフェクトなしで
             エフェクトはいらない
             効果は付けないで
+            エフェクトは付けないで
+            エフェクトを入れないで
+            don't add effects
             失敗した所は切って
             ジャンプはカットして
             技の所は使わないで

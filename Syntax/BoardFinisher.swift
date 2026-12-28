@@ -6,7 +6,8 @@ import Vision
 // BoardFinisher.swift — スケボー・スノボの作品の仕上げ(TrendFinisher から呼ぶ)
 //
 //   スケボー: 近くで撮った場面は魚眼 + 昔のビデオ、足元などの短い場面は昔のビデオと白黒コピー、全体にうすい粒子。
-//     短い場面が無ければ、冒頭に昔のビデオ、挑戦 1 つの滑り出しに白黒コピー(技そのものと、いちばんの技にはかけない)。
+//     短い場面が無ければ、冒頭(短い動画では、はじめの挑戦)に昔のビデオ、別の挑戦の滑り出しに白黒コピー。
+//     いちばんの技は、色のまま見せる(挑戦がほかに無いときだけ、滑り出しを白黒コピーにする)。
 //   スノボ: 効果は足さない(雪の白と空の青を、色だけで見せる)。
 //   効果は映像だけにかかり、文字と字幕にはかからない。足したものは AutoEditReport.Additions に覚えて、作り直すときに外す。
 // =====================================================================
@@ -109,19 +110,30 @@ enum BoardFinisher {
                 break
             }
         }
-        // 短い場面も近くの場面も無い動画でも、昔のビデオと白黒コピーを 1 回ずつは見せる
-        if !result.contains(where: { $0.type == .oldCamcorder }), let opening = shots.first(where: { $0.role == .opening }) {
-            add(.oldCamcorder, opening, 0.6)
+        // 短い場面も近くの場面も無い動画でも、昔のビデオと白黒コピーを 1 回ずつは見せる。
+        // 冒頭の見せ場は、12 秒より短い動画には無いので、はじめの挑戦に
+        var old: Shot?
+        if !result.contains(where: { $0.type == .oldCamcorder }) {
+            old = shots.first { $0.role == .opening } ?? shots.first { $0.role == .attempt }
+            if let old { add(.oldCamcorder, old, 0.6) }
         }
         if !result.contains(where: { $0.type == .photocopy }) {
             // まん中あたりの挑戦の、滑り出しだけ。板を弾く所で色が戻る
-            let runs = shots.compactMap { shot -> Shot? in
-                guard shot.role == .attempt, !shot.isClose, let pop = shot.pop, pop - 0.1 - shot.start >= 0.45 else { return nil }
-                return Shot(start: shot.start, end: pop - 0.1, role: .attempt)
-            }
-            if let run = runs.min(by: { abs($0.start - total / 2) < abs($1.start - total / 2) }) { add(.photocopy, run, 0.7) }
+            let runs = shots.filter { $0.role == .attempt && $0.start != old?.start }.compactMap(runUp)
+            let long = runs.filter { $0.end - $0.start >= 0.45 }
+            // どれも短いとき(テンポの速い動画)は、いちばん長い滑り出しに
+            var run = long.min { abs($0.start - total / 2) < abs($1.start - total / 2) }
+            if run == nil { run = runs.max { $0.end - $0.start < $1.end - $1.start } }
+            if run == nil { run = shots.last { $0.role == .best }.flatMap(runUp) }
+            if let run { add(.photocopy, run, 0.7) }
         }
         return result.sorted { $0.start < $1.start }
+    }
+
+    /// 滑り出し(板を弾く少し前まで)。短すぎる・近くで撮ってある・弾く所が分からないなら nil
+    private static func runUp(_ shot: Shot) -> Shot? {
+        guard !shot.isClose, let pop = shot.pop, pop - 0.1 - shot.start >= 0.3 else { return nil }
+        return Shot(start: shot.start, end: pop - 0.1, role: shot.role)
     }
 
     /// 人が大きく写っている場面(着地のあたりのコマで、人の高さが画面の半分以上)。調べられなければ、入れない

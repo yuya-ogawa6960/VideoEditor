@@ -176,6 +176,8 @@ struct AutoEditSheetView: View {
         var before: AutoEditSettings? = nil
         /// 手で直した所が消えることを、もう伝えたか
         var knowsLoss = false
+        /// この頼みと一緒に作り直す、その場では直せなかったもの
+        var remake: Remake? = nil
     }
 
     /// 文で頼まれた、作り方の選び直し。style が nil なら、作り方を使わない(「スケボー風じゃなくて普通に」)
@@ -222,6 +224,8 @@ struct AutoEditSheetView: View {
         var lengthPickedByHand: Bool
         /// 会話で付けたタイトルを「最初に出す文字」に入れたときの、その前の文字と、入れた文字
         var title: (before: String, used: String)? = nil
+        /// カードで選んだ作り方で、できあがりを作り直すときの、できあがりの作り方と、選んだ作り方
+        var trend: (before: TrendPick, used: TrendPick)? = nil
     }
 
     private struct Used {
@@ -493,6 +497,12 @@ struct AutoEditSheetView: View {
                 probe.givesUp = nil
                 confirmsForgetting = false
                 if givesUp { reply(to: .no) }
+            } else if canAct, let chosen = probe.styles {
+                // 作り方のシートで選んで、「この作り方で作る」か「完了」を押したのと同じ
+                probe.styles = nil
+                trend = chosen.pick
+                makesAfterStyles = chosen.makes
+                makeAfterStyles()
             } else if canAct, !probe.waiting.isEmpty {
                 probe.isBusy = true
                 let next = probe.waiting.removeFirst()
@@ -828,10 +838,10 @@ struct AutoEditSheetView: View {
         case .removePick(let kind): removePick(kind)
         case .quick(let change):
             chat.say(change.label, as: .user)
-            perform([.quick(change)])
+            fix([.quick(change)])
         case .undo:
             chat.say(String(localized: "元に戻す"), as: .user)
-            perform([.undo])
+            fix([.undo])
         case .export: export()
         case .play(let time): play(from: time)
         case .forget: forgetWish()
@@ -886,12 +896,16 @@ struct AutoEditSheetView: View {
             openStyles()
             return
         }
-        let isNew = startsNew || !showsMade || changesStyle || asked != nil
+        // 「元に戻して」「書き出して」は、いまのできあがりのこと。作り方を選んである・新しく作る頼みを選んでもらっているときも、それに足さない
+        let isCommand = showsMade && !startsNew && asked == nil && AutoEditChat.isCommand(wish)
+        let isNew = !isCommand && (startsNew || !showsMade || changesStyle || asked != nil || (isPending && !round.isChange && !round.isRedo))
         chat.say(wish.isEmpty ? emptyWish(isNew: isNew) : wish, as: .user)
         if let style = asked?.style { chat.say(String(localized: "「\(style.name)」の作り方で作ります。")) }
         orderText = ""
         // 選んでもらっているときの「やめて」は、その頼みをやめるだけ(できあがりは戻さない)。「はい」「無料で」も、ボタンと同じ
-        if !startsNew, let answer = AutoEditChat.answer(wish), isPending || (answer == .no && !showsMade) {
+        if !startsNew, let answer = AutoEditChat.answer(wish), isPending || (answer == .no && (!showsMade || changesStyle)) {
+            // カードで選んだだけの作り方も、選ぶ前に戻す
+            if answer == .no, !isPending, showsMade { removePick(.style) }
             reply(to: answer)
             return
         }
@@ -994,8 +1008,9 @@ struct AutoEditSheetView: View {
             return
         }
         makesAfterStyles = false
-        // シートで確かめて選んだもの
+        // シートで確かめて選んだもの(前の頼みをキャンセルしてあっても、選び直したので、残す)
         saidStyle = nil
+        beforeWish?.trend = nil
         send(orderText, startsNew: true)
     }
 
@@ -1051,6 +1066,14 @@ struct AutoEditSheetView: View {
         }
     }
 
+    /// AI に頼むか、作り直してよいかを、選んでもらっているところか(止まった・作れなかったあとは含めない)
+    private var isChoosing: Bool {
+        switch chat.stage {
+        case .offer, .trouble(.points, _), .trouble(.signIn, _): return true
+        default: return false
+        }
+    }
+
     private var checkpoint: Checkpoint {
         Checkpoint(settings: settings, orderSummary: orderSummary,
                    lengthIsExplicit: lengthIsExplicit, lengthPickedByHand: lengthPickedByHand)
@@ -1064,7 +1087,11 @@ struct AutoEditSheetView: View {
         photosOnly = false
         guard let point = beforeWish else { return }
         beforeWish = nil
-        if let title = point.title, trend.title == title.used { trend.title = title.before }
+        if let picked = point.trend, trend == picked.used {
+            trend = picked.before
+        } else if let title = point.title, trend.title == title.used {
+            trend.title = title.before
+        }
         settings = point.settings
         orderSummary = point.orderSummary
         lengthIsExplicit = point.lengthIsExplicit
@@ -1093,7 +1120,9 @@ struct AutoEditSheetView: View {
         // 作り方が替わったら、前に書いた頼みも、新しい作り方の設定の上に、順に読み直す(長さなどは、あとに書いた方になる)
         let rereads = continues && preset == nil && (round.isChange || asked != nil || activeTrend != talk.trend)
         let adds = continues && !rereads && !round.isChange
-        let wishes = (rereads ? [round.wish, wish] : [wish]).filter { !$0.isEmpty }
+        // できあがりへの直しとして読んであった頼み。「10秒短くして」の長さや「最初の5秒」は、いまの動画のものなので、読み直さない
+        let open = rereads && round.isChange ? round : nil
+        let wishes = (rereads && open == nil ? [round.wish, wish] : [wish]).filter { !$0.isEmpty }
         cancelTalk()
         player.pause()
         usesAI = false
@@ -1114,9 +1143,13 @@ struct AutoEditSheetView: View {
                 // できあがりの設定ではなく、何も頼んでいないときの設定から(「こだわり設定」で変えた所はそのまま)
                 settings = manualChanges.reduce(startSettings()) { $0.takingChanges(from: $1.previous, to: $1.current) }
                 lengthIsExplicit = !settings.automaticLength
+                // カードで選んだ作り方は、キャンセルしたら、できあがりの作り方に戻す
+                // (前は、次の「もう少し短く」で、全部がその作り方になった)
+                if asked == nil, changesStyle { before.trend = (before: used.trend, used: trend) }
             }
             beforeWish = before
-            round = Round(wish: wishes.joined(separator: "\n"))
+            let all: [String] = [open?.wish ?? ""] + wishes
+            round = Round(wish: all.filter { !$0.isEmpty }.joined(separator: "\n"))
             reading = AutoEditOrder.Reading()
             orderSummary = []
         }
@@ -1140,13 +1173,28 @@ struct AutoEditSheetView: View {
                 lengthIsExplicit = !settings.automaticLength
                 if lengthIsExplicit { round.stated = settings.targetDuration }
             } else {
+                if let open {
+                    if !open.wish.isEmpty {
+                        let next = await read(open.wish, wasChange: true)
+                        guard !Task.isCancelled else { return }
+                        found.addMissed(next)
+                    }
+                    takeLength(of: open)
+                }
                 for wish in wishes {
-                    let (length, wasAutomatic) = (settings.targetDuration, settings.automaticLength)
+                    let (length, wasAutomatic, most) = (settings.targetDuration, settings.automaticLength, settings.most)
                     let next = await read(wish)
                     guard !Task.isCancelled else { return }
                     found.addMissed(next)
                     if !settings.automaticLength, wasAutomatic || settings.targetDuration != length {
                         round.stated = AutoEditTalk.saysLimit(wish) ? nil : settings.targetDuration
+                    } else if !wasAutomatic, !lengthPickedByHand,
+                              let changed = AutoEditTalk.followUpLength(wish, current: length > 0 ? length : sourceTotal, footage: sourceTotal),
+                              changed != length {
+                        // 「30秒で」のあとの「もっと短く」「10秒長く」は、頼まれた長さから数える
+                        settings.targetDuration = changed
+                        if let most, changed > 0, changed <= most + 0.04 { settings.limit(to: most) }
+                        round.stated = nil
                     }
                     // 「短めに」「半分に」: 数字で言っていなければ、おまかせの長さから決める
                     if settings.automaticLength, let length = AutoEditTalk.firstLength(wish, automatic: automaticTarget, footage: sourceTotal) {
@@ -1161,14 +1209,29 @@ struct AutoEditSheetView: View {
         }
     }
 
+    /// できあがりに頼まれていた長さとテンポを、新しく作るときにも使う
+    private func takeLength(of open: Round) {
+        if let length = open.length {
+            settings.targetDuration = length
+            settings.automaticLength = false
+            lengthIsExplicit = true
+            round.stated = open.stated
+        }
+        if let most = open.most { settings.limit(to: most) }
+        switch open.remake?.change ?? open.quick {
+        case .faster: settings.pace = .fast
+        case .slower: settings.pace = .slow
+        default: break
+        }
+    }
+
     /// できあがりを直す。その場で終わる直しは先に済ませて、残りだけを作り直しに回す。
     /// isRest: その残りか。remake: その場では直せなかったもの
     private func change(_ wish: String, isRest: Bool = false, remake: Remake? = nil) {
         let split = AutoEditChat.split(wish, tightens: settings.cutNonSpeech)
         if !isRest { keep(split.keepTimes) }
         if !split.actions.isEmpty {
-            dropPending()
-            perform(split.actions, next: split.rest.isEmpty ? nil : { change(split.rest, isRest: true, remake: $0) })
+            fix(split.actions, rest: split.rest)
             return
         }
         // 「字幕は消さないで」だけなら、することは無い(AI に頼むところなら、その頼みに足す)
@@ -1211,7 +1274,7 @@ struct AutoEditSheetView: View {
         } else {
             let picked = lengthPickedByHand ? min(settings.targetDuration, most ?? .infinity) : nil
             startChange(Round(wish: wish, isChange: true, startsOver: remake?.startsOver ?? false, length: length ?? picked,
-                              stated: length == nil ? picked : stated, most: most))
+                              stated: length == nil ? picked : stated, most: most, remake: remake))
             if remake?.change == .faster { settings.pace = .fast }
             if remake?.change == .slower { settings.pace = .slow }
         }
@@ -1281,12 +1344,14 @@ struct AutoEditSheetView: View {
         return next
     }
 
-    /// 書いた文を読み取って設定に入れ、AI に頼まないと伝わらないことなどを返す。length: 直しで頼まれた長さ
-    private func read(_ wish: String, length: Double? = nil) async -> AutoEditOrder.Reading {
+    /// 書いた文を読み取って設定に入れ、AI に頼まないと伝わらないことなどを返す。length: 直しで頼まれた長さ。
+    /// wasChange: できあがりへの直しだった文を、新しく作る頼みとして読むか(長さは takeLength、残す所は keeps に、もう入っている)
+    private func read(_ wish: String, length: Double? = nil, wasChange: Bool = false) async -> AutoEditOrder.Reading {
         let before = orderSummary
         let title = (text: settings.titleText, isShown: settings.addTitleCard)
+        let isMeasured = round.isChange || wasChange
         // 直しの長さは followUpLength が決める(ほかの秒を、長さとして読めたことにしない)
-        await interpret(wish, keepsLength: round.isChange || lengthPickedByHand, notesLength: !round.isChange)
+        await interpret(wish, keepsLength: isMeasured || lengthPickedByHand, notesLength: !isMeasured)
         guard !Task.isCancelled else { return AutoEditOrder.Reading() }
         if round.isChange {
             // 直しのタイトルは、できあがりにかける(reading.title)
@@ -1311,7 +1376,7 @@ struct AutoEditSheetView: View {
         if let captions = found.captions { reading.captions = captions }
         reading.touches += found.touches
         reading.cuts += found.cuts
-        reading.keepTimes += found.keepTimes
+        if !wasChange { reading.keepTimes += found.keepTimes }
         if found.title == .unclear, round.isChange {
             chat.say(Self.titleHint)
         } else if let wish = found.title {
@@ -1369,6 +1434,8 @@ struct AutoEditSheetView: View {
         let nothing = found.scenes.isEmpty && found.others.count + outside == AutoEditOrder.parts(round.wish).count
         if outside == 0, let reply = AutoEditChat.reply(to: round.wish, isRead: !nothing) {
             chat.say(reply)
+            // あいさつや質問だけなら、選んである作り方は、そのまま
+            beforeWish?.trend = nil
             forgetWish()
             return
         }
@@ -1433,11 +1500,16 @@ struct AutoEditSheetView: View {
 
     /// 何も作らないで終わる頼み
     private func forgetWish() {
+        endWish()
+        settle()
+    }
+
+    /// いまの頼みを、終わりにする
+    private func endWish() {
         dropPending()
         round = Round()
         talk = AutoEditTalk()
         reading = AutoEditOrder.Reading()
-        settle()
     }
 
     /// 会話を、いまできることの所へ戻す
@@ -1697,6 +1769,41 @@ struct AutoEditSheetView: View {
 
     // MARK: その場で終わる直し
 
+    /// できあがりを、その場で直す。選んでもらっている頼みがあれば、黙って捨てない:
+    /// できあがりへの直しなら、終わったら、もう一度選んでもらう。新しく作る頼み・作れなかった頼みなら、文を入力欄に戻す。
+    /// rest: 同じ文にあった、作り直しに回す頼み
+    private func fix(_ actions: [AutoEditChat.Action], rest: String = "") {
+        let open = round
+        let waits = isPending && !wasStopped && !open.isRedo && !open.wish.isEmpty
+        if waits, actions == [.thanks], rest.isEmpty {
+            chat.say(String(localized: "ありがとうございます。"))
+            return
+        }
+        // 元に戻す・書き出すなどは、いまの動画から離れること
+        let leaves = actions.contains { [.undo, .export, .cuts, .restart].contains($0) }
+        let asksAgain = waits && open.isChange && isChoosing && !leaves
+        if waits, !asksAgain, orderText.isEmpty {
+            orderText = open.wish
+            // カードで選んだ作り方も、選んだまま
+            if !open.isChange { beforeWish?.trend = nil }
+        }
+        endWish()
+        guard asksAgain else {
+            perform(actions, next: rest.isEmpty ? nil : { change(rest, isRest: true, remake: $0) })
+            return
+        }
+        let wishes = [open.wish, rest].filter { !$0.isEmpty }.joined(separator: "\n")
+        perform(actions) { left in
+            if let left, rest.isEmpty {
+                // 「もう少し短く」は、その場でできなければ、すぐ作り直す。選んでもらっていた文は、入力欄に戻す
+                if orderText.isEmpty { orderText = open.wish }
+                make(left)
+            } else {
+                change(wishes, isRest: true, remake: left ?? open.remake)
+            }
+        }
+    }
+
     /// 順に行う(どれも無料で、「元に戻す」で 1 つずつ戻せる)。seconds: 長くする秒数。
     /// next: そのあとに続けて作り直すとき(渡すのは、その場では直せなかったもの)
     private func perform(_ actions: [AutoEditChat.Action], seconds: Double? = nil, next: ((Remake?) -> Void)? = nil) {
@@ -1734,6 +1841,8 @@ struct AutoEditSheetView: View {
             quickTask = nil
             quickWork = nil
             if let next {
+                // 続けて選んでもらう間も、できあがりの長さなどを、いまの動画に合わせておく
+                if showsMade { refreshResult() }
                 next(left)
                 return
             }
@@ -3751,6 +3860,8 @@ final class AutoEditChatProbe {
     fileprivate(set) var asksToGiveUp = false
     /// それへの答え(true: 作らない)
     var givesUp: Bool? { didSet { if givesUp != nil { isBusy = true } } }
+    /// 作り方のシートで選ぶこと(makes: 「この作り方で作る」を押すか)
+    var styles: (pick: TrendPick, makes: Bool)? { didSet { if styles != nil { isBusy = true } } }
     /// 入力欄に残っている文
     fileprivate(set) var text = ""
     /// いまの設定と作り方

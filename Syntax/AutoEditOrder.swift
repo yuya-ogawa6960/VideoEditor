@@ -855,7 +855,7 @@ extension AutoEditOrder {
                 continue
             }
             if let refusal = refusal(in: part) {
-                readRefusal(part, refusal, touched, isChange: isChange, inClip: inClip, into: &result)
+                readRefusal(part, refusal, touched, isChange: isChange, inClip: inClip, onBoard: onBoard, into: &result)
                 continue
             }
             if let time = AutoEditChat.keepTime(in: wish) {
@@ -931,7 +931,8 @@ extension AutoEditOrder {
     }
 
     /// 「〜しないで」を読む。言葉だけを拾って、反対のことをしない
-    private static func readRefusal(_ part: String, _ refusal: Refusal, _ touched: Touched, isChange: Bool, inClip: Bool, into result: inout Reading) {
+    private static func readRefusal(_ part: String, _ refusal: Refusal, _ touched: Touched, isChange: Bool, inClip: Bool, onBoard: Bool,
+                                    into result: inout Reading) {
         let wish = withoutTitle(part)
         let text = wish.lowercased()
         let changesCuts = touched.cutSilence || touched.cutRetakes || touched.cutLookups
@@ -953,8 +954,10 @@ extension AutoEditOrder {
             } else if found(text, shakyPlaces) {
                 if isChange { result.scenes.append(sceneName(wish) ?? shortName(part)) }
             } else if found(text, notHere) || found(text, #"文字|テキスト|音|\b(text|sound|effects?)\b"#) {
-                // 自分からは付けないもの。できあがりに付いているなら、編集画面で外してもらう
-                if isChange { result.unsupported.append(shortName(part)) }
+                // 自分からは付けないもの。できあがりに付いているなら、編集画面で外してもらう。
+                // 作り方「スケボー」では、はじめから効果を付けるので、「エフェクトは付けないで」を黙って落とさない
+                let isEffect = found(text, #"エフェクト|(?<![a-z])(effects?|efectos?|efeitos?)(?![a-z])"#)
+                if isChange || (onBoard && isEffect) { result.unsupported.append(shortName(part)) }
             } else if let scene = sceneName(wish) {
                 result.scenes.append(scene)
             } else {
@@ -1124,6 +1127,25 @@ extension AutoEditOrder {
         + "|hablar|falar)(?![a-z])"
     /// 動画全体を指す言葉
     private static let boardKind: String = "(動画|ビデオ|映像|ムービー|編集|作り方|つくりかた|スタイル|感じ|かんじ|雰囲気|ノリ|やつ|モード|バージョン|作品|仕上がり)"
+    /// 「スケボーの場面」「スノボも入れて」のように、動画の一部としての言い方
+    private static let boardScenes: String = #"\#(boardNames)(を?(して(い)?る|した|やって(い)?る|やった)|(で|を)?滑(って(い)?る|った))?の?(場面|シーン|所|ところ|とこ(?!ろ)"#
+        + #"|部分|カット(?!で|し))|\#(boardNames)(の[^\s、。]{1,8})?も(少し|ちょっと)?(入れ|いれ|混ぜ|まぜ|加え|足し|使[いっ]|見せ|出し)"#
+        + #"|\#(boardNames)[ -](parts?|scenes?|shots?|bits?|sections?|clips?)(?![a-z])|(?<![a-z])(escenas?|partes?|cenas?|clips?) (de "#
+        + #"|do )?\#(boardNames)"#
+    /// その場面も入れる・減らすという言い方
+    private static let boardOnTheSide: String = #"(\#(boardScenes))(も|(は|を|が)?(なるべく|できるだけ|もう少し|もっと|ちょっと|少し)?(少な|減ら|控え|短(?!く(つな|繋|まとめ"#
+        + "|カット|編集|切))|いらな|要らな|不要|カット(?!で)|切(っ|り(?!抜|取|出)|る)|消|外[しすせ]|抜[いきく]|なし|無し|飛ば|使わな"
+        + #"|少しだけ|ちょっとだけ))|\#(boardNames)(の[^\s、。]{1,8})?も(少し|ちょっと)?(入れ|いれ|混ぜ|まぜ|加え|足し|使[いっ]|見せ"#
+        + #"|出し)|(?<![a-z])(also|and) (add|include|keep|put|show|use|have) ([a-z]+ ){0,3}\#(boardNames)|(?<![a-z])(some|a few|a bit of"#
+        + #"|a little|fewer|less|not too (many|much))( of)?( the| my| our)? \#(boardNames)[ -](parts?|scenes?|shots?|bits?|sections?"#
+        + #"|clips?)|\#(boardNames)[ -](parts?|scenes?|shots?|bits?|sections?|clips?) (too|as well)(?![a-z])|(?<![a-z])(tambi[eé]n|tamb[eé]m"#
+        + #"|algunas?|algumas?|pocas?|poucas?|menos)( de)?( las| los| as| os)? (escenas?|partes?|cenas?|clips?) (de |do )?\#(boardNames)"#
+        + #"|(escenas?|partes?|cenas?|clips?) (de |do )?\#(boardNames) (tambi[eé]n|tamb[eé]m)"#
+    /// ほかのことが中心の動画
+    private static let events: String = "結婚|披露宴|運動会|誕生日|バースデー|卒業|入学|卒園|入園|文化祭|学園祭|体育祭|発表会|七五三|成人式|同窓会|忘年会|送別会"
+        + "|(夏|冬|春)休み|正月|クリスマス|ハロウィン|キャンプ|バーベキュー|思い出|記念|(一|1)年|日常|フェス|(?<![a-z])(weddings?|birthdays?"
+        + "|graduation|part(y|ies)|holidays?|vacation|christmas|memories|festivals?|concerts?|boda|cumplea[nñ]os|graduaci[oó]n|vacaciones"
+        + "|recuerdos|casamento|anivers[aá]rio|formatura|f[eé]rias|lembran[cç]as)(?![a-z])"
     /// 「(スケボー)じゃなくて」「(スケボー)風にしたくない」「(スケボー)っぽくなってしまった」の、名前のあと
     private static let boardRefusal: String = #"(風|ふう|っぽ[くいさ]?|みたい|らし[くい]|系)?[のな]?\#(boardKind)?(には|では|とかは|とか|に|は|を|で|が|も|の)?(し|なら"#
         + "|なり|変え|かえ|作ら|作り|編集し|する|なる|使わ|使い|見え|なって|なっ)?(の(は|が|を|も)?)?(じゃな[いく]|じゃありません|ではな[いく]"
@@ -1131,15 +1153,16 @@ extension AutoEditOrder {
         + "|ちがう|以外|いらな[いく]|いりません|要らな[いく]|要りません|不要|しまった|しまって(い)?る|ちゃった|ちゃって(い)?る)(で"
         + "|て|よう|に|けど|から|ので|です|の|ほしい|欲しい|ください|下さい)*"
     private static let noBoard: String = #"\#(boardNames)\#(boardRefusal)"#
-    private static let noBoardInEnglish: String = "(?<![a-z])(don't|do not|doesn't|didn't|never|stop|not|no|without|instead of|rather than)( (want|need|like|make|making|edit"
-        + "|editing|turn|do|use|using|have|be))*( it| this| that| the (video|movie|clip))?( to be| to look| look| looking| into| in"
-        + #"| like| as| with| any| more| so| too)*( a| an| the)? \#(boardNames)([ -]?(like|ish|style|look|mode|version|edits?|videos?"#
-        + "|movies?|clips?|vibe)(?![a-z]))*"
+    private static let noBoardInEnglish: String = "(?<![a-z])(don't|do not|doesn't|didn't|never|stop|not|(?<=^|(?<![a-z])(with|and|but|or|so|be|is|has|want|please|there's"
+        + "|there is) )no(?! skate ?park)|without|instead of|rather than)( (want|need|like|make|making|edit|editing|turn|do|use|using"
+        + "|have|be))*( it| this| that| the (video|movie|clip))?( to be| to look| look| looking| into| in| like| as| with| any| more"
+        + #"| so| too)*( a| an| the)? \#(boardNames)([ -]?(like|ish|style|look|mode|version|edits?|videos?|movies?|clips?|vibe)(?![a-z]))*"#
     private static let boardOffInEnglish: String = #"(?<![a-z])(remove|undo|lose|drop|get rid of|take off|turn off)( the| that| this)? \#(boardNames)[ -](style|look|mode|version"#
         + "|effects?|edit|vibe)(?![a-z])"
-    private static let noBoardInLatin: String = "(?<![a-zà-ÿ])(no|sin|nunca|n[aã]o|sem|en vez de|em vez de)( (quiero|quero|me gusta|gosto de))?( que)?( (sea|quede|parezca"
-        + "|se vea|fique|seja|pare[cç]a|hagas|lo hagas|haga|fa[cç]a|es|é))*( (como|en|em|con|com|de|do|el|la|o|a|un|una|um|uma|estilo"
-        + #"|tipo|v[ií]deo))* \#(boardNames)"#
+    private static let noBoardInLatin: String = "(?<![a-zà-ÿ])(no(?= (quiero|me gusta|que|sea|quede|parezca|se vea|hagas|lo hagas|haga|es) )|(?<=^|(?<![a-z])(pero|y|mas"
+        + "|e) )no(?! (v[ií]deo|skate ?park))|sin|nunca|n[aã]o|sem|en vez de|em vez de)( (quiero|quero|me gusta|gosto de))?( que)?( (sea"
+        + "|quede|parezca|se vea|fique|seja|pare[cç]a|hagas|lo hagas|haga|fa[cç]a|es|é))*( (como|en|em|con|com|de|do|el|la|o|a|un|una"
+        + #"|um|uma|estilo|tipo|v[ií]deo))* \#(boardNames)"#
     private static let boardOffInLatin: String = #"(?<![a-zà-ÿ])(quita|quite|elimina|saca|tira|tire|remova|remove)( el| o)? (estilo|modo|look) (de |do )?\#(boardNames)"#
     private static let boardRefusals = [noBoard, noBoardInEnglish, boardOffInEnglish, noBoardInLatin, boardOffInLatin]
 
@@ -1180,8 +1203,15 @@ extension AutoEditOrder {
         if let asked { return asked }
         // はじめて頼むときは、何の動画かでも決める
         let text = all.map(withoutBoardRefusals).joined(separator: "\n")
-        guard !isChange, let sport = namedBoard(text), !refused.contains(sport), !found(text, otherTopics) else { return nil }
+        guard !isChange, let sport = namedBoard(text), !refused.contains(sport), !found(text, otherTopics), !isSideBoard(text) else { return nil }
         return sport
+    }
+
+    /// ほかの動画の一部としてだけ出てくるか(「結婚式の動画。スケボーの場面も入れて」「スノボの場面は少なめに」)
+    private static func isSideBoard(_ text: String) -> Bool {
+        let rest = text.replacingOccurrences(of: boardScenes, with: " ", options: .regularExpression)
+        guard rest != text, namedBoard(rest) == nil else { return false }
+        return found(text, boardOnTheSide) || found(rest, events)
     }
 
     /// タイトルに出す文字(「タイトルは「スケボー編集」にして」)は、作り方の話ではない

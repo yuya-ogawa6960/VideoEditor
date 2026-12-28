@@ -40,6 +40,8 @@ enum BoardFootage {
         let movies = used.filter { !$0.element.isStill }
         let total = max(0.1, movies.reduce(0) { $0 + $1.element.trimmedDuration })
         var seen: [Int: Entry] = [:]
+        /// 今回、最後まで読めなかったファイル
+        var failed: Set<String> = []
         var done = 0.0
         var reached = 0.0
         /// 読み直すときも、進み具合は戻さない
@@ -52,7 +54,7 @@ enum BoardFootage {
             let share = clip.trimmedDuration / total
             let before = done
             // 雪の上では、風と板の擦れる音ばかりで、音から技は分からない
-            seen[index] = try await entry(for: clip, listens: sport == .skate) { tell(before + share * $0) }
+            seen[index] = try await entry(for: clip, listens: sport == .skate, failed: &failed) { tell(before + share * $0) }
             done += share
             tell(done)
         }
@@ -112,6 +114,8 @@ enum BoardFootage {
         /// 絵・音を、調べ終わったか
         var isSeen = false
         var isHeard = false
+        /// 最後まで読めなかったときの、ファイルの大きさと日付(替わったら、また読む)
+        var broken: String? = nil
 
         func covers(_ clip: Clip) -> Bool {
             url == clip.url && lower <= clip.startTime + 0.02 && upper >= clip.endTime - 0.02
@@ -154,21 +158,40 @@ enum BoardFootage {
     /// ファイルを最後まで読めなかった回数
     private static var failures: [String: Int] = [:]
 
-    /// 次に作るときも読めなかったファイルは、読めた所までで決める(作り直すたびに、長く待たせない)。中身が替わったら、また読む
-    private static func givesUp(on url: URL, _ part: String) -> Bool {
+    /// ファイルの場所・大きさ・日付
+    private static func mark(of url: URL) -> String {
         let about = try? FileManager.default.attributesOfItem(atPath: url.path)
         let size = (about?[.size] as? NSNumber)?.int64Value ?? 0
         let date = (about?[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0
-        let key = "\(url.path)|\(size)|\(date)|\(part)"
-        return lock.withLock {
-            let count = failures[key, default: 0] + 1
-            failures[key] = count
-            return count >= 2
-        }
+        return "\(url.path)|\(size)|\(date)"
     }
 
-    private static func entry(for clip: Clip, listens: Bool, progress: @escaping (Double) -> Void) async throws -> Entry {
-        let stored = lock.withLock { known.first { $0.covers(clip) } }
+    /// 読み終わったことにするか。最後まで読めなかったファイルは、次に作るとき、また読む。そのときも読めなければ、読めた所までで決める
+    /// (作り直すたびに、長く待たせない)。failed: 今回もう数えたもの(1 つのファイルから分けたクリップは、まとめて 1 回と数える)
+    private static func isDone(_ isComplete: Bool, _ file: String, _ part: String, failed: inout Set<String>) -> Bool {
+        let key = "\(file)|\(part)"
+        lock.lock()
+        defer { lock.unlock() }
+        if isComplete {
+            failures[key] = nil
+            return true
+        }
+        if failed.insert(key).inserted { failures[key, default: 0] += 1 }
+        return failures[key, default: 0] >= 2
+    }
+
+    #if DEBUG
+    /// 調べ終わったことにして、覚えてあるか(テスト用)
+    static func remembers(_ clip: Clip) -> Bool {
+        let file = mark(of: clip.url)
+        return lock.withLock { known.contains { $0.covers(clip) && ($0.broken == nil || $0.broken == file) } }
+    }
+    #endif
+
+    private static func entry(for clip: Clip, listens: Bool, failed: inout Set<String>,
+                              progress: @escaping (Double) -> Void) async throws -> Entry {
+        let file = mark(of: clip.url)
+        let stored = lock.withLock { known.first { $0.covers(clip) && ($0.broken == nil || $0.broken == file) } }
         var entry = stored ?? Entry(url: clip.url, lower: clip.startTime, upper: clip.endTime)
         let (lower, upper) = (entry.lower, entry.upper)
         if !entry.isSeen {
@@ -194,7 +217,8 @@ enum BoardFootage {
             }
             entry.looks = looks
             entry.frameRate = await FlowSlowRenderer.sourceFrameRate(of: clip.url)
-            entry.isSeen = isComplete || givesUp(on: clip.url, "picture")
+            if !isComplete { entry.broken = file }
+            entry.isSeen = isDone(isComplete, file, "picture", failed: &failed)
         }
         if listens, clip.hasAudio, !entry.isHeard {
             var levels = SkateSound.Levels()
@@ -206,7 +230,8 @@ enum BoardFootage {
                 }
             }
             entry.levels = levels.sharp.isEmpty ? nil : levels
-            entry.isHeard = isComplete || givesUp(on: clip.url, "sound")
+            if !isComplete { entry.broken = file }
+            entry.isHeard = isDone(isComplete, file, "sound", failed: &failed)
         }
         try Task.checkCancellation()
         // 途中までしか読めなかったものは、覚えておかない(次に作るとき、また読む)
