@@ -74,6 +74,9 @@ enum SkateSound {
         /// 滑っている人が、絵に見えている範囲(SkateEyes で分かったときだけ)
         var seenFrom: Double? = nil
         var seenTo: Double? = nil
+        /// その外側で、はっきり写っている長さ(秒)。カメラを大きく振って、ぼけた所までは使わない
+        var clearBefore = 0.8
+        var clearAfter = 0.8
         /// その素材で、最後の挑戦か
         var isLast = false
 

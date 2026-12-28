@@ -258,6 +258,32 @@ final class SkateEyesTests: XCTestCase {
         }
     }
 
+    /// 見えている範囲の端が、カメラを振ってぼけた所にかかっていたら、はっきり写る所まで縮める
+    func testBlurredEndsAreLeftOut() throws {
+        let looks = SkateSample.looks(seconds: 30, near: [(8, 1.2, 0.25), (20, 1.2, 0.25)], pans: [5.6...6.4, 9.8...10.6])
+        let reference = SkateEyes.reference(of: [looks])
+        let found = SkateFinder.find(looks: looks, reference: reference, sounds: [])
+        XCTAssertEqual(found.tries.count, 2, "\(found.tries)")
+        let first = try XCTUnwrap(found.tries.first)
+        let from = try XCTUnwrap(first.seenFrom)
+        let to = try XCTUnwrap(first.seenTo)
+        XCTAssertGreaterThan(from, 6.3)
+        XCTAssertLessThan(to, 9.9)
+        XCTAssertGreaterThan(from - first.clearBefore, 6.3)
+        XCTAssertLessThan(to + first.clearAfter, 9.9)
+        XCTAssertLessThan(from, first.pop)
+        XCTAssertGreaterThan(to, first.landing)
+        // 振っていない方は、広く使える
+        XCTAssertGreaterThan(found.tries[1].clearBefore, 0.7)
+        let source = SkatePlan.Source(clip: 0, start: 0, end: 30, speed: 1, tries: found.tries, scenes: [], canSlow: true, frameRate: 60)
+        for wish in [SkatePlan.Wish(length: 20), .init(length: 12, isExact: true), .init(length: 9)] {
+            for shot in SkatePlan.shots(from: [source], wish: wish) where shot.role != .detail && shot.start < 11 {
+                XCTAssertGreaterThan(shot.start, 6.2, "\(wish.length)")
+                XCTAssertLessThan(shot.end, 10, "\(wish.length)")
+            }
+        }
+    }
+
     func testSoundAndPictureAreJoined() throws {
         let looks = SkateSample.looks(seconds: 40, near: [(8, 1.0, 0.2), (24, 1.0, 0.2)])
         let sounds = [SkateSound.Try(pop: 7.8, landing: 8.3, score: 0.5, made: 0.9), SkateSound.Try(pop: 34, landing: 34.5, score: 0.5, made: 0.9)]

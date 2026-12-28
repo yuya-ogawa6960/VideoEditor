@@ -410,15 +410,17 @@ enum SkatePlan {
             let wide = comfortable(unit, role)
             guard let seen = self.seen(unit) else { return wide }
             // 人がまだいない・もういない所は、のばして見せない
-            let head = max(0.15, seen.before - seen.trick + 0.35)
-            return (min(wide.beforePop, head), min(wide.beforeLanding, seen.trick + head), min(wide.after, max(0.3, seen.after + 0.3)))
+            let head = max(0.15, seen.before - seen.trick + min(0.35, seen.lead))
+            let tail = max(0.3, seen.after + min(0.3, seen.tail))
+            return (min(wide.beforePop, head), min(wide.beforeLanding, seen.trick + head), min(wide.after, tail))
         }
 
-        /// 滑っている人が見えている長さ(できあがりの秒。着地の前と後ろ)
-        private func seen(_ unit: Unit) -> (before: Double, after: Double, trick: Double)? {
+        /// 滑っている人が見えている長さ(できあがりの秒。着地の前と後ろ)。lead・tail: その外側で、はっきり写っている長さ
+        private func seen(_ unit: Unit) -> (before: Double, after: Double, trick: Double, lead: Double, tail: Double)? {
             guard let from = unit.item.seenFrom, let to = unit.item.seenTo else { return nil }
             let speed = max(0.05, sources[unit.source].speed)
-            return ((unit.item.landing - from) / speed, (to - unit.item.landing) / speed, (unit.item.landing - unit.item.pop) / speed)
+            return ((unit.item.landing - from) / speed, (to - unit.item.landing) / speed, (unit.item.landing - unit.item.pop) / speed,
+                    unit.item.clearBefore / speed, unit.item.clearAfter / speed)
         }
 
         private func comfortable(_ unit: Unit, _ role: Role) -> (beforePop: Double, beforeLanding: Double, after: Double) {
@@ -516,12 +518,12 @@ enum SkatePlan {
             var space = max(0, (unit.upper - item.landing) / speed)
             let seen = self.seen(unit)
             if let seen, !isLoose {
-                room = max(trick + 0.12, min(room, seen.before + 0.8))
-                space = min(space, max(0.4, seen.after + 0.8))
+                room = max(trick + 0.12, min(room, seen.before + min(0.8, seen.lead + 0.1)))
+                space = min(space, max(0.4, seen.after + min(0.8, seen.tail + 0.1)))
             }
             var before = beat(atOrAfter: cursor + wanted) - cursor
             // 長めにすると人のいない所まで入るときは、近い方の拍にする
-            if let seen, before > seen.before + 0.35, beat(near: cursor + wanted) - cursor >= trick + 0.2 {
+            if let seen, before > seen.before + min(0.35, seen.lead + 0.1), beat(near: cursor + wanted) - cursor >= trick + 0.2 {
                 before = beat(near: cursor + wanted) - cursor
             }
             if before > room {
@@ -533,7 +535,7 @@ enum SkatePlan {
             }
             let landing = cursor + before
             var after = beat(atOrAfter: landing + needs.after + more * 0.5) - landing
-            if let seen, after > seen.after + 0.3, beat(near: landing + needs.after + more * 0.5) - landing >= 0.3 {
+            if let seen, after > seen.after + min(0.3, seen.tail + 0.1), beat(near: landing + needs.after + more * 0.5) - landing >= 0.3 {
                 after = beat(near: landing + needs.after + more * 0.5) - landing
             }
             if after > space {
