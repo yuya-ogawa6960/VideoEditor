@@ -109,6 +109,9 @@ enum SkatePlan {
         return frameRate >= 28 ? 0.7 : nil
     }
 
+    /// テンポがこれより速いときは、半拍でも切り、板を弾く前も短くする
+    static let brisk = 0.95
+
     /// 曲の拍を、カットに使いやすい長さ(0.34〜0.68 秒)にそろえる
     static func beat(_ period: Double) -> Double {
         guard period.isFinite, period > 0.05 else { return 0.5 }
@@ -155,7 +158,7 @@ enum SkatePlan {
         init(sources: [Source], wish: Wish) {
             self.sources = sources
             self.wish = wish
-            period = SkatePlan.beat(wish.period)
+            period = SkatePlan.beat(wish.period) * (wish.tempo < SkatePlan.brisk ? 0.5 : 1)
             let shift = wish.origin.isFinite ? wish.origin.truncatingRemainder(dividingBy: period) : 0
             origin = shift < 0 ? shift + period : shift
         }
@@ -413,7 +416,7 @@ enum SkatePlan {
             let head = max(0.15, seen.before - seen.trick + min(0.35, seen.lead))
             let tail = max(0.3, seen.after + min(0.3, seen.tail))
             // 絵で見つけた着地は、本当の終わりより少し早い
-            return (min(wide.beforePop, head), min(wide.beforeLanding, seen.trick + head), min(max(wide.after, 0.7), tail))
+            return (min(wide.beforePop, head), min(wide.beforeLanding, seen.trick + head), min(max(wide.after, 0.8), tail))
         }
 
         /// 滑っている人が見えている長さ(できあがりの秒。着地の前と後ろ)。lead・tail: その外側で、はっきり写っている長さ
@@ -434,7 +437,8 @@ enum SkatePlan {
                 let calm = min(1.2, max(0.85, tempo))
                 return item.isMissed ? (0.6, 1.6, 2.2) : (1.0, 2.4 * calm, 1.5 * calm)
             default:
-                return item.isMissed ? (0.35, 0.95 * tempo, max(0.45, 0.6 * tempo)) : (0.6, 1.5 * tempo, max(0.6, 0.9 * tempo))
+                if item.isMissed { return (0.35, 0.95 * tempo, max(0.45, 0.6 * tempo)) }
+                return (wish.tempo < SkatePlan.brisk ? 0.35 : 0.6, 1.5 * tempo, max(0.6, 0.9 * tempo))
             }
         }
 
@@ -543,7 +547,8 @@ enum SkatePlan {
                 if let earlier = beat(atOrBefore: landing + space), earlier - landing >= min(seen == nil ? 0.4 : 0.6, needs.after) {
                     after = earlier - landing
                 } else {
-                    after = space
+                    // カメラが振られて、だれもいなくなる所までは入れない
+                    after = seen == nil ? space : min(space, needs.after)
                 }
             }
             return Shot(clip: sources[unit.source].clip, start: item.landing - before * speed, end: item.landing + after * speed,
@@ -736,10 +741,12 @@ enum SkatePlan {
         }
 
         private func limit(_ part: Part, isLoose: Bool) -> Int {
+            // 半拍ずつ足すときは、回数を倍にする
+            let share = wish.tempo < SkatePlan.brisk ? 2 : 1
             switch part {
-            case let .detail(detail, _): return isLoose ? 6 : detail.score > SkatePlan.spare ? 4 : 2
-            case .unit: return 8
-            case .replay: return 1
+            case let .detail(detail, _): return share * (isLoose ? 6 : detail.score > SkatePlan.spare ? 4 : 2)
+            case .unit: return share * 8
+            case .replay: return share
             }
         }
 
