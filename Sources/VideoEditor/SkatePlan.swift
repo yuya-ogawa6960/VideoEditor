@@ -611,6 +611,8 @@ enum SkatePlan {
                 /// スローを足すと、頼まれた長さを超える挑戦
                 var tired = Set<Int>()
                 var isLoose = false
+                /// 1 拍足しても変わらない場面も、続けて何拍か足してみる
+                var isPatient = false
                 var round = 0
                 while length(of: shots) + period <= goal + 0.01, round < 4_000 {
                     round += 1
@@ -621,15 +623,21 @@ enum SkatePlan {
                         return x != y ? x < y : a < b
                     }
                     if let index = order.first(where: { (extra[$0] ?? 0) < limit(parts[$0], isLoose: isLoose) }) {
-                        var longer = extra
-                        longer[index, default: 0] += 1
-                        let next = placed(parts, extra: longer, isLoose: isLoose)
-                        if length(of: next) - length(of: shots) < 0.01 || length(of: next) > goal + 0.01 {
-                            stuck.insert(index)
-                        } else {
-                            extra = longer
-                            shots = next
+                        let present = length(of: shots)
+                        var isLonger = false
+                        for step in 1...(isPatient ? 3 : 1) {
+                            var longer = extra
+                            longer[index, default: 0] += step
+                            let next = placed(parts, extra: longer, isLoose: isLoose)
+                            guard length(of: next) <= goal + 0.01 else { break }
+                            if length(of: next) - present >= 0.01 {
+                                extra = longer
+                                shots = next
+                                isLonger = true
+                                break
+                            }
                         }
+                        if !isLonger { stuck.insert(index) }
                         continue
                     }
                     let added = unused(leftovers, in: shots, except: refused)
@@ -644,6 +652,10 @@ enum SkatePlan {
                             (parts, extra, stuck) = wider
                             shots = next
                         }
+                    } else if (added?.score ?? 0) <= SkatePlan.spare, !isPatient {
+                        // だれもいない場面を足す前に、いまの場面を、人が見えている所までのばす
+                        isPatient = true
+                        stuck = []
                     } else if let added {
                         // いちばんの技の前に、撮った順のまま足す
                         let place = parts.lastIndex { if case .unit(_, .best) = $0 { return true } else { return false } } ?? parts.count

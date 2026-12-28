@@ -517,6 +517,31 @@ final class SkatePlanTests: XCTestCase {
         }
     }
 
+    /// 頼まれた長さに足りないときは、だれもいない場面を足す前に、滑っている人が見えている所を長めに見せる
+    func testEmptyScenesAreTheLastResort() {
+        func run(_ pop: Double, _ made: Double, _ score: Double, _ length: Double = 0.5) -> Try {
+            var found = Try(pop: pop, landing: pop + length, score: score, made: made)
+            found.seenFrom = pop - 1.6
+            found.seenTo = pop + length + 1.2
+            found.clearBefore = 0.5
+            found.clearAfter = 0.6
+            return found
+        }
+        let runs: [Try] = [run(5, 1, 0.83), run(13.2, 0, 0.97), run(22.1, 1, 0.85), run(30.2, 1, 0.92, 0.65)]
+        let empty: [SkatePlan.Scene] = [.init(start: 0, end: 17, score: 0.08), .init(start: 17.5, end: 38, score: 0.08)]
+        let take = [source(0, 38, runs, scenes: empty, frameRate: 60)]
+        for length in [15.0, 18, 20] {
+            for tempo in [0.75, 1] {
+                for period in [0.469, 0.5128, 0.6] {
+                    let shots = SkatePlan.shots(from: take, wish: .init(length: length, isExact: true, tempo: tempo, period: period))
+                    let name = "\(length) \(tempo) \(period)"
+                    XCTAssertEqual(SkatePlan.length(of: shots, sources: take), length, accuracy: 0.02, name)
+                    XCTAssertFalse(shots.contains { $0.role == .detail }, name)
+                }
+            }
+        }
+    }
+
     /// 頼まれた長さは、素材が足りるかぎり、ちょうど
     func testAskedLengthIsExact() {
         for (s, sources) in samples.enumerated() where s != 3 {
