@@ -54,8 +54,8 @@ final class BoardEditTests: XCTestCase {
 
         var isSlow: Bool { speed < 0.95 }
 
-        /// 技が、弾く少し前から着地の少しあとまで入っているか
-        func shows(_ run: BoardSample.Run) -> Bool { from <= run.pop - 0.1 && to >= run.landing + 0.2 }
+        /// 技が、弾く少し前から着地の少しあとまで入っているか(スローでもう一度見せる所は、技の所だけでよい)
+        func shows(_ run: BoardSample.Run) -> Bool { from <= run.pop - (isSlow ? 0 : 0.1) && to >= run.landing + (isSlow ? 0.1 : 0.2) }
         func touches(_ run: BoardSample.Run) -> Bool { from < run.landing && to > run.pop }
 
         /// 人が写っている時間の割合
@@ -162,7 +162,9 @@ final class BoardEditTests: XCTestCase {
         AICutEditor.isClosedForTest = true
         defer { AICutEditor.isClosedForTest = false }
         let samples = [BoardSample.park, .street]
-        let talk = try AutoEditChatFlowTests.Talk(input(samples))
+        let place = AutoEditChatFlowTests.AIPlace()
+        defer { place.leave() }
+        let talk = try AutoEditChatFlowTests.Talk(input(samples), id: place.id)
         defer { talk.close() }
         let original = talk.project.snapshot()
 
@@ -174,6 +176,8 @@ final class BoardEditTests: XCTestCase {
         XCTAssertLessThanOrEqual(talk.seconds, 61)
         XCTAssertGreaterThanOrEqual(shown(first, samples), 6, "7 回のうち、見つけて見せた数")
         XCTAssertGreaterThan(share(first), 0.8, "待っているだけの時間が多い")
+        // 滑り終わったあとの話し声を、技と間違えない
+        XCTAssertTrue(first.allSatisfy { $0.share > 0.4 }, "だれもいない場面がある: \(first.map(\.share))")
         // 最後の技は、決まった技。同じ技のスローが、そのあとに続く
         let normal = first.filter { !$0.isSlow }
         let last = try XCTUnwrap(normal.last { scene in scene.sample.runs.contains { scene.shows($0) } })
@@ -184,7 +188,8 @@ final class BoardEditTests: XCTestCase {
         XCTAssertGreaterThan(replay.from, last.from - 0.05)
         // 質感と効果。文字・字幕は、頼んでいないので付けない
         XCTAssertEqual(made.documentary.filmGrain, BoardFinisher.grain)
-        XCTAssertFalse(made.videoEffects.isEmpty)
+        let effects = Set(made.videoEffects.map(\.type))
+        XCTAssertTrue(effects.contains(.oldCamcorder) && effects.contains(.photocopy), "\(made.videoEffects)")
         XCTAssertTrue(made.subtitles.isEmpty)
         XCTAssertTrue(made.textClips.isEmpty)
         // 技の音を聞かせる所で、曲を下げる
@@ -225,7 +230,9 @@ final class BoardEditTests: XCTestCase {
         AICutEditor.isClosedForTest = true
         defer { AICutEditor.isClosedForTest = false }
         let samples = [BoardSample.slope, .kicker]
-        let talk = try AutoEditChatFlowTests.Talk(input(samples))
+        let place = AutoEditChatFlowTests.AIPlace()
+        defer { place.leave() }
+        let talk = try AutoEditChatFlowTests.Talk(input(samples), id: place.id)
         defer { talk.close() }
         talk.send("スノボの動画を30秒で")
         XCTAssertEqual(talk.stage, .result, "\(talk.answers)")
@@ -270,7 +277,9 @@ final class BoardEditTests: XCTestCase {
         event.name = "event"
         event.hasLoudMusic = true
         event.seed = 31
-        let talk = try AutoEditChatFlowTests.Talk(input([event]))
+        let place = AutoEditChatFlowTests.AIPlace()
+        defer { place.leave() }
+        let talk = try AutoEditChatFlowTests.Talk(input([event]), id: place.id)
         defer { talk.close() }
         talk.send("スケボー風に")
         XCTAssertEqual(talk.stage, .result, "\(talk.answers)")
@@ -290,7 +299,9 @@ final class BoardEditTests: XCTestCase {
         var still = BoardSample.street
         still.name = "nobody"
         still.runs = []
-        let talk = try AutoEditChatFlowTests.Talk(input([still]))
+        let place = AutoEditChatFlowTests.AIPlace()
+        defer { place.leave() }
+        let talk = try AutoEditChatFlowTests.Talk(input([still]), id: place.id)
         defer { talk.close() }
         talk.send("スケボーの動画を15秒で")
         XCTAssertEqual(talk.stage, .result, "\(talk.answers)")
@@ -306,7 +317,9 @@ final class BoardEditTests: XCTestCase {
         AICutEditor.isClosedForTest = true
         defer { AICutEditor.isClosedForTest = false }
         let samples = [BoardSample.park]
-        let talk = try AutoEditChatFlowTests.Talk(input(samples))
+        let place = AutoEditChatFlowTests.AIPlace()
+        defer { place.leave() }
+        let talk = try AutoEditChatFlowTests.Talk(input(samples), id: place.id)
         defer { talk.close() }
         talk.send("20秒で")
         XCTAssertEqual(talk.stage, .result, "\(talk.answers)")
@@ -332,7 +345,9 @@ final class BoardEditTests: XCTestCase {
         AutoEditChatFlowTests.forgetDraft()
         AICutEditor.isClosedForTest = true
         defer { AICutEditor.isClosedForTest = false }
-        let talk = try AutoEditChatFlowTests.Talk(input([BoardSample.park]))
+        let place = AutoEditChatFlowTests.AIPlace()
+        defer { place.leave() }
+        let talk = try AutoEditChatFlowTests.Talk(input([BoardSample.park]), id: place.id)
         defer { talk.close() }
         talk.send("20秒で")
         XCTAssertEqual(talk.stage, .result, "\(talk.answers)")
@@ -373,7 +388,9 @@ final class BoardEditTests: XCTestCase {
         AutoEditChatFlowTests.forgetDraft()
         AICutEditor.isClosedForTest = true
         defer { AICutEditor.isClosedForTest = false }
-        let talk = try AutoEditChatFlowTests.Talk(input([BoardSample.park]))
+        let place = AutoEditChatFlowTests.AIPlace()
+        defer { place.leave() }
+        let talk = try AutoEditChatFlowTests.Talk(input([BoardSample.park]), id: place.id)
         defer { talk.close() }
         talk.send("弟の技だけ使って")
         XCTAssertEqual(talk.stage, .offer, "\(talk.answers)")
@@ -386,6 +403,92 @@ final class BoardEditTests: XCTestCase {
         XCTAssertEqual(talk.project.snapshot().documentary.filmGrain, BoardFinisher.grain)
     }
 
+    /// 作り方の頼みをキャンセルしても、先に頼んであったことは、そのまま残る
+    /// (前は「25秒以内で」を忘れ、作っている途中で止めたときは、次の「曲を小さくして」で全部がスケボー風になった)
+    @MainActor
+    func testCancellingAStyleKeepsWhatWasAskedBefore() throws {
+        AutoEditChatFlowTests.forgetDraft()
+        AICutEditor.isClosedForTest = true
+        defer { AICutEditor.isClosedForTest = false }
+        let place = AutoEditChatFlowTests.AIPlace()
+        defer { place.leave() }
+        let talk = try AutoEditChatFlowTests.Talk(input([BoardSample.park]), id: place.id)
+        defer { talk.close() }
+        talk.send("25秒以内で、タイトルは「夏」")
+        XCTAssertEqual(talk.stage, .result, "\(talk.answers)")
+        let asked = talk.probe.settings
+        XCTAssertEqual(asked.most, 25)
+        XCTAssertEqual(asked.titleText, "夏")
+        let made = talk.project.clips.map(\.startTime)
+
+        // 選んでもらっているところで
+        talk.send("スケボー風にして、弟の技だけ使って")
+        XCTAssertEqual(talk.stage, .offer, "\(talk.answers)")
+        talk.send("キャンセル")
+        XCTAssertEqual(talk.stage, .result, "\(talk.answers)")
+        XCTAssertEqual(talk.probe.settings, asked)
+        XCTAssertEqual(talk.probe.trend, TrendPick())
+
+        // 作っている途中で
+        talk.probe.stopsNext = true
+        talk.send("スケボー風にして")
+        XCTAssertFalse(talk.probe.stopsNext, "止める前に終わった")
+        XCTAssertNil(style(talk), "\(talk.answers)")
+        XCTAssertEqual(talk.project.clips.map(\.startTime), made)
+        talk.send("曲を小さくして")
+        XCTAssertEqual(talk.stage, .result, "\(talk.answers)")
+        XCTAssertNil(style(talk), "\(talk.answers)")
+        XCTAssertEqual(talk.project.clips.map(\.startTime), made)
+        XCTAssertEqual(talk.probe.settings.most, 25)
+
+        // 止めたあとの「もう一度」は、その続き
+        talk.probe.stopsNext = true
+        talk.send("スケボー風にして")
+        XCTAssertNil(style(talk), "\(talk.answers)")
+        talk.send("もう一度")
+        XCTAssertEqual(talk.stage, .result, "\(talk.answers)")
+        XCTAssertEqual(style(talk), .skate, "\(talk.answers)")
+        // もうその作り方なら、作り直さない
+        let skate = talk.project.clips.map(\.startTime)
+        talk.send("スケボー風にして")
+        XCTAssertEqual(talk.answers, [String(localized: "もう、そうしてあります。")])
+        XCTAssertEqual(talk.project.clips.map(\.startTime), skate)
+    }
+
+    /// 選んでもらっている間に続けて書いたら、あとに書いた長さになり、前に書いたことも落とさない
+    @MainActor
+    func testWishesWrittenWhileChoosingAreAllRead() throws {
+        AutoEditChatFlowTests.forgetDraft()
+        AICutEditor.isClosedForTest = true
+        defer { AICutEditor.isClosedForTest = false }
+        let place = AutoEditChatFlowTests.AIPlace()
+        defer { place.leave() }
+        let talk = try AutoEditChatFlowTests.Talk(input([BoardSample.park]), id: place.id)
+        talk.send("弟の技だけ使って、30秒で")
+        XCTAssertEqual(talk.stage, .offer, "\(talk.answers)")
+        talk.send("スケボー風にして、15秒で")
+        XCTAssertEqual(talk.stage, .offer, "\(talk.answers)")
+        XCTAssertTrue(talk.answers.joined().contains("弟の技だけ使って"), "\(talk.answers)")
+        XCTAssertFalse(talk.answers.joined().contains("スケボー風"), "\(talk.answers)")
+        // 文で頼まれた作り方は、書きかけに残さない
+        XCTAssertNil(AutoEditDraft.trend.style)
+        talk.act(.makeFree)
+        XCTAssertEqual(talk.stage, .result, "\(talk.answers)")
+        XCTAssertEqual(style(talk), .skate)
+        XCTAssertEqual(talk.seconds, 15, accuracy: 0.1)
+
+        // できあがりへの直しを選んでもらっている間に、作り方を選び直したとき
+        talk.send("弟の技だけ使って")
+        XCTAssertEqual(talk.stage, .offer, "\(talk.answers)")
+        talk.send("スケボー風じゃなくて普通にして")
+        XCTAssertEqual(talk.stage, .offer, "\(talk.answers)")
+        XCTAssertTrue(talk.answers.joined().contains("弟の技だけ使って"), "\(talk.answers)")
+        talk.act(.makeFree)
+        XCTAssertEqual(talk.stage, .result, "\(talk.answers)")
+        XCTAssertNil(style(talk))
+        talk.close()
+    }
+
     /// 書き出せる長さより長い素材でも、頼まれた長さになる(前は「60秒で」が 30 秒ほどになった)
     @MainActor
     func testTheAskedLengthIsMetWithLongFootage() throws {
@@ -396,7 +499,9 @@ final class BoardEditTests: XCTestCase {
         var long = try input([BoardSample.park, .street])
         let pair = long.clips
         while CompositionBuilder.totalDuration(for: long) <= limit + 10 { long.clips += pair.map { $0.duplicated() } }
-        let talk = try AutoEditChatFlowTests.Talk(long)
+        let place = AutoEditChatFlowTests.AIPlace()
+        defer { place.leave() }
+        let talk = try AutoEditChatFlowTests.Talk(long, id: place.id)
         defer { talk.close() }
         talk.send("スケボーの動画を60秒で")
         XCTAssertEqual(talk.stage, .result, "\(talk.answers)")
@@ -410,7 +515,9 @@ final class BoardEditTests: XCTestCase {
         AutoEditChatFlowTests.forgetDraft()
         AICutEditor.isClosedForTest = true
         defer { AICutEditor.isClosedForTest = false }
-        let talk = try AutoEditChatFlowTests.Talk(input([BoardSample.park, .street]))
+        let place = AutoEditChatFlowTests.AIPlace()
+        defer { place.leave() }
+        let talk = try AutoEditChatFlowTests.Talk(input([BoardSample.park, .street]), id: place.id)
         defer { talk.close() }
         talk.send("スケボーの動画を15秒以内で")
         XCTAssertEqual(talk.stage, .result, "\(talk.answers)")
@@ -423,6 +530,52 @@ final class BoardEditTests: XCTestCase {
         XCTAssertEqual(talk.project.autoEditReport?.recipe?.settings.pace, .slow)
         XCTAssertNotEqual(talk.project.clips.map(\.startTime), before.map(\.startTime))
         check(talk.project.snapshot(), [BoardSample.park, .street], "skate-slower")
+    }
+
+    /// 技に付けた文字は、スローの方ではなく、はじめに見せる方に出す
+    @MainActor
+    func testATextStaysWithTheTrick() throws {
+        var material = try input([BoardSample.park], hasSong: false)
+        let whole = CompositionBuilder.totalDuration(for: material)
+        material.textClips = [TextClip(text: "着地", start: 30.4, duration: 0.8), TextClip(text: "4回目", start: 29.4, duration: 2.6),
+                              TextClip(text: "全部", start: 0, duration: whole)]
+        material.subtitles = stride(from: 0, to: 36, by: 3).map { SubtitleCue(start: $0 + 0.4, end: $0 + 2.9, text: "\(Int($0))") }
+        let start = material
+        var wanted = TrendStyle.skate.applying(to: AutoEditSettings())
+        wanted.targetDuration = 25
+        wanted.automaticLength = false
+        wanted.useBGMBeats = false
+        var hints = AutoEditPlanHints()
+        TrendStyle.skate.apply(to: &hints, pace: wanted.pace)
+        wanted.planHints = hints
+        let settings = wanted
+        let made = try AutoEditChatFlowTests.waitFor {
+            try await AutoEditor.build(snapshot: start, settings: settings, highlights: nil, progress: nil)
+        }
+        XCTAssertTrue(made.clips.contains { $0.speed < 0.95 }, "スローが無い")
+        let places = CompositionBuilder.timelineLayout(for: made)
+        for (name, longest) in [("着地", 0.85), ("4回目", 2.65)] {
+            let text = try XCTUnwrap(made.textClips.first { $0.text == name })
+            let index = try XCTUnwrap(made.clips.indices.first { places[$0].start <= text.start + 0.01 && places[$0].end > text.start + 0.1 })
+            XCTAssertGreaterThan(made.clips[index].speed, 0.95, "\(name): スローの方に付いている")
+            XCTAssertLessThanOrEqual(text.duration, longest, "\(name): スローの所まで続いている")
+        }
+        let all = try XCTUnwrap(made.textClips.first { $0.text == "全部" })
+        XCTAssertEqual(all.start, 0, accuracy: 0.05)
+        XCTAssertEqual(all.duration, CompositionBuilder.totalDuration(for: made), accuracy: 0.1)
+        // 字幕は、付けた場面の上にだけ出る
+        XCTAssertGreaterThan(made.subtitles.count, 3)
+        for cue in made.subtitles {
+            let from = try XCTUnwrap(Double(cue.text)) + 0.4
+            XCTAssertLessThanOrEqual(cue.duration, 2.55, "字幕 \(cue.text)")
+            for (clip, place) in zip(made.clips, places) {
+                let (a, b) = (max(place.start, cue.start), min(place.end, cue.end))
+                guard b - a > 0.1 else { continue }
+                let shown = clip.startTime + (a - place.start) * clip.speed
+                XCTAssertGreaterThan(shown, from - 0.15, "字幕 \(cue.text): 前の場面に出ている")
+                XCTAssertLessThan(shown + (b - a) * clip.speed, from + 2.65, "字幕 \(cue.text): 後ろの場面に出ている")
+            }
+        }
     }
 
     /// 読めなかった素材を、調べ終わったことにしない(次に作るとき、また読む)
@@ -439,9 +592,48 @@ final class BoardEditTests: XCTestCase {
         let asked = broken
         let before = try AutoEditChatFlowTests.waitFor { try await BoardFootage.find(in: asked, sport: .skate) }
         XCTAssertFalse(before.hasTries)
+        // 何度読んでも同じファイルなら、読めた所までで決める
+        for _ in 0..<2 {
+            let again = try AutoEditChatFlowTests.waitFor { try await BoardFootage.find(in: asked, sport: .skate) }
+            XCTAssertFalse(again.hasTries)
+        }
         try data.write(to: copy)
         let after = try AutoEditChatFlowTests.waitFor { try await BoardFootage.find(in: asked, sport: .skate) }
         XCTAssertTrue(after.hasTries)
+    }
+
+    /// 音だけ読めない素材でも、絵は覚えておく(前は、作り直すたびに全部を読み直して、長く待たせた)
+    @MainActor
+    func testAFileWithoutReadableSoundIsNotReadEachTime() throws {
+        let whole = try input([BoardSample.park], hasSong: false)
+        let clip = whole.clips[0]
+        let silent = FileManager.default.temporaryDirectory.appendingPathComponent("BoardEdit/silent-\(UUID().uuidString).mov")
+        try AutoEditChatFlowTests.waitFor {
+            let asset = AVURLAsset(url: clip.url)
+            let picture = try await XCTUnwrap(asset.loadTracks(withMediaType: .video).first)
+            let movie = AVMutableComposition()
+            let track = try XCTUnwrap(movie.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid))
+            try await track.insertTimeRange(CMTimeRange(start: .zero, duration: asset.load(.duration)), of: picture, at: .zero)
+            let export = try XCTUnwrap(AVAssetExportSession(asset: movie, presetName: AVAssetExportPresetPassthrough))
+            try await export.export(to: silent, as: .mov)
+        }
+        var quiet = whole
+        quiet.clips = [Clip(url: silent, duration: clip.duration, naturalSize: clip.naturalSize, preferredTransform: clip.preferredTransform,
+                            hasAudio: true, thumbnail: nil, name: "silent")]
+        let asked = quiet
+        let seen = Seen()
+        var times: [Double] = []
+        for _ in 0..<3 {
+            let start = Date()
+            let found = try AutoEditChatFlowTests.waitFor { try await BoardFootage.find(in: asked, sport: .skate) { seen.values.append($0) } }
+            times.append(Date().timeIntervalSince(start))
+            XCTAssertTrue(found.hasTries, "音が読めなくても、絵で見つける")
+            XCTAssertEqual(seen.values, seen.values.sorted())
+            seen.values = []
+        }
+        print("BOARD 音の読めない素材: \(times)")
+        XCTAssertLessThan(times[1], max(0.5, times[0] / 3))
+        XCTAssertLessThan(times[2], max(0.5, times[0] / 3))
     }
 
     private final class Seen {
@@ -454,14 +646,18 @@ final class BoardEditTests: XCTestCase {
         var nobody = BoardSample.street
         nobody.name = "nobody"
         nobody.runs = []
-        for (sample, hasTricks) in [(BoardSample.park, true), (nobody, false)] {
+        let few = [8...10.5]
+        // 残す場面だけで、もう頼まれた長さの 8 割・ちょうどになるとき(前は 15 秒の頼みが 26 秒になった)
+        let many = [1...4, 8...12, 17...21.5]
+        let full = [0.5...8, 9...12.5, 16...20]
+        for (sample, hasTricks, kept) in [(BoardSample.park, true, few), (BoardSample.park, true, many), (BoardSample.park, true, full), (nobody, false, few)] {
             let start = try input([sample], hasSong: false)
             let clip = start.clips[0]
             var wanted = TrendStyle.skate.applying(to: AutoEditSettings())
             wanted.targetDuration = 15
             wanted.automaticLength = false
             wanted.useBGMBeats = false
-            var hints = AutoEditPlanHints(keeps: [AutoEditShotHint(clipID: clip.id, start: 8, end: 10.5)])
+            var hints = AutoEditPlanHints(keeps: kept.map { AutoEditShotHint(clipID: clip.id, start: $0.lowerBound, end: $0.upperBound) })
             TrendStyle.skate.apply(to: &hints, pace: wanted.pace)
             wanted.planHints = hints
             let settings = wanted
@@ -469,8 +665,13 @@ final class BoardEditTests: XCTestCase {
             let made = try AutoEditChatFlowTests.waitFor {
                 try await AutoEditor.build(snapshot: start, settings: settings, highlights: nil, progress: { seen.values.append($0) })
             }
-            if hasTricks { XCTAssertEqual(CompositionBuilder.totalDuration(for: made), 15, accuracy: 0.1) }
-            XCTAssertTrue(made.clips.contains { $0.startTime <= 8.1 && $0.endTime >= 10.4 }, "残す場面が無い: \(made.clips.map { [$0.startTime, $0.endTime] })")
+            let ranges = made.clips.filter { $0.speed > 0.95 }.map { [$0.startTime, $0.endTime] }
+            if hasTricks {
+                XCTAssertEqual(CompositionBuilder.totalDuration(for: made), 15, accuracy: kept == few ? 0.1 : 1.2, "\(kept): \(ranges)")
+            }
+            for scene in kept {
+                XCTAssertTrue(ranges.contains { $0[0] <= scene.lowerBound + 0.1 && $0[1] >= scene.upperBound - 0.1 }, "残す場面 \(scene) が無い: \(ranges)")
+            }
             XCTAssertEqual(seen.values, seen.values.sorted(), "\(sample.name): 進み具合が戻っている")
         }
     }
@@ -495,6 +696,49 @@ final class BoardEditTests: XCTestCase {
         XCTAssertEqual(types(at: 27), [], "スローは、そのまま見せる")
         XCTAssertEqual(types(at: 29), [.oldCamcorder])
         XCTAssertTrue(effects.allSatisfy { $0.duration >= 0.3 })
+    }
+
+    /// 短い場面も近くの場面も無い動画でも、効果が見える。技そのものと、いちばんの技にはかけない
+    func testEffectsAreShownWithoutShortScenes() throws {
+        func shot(_ start: Double, _ end: Double, _ role: SkatePlan.Role, pop: Double? = nil, close: Bool = false) -> BoardFinisher.Shot {
+            BoardFinisher.Shot(start: start, end: end, role: role, pop: pop, isClose: close)
+        }
+        let plain = [shot(0, 2.5, .opening, pop: 1), shot(2.5, 5.5, .attempt, pop: 3.6), shot(5.5, 8.5, .attempt, pop: 6.9),
+                     shot(8.5, 11.5, .attempt, pop: 8.7), shot(11.5, 15, .best, pop: 13), shot(15, 18, .replay, pop: 15.5)]
+        let effects = BoardFinisher.effects(for: plain)
+        XCTAssertEqual(effects.map(\.type), [.oldCamcorder, .photocopy])
+        XCTAssertEqual(effects[0].start, 0)
+        XCTAssertEqual(effects[0].duration, 2.5, accuracy: 0.001)
+        XCTAssertEqual(effects[1].start, 5.5, "滑り出しが短い挑戦ではなく、まん中あたりの挑戦")
+        XCTAssertEqual(effects[1].duration, 1.3, accuracy: 0.001)
+        // 冒頭の場面が無い、短い動画
+        let short = BoardFinisher.effects(for: [shot(0, 3, .attempt, pop: 1.2), shot(3, 6, .best, pop: 4), shot(6, 8, .replay)])
+        XCTAssertEqual(short.map(\.type), [.photocopy])
+        // 近くの場面だけに効果があるとき
+        let near = BoardFinisher.effects(for: [shot(0, 2, .opening, pop: 1, close: true), shot(2, 5, .attempt, pop: 3.4), shot(5, 8, .best, pop: 6)])
+        XCTAssertEqual(near.map(\.type), [.fisheye, .oldCamcorder, .photocopy])
+    }
+
+    /// 形の違うクリップが先頭に来ても、画面の形は変わらない
+    func testTheShapeOfThePictureStays() {
+        func clip(_ width: CGFloat, _ height: CGFloat) -> Clip {
+            Clip(url: URL(fileURLWithPath: "/tmp/\(Int(width)).mov"), duration: 5, naturalSize: CGSize(width: width, height: height),
+                 preferredTransform: .identity, hasAudio: true, thumbnail: nil, name: "\(Int(width))")
+        }
+        let (tall, wide) = (clip(478, 850), clip(1920, 1080))
+        var project = ProjectSnapshot(clips: [tall, wide], subtitles: [], subtitleStyle: SubtitleStyle.starter, audio: AudioSettings(),
+                                      canvas: CanvasSettings())
+        XCTAssertEqual(project.canvas.aspect, .original)
+        XCTAssertEqual(AutoEditor.canvas(of: project, showing: [wide, tall]).aspect, .portrait9x16)
+        XCTAssertEqual(AutoEditor.canvas(of: project, showing: [tall, wide]), project.canvas)
+        project.clips = [wide, tall]
+        XCTAssertEqual(AutoEditor.canvas(of: project, showing: [tall]).aspect, .landscape16x9)
+        // 90 度回してあるクリップは、回したあとの形で見る
+        project.clips[0].geometry.rotationQuarterTurns = 1
+        XCTAssertEqual(AutoEditor.canvas(of: project, showing: [tall]).aspect, .original)
+        // 自分で選んだ形は、そのまま
+        project.canvas.aspect = .square
+        XCTAssertEqual(AutoEditor.canvas(of: project, showing: [tall]).aspect, .square)
     }
 
     private func clip(_ name: String, seconds: Double, at url: URL? = nil) -> Clip {

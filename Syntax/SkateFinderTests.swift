@@ -358,7 +358,7 @@ final class SkateEyesTests: XCTestCase {
     }
 
     func testSoundAndPictureAreJoined() throws {
-        let looks = SkateSample.looks(seconds: 40, near: [(8, 1.0, 0.2), (24, 1.0, 0.2)])
+        let looks = SkateSample.looks(seconds: 40, near: [(8, 1.0, 0.2), (24, 1.0, 0.2)], pans: [33.8...35.2])
         let sounds = [SkateSound.Try(pop: 7.8, landing: 8.3, score: 0.5, made: 0.9), SkateSound.Try(pop: 34, landing: 34.5, score: 0.5, made: 0.9)]
         let found = SkateFinder.find(looks: looks, reference: SkateEyes.reference(of: [looks]), sounds: sounds)
         XCTAssertEqual(found.tries.count, 3)
@@ -371,10 +371,25 @@ final class SkateEyesTests: XCTestCase {
         XCTAssertEqual(found.tries[1].made, 0.5)
         XCTAssertGreaterThan(found.tries[1].pop, 22)
         XCTAssertLessThan(found.tries[1].landing, 26)
-        // 音だけの技は、点を下げる
+        // カメラを大きく振っていて、絵では分からない所の技は、点を下げて残す
         XCTAssertEqual(found.tries[2].score, 0.35, accuracy: 0.001)
         XCTAssertNil(found.tries[2].seenFrom)
         XCTAssertEqual(found.tries.map(\.isLast), [false, false, true])
+    }
+
+    /// 滑り終わったあとの歓声や、話し始めの声を、技と間違えない(前は、だれもいない場面が混ざった)
+    func testVoicesAfterARunAreNotTricks() {
+        let looks = SkateSample.looks(seconds: 40, near: [(8, 1.0, 0.2), (24, 1.0, 0.2)])
+        let reference = SkateEyes.reference(of: [looks])
+        let runs = [SkateSound.Try(pop: 7.8, landing: 8.3, score: 0.6, made: 0.9), SkateSound.Try(pop: 23.8, landing: 24.3, score: 0.6, made: 0.9)]
+        // 1 つ目は、滑った所のすぐあと
+        let voices = [SkateSound.Try(pop: 10.2, landing: 11, score: 0.56, made: 0.8), SkateSound.Try(pop: 33, landing: 33.6, score: 0.7, made: 0.8)]
+        let sounds = (runs + voices).sorted { $0.pop < $1.pop }
+        XCTAssertEqual(SkateFinder.find(looks: looks, reference: reference, sounds: sounds).tries.map(\.landing), [8.3, 24.3])
+        // 人が遠くて、どの技も絵では確かめられない素材では、音を信じる
+        let far = SkateSample.looks(seconds: 40, near: [])
+        XCTAssertEqual(SkateEyes.heard(sounds, looks: far, reference: reference), sounds)
+        XCTAssertEqual(SkateFinder.find(looks: far, reference: reference, sounds: sounds).tries.count, 4)
     }
 
     /// 絵が読めないときは、音だけで決める
@@ -513,6 +528,28 @@ final class SkatePlanTests: XCTestCase {
         let sources = (0..<4).map { source($0, 8, [item(4, 0.5, score: 0.45, length: 0.8)], seen: true, frameRate: 60) }
         XCTAssertFalse(SkatePlan.shots(from: sources, wish: .init(length: 30)).contains { $0.role == .replay })
         XCTAssertTrue(SkatePlan.shots(from: sources, wish: .init(length: 30, likesSlow: true)).contains { $0.role == .replay })
+    }
+
+    /// 頼まれた長さに足りないときは、だれもいない場面を足す前に、ほかの技もスローでもう一度見せる
+    func testOtherTricksAreSlowedBeforeEmptyPlacesAreAdded() {
+        let sources = [source(0, 44, [item(6, 0.5, score: 0.8), item(16, 0.1, score: 0.9), item(27, 0.5, score: 0.85), item(38, 0.9, score: 0.9)],
+                              scenes: [.init(start: 0, end: 44, score: SkatePlan.spare)], seen: true, frameRate: 60)]
+        let shots = SkatePlan.shots(from: sources, wish: .init(length: 30, isExact: true))
+        XCTAssertEqual(SkatePlan.length(of: shots, sources: sources), 30, accuracy: 0.02)
+        let slow = shots.indices.filter { shots[$0].role == .replay }
+        XCTAssertEqual(slow.count, 2, "\(shots)")
+        for i in slow {
+            // 見せたばかりの技の、すぐあと
+            XCTAssertEqual(shots[i].landing, shots[i - 1].landing)
+            XCTAssertNotEqual(shots[i].landing ?? 0, 16.5, "転んだ所は、スローで見せない")
+        }
+        XCTAssertEqual(shots.last?.role, .replay)
+        // 長さを頼まれていなければ、いちばんの技だけ
+        XCTAssertEqual(SkatePlan.shots(from: sources, wish: .init(length: 40)).filter { $0.role == .replay }.count, 1)
+        // スローにできない素材では、しない
+        var still = sources
+        still[0].canSlow = false
+        XCTAssertFalse(SkatePlan.shots(from: still, wish: .init(length: 30, isExact: true)).contains { $0.role == .replay })
     }
 
     /// 転んでばかりの日は、転んだ所をスローで見せず、ほかの場面で終わる

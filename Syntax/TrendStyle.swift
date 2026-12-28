@@ -228,8 +228,8 @@ enum TrendStyle: String, CaseIterable, Identifiable {
         case .cafe: return 0.9
         case .poko: return 0.7
         case .pets: return 1
-        // 滑る音と、着地の音を聞かせる
-        case .skate: return 1
+        // 滑る音と、着地の音を聞かせる(曲と重なって割れない大きさ)
+        case .skate: return 0.8
         // 風の音ばかりなので、下げる
         case .snow: return 0.3
         }

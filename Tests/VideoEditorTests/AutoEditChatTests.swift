@@ -1012,6 +1012,12 @@ final class AutoEditChatTests: XCTestCase {
             make it like Thrasher magazine
             a 30 second skate edit
             un video de skate
+            犬の動画をスケボー風にして
+            うちの犬がスケボーしてる動画。スケボー風に
+            make my dog clips skateboard style
+            旅行の動画をスケボー風にして
+            スケボーの動画をエフェクトなしで
+            スケボーの動画だけど、テンポよくして
             """)
         for text in skate { XCTAssertEqual(AutoEditOrder.board(in: text, isChange: false), .skate, text) }
         let snow = phrases("""
@@ -1062,6 +1068,15 @@ final class AutoEditChatTests: XCTestCase {
             a talk about skateboards
             すべり台で遊んだ日
             旅行の動画にして
+            スケボー風にはしたくないけど、もっと短く
+            スケボー風にしたくない
+            スケボーっぽくならないように
+            don’t make it like a skateboard video
+            I don’t want a skateboard video
+            que no sea estilo skate
+            não quero que fique estilo skate
+            旅行の動画。スノボの動画はなしで
+            カフェとスケボーの動画を作って
             """)
         for text in others { XCTAssertNil(AutoEditOrder.board(in: text, isChange: false), text) }
         XCTAssertEqual(AutoEditOrder.board(in: "snowboard edit, triple cork at the end", isChange: false), .snow)
@@ -1124,6 +1139,54 @@ final class AutoEditChatTests: XCTestCase {
             deixe isso estilo skate
             transforme isso em um vídeo de skate
             スケボー風じゃなくてスラッシャー風にして
+            make it a 30 second skate edit
+            make this a cool skate edit
+            スケボーのかっこいい動画にして
+            use the skate style
+            やっぱりスケボー風がいい
+            作り方をスケボーに
+            haz un video de skate de 30 segundos
+            make my dog clips skateboard style
+            犬の動画をスケボー風にして
+            うちの犬がスケボーしてる動画。スケボー風に
+            旅行の動画をスケボー風にして
+            スケボー風にして、弟の技だけ使って
+            スケボー風に編集してほしい
+            スケボー風にしたいんだけど
+            スケボー風に作り直してください
+            もっと短くして、スケボー風に
+            この動画をスケボーっぽくして
+            スケボー風のかっこいい編集にして
+            スケボーの方がいい
+            スラッシャーマガジンでよくみるようなエフェクトをかけたい
+            スケボー風にテンポよく
+            スケボーの編集のほうがよかった
+            スケボー風で30秒
+            スケボー風の縦の動画にして
+            TikTok用にスケボー風にして
+            縦でスケボー風に
+            make it a vertical skate edit
+            スケボー風、30秒で
+            30秒でスケボー風に
+            テンポよくスケボー風に
+            もう少しスケボー風に
+            ちょっとスケボーっぽくして
+            やっぱりスケボーの動画にして
+            これスケボー風にできる?
+            スケボー風にできますか
+            スケボー風にしてもらえる?
+            スケボー風にしてほしいです
+            スケボー風にもっとテンポよくして
+            全体をスケボー風に
+            スケボー風にして!
+            スケボーの動画を作って
+            スケボーの動画をお願いします
+            スケボーっぽい動画がいいな
+            スノボ風じゃなくて、スケボー風で
+            can you make it a skate video?
+            please make it look like a skateboard video
+            make it a skate video with my best tricks
+            try the skate style
             """)
         for text in skate { XCTAssertEqual(AutoEditOrder.board(in: text, isChange: true), .skate, text) }
         let snow = phrases("""
@@ -1142,6 +1205,12 @@ final class AutoEditChatTests: XCTestCase {
             turn this into a snowboarding edit
             snowboard style
             haz un video de snowboard
+            turn it into a 30 second snowboard video
+            switch to the snowboard style
+            スノボ風にしてみて
+            スケボー風はやめてスノボ風にして
+            make it a snowboard edit instead
+            quiero un video de snowboard
             """)
         for text in snow { XCTAssertEqual(AutoEditOrder.board(in: text, isChange: true), .snow, text) }
         let others = phrases("""
@@ -1220,6 +1289,64 @@ final class AutoEditChatTests: XCTestCase {
             I don't want the skateboard style
             agrega subtítulos al video de skate
             deixe o vídeo de skate mais curto
+            スケボーの動画がいいね
+            スノボの動画がいい感じになった
+            スケボーの動画がいい感じなので、もう少し短くして
+            スノボの雰囲気が良いので、曲だけ変えて
+            スケボーの動画を作ってくれてありがとう
+            スケボーでやっと成功した所を長く
+            スノボでやったジャンプをもっと見せて
+            サムネをスケボーにして
+            最初の場面をスケボーにして
+            スノボの映像を作り直さないで
+            スノボの雰囲気に変えたくない
+            スケボーの動画に変な音が入ってる
+            スケボーの動画に、字幕をつけて
+            スノボの動画にたのしい曲をつけて
+            スノボの動画になってるけど、音が小さい
+            字幕をスケボー風にして
+            曲をスケボーっぽくして
+            make the captions skate style
+            use a skateboard-style font
+            me gusta el estilo skate
+            música estilo skate
+            スケボー風にはしたくないけど、もっと短く
+            スケボー風にしたくない
+            スケボーっぽくならないように
+            スノボ風にするのやめて
+            スケボー風になってしまった
+            que no sea estilo skate
+            quita el estilo skate
+            não quero que fique estilo skate
+            don’t make it like a skateboard video
+            I don’t want a skateboard video
+            スケボーの編集をもう少し短くして
+            スケボーの動画をかっこよくして
+            スケボーの動画の音楽を変えて
+            最後のスケボーの映像を長くして
+            文字の色をスケボーっぽくして
+            I like the skate style
+            the skate style is nice
+            love the snowboard video
+            スケボーの動画で、曲だけ変えて
+            スケボーの動画。もう少し短くして
+            make the font skateboard style
+            スケボーの動画がよかった
+            スケボー風がいいね
+            スケボーの編集がいい感じ
+            スケボー風で満足
+            スケボー風になって嬉しい
+            スケボー風が気に入った
+            スケボー風の動画、最高
+            スケボーの所がいい
+            スノボのジャンプがいい
+            スケボーの動画を友達に送りたい
+            スケボーの動画ができた
+            スケボーの動画を見せて
+            スケボーの動画を保存して
+            スケボーの動画を書き出して
+            2つ目の動画をスケボー風にして
+            スケボーの動画って長くない?
             """)
         for text in others { XCTAssertNil(AutoEditOrder.board(in: text, isChange: true), text) }
     }
@@ -1238,6 +1365,17 @@ final class AutoEditChatTests: XCTestCase {
             スケボー風じゃない方がいい
             don't make it like a skateboard video
             スケボーじゃなくていつもの編集にして
+            スケボー風にはしたくないけど
+            スケボー風にしたくない
+            スケボーっぽくならないように
+            スノボ風にするのやめて
+            スケボー風になってしまったので戻して
+            que no sea estilo skate
+            quita el estilo skate
+            não quero que fique estilo skate
+            don’t make it like a skateboard video
+            remove the skate style
+            スケボー風やめて
             """)
         for text in refusals {
             XCTAssertTrue(AutoEditOrder.leavesBoard(text), text)
@@ -1252,6 +1390,8 @@ final class AutoEditChatTests: XCTestCase {
             スケボー風じゃなくてカフェ風にして
             スケボーの所はいらない
             スケボーの動画
+            スケボーの動画をもっと短く
+            make it a skate video
             """)
         for text in others { XCTAssertFalse(AutoEditOrder.leavesBoard(text), text) }
     }
@@ -1339,6 +1479,28 @@ final class AutoEditChatTests: XCTestCase {
             転んでいる所だけ集めて
             練習の所は短く
             my friend's tricks at the start
+            転んだ所を使わないで
+            失敗は入れないで
+            no falls
+            without the bails
+            弟のジャンプ
+            高いジャンプ
+            ジャンプをスローで
+            失敗はカットして
+            失敗なしで
+            転んだ所はカットして
+            転ぶ所はなしで
+            cut the falls
+            スケボーの動画をエフェクトなしで
+            エフェクトはいらない
+            効果は付けないで
+            失敗した所は切って
+            ジャンプはカットして
+            技の所は使わないで
+            no effects
+            without the bails
+            sin las caídas
+            sem efeitos
             """)
         for text in others {
             let found = AutoEditOrder.reading(text, onBoard: true)
@@ -1348,5 +1510,74 @@ final class AutoEditChatTests: XCTestCase {
         // いっしょに頼んだことは、落とさない
         XCTAssertEqual(AutoEditOrder.reading("スケボーの動画に字幕をつけて", onBoard: true).captions, true)
         XCTAssertFalse(AutoEditOrder.reading("スケボーの動画を縦で30秒", onBoard: true).touches.isEmpty)
+    }
+    /// 作り方を選ぶだけの文を、「自動では読み取れません」と言わない。ほかの頼みが混ざっていたら、読み落とさない
+    func testChoosingAStyleIsNotAMissedWish() {
+        let only = phrases("""
+            スケボー風に
+            スケボー風にして
+            もっとスケボーっぽく
+            作り方をスケボーに変えて
+            スケボーの動画にして
+            スノボの動画
+            弟の動画をスケボー風にして
+            use the skate style
+            make a skate video
+            estilo skate
+            スケボー風の編集がしたい
+            スケボー風にしていただけますか
+            スラッシャーマガジンでよくみるようなエフェクトをかけたい
+            make it skateboard style please
+            """)
+        for text in only {
+            XCTAssertTrue(AutoEditOrder.onlyAsksBoard(text), text)
+            let found = AutoEditOrder.reading(text)
+            XCTAssertTrue(found.unread.isEmpty && found.unsupported.isEmpty && found.unclear.isEmpty, "\(text): \(found)")
+        }
+        let others = phrases("""
+            make it a skate video of my brother only
+            弟だけの動画をスケボー風にして
+            スケボーの動画に字幕をつけて
+            make it like a skate video with captions
+            スケボーの曲にして
+            友達とスケボー
+            スケボー風に弟の技だけ使って
+            スケボー風にして字幕もつけて
+            """)
+        for text in others { XCTAssertFalse(AutoEditOrder.onlyAsksBoard(text), text) }
+        let both = AutoEditOrder.reading("スケボー風にして、弟の技だけ使って", onBoard: true)
+        XCTAssertEqual(both.unread, ["弟の技だけ使って"])
+    }
+
+    /// 「スノボの動画はなしで」は、その場面を使わないでほしいということ。ふつうの動画で、黙って分かったことにしない
+    func testScenesOfTheSportCanBeLeftOut() {
+        let scenes = phrases("""
+            スノボの動画はなしで
+            スケボーの映像はいらない
+            no skateboarding
+            sem snowboard
+            スケボーはいらない
+            """)
+        for text in scenes {
+            XCTAssertFalse(AutoEditOrder.refusesBoardStyle(text), text)
+            for isChange in [false, true] {
+                let found = AutoEditOrder.reading(text, isChange: isChange)
+                XCTAssertFalse(found.unread.isEmpty && found.unsupported.isEmpty && found.unclear.isEmpty, "\(text): \(found)")
+            }
+        }
+        let style = phrases("""
+            スケボー風にしないで
+            スケボーじゃなくて普通にして
+            スケボー編集はいらない
+            don't make it like a skateboard video
+            sin estilo skate
+            not a skate video
+            """)
+        for text in style { XCTAssertTrue(AutoEditOrder.refusesBoardStyle(text), text) }
+        // 作り方を外したところなら、作り方のこと
+        XCTAssertTrue(AutoEditOrder.reading("スケボーはいらない", isChange: true, leftBoard: true).unread.isEmpty)
+        // 断っていない方の種目は、そのまま
+        XCTAssertFalse(AutoEditOrder.leavesBoard("スノボ風にはしないで", .skate))
+        XCTAssertTrue(AutoEditOrder.leavesBoard("スノボ風にはしないで", .snow))
     }
 }

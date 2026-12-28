@@ -41,13 +41,20 @@ enum BoardFootage {
         let total = max(0.1, movies.reduce(0) { $0 + $1.element.trimmedDuration })
         var seen: [Int: Entry] = [:]
         var done = 0.0
+        var reached = 0.0
+        /// 読み直すときも、進み具合は戻さない
+        func tell(_ value: Double) {
+            guard value > reached else { return }
+            reached = value
+            progress?(min(1, value))
+        }
         for (index, clip) in movies {
             let share = clip.trimmedDuration / total
             let before = done
             // 雪の上では、風と板の擦れる音ばかりで、音から技は分からない
-            seen[index] = try await entry(for: clip, listens: sport == .skate) { progress?(min(1, before + share * $0)) }
+            seen[index] = try await entry(for: clip, listens: sport == .skate) { tell(before + share * $0) }
             done += share
-            progress?(min(1, done))
+            tell(done)
         }
         let reference = SkateEyes.reference(of: movies.map { seen[$0.offset]?.looks ?? [] })
         var found = Found()
@@ -102,6 +109,9 @@ enum BoardFootage {
         var looks: [SkateEyes.Look] = []
         var levels: SkateSound.Levels? = nil
         var frameRate = 30.0
+        /// 絵・音を、調べ終わったか
+        var isSeen = false
+        var isHeard = false
 
         func covers(_ clip: Clip) -> Bool {
             url == clip.url && lower <= clip.startTime + 0.02 && upper >= clip.endTime - 0.02
@@ -141,17 +151,38 @@ enum BoardFootage {
         return false
     }
 
+    /// ファイルを最後まで読めなかった回数
+    private static var failures: [String: Int] = [:]
+
+    /// 次に作るときも読めなかったファイルは、読めた所までで決める(作り直すたびに、長く待たせない)。中身が替わったら、また読む
+    private static func givesUp(on url: URL, _ part: String) -> Bool {
+        let about = try? FileManager.default.attributesOfItem(atPath: url.path)
+        let size = (about?[.size] as? NSNumber)?.int64Value ?? 0
+        let date = (about?[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0
+        let key = "\(url.path)|\(size)|\(date)|\(part)"
+        return lock.withLock {
+            let count = failures[key, default: 0] + 1
+            failures[key] = count
+            return count >= 2
+        }
+    }
+
     private static func entry(for clip: Clip, listens: Bool, progress: @escaping (Double) -> Void) async throws -> Entry {
         let stored = lock.withLock { known.first { $0.covers(clip) } }
         var entry = stored ?? Entry(url: clip.url, lower: clip.startTime, upper: clip.endTime)
         let (lower, upper) = (entry.lower, entry.upper)
-        var isComplete = true
-        if stored == nil {
+        if !entry.isSeen {
             var looks: [SkateEyes.Look] = []
-            // アプリを閉じたときなど、途中で止まることがあるので、もう 1 回だけ読む。絵を読めない素材は、音だけで決める
-            isComplete = try await twice {
+            var longest = -1.0
+            // アプリを閉じたときなど、途中で止まることがあるので、もう 1 回だけ読む(長く読めた方を使う)。絵を読めない素材は、音だけで決める
+            let isComplete = try await twice {
                 let meter = SkateEyes.Meter(seconds: upper - lower)
-                defer { looks = meter.looks }
+                defer {
+                    if meter.reached > longest {
+                        looks = meter.looks
+                        longest = meter.reached
+                    }
+                }
                 try await AnalysisFrameReader.readFrames(url: clip.url, start: lower, end: upper, fps: SkateEyes.fps,
                                                          maxDimension: 320) { buffer, time in
                     if let frame = ShotQuality.measure(buffer) {
@@ -163,28 +194,34 @@ enum BoardFootage {
             }
             entry.looks = looks
             entry.frameRate = await FlowSlowRenderer.sourceFrameRate(of: clip.url)
+            entry.isSeen = isComplete || givesUp(on: clip.url, "picture")
         }
-        if listens, clip.hasAudio, entry.levels == nil {
-            var levels: SkateSound.Levels?
-            let isHeard = try await twice {
+        if listens, clip.hasAudio, !entry.isHeard {
+            var levels = SkateSound.Levels()
+            let isComplete = try await twice {
                 var meter = SkateSound.Meter()
-                defer { levels = meter.levels }
+                defer { if meter.levels.sharp.count > levels.sharp.count { levels = meter.levels } }
                 _ = try await AudioAnalysisPCMReader.stream(url: clip.url, sampleRate: SkateSound.sampleRate, start: lower, end: upper) {
                     meter.add($0)
                 }
             }
-            entry.levels = levels
-            isComplete = isComplete && isHeard
+            entry.levels = levels.sharp.isEmpty ? nil : levels
+            entry.isHeard = isComplete || givesUp(on: clip.url, "sound")
         }
         try Task.checkCancellation()
         // 途中までしか読めなかったものは、覚えておかない(次に作るとき、また読む)
-        guard isComplete else { return entry.part(clip) }
-        let ready = entry
+        guard entry.isSeen else { return entry.part(clip) }
+        var ready = entry
+        if !ready.isHeard { ready.levels = nil }
+        remember(ready)
+        return entry.part(clip)
+    }
+
+    private static func remember(_ ready: Entry) {
         lock.withLock {
             known.removeAll { $0.url == ready.url && $0.lower >= ready.lower - 0.001 && $0.upper <= ready.upper + 0.001 }
             known.append(ready)
             if known.count > 200 { known.removeFirst(known.count - 200) }
         }
-        return entry.part(clip)
     }
 }

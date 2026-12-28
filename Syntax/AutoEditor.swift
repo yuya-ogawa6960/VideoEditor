@@ -435,7 +435,11 @@ enum AutoEditor {
         rememberTalkPlanned(planned)
         if let sport, !tricks.isEmpty {
             var cut = BoardCut(sport: sport, tries: BoardFootage.Found(sources: tricks).whole(in: snapshot.clips), isLoud: isLoudPlace)
-            for (clip, piece) in zip(newClips, pieces) { cut.roles[clip.id] = piece.role ?? role(of: piece, tricks) }
+            for (clip, piece) in zip(newClips, pieces) {
+                cut.roles[clip.id] = piece.role ?? role(of: piece, tricks)
+                let tries = tricks.first { $0.clip == piece.clipIndex }?.tries ?? []
+                cut.pops[clip.id] = tries.first { $0.pop >= piece.start - 0.05 && $0.landing <= piece.end + 0.05 }?.pop
+            }
             foundBoard?(cut)
         }
 
@@ -658,7 +662,7 @@ enum AutoEditor {
                                subtitles: subtitles,
                                subtitleStyle: snapshot.subtitleStyle,
                                audio: audio,
-                               canvas: snapshot.canvas,
+                               canvas: canvas(of: snapshot, showing: newClips),
                                documentary: documentary,
                                titleCards: titleCards,
                                lowerThirds: lowerThirds,
@@ -671,6 +675,17 @@ enum AutoEditor {
                                cover: snapshot.cover,
                                videoEffects: videoEffects,
                                sponsorBrief: snapshot.sponsorBrief)
+    }
+
+    /// 「元のまま」の画面の形は、先頭のクリップで決まる。並べ替えて、形の違うクリップが先頭に来ても、
+    /// 縦長の動画が横長に(横長の動画が縦長に)変わらないように、いまの形にいちばん近い形を選んでおく
+    static func canvas(of snapshot: ProjectSnapshot, showing clips: [Clip]) -> CanvasSettings {
+        var canvas = snapshot.canvas
+        guard canvas.aspect == .original, let before = snapshot.clips.first.flatMap(CompositionBuilder.shape),
+              let after = clips.first.flatMap(CompositionBuilder.shape), abs(log(before / after)) > 0.02 else { return canvas }
+        func distance(_ aspect: CanvasAspect) -> CGFloat { aspect.ratio.map { abs(log($0 / before)) } ?? .infinity }
+        canvas.aspect = CanvasAspect.allCases.min { distance($0) < distance($1) } ?? canvas.aspect
+        return canvas
     }
 
     /// 外した所(drops。元の出力タイムラインの秒)にかかる字幕を、残った言葉だけにして移す。言葉が残らなければ nil。
@@ -884,14 +899,23 @@ enum AutoEditor {
         var result = pieces
         var left = gap(pieces)
         var length = goal
-        for _ in 0..<5 {
+        for _ in 0..<6 {
             guard left > (isExact ? 0.05 : 0.3) || (isExact && left < -0.05) else { break }
-            length -= gap(pieces)
-            guard length >= min(goal, 4), length <= goal + 0.05 else { break }
+            // いちばん短い並べ方(いちばんの技だけ)までは試す
+            let next = min(goal, max(min(goal, 2), length - gap(pieces)))
+            guard abs(next - length) > 0.01 else { break }
+            length = next
             pieces = boardPieces(sources, sport: sport, grid: grid, clips: clips, settings: settings, length: length)
             guard !pieces.isEmpty else { break }
             let now = gap(pieces)
             if abs(now) < abs(left) { (result, left) = (pieces, now) }
+        }
+        // 残す場面だけで頼まれた長さになるなら、それだけにする(前は、残す場面が多いと、15 秒の頼みが 26 秒になった)
+        if left > 0.3 {
+            var only: [Piece] = []
+            _ = addKeeps(wanted, to: &only, clips: clips)
+            let total = only.reduce(0) { $0 + $1.outputDuration }
+            if !only.isEmpty, abs(total - goal) < left { return only }
         }
         return result
     }
@@ -2697,7 +2721,7 @@ enum AutoEditor {
             let mappedEnd = map(max(start, end - 0.001))
             if let s = mappedStart, let e = mappedEnd, e > s + 0.05 {
                 // 始まりと終わりの間に、ほかの場面が入っていなければ、そのまま(入っていたら、下で片側だけにする)
-                let kept = fragments(from: start, to: end).reduce(0) { $0 + ($1.newEnd - $1.newStart) }
+                let kept = fragments(from: start, to: end).filter { !isReplay($0.newStart, $0.newEnd) }.reduce(0) { $0 + ($1.newEnd - $1.newStart) }
                 if e - s <= kept + 0.1 { return (s, e) }
             }
             if let s = mappedStart, let located = locate(start),
@@ -2717,19 +2741,45 @@ enum AutoEditor {
             return nil
         }
 
+        /// ひと続きに残った所。first: スローの方を除いた長さ、firstEnd: スローの方を除いた終わり
+        private struct Run {
+            var start: Double
+            var end: Double
+            var oldStart: Double
+            var first = 0.0
+            var firstEnd = 0.0
+        }
+
         /// 区間 [start, end] の文字や効果を出す所。残った所が、ほかの場面をはさんで分かれたら、いちばん長く続く所だけにする
         /// (前は、始まりが切られると丸ごと消え、並べ替えたときは、間に入ったほかの場面の上まで出ていた)。
         /// oldStart: その中でいちばん早い、元の時刻
         func place(start: Double, end: Double) -> (start: Double, end: Double, oldStart: Double)? {
-            var runs: [(start: Double, end: Double, oldStart: Double)] = []
+            var runs: [Run] = []
             for part in fragments(from: start, to: end).sorted(by: { $0.newStart < $1.newStart }) {
+                var run = Run(start: part.newStart, end: part.newEnd, oldStart: part.oldStart)
                 if let last = runs.last, part.newStart <= last.end + 0.05 {
-                    runs[runs.count - 1] = (last.start, max(last.end, part.newEnd), min(last.oldStart, part.oldStart))
-                } else {
-                    runs.append((part.newStart, part.newEnd, part.oldStart))
+                    run = last
+                    run.end = max(last.end, part.newEnd)
+                    run.oldStart = min(last.oldStart, part.oldStart)
+                    runs.removeLast()
                 }
+                if !isReplay(part.newStart, part.newEnd) {
+                    run.first += part.newEnd - part.newStart
+                    run.firstEnd = max(run.firstEnd, part.newEnd)
+                }
+                runs.append(run)
             }
-            return runs.max { $0.end - $0.start < $1.end - $1.start }
+            // 技に付けた文字は、はじめに見せる方に出す。すぐ後ろのスローまで続けて、元より長く出すことはしない
+            let longest = runs.max { a, b in a.first != b.first ? a.first < b.first : a.end - a.start < b.end - b.start }
+            return longest.map { run in
+                let last = run.first > 0 ? min(run.end, max(run.firstEnd, run.start + end - start)) : run.end
+                return (run.start, last, run.oldStart)
+            }
+        }
+
+        /// できあがりのこの区間が、技をスローでもう一度見せる所か
+        private func isReplay(_ start: Double, _ end: Double) -> Bool {
+            pieces.contains { $0.role == .replay && start >= $0.timelineStart - 0.001 && end <= $0.timelineStart + $0.outputDuration + 0.001 }
         }
     }
 }
