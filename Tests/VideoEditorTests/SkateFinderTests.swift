@@ -393,6 +393,20 @@ final class SkateEyesTests: XCTestCase {
         XCTAssertEqual(SkateFinder.find(looks: far, reference: reference, sounds: sounds).tries.count, 4)
     }
 
+    /// 滑り終わって画面の端へ出ていく所を、別の場面として使わない(前は、人が消えて、だれもいなくなる場面が混ざった)
+    func testRidingOutIsNotASceneOfItsOwn() throws {
+        // 8 秒の所を滑って、そのまま弱い動きが続く。28 秒の所には、離れた弱い動き
+        let looks = SkateSample.looks(seconds: 40, near: [(8, 2.2, 0.2), (12.8, 1.2, 0.064), (28, 1.2, 0.064)])
+        let reference = SkateEyes.reference(of: [looks])
+        let weak = SkateEyes.passes(in: looks, reference: reference).filter { $0.score < SkateFinder.clearEnough }
+        XCTAssertEqual(weak.count, 2, "\(weak)")
+        let found = SkateFinder.find(looks: looks, reference: reference, sounds: [])
+        XCTAssertEqual(found.tries.count, 1)
+        let scenes = found.scenes.filter { $0.score > SkatePlan.spare }
+        XCTAssertEqual(scenes.count, 1, "\(scenes)")
+        XCTAssertGreaterThan(try XCTUnwrap(scenes.first).start, 25)
+    }
+
     /// 絵が読めないときは、音だけで決める
     func testWithoutPicturesTheSoundDecides() {
         let sounds = [SkateSound.Try(pop: 2, landing: 2.5, score: 0.5, made: 0.9)]

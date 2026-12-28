@@ -504,8 +504,12 @@ enum SkateFinder {
         var used = Set<Int>()
         for pass in passes {
             guard pass.score >= clearEnough else {
-                // 短くて弱い動きは、手前を横切った物などが多い
-                if pass.end - pass.start >= 1.5 {
+                // 短くて弱い動きは、手前を横切った物などが多い。
+                // はっきりした動きのすぐ前後は、同じ人が入ってくる・出ていく所(それだけ見せると、人が端で消える場面になる)
+                let isEdge = passes.contains {
+                    $0.score >= clearEnough && (abs(pass.start - $0.end) < 0.45 || abs($0.start - pass.end) < 0.45)
+                }
+                if pass.end - pass.start >= 1.5, !isEdge {
                     found.scenes.append(SkatePlan.Scene(start: pass.start, end: pass.end, score: 0.3 + 0.5 * pass.score))
                 }
                 continue
