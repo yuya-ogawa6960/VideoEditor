@@ -82,7 +82,19 @@ final class CompareTests: XCTestCase {
                 let grid = SkateSample.grid(width: 45, height: 80, x: 0.7 * Double(k), y: 0.3 * Double(k), person: person).map { 128 + ($0 - 128) * contrast }
                 meter.add(grid: grid, width: 45, height: 80, sharp: 700, at: Double(k) / SkateEyes.fps)
             }
-            for (k, look) in meter.looks.enumerated() { print(String(format: "LAB LOOK %d %d %.4f %.4f %.1f", n, k, look.area, look.speed, look.sharp)) }
+            for (k, look) in meter.looks.enumerated() { print(String(format: "LAB LOOK %d %d %.4f %.4f %.1f %.4f", n, k, look.area, look.speed, look.sharp, look.sway)) }
+        }
+        // カメラだけが動いた所
+        var swung = SkateSample.looks(seconds: 40, near: [(8, 1.0, 0.2), (13, 0.9, 0.2), (28, 1.0, 0.2)])
+        for i in 126..<192 { swung[i].sway = 0.8 * swung[i].area }
+        let base = SkateEyes.reference(of: [swung])
+        for pass in SkateEyes.passes(in: swung, reference: base) { print(String(format: "LAB CPASS %.3f %.3f %.3f %d", pass.start, pass.end, pass.score, pass.isCamera ? 1 : 0)) }
+        let run = SkateSound.Try(pop: 7.8, landing: 8.3, score: 0.6, made: 0.9)
+        let voice = SkateSound.Try(pop: 12.4, landing: 13.2, score: 0.56, made: 0.9)
+        for (n, sounds) in [[], [voice], [run, voice], [run]].enumerated() {
+            let found = SkateFinder.find(looks: swung, reference: base, sounds: sounds)
+            for item in found.tries { print(String(format: "LAB CTRY %d %.3f %.3f %.3f %.2f %d", n, item.pop, item.landing, item.score, item.made, item.isRough ? 1 : 0)) }
+            for scene in found.scenes { print(String(format: "LAB CSCENE %d %.3f %.3f %.3f", n, scene.start, scene.end, scene.score)) }
         }
         for beat in [0.42, 0.5, 0.63] {
             let song = SkateSample.levels(SkateSample.song(seconds: 20, beat: beat))

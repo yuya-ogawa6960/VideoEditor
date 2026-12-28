@@ -240,6 +240,7 @@ enum SkateSound {
         for (k, landing) in found.enumerated() {
             var best: Try?
             let after = meter.rolling(from: landing.time + 0.15, to: landing.time + 0.95)
+            let next = meter.mean(from: landing.time + 0.18, to: landing.time + 0.95)
             let near = around(landing.time - 2, landing.time, from: k, in: found)
             let first = max(12, Int((landing.time - 1.8) / step))
             let last = Int((landing.time - 0.16) / step)
@@ -274,6 +275,8 @@ enum SkateSound {
                 score *= 0.5 + 0.5 * roll
                 let said = overlap(of: voices, with: (pop - 0.2)...(landing.time + 0.2)) / (length + 0.4)
                 score *= 1 - 0.5 * unit(said) * (1 - roll)
+                // 弾く音が無くて、そのあとに車輪の音でもない大きな音が続くのは、滑り終わって話し始めた声
+                if popTime == nil, after < 0.3, let next, next > before - 6 { score *= 0.5 }
                 if score > (best?.score ?? 0) {
                     best = Try(pop: popTime ?? pop, landing: landing.time, score: score, made: 0.5)
                 }
