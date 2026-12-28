@@ -200,6 +200,7 @@ enum AutoEditOrder {
 
     /// 「切り替えを速く」「展開が早い動画に」「カット多めで」と、その反対
     private static let fastCuts = #"(切り?替え|展開|カット|場面転換)(を|が|は|も)?(もっと|もう少し|少し)?(速|早)(く|め|い)|カット(を|は|も)(もっと|もう少し|少し)?(短く|短め|細かく)|カット(の数)?(を|は|が)?(もっと|もう少し|少し)?(多め|多く|増や)"#
+        + #"|テンポ(が|の)?(いい|良い|よい|よくて|良くて)[^、。\n]{0,10}(動画|映像|感じ|やつ|編集)(に|で|を|が)"#
     private static let slowCuts = #"(切り?替え|展開|カット|場面転換)(を|が|は|も)?(もっと|もう少し|少し)?(遅く|長め|長く)|カット(の数)?(を|は|が)?(もっと|もう少し|少し)?(少な|減ら)|余韻"#
     /// 「展開が早いから」「切り替えが速くて見づらい」「カットを増やしすぎ」: 速くて困っている(ゆっくりにする)。tooSlow は、その反対
     private static let tooFast = #"(短い|細かい|細切れの)カット(は|を|が)?(もう)?(なし|無し|減ら|嫌|いや|やめ|苦手|だめ|ダメ|入れな|使わな)|"# + cutsAre + #"((速|早|多|短|細か)く?し?(すぎ|過ぎ)|(増やし|上げ)(すぎ|過ぎ)|(速|早|多|短|細か)い(から|ので|し|けど|んで|んだ)|(速|早|多|短|細か)(くて|いと|い(の|ん)[はがで])[^、。\n]{0,12}"#
@@ -440,7 +441,7 @@ enum AutoEditOrder {
 
         let positive = [
             #"全部\s*(使|つか)(って|う|いたい|い切|え)"#,
-            #"^(動画|映像|場面)?(は|を)?全部\s*(残し|のこし)"#,
+            #"^(動画|映像|場面)?(は|を)?全部\s*(残し|のこし|見せて|みせて)"#,
             #"フル尺"#,
             // 「10秒を超えるカットはなしで」「長いカットはなし」は、全部使う頼みではない
             #"ノーカット|(?<!ジャンプ|い|る|な|(以上|以下|以内|未満|超|超え|秒)の)カット(は)?(なし|無し)"#,
@@ -1231,7 +1232,10 @@ extension AutoEditOrder {
     }
 
     /// 「、」「。」や改行、「〜して」の切れ目で分けた頼み(「」や()の中では分けない)。「お願いします」「あと」だけの所は除く
-    static func parts(_ raw: String) -> [String] {
+    static func parts(_ raw: String) -> [String] { pieces(raw).parts }
+
+    /// isWhole: わけだけの所を除いたり、つないだりしていないか
+    static func pieces(_ raw: String) -> (parts: [String], isWhole: Bool) {
         let characters = Array(raw.precomposedStringWithCompatibilityMapping)
         var parts: [String] = []
         var current = ""
@@ -1252,9 +1256,44 @@ extension AutoEditOrder {
             }
         }
         parts.append(current)
-        return parts.flatMap(splitAfterVerbs).map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .filter { !$0.isEmpty && !AutoEditChat.saysNothing($0) }
+        parts = parts.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.flatMap(splitAfterVerbs).map {
+            // 「でも弟は残して」
+            $0.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: #"^(でも|ただし|だけど|けれど|けど)(?=[^\s]{2})"#, with: "", options: .regularExpression)
+        }
+        parts = parts.filter { !$0.isEmpty && !AutoEditChat.saysNothing($0) }
+        let joined = withReasons(parts)
+        return (joined, joined.count == parts.count)
     }
+
+    /// 「曲がうるさいから、小さくして」は、1 つの頼みにする。「字幕があるから、曲は小さくして」の「字幕があるから」と、
+    /// 「短くしたけど、まだ長い」の「短くしたけど」は、頼みではないので除く
+    private static func withReasons(_ parts: [String]) -> [String] {
+        var result: [String] = []
+        for part in parts {
+            if let last = result.last, found(last, aboutThings) {
+                if found(last, "(から|ので|んで)$"), found(part, bareWish), !found(part, "[をはが]|" + things) {
+                    result[result.count - 1] = last + part
+                } else {
+                    result[result.count - 1] = part
+                }
+            } else {
+                result.append(part)
+            }
+        }
+        return result
+    }
+
+    /// 曲・字幕・画面などの、いまの様子を言っているだけの文
+    private static let things: String = "字幕|テロップ|キャプション|タイトル|題名|文字|テキスト|曲|bgm|音楽|歌|効果音|音声|音量|音|声|色味|色|画面|画質|明るさ|写真|画像|トランジション|切り?替え|エフェクト|スロー|リプレイ"
+        + "|(?<![時人期瞬])間|無言|無音|沈黙|フォント|スタンプ|ロゴ"
+    private static let aboutThings: String = {
+        let done: String = "短く|長く|明るく|暗く|大きく|小さく|テンポ|カット"
+        return "^(?:この|その|今の|いまの|後ろの|うしろの|最後の|最初の)?(?:\(things))(?:の[^、。がはもを]{1,6})?(?:が|は|も)[^、。を]{1,16}(?:(?<=[いただるんうくす])から|ので|(?<=[いなるた])んで)$"
+            + "|^[^、。]{0,6}(?:\(things)|\(done))[^、。]{0,10}(?<!かっ)た(?:んだ|んです|の)?(?:けど|けれども?|のに)$"
+    }()
+    /// 「(曲がうるさいから、)小さくして」: 何を、と言っていない頼み
+    private static let bareWish: String = "^(?:もっと|もう少し|もうちょっと|ちょっと|少し|全部|全体的に|早く)*(?:変え|替え|かえ|換え|変更|小さ|大き|下げ|さげ|上げ|あげ|消し|けし|外し|なくし|無くし|直し|なおし|何とか|なんとか|どうにか|調整|短く|長く|いらな|要らな|やめ"
+        + "|明るく|暗く|静かに|ゆっくり|合うの|違うの|ちがうの|別の|べつの|他の|ほかの|詰め|つめ|切って|カットして|減らし|へらし|増やし|ふやし|きれいに|綺麗に|見やすく|読みやすく|聞きやすく|聞こえるように|見えるように).{0,10}$"
 
     /// 「字幕をつけて笑っている所を多めに」を、「字幕をつけて」と「笑っている所を多めに」に分ける
     private static func splitAfterVerbs(_ part: String) -> [String] {
@@ -1263,6 +1302,10 @@ extension AutoEditOrder {
             // 「don't remove the captions but make it shorter」
             guard refusal(in: part) != nil || found(part, #"\b(too|muy|demasiado|muito) [a-zà-ÿ]+ (and|y|e) "#) else { return [part] }
             return part.replacingOccurrences(of: latinJoint, with: "\n", options: [.regularExpression, .caseInsensitive]).components(separatedBy: "\n")
+        }
+        // 「このまま曲だけ変えて」「長いけど全部見せて」「曲はいいけどテンポが悪い」
+        if let range = part.range(of: asItIs + "|" + butJoint, options: [.regularExpression, .caseInsensitive]), range.upperBound < part.endIndex {
+            return [String(part[..<range.upperBound])] + splitAfterVerbs(String(part[range.upperBound...]))
         }
         guard let regex = try? NSRegularExpression(pattern: verbEnd + "|" + haveOrNot + "|" + refusalEnd) else { return [part] }
         var result: [String] = []
@@ -1274,6 +1317,19 @@ extension AutoEditOrder {
         }
         return result + [String(part[from...])]
     }
+
+    /// 「このまま(曲だけ変えて)」「今のままでいいから(字幕だけ足して)」
+    private static let asItIs: String = "^(?:この|その|今の|いまの|元の)まま(?:の(?:長さ|尺|感じ|テンポ|雰囲気))?(?:で)?(?:いい|良い|よい|ok|大丈夫)?(?:なの?|です|だ)?(?:から|ので|けど)?"
+        + "(?=(?:bgm|曲|音楽|字幕|テロップ|タイトル|題名|文字|色|画面|テンポ)(?:だけ|を|は|も|に|の)|もっと|もう少し|もうちょっと|(?:明るく|暗く|短く|長く|縦に|横に)(?:し|な)"
+        + "|(?:音|声)(?:だけ)?(?:を|は|も)?(?:もっと|もう少し|少し)?(?:大きく|小さく|下げ|上げ|消し|きれいに|綺麗に))"
+
+    /// 「長いけど(全部見せて)」「曲はいいけど(テンポが悪い)」「短くしたいけど(弟は残して)」。「転んだけど笑ってる所」のような、場面のことは分けない
+    private static let butJoint: String = {
+        let state: String = "たい|ほしい|欲しい|いい|良い|よい|好き|最高|完璧|感じ|大丈夫|気に入った|気に入って(?:い)?る|悪くない|長い|短い|遅い|速い|早い|悪い|退屈|つまらない|暗い|明るい|うるさい|合わない|(?:長|短|遅|速|早)すぎる"
+        let done: String = "短く|長く|明るく|暗く|大きく|小さく|テンポ|カット|\(things)"
+        return "^(?:[^、。0-9]{0,12}(?:\(state))|(?:この|今の|いまの)?(?:\(things))(?:が|は|も)[^、。0-9]{1,10}|[^、。]{0,6}(?:\(done))[^、。]{0,8}た)"
+            + "(?:なん|ん)?(?:だ|です)?(?:けど|けれども?)(?=[^\\s、。]{2})"
+    }()
 
     private static let verbEnd = #"((?<=[間言音黙][をはも])(詰め|つめ)(?!て(もっと|もう少し|ちょっと|少し|全体(を|的に)?)?短)|付け|つけ|入れ|いれ|切っ|消し|けし|削っ|外し|残し|変え|かえ|替え|減らし|増やし|まとめ|カットし|載せ|のせ|なくし|上げ|下げ|(?<!どう)[にくを]し)て"#
         // 「〜してください」「〜していた」「〜してみて」などは、続きの言葉
@@ -1810,7 +1866,7 @@ extension AutoEditOrder {
     private static let pointer = #"^(ここ(?!最近|数|[0-9一二三四五])|そこ(?!そこ)|あそこ|(この|その|あの|今の)(場面|シーン|部分|所|ところ|辺|へん|あたり))"#
 
     /// 何秒かが書いていない所(「最初」「最後の場面」「2番目のクリップ」「1分20秒の所」)
-    private static let vaguePlaces = #"(一番)?(最初|冒頭|はじめ|初め|始め|頭|出だし|オープニング|最後|終わり|おわり|ラスト|末尾|エンディング|真ん中|途中|前半|後半)(の(所|ところ|とこ|部分|場面|シーン|方|ほう|辺|へん|あたり|クリップ|カット|動画))?"#
+    private static let vaguePlaces = #"(一番)?(最初|冒頭|はじめ|初め|始め|頭|出だし|オープニング|最後|終わり|おわり|ラスト|末尾|エンディング|真ん中|途中|前半|後半|前置き|前フリ|前ふり|前振り)(の(所|ところ|とこ|部分|場面|シーン|方|ほう|辺|へん|あたり|クリップ|カット|動画))?"#
         + #"|([0-9]+|[一二三四五六七八九十]+)(番目|つ目|個目|本目|枚目|シーン目|カット目)(の(所|ところ|部分|場面|シーン|クリップ|カット|動画|写真))?"#
         + #"|([0-9]+分([0-9]+秒)?|[0-9]+秒|[0-9]{1,2}:[0-5][0-9])(目|くらい|ぐらい|あたり|ごろ|頃)*の?(所|ところ|とこ|場面|シーン|部分|あたり|辺|へん)"#
 
@@ -1926,9 +1982,11 @@ extension AutoEditOrder {
             return found(part, #"\b(keep(?! (it|this|the video)\b)|remove|skip|drop|delete|quita|elimina|corta|conserva|remova|tire|mantenha|corte)\b"#)
                 && !isGeneric(part) ? shortName(part) : nil
         }
-        guard let range = part.range(of: #"(を|は)(全部|すべて|必ず|絶対(に)?|絶対)?(切|カット|消|削|抜|除|省|残)"#, options: .regularExpression) else { return nil }
+        guard let range = part.range(of: #"(を|は|だけ(は|を)?)(全部|すべて|必ず|絶対(に)?|絶対)?(切|カット|消|削|抜|除|省|残)"#, options: .regularExpression) else { return nil }
         let target = String(part[..<range.lowerBound])
-        return isGeneric(target) ? nil : shortName(target)
+        if part[range].hasPrefix("だけ"), found(target, "[0-9]|" + methodWords) { return nil }
+        // 「弟は残して」「犬を切って」の 1 文字は、助詞ではない
+        return isGeneric(target) && !found(target, "^(?![他次前後今何頭端])[一-龥]$") ? nil : shortName(target)
     }
 
     static func isLatin(_ text: String) -> Bool {

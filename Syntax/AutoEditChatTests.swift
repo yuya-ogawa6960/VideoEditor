@@ -1623,6 +1623,78 @@ final class AutoEditChatTests: XCTestCase {
         XCTAssertLessThan(Date().timeIntervalSince(began), 10)
     }
 
+    /// できあがりを見て、ふつうに書きそうな感想や頼み
+    func testEverydayFeedback() {
+        let tables: [(AutoEditChat.Action, [String])] = [
+            (.quick(.shorter), ["この動画は長い", "この動画長くない？", "ちょっと長くない?", "長くないですか？", "説明が長い", "解説が長くて眠い", "長いし退屈", "見どころだけにして", "面白い所だけ使って",
+                                "いい所だけ残して", "もう少し短くしたい", "短くしたけど、まだ長い", "いいけど長い", "いい感じだけど長い", "いい感じ。でも長い", "曲はいいけど、長い", "テンポはいいけど長い",
+                                "it's a bit long", "a bit long", "it's long", "es un poco largo", "está um pouco longo"]),
+            (.quick(.longer), ["この動画は短い", "短くない？", "it's a bit short"]),
+            (.quick(.faster), ["テンポいまいち", "テンポだけ上げて", "全体的にいいけどテンポが悪い", "見てて眠くなる", "退屈。眠くなる", "it's boring", "it's a bit slow"]),
+            (.quick(.slower), ["ちょっと早くない？", "it's a bit fast"]),
+            (.touch(.brighter), ["暗いから明るくして", "暗いから、明るくして", "暗くない？", "暗くて見えない", "暗くて顔がよく見えない", "画面が暗いので直して", "画面が見づらいから明るくして", "曲を変えたけど、まだ暗い",
+                                 "いい感じだけど暗い", "it's too dark to see", "the video is dark", "está muy oscuro", "o vídeo está um pouco escuro"]),
+            (.touch(.darker), ["明るすぎて見えない", "まぶしいから暗くして"]),
+            (.touch(.quieterMusic), ["曲がうるさいから小さくして", "曲がうるさいから、小さくして", "曲がうるさい。小さくして", "曲が大きいので下げて", "曲がうるさくて声が聞こえない", "音楽が大きすぎて話が聞き取れない",
+                                     "字幕があるから、曲は小さくして", "the music is a bit loud", "la música está muy alta"]),
+            (.touch(.louderVoice), ["声が小さくて聞こえない", "声が小さいから大きくして"]),
+            (.touch(.louder), ["音が小さいから大きくして", "音が小さすぎて聞こえない", "音小さくない？"]),
+            (.touch(.quieter), ["うるさいから下げて", "うるさくない？"]),
+            (.song(nil), ["曲が合わないから、変えて", "曲が暗いので、変えて", "曲が静かだから、変えて", "曲がうるさいから変えて"]),
+            (.noCaptions, ["曲があるから、字幕はいらない", "曲はいいけど字幕はいらない"]),
+            (.undo, ["長すぎる。元に戻して"]),
+            (.thanks, ["ちょっと長いけど大丈夫", "短いけど面白い", "長いけどいいね"]),
+        ]
+        for (action, wishes) in tables {
+            for wish in wishes { XCTAssertEqual(AutoEditChat.actions(in: wish), [action], wish) }
+        }
+        // 2 つとも直す
+        let pairs: [(String, [AutoEditChat.Action])] = [
+            ("長いし、暗い", [.quick(.shorter), .touch(.brighter)]), ("長いし、テンポも悪い", [.quick(.shorter), .quick(.faster)]), ("長いしテンポも悪い", [.quick(.shorter), .quick(.faster)]),
+            ("長くない？曲も変えて", [.quick(.shorter), .song(nil)]), ("暗いし、音も小さい", [.touch(.brighter), .touch(.louder)]),
+        ]
+        for (wish, actions) in pairs { XCTAssertEqual(AutoEditChat.actions(in: wish), actions, wish) }
+    }
+
+    /// 「このまま曲だけ変えて」は、曲を変える。「曲が合わないけど、このままでいい」は、何もしない
+    func testKeepingTheRestAsItIs() {
+        let wishes: [(String, [AutoEditChat.Action])] = [
+            ("このままBGMだけ変えて", [.song(nil)]), ("今のままで曲だけ変えて", [.song(nil)]), ("このままの長さで曲を変えて", [.song(nil)]), ("このままで字幕を入れて", [.captions]),
+            ("そのままでいいから字幕だけ足して", [.captions]), ("このままでもう少し短くして", [.quick(.shorter)]), ("テンポよくしたいけど、短くはしないで", [.quick(.faster)]),
+            ("曲が合わないけど、このままでいい", []), ("曲が合わないけどこのままでいい", []), ("切るのはやめて", []), ("カットするのは嫌", []), ("このままでいい", []), ("短くはしないで", []),
+        ]
+        for (wish, actions) in wishes {
+            let split = AutoEditChat.split(wish)
+            XCTAssertEqual(split.actions, actions, wish)
+            XCTAssertTrue(split.leaves, wish)
+            XCTAssertEqual(split.rest, "", wish)
+            XCTAssertNil(AutoEditTalk.followUpLength(wish.contains("もう少し") ? "" : wish, current: 60, footage: 300), wish)
+        }
+        XCTAssertEqual(AutoEditChat.split("長くてすみません、30秒にして").rest, "30秒にして")
+        XCTAssertEqual(AutoEditChat.split("何度もごめんね。もう少し短くして").actions, [.quick(.shorter)])
+    }
+
+    /// 「曲が〜から」の「から」が、場所のとき。人や動物の、短い名前
+    func testReasonsAreNotPlaces() {
+        XCTAssertEqual(AutoEditOrder.parts("音が鳴った所から、始めて"), ["音が鳴った所から", "始めて"])
+        XCTAssertEqual(AutoEditOrder.parts("声が弾んで、楽しそうな所を使って").count, 2)
+        for (wish, name) in [("弟は残して", "弟"), ("でも弟は残して", "弟"), ("弟だけ残して", "弟"), ("犬は残して", "犬"), ("妹は消して", "妹")] {
+            XCTAssertEqual(AutoEditOrder.reading(wish, isChange: true).scenes, [name], wish)
+        }
+        for wish in ["後半が退屈だから短くして", "前置きが長いから切って", "何もしゃべってない時間が長いからカットして", "字幕が読めないから、長くして", "写真が早くて見えないから、長くして", "そんなに長くない"] {
+            XCTAssertNil(AutoEditTalk.followUpLength(wish, current: 60, footage: 300), wish)
+        }
+        XCTAssertFalse(AutoEditOrder.reading("前置きが長いから切って", isChange: true).unclear.isEmpty)
+        // 「短くしたいから」は、わけ。「間が長いから詰めて」は、間のこと
+        for wish in ["短くしたいから、無言を切って", "何もしゃべってない時間が長いからカットして", "間が長いから詰めて", "間が長いから、詰めて"] {
+            guard case .tighten? = AutoEditChat.actions(in: wish)?.first else { XCTFail(wish); continue }
+            XCTAssertEqual(AutoEditChat.actions(in: wish)?.count, 1, wish)
+        }
+        let loose = AutoEditChat.split("間が長いから詰めて", tightens: false)
+        XCTAssertEqual(loose.actions, [])
+        XCTAssertEqual(loose.rest, "間が長いから詰めて")
+    }
+
     /// 「長すぎる。音が聞き取れない」: 2 つ目の困りごとを、黙って落とさない
     func testASecondComplaintIsNotDropped() {
         for (wish, word) in [("長すぎる。音が聞き取れない", "音"), ("長すぎる。最後がつまらない", "最後"), ("長い。弟が映ってない", "弟")] {

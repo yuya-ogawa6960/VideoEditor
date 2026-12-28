@@ -31,9 +31,9 @@ extension AutoEditOrder {
 
     /// 「〜しないで」と、動画の一部だけの頼みを除いた頼み。無ければ、そのまま(「1分より長くしないで」は「1分以内に」)
     static func asked(_ raw: String) -> String {
-        let all = parts(raw)
+        let (all, isWhole) = pieces(raw)
         let rest = all.filter { refusal(in: $0) == nil && !isForPart($0) }
-        return clockAsWords(rest.count == all.count ? raw : rest.joined(separator: "\n"))
+        return clockAsWords(isWhole && rest.count == all.count ? raw : rest.joined(separator: "\n"))
             .replacingOccurrences(of: #"([秒分半])(より|以上)も?(長く|に)?(し|なら)(すぎ)?ない(で|ように?)?"#, with: "$1以内に", options: .regularExpression)
     }
 
@@ -62,7 +62,7 @@ extension AutoEditOrder {
     private static let cutStems = "消さ|けさ|切ら|きら|削ら|けずら|外さ|はずさ|除か|省か|なくさ|無くさ|抜か|飛ばさ|とばさ|取ら|(?:カット|削除|省略)し"
     /// 変えることば
     private static let changeStems = "減らさ|増やさ|動かさ|落とさ|いじら|触ら|さわら|直さ|伸ばさ|延ばさ|変え|かえ|替え|換え|縮め|詰め|下げ|上げ"
-        + "|(?:変更|編集|加工|修正|調整)し|[くに](?:し|なら)"
+        + "|(?:変更|編集|加工|修正|調整)し|[くに](?:は|も)?(?:し|なら)"
     /// 足すことば
     private static let addStems = "付け|つけ|入れ|いれ|載せ|のせ|加え|かけ|重ね|見せ|出さ|ださ|使わ|つかわ|流さ|足さ|鳴らさ|貼ら|映さ|写さ|(?:表示|追加|挿入|使用)し"
 
@@ -72,7 +72,7 @@ extension AutoEditOrder {
 
     /// 「〜したくない」「〜しちゃだめ」の前の形
     private static let cutForms = "消し|切り|切っ|削り|削っ|外し|除き|省き|なくし|無くし|抜き|飛ばし|取り|取っ|カットし|削除し"
-    private static let changeForms = "減らし|増やし|動かし|落とし|いじり|触り|直し|伸ばし|延ばし|変え|かえ|替え|換え|縮め|詰め|下げ|上げ|変更し|編集し|加工し|[くに]し|[くに]なり"
+    private static let changeForms = "減らし|増やし|動かし|落とし|いじり|触り|直し|伸ばし|延ばし|変え|かえ|替え|換え|縮め|詰め|下げ|上げ|変更し|編集し|加工し|[くに](?:は|も)?し|[くに](?:は|も)?なり"
     private static let addForms = "付け|つけ|入れ|いれ|載せ|のせ|加え|かけ|重ね|見せ|出し|だし|使い|つかい|流し|足し|鳴らし|貼り|映し|写し|(?:表示|追加|挿入|使用)し"
     private static let dislike = "(?:たくない|ちゃ(?:だめ|ダメ|駄目|いや|嫌)|ては?(?:だめ|ダメ|駄目|いけない))"
 
@@ -100,11 +100,11 @@ extension AutoEditOrder {
     /// 「あまり短くしないで」「切りすぎないで」
     private static let littleWords = #"あまり|あんまり|そんなに|すぎ|過ぎ|\b(too )?much\b|\bdemasiado\b|\bmuito\b"#
     /// 「〜くしないで」「〜にしないで」のうち、アプリが勝手にはしないこと(「寂しくならないように」のような、できるか分からない頼みは含めない)
-    static let leaveThings = "\(methodWords)|声|話|\(cutStems)|\(cutForms)|カットせ|削除せ|減ら|増や|動か|落と|いじ|触|さわ|直|伸ば|延ば|変え|かえ|替え|換え|縮め|詰め|下げ|上げ|変更|編集|加工|修正|調整"
+    static let leaveThings = "\(methodWords)|声|話|\(cutStems)|\(cutForms)|カットせ|削除せ|消す|切る|削る|外す|カットする|削除する|減ら|増や|動か|落と|いじ|触|さわ|直|伸ば|延ば|変え|かえ|替え|換え|縮め|詰め|下げ|上げ|変更|編集|加工|修正|調整"
         + "|短く|長く|明るく|暗く|大きく|小さく|速く|早く|遅く|濃く|薄く|縦に|横に|四角に|正方形に|白黒に|モノクロに|無音に|なしに|鮮やかに|派手に|地味に|別に|最初に|最後に|先に|気に|無理に|まま"
     /// 何を、と言っていない「切らないで」「短くしないで」「長さは変えないで」
     private static let wholeWords = "^(?:(?:動画|映像|全体|全部|何|なに|どこ|一つ|1つ|もう|これ以上|絶対に?|なるべく|できるだけ|勝手に|一切|まったく)(?:は|を|も)?)*"
-        + "(?:\(cutStems)|\(cutForms)|短く|縮め|詰め|(?:カット|削除)せ)|^(?:長さ|時間|尺)(?:は|を|も)?(?:\(changeStems)|\(changeForms)|その|今の|いまの|元の)"
+        + "(?:\(cutStems)|\(cutForms)|短く|縮め|詰め|(?:カット|削除)せ|(?:消す|切る|削る|カットする|縮める|詰める)(?=の(?:は|を|も)?(?:やめ|なし|無し|禁止|だめ|ダメ|駄目|いや|嫌)))|^(?:長さ|時間|尺)(?:は|を|も)?(?:\(changeStems)|\(changeForms)|その|今の|いまの|元の)"
 
     /// 「途中で切らないで」のような、切り方の頼み
     static let mannerWords = "途中|中途半端|変な(?:所|ところ|とこ)で|いきなり|急に|雑に|無理に|ぶつ切り|ブツ切り"
