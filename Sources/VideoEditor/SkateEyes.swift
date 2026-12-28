@@ -444,7 +444,8 @@ enum SkateEyes {
                                score: unit(values[span.peak] / reference.level) * clear * min(1, length / 0.8),
                                isCamera: solid(looks, pan: pan, from: span.first, to: span.last + 1) < 0.4))
         }
-        return result.isEmpty ? rides(values, floor: share(values, 0.25), travel: share(pan, 0.5), level: reference.level) : result
+        guard !result.contains(where: { !$0.isCamera }) else { return result }
+        return result + rides(values, floor: share(values, 0.25), travel: share(pan, 0.5), level: reference.level)
     }
 
     /// 見えている範囲の端が、ぼけている・カメラを大きく振っている途中なら、はっきり写る所まで縮める(技のあたりは縮めない)。

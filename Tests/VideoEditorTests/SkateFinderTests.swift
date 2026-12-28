@@ -328,7 +328,7 @@ final class SkateEyesTests: XCTestCase {
         XCTAssertEqual(found.tries.first?.landing, 8.3)
         XCTAssertGreaterThan(try XCTUnwrap(found.tries.last).pop, 26)
         XCTAssertTrue(found.scenes.allSatisfy { $0.score <= SkatePlan.spare })
-        // 声だけのときは、ほかに確かめられた技が無いので、点を下げずに残す
+        // 音の技がどれも絵で確かめられない素材では、音も残す
         XCTAssertEqual(SkateFinder.find(looks: looks, reference: reference, sounds: [voice]).tries.filter { !$0.isRough }.count, 1)
     }
 
@@ -405,6 +405,18 @@ final class SkateEyesTests: XCTestCase {
             XCTAssertLessThanOrEqual(pass.end, 24)
             XCTAssertGreaterThanOrEqual(pass.score, SkateFinder.clearEnough)
         }
+        // 途中でカメラが揺れても、追いかけて撮った動画のまま
+        var shaken = SkateSample.looks(seconds: 24, near: [(10, 0.8, 0.35)], base: 0.12)
+        for i in shaken.indices { shaken[i].sway = 0.8 * shaken[i].area }
+        let mixed = passes(shaken)
+        XCTAssertTrue(mixed.contains(where: \.isCamera), "\(mixed)")
+        XCTAssertEqual(mixed.filter(\.isRide).count, 4, "\(mixed)")
+        XCTAssertFalse(SkateFinder.find(looks: shaken, reference: SkateEyes.reference(of: [shaken]), sounds: []).tries.isEmpty)
+        // 待っているだけの動画でカメラを動かしても、何も見つからない
+        var waiting = SkateSample.looks(seconds: 24, near: [(10, 0.8, 0.2)])
+        for i in waiting.indices { waiting[i].sway = 0.8 * waiting[i].area }
+        XCTAssertTrue(passes(waiting).allSatisfy(\.isCamera))
+        XCTAssertTrue(SkateFinder.find(looks: waiting, reference: SkateEyes.reference(of: [waiting]), sounds: []).tries.isEmpty)
     }
 
     /// 技 1 つだけの短い動画でも、滑っている間を全部見つける(短い動画は、技だけでいっぱいになる)
