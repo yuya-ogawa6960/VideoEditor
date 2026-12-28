@@ -2490,10 +2490,10 @@ struct AutoEditSheetView: View {
             // 作り直すと、かえって短くなることがある
             let remark = lengthRemark(at: present)
             chat.say(remark.text)
-            let (length, most) = (round.length, round.most)
+            let (length, most, isRelative) = (round.length, round.most, round.stated == nil)
             forgetWish()
             // 「10秒短くして」を選んでもらっている間に、もっと短くなっていれば、いまの長さ
-            if remark.isThere, let length { remember(length: present < length - 0.3 ? present : length) }
+            if remark.isThere, let length { remember(length: isRelative ? min(length, present) : length) }
             if let most { remember(most: most) }
             return
         }

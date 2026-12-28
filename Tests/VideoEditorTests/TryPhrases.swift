@@ -9,6 +9,12 @@ final class TryPhrases: XCTestCase {
 
     private func say(_ text: String) { FileHandle.standardError.write(Data((text + "\n").utf8)) }
 
+    /// 読むのに時間がかかった文
+    private func spent(_ began: Date, _ wish: String) {
+        let ms = Int(Date().timeIntervalSince(began) * 1000)
+        if ms > 250 { say("TRY T | \(ms) | \(wish)") }
+    }
+
     private func words(_ r: AutoEditOrder.Reading) -> [String] {
         var out: [String] = []
         if !r.scenes.isEmpty { out.append("SCENES \(r.scenes)") }
@@ -31,6 +37,7 @@ final class TryPhrases: XCTestCase {
         say("TRY N count \(lines("new.txt").count) \(lines("en_new.txt").count)")
         for file in ["new.txt", "en_new.txt"] {
             for wish in lines(file) {
+                let began = Date()
                 var base = AutoEditSettings()
                 base.automaticLength = true
                 base.styleIsExplicit = false
@@ -45,6 +52,7 @@ final class TryPhrases: XCTestCase {
                 let nothing = r.scenes.isEmpty && r.others.count + r.unsupported.count + r.unclear.count == AutoEditOrder.parts(wish).count
                 if let reply = AutoEditChat.reply(to: wish, isRead: !nothing) { out.append("REPLY \(reply)") }
                 say("TRY N | \(wish) | " + out.joined(separator: " | "))
+                spent(began, wish)
             }
         }
     }
@@ -52,6 +60,7 @@ final class TryPhrases: XCTestCase {
     func testBChange() async {
         for file in ["change.txt", "en_change.txt"] {
             for wish in lines(file) {
+                let began = Date()
                 let s = AutoEditChat.split(wish)
                 var out: [String] = []
                 if let sport = AutoEditOrder.board(in: wish, isChange: true) {
@@ -72,6 +81,7 @@ final class TryPhrases: XCTestCase {
                     if let reply = AutoEditChat.reply(to: s.rest, isRead: !nothing) { out.append("REPLY \(reply)") }
                 }
                 say("TRY C | \(wish) | " + out.joined(separator: " | "))
+                spent(began, wish)
             }
         }
     }

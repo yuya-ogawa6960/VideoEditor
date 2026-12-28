@@ -230,10 +230,12 @@ struct AutoEditChat: Equatable {
                 fromWhy = action
                 continue
             }
-            // 「too boring, make it faster」: わけだけの所は、頼みではない
-            if parts.count > 1, withoutReason(part).isEmpty, known(part, tightens: tightens) == nil { continue }
-            // 「間が長い。詰めて」「長すぎる。いい感じにして」「too long, cut it」: 困っていることは、もう直した
-            if index > 0, !split.actions.isEmpty, isComplaint(parts[index - 1]), isVague(part) { continue }
+            // 「too boring, make it faster」のわけだけの所や、「その3、テンポよく」の番号は、頼みではない
+            if parts.count > 1, AutoEditOrder.isNumbered(part) || (withoutReason(part).isEmpty && known(part, tightens: tightens) == nil) { continue }
+            // 「間が長い。詰めて」「長すぎる。いい感じにして」「too long, cut it」: 困っていることは、もう直した。
+            // 「長すぎる。最後がつまらない」「長すぎる。音が聞き取れない」は、別の困りごと
+            if index > 0, !split.actions.isEmpty, isComplaint(parts[index - 1]), isVague(part),
+               !AutoEditOrder.found(plain(part), "が|" + AutoEditTalk.complaint) { continue }
             let whole = why + part
             let reading = AutoEditOrder.reading(part, isChange: true)
             if groups("^(この|いまの|今の)まま(で)?(保存|書き出|投稿|シェア|共有).{0,4}$", in: plain(part)) != nil {
@@ -366,20 +368,40 @@ struct AutoEditChat: Equatable {
 
     /// わけだけの文か(「長いから」「長くて退屈」「テンポが悪い」「too long」)
     private static func isOnlyTrouble(_ text: String) -> Bool {
-        AutoEditOrder.found(text, trouble + "(なの?|な|だ|です|ます)?(から|ので|んで|んだけど|けど|けれど|し|ね|よ|なあ?|かも|気がする|感じ(がする)?|と思う)*[、。]?$")
-            || AutoEditOrder.found(text, latinTrouble + "$")
+        onlyTroublePatterns.contains { $0.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) != nil }
     }
 
-    /// 「長くて退屈だから最後の5秒を切って」を、わけ(長くて退屈)と、頼み(最後の5秒を切って)に分ける。わけが無ければ nil
+    /// 「長くて退屈だから最後の5秒を切って」を、わけ(長くて退屈)と、頼み(最後の5秒を切って)に分ける。わけが無ければ nil。
+    /// 「長いから退屈だから短くして」のように、わけがいくつ続いても、まとめて除く
     private static func apart(_ text: String) -> (trouble: String, wish: String)? {
-        for pattern in ["(\(trouble))\(because)", "(\(latinTrouble))\(latinSo)"] {
-            guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]),
-                  let match = regex.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)),
-                  let whole = Range(match.range, in: text), let first = Range(match.range(at: 1), in: text) else { continue }
+        var first: String?
+        var rest = text
+        while let next = leadingReason(in: rest) {
+            first = first ?? next.trouble
+            rest = next.wish
+        }
+        return first.map { ($0, rest) }
+    }
+
+    private static func leadingReason(in text: String) -> (trouble: String, wish: String)? {
+        for regex in reasonPatterns {
+            guard let match = regex.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)),
+                  let whole = Range(match.range, in: text), let trouble = Range(match.range(at: 1), in: text) else { continue }
             let wish = text[whole.upperBound...].trimmingCharacters(in: .whitespaces)
-            if !wish.isEmpty { return (String(text[first]), wish) }
+            if !wish.isEmpty { return (String(text[trouble]), wish) }
         }
         return nil
+    }
+
+    // 長い決まりを何度も使うので、はじめに一度だけ作る
+    private static let reasonPatterns: [NSRegularExpression] = compiled("(\(trouble))\(because)", "(\(latinTrouble))\(latinSo)")
+    private static let onlyTroublePatterns: [NSRegularExpression] = {
+        let ending: String = "(なの?|な|だ|です|ます)?(から|ので|んで|んだけど|けど|けれど|し|ね|よ|なあ?|かも|気がする|感じ(がする)?|と思う)*[、。]?$"
+        return compiled(trouble + ending, latinTrouble + "$")
+    }()
+
+    private static func compiled(_ patterns: String...) -> [NSRegularExpression] {
+        patterns.compactMap { try? NSRegularExpression(pattern: $0, options: [.caseInsensitive]) }
     }
 
     /// わけの所(「長くて退屈だから」「長いから」「too long」)を除いた頼み。わけだけの文なら、空。

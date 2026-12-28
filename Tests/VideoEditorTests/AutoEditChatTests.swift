@@ -1475,6 +1475,7 @@ final class AutoEditChatTests: XCTestCase {
             短くて重要な所だけ使って
             長くて飽きない
             長くても飽きない
+            長くてすみません
             長くて大変そう
             短くていいね
             短くても伝わるように
@@ -1499,7 +1500,7 @@ final class AutoEditChatTests: XCTestCase {
             (.quick(.faster), ["退屈だからテンポよくして", "眠くなるから速くして", "テンポが悪くて眠くなる", "長いのでテンポよくして", "テンポが悪い。直して", "遅い。もっとテンポよく", "too slow, make it faster",
                                "場面が長くて飽きる", "場面が長すぎる", "ひとつの場面が長い", "ひとつひとつのカットが長い", "ワンシーンを短めに", "一つ一つの場面は短く", "切り替えを増やして", "está muito lento",
                                "テンポが遅いから直して", "too boring, make it faster", "it’s too long so make it faster",
-                               "間延びしてるので見やすくして", "間延びしてるので、見やすくして", "遅いから眠くなる"]),
+                               "間延びしてるので見やすくして", "間延びしてるので、見やすくして", "遅いから眠くなる", "その3、テンポよく", "パート2、もっとテンポよく"]),
             (.quick(.slower), ["速すぎる。もう少しゆっくり", "テンポが速くて疲れるから、ゆっくりにして", "切り替えが多すぎるから減らして", "カットが多い。減らして", "展開が早いから、もっとゆっくりにして",
                                "テンポが速いから直して", "切り替えが多いから切り替えを減らして", "カットが多くて疲れるからカットを減らして"]),
             (.thanks, ["短くてわかりやすい", "短くて助かる", "長くて感動した", "長くて見応えがある", "感動した", "めっちゃ感動した", "楽しかった",
@@ -1609,6 +1610,26 @@ final class AutoEditChatTests: XCTestCase {
             XCTAssertNil(AutoEditTalk.followUpLength(wish, current: 100, footage: 300), wish)
         }
         XCTAssertEqual(AutoEditTalk.followUpLength("技をゆっくり見せて30秒にして", current: 100, footage: 300), 30)
+    }
+
+    /// わけがいくつ続いても、読むのに時間がかからない(1 つずつ読み直すと、続くほど何倍にもなる)
+    func testManyReasonsAreReadQuickly() {
+        let began = Date()
+        XCTAssertEqual(AutoEditChat.actions(in: String(repeating: "長くて退屈だから", count: 12) + "短くして"), [.quick(.shorter)])
+        XCTAssertEqual(AutoEditTalk.followUpLength(String(repeating: "長いから", count: 12) + "直して", current: 100, footage: 300), 70)
+        XCTAssertEqual(AutoEditTalk.followUpLength(String(repeating: "長いから、", count: 12) + "30秒にして", current: 100, footage: 300), 30)
+        XCTAssertLessThan(Date().timeIntervalSince(began), 10)
+    }
+
+    /// 「長すぎる。音が聞き取れない」: 2 つ目の困りごとを、黙って落とさない
+    func testASecondComplaintIsNotDropped() {
+        for (wish, word) in [("長すぎる。音が聞き取れない", "音"), ("長すぎる。最後がつまらない", "最後"), ("長い。弟が映ってない", "弟")] {
+            let split = AutoEditChat.split(wish)
+            XCTAssertEqual(split.actions, [.quick(.shorter)], wish)
+            XCTAssertTrue(split.rest.contains(word), "\(wish) \(split.rest)")
+        }
+        XCTAssertEqual(AutoEditChat.actions(in: "長すぎる。いい感じにして"), [.quick(.shorter)])
+        XCTAssertEqual(AutoEditChat.actions(in: "長すぎる。見やすくして"), [.quick(.shorter)])
     }
 
     /// 「2秒より長い無言は切って」「長すぎる間を詰めて」は、作り直さずに、間を詰める

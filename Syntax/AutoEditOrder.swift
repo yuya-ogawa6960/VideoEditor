@@ -1100,7 +1100,7 @@ extension AutoEditOrder {
     }
 
     /// 「パート2」「第3回」「2日目」「summer 2026」: 何本目か・いつのものかを言っているだけの所
-    private static func isNumbered(_ part: String) -> Bool {
+    static func isNumbered(_ part: String) -> Bool {
         found(AutoEditChat.plain(part), #"^(パート|その|第|part|parte|vol\.?|volume|episode|ep\.?|epis[oó]dio|day|d[ií]a|chapter|cap[ií]tulo|#)\s*([0-9]{1,3}|[一二三四五六七八九十]{1,3})(回|話|弾|章|日目|編|部)?$"#
             + #"|^[0-9]{1,3}(日目|回目|本目|話目)$|^(?!(make|add|show|use|only|just|from|in|remove|cut|keep|with|no|not|put|call|name|titled?|t[ií]tulo|pon|usa|use|quita|solo|só) )([a-zà-ÿ']+ ){1,2}(19|20)[0-9]{2}$"#)
     }
