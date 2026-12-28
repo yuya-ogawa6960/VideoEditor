@@ -451,7 +451,7 @@ final class BoardEditTests: XCTestCase {
             }
         }
         // 白黒コピーは、色が残らない
-        let copy = try pixels(VideoEffectRenderer.apply([VideoEffectClip(type: .photocopy, start: 0, duration: 2, intensity: 1)], to: input, time: 0.5, canvasSize: size))
+        let copy = try pixels(VideoEffectRenderer.apply([VideoEffectClip(type: .photocopy, start: 0, duration: 2, intensity: 0.7)], to: input, time: 0.5, canvasSize: size))
         let colour = stride(from: 0, to: copy.count, by: 4).map { abs(Int(copy[$0]) - Int(copy[$0 + 2])) }.reduce(0, +)
         XCTAssertLessThan(Double(colour) / Double(copy.count / 4), 3)
     }

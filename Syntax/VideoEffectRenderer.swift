@@ -353,7 +353,8 @@ enum VideoEffectRenderer {
         let moved = transformed(image, scale: 1 + 0.02 * k, rotation: 0.008 * k * (rand(slot, 11) - 0.5),
                                 dx: amp * (rand(slot, 12) * 2 - 1), dy: amp * (rand(slot, 13) * 2 - 1), canvas: canvas)
         let mono = moved.applyingFilter("CIColorControls", parameters: [
-            kCIInputSaturationKey: NSNumber(value: 1 - k),
+            // 弱めにかけても、白黒にする
+            kCIInputSaturationKey: NSNumber(value: max(0, 1 - 1.6 * k)),
             kCIInputContrastKey: NSNumber(value: 1 + 0.8 * k),
             kCIInputBrightnessKey: NSNumber(value: 0.04 * k)
         ])
