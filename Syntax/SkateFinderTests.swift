@@ -268,7 +268,7 @@ final class SkateEyesTests: XCTestCase {
                 let shift = SkateEyes.camera(from: old, to: new, width: width, height: height)
                 XCTAssertEqual(shift.x, x, "\(width) \(x) \(y)")
                 XCTAssertEqual(shift.y, y, "\(width) \(x) \(y)")
-                XCTAssertLessThan(SkateEyes.moving(from: old, to: new, width: width, height: height, shift: shift), 0.02)
+                XCTAssertLessThan(SkateEyes.moving(from: old, to: new, width: width, height: height, shift: shift).area, 0.02)
             }
         }
     }
@@ -279,9 +279,73 @@ final class SkateEyesTests: XCTestCase {
         let new = SkateSample.grid(width: 45, height: 80, x: 4, y: 0, person: (13, 31, 12, 30))
         let shift = SkateEyes.camera(from: old, to: new, width: 45, height: 80)
         XCTAssertEqual(shift.x, -4)
-        let area = SkateEyes.moving(from: old, to: new, width: 45, height: 80, shift: shift)
-        XCTAssertGreaterThan(area, 0.04)
-        XCTAssertLessThan(area, 0.2)
+        let moved = SkateEyes.moving(from: old, to: new, width: 45, height: 80, shift: shift)
+        XCTAssertGreaterThan(moved.area, 0.04)
+        XCTAssertLessThan(moved.area, 0.2)
+        XCTAssertLessThan(moved.sway, 0.4 * moved.area, "人の動きは、カメラのせいにしない")
+    }
+
+    /// 白い線や建物の輪郭は、カメラが 1 マスより小さく動いただけでも、明るさが大きく変わる。それは人の動きではない
+    func testEdgesFlickerWhenTheCameraMovesALittle() {
+        /// はっきりした模様(幅 7 マスの格子)を、x だけずらして撮った絵
+        func board(_ x: Double) -> [Float] {
+            func cover(_ position: Double) -> Double {
+                // そのマスのうち、明るい方の割合
+                let inside = (position / 14 - (position / 14).rounded(.down)) * 14
+                return max(0, min(1, 7 - inside)) + max(0, inside - 13)
+            }
+            return (0..<(45 * 80)).map { i in
+                let light = cover(Double(i % 45) + x)
+                let isOdd = (i / 45) / 7 % 2 == 1
+                return Float(40 + 170 * (isOdd ? 1 - light : light))
+            }
+        }
+        for step in [0.35, 0.5, 0.65] {
+            let shift = SkateEyes.camera(from: board(0), to: board(step), width: 45, height: 80)
+            let moved = SkateEyes.moving(from: board(0), to: board(step), width: 45, height: 80, shift: shift)
+            XCTAssertGreaterThan(moved.area, 0.05, "\(step)")
+            XCTAssertGreaterThan(moved.sway, 0.9 * moved.area, "\(step)")
+        }
+        // メーターも、広い方のコマの値をそのまま覚える
+        let meter = SkateEyes.Meter(seconds: 1)
+        for k in 0..<12 { meter.add(grid: board(0.5 * Double(k)), width: 45, height: 80, sharp: 900, at: Double(k) / 12) }
+        XCTAssertGreaterThan(meter.looks.map(\.sway).max() ?? 0, 0.05)
+        XCTAssertTrue(meter.looks.allSatisfy { $0.sway <= $0.area })
+    }
+
+    /// 滑り終わって、カメラを元の所へ戻しただけの動きは、技にも場面にもしない。そのとき話し始めた声も、着地の音と間違えない
+    func testMovingTheCameraBackIsNotATrick() throws {
+        var looks = SkateSample.looks(seconds: 40, near: [(8, 1.0, 0.2), (13, 0.9, 0.2), (28, 1.0, 0.2)])
+        let reference = SkateEyes.reference(of: [looks])
+        let voice = SkateSound.Try(pop: 12.4, landing: 13.2, score: 0.56, made: 0.9)
+        let run = SkateSound.Try(pop: 7.8, landing: 8.3, score: 0.6, made: 0.9)
+        XCTAssertEqual(SkateFinder.find(looks: looks, reference: reference, sounds: [run, voice]).tries.count, 3, "人が動いていれば、技")
+        for i in Int(10.5 * SkateEyes.fps)..<Int(16 * SkateEyes.fps) { looks[i].sway = 0.8 * looks[i].area }
+        let passes = SkateEyes.passes(in: looks, reference: reference)
+        XCTAssertEqual(passes.map(\.isCamera), [false, true, false], "\(passes)")
+        let found = SkateFinder.find(looks: looks, reference: reference, sounds: [run, voice])
+        XCTAssertEqual(found.tries.count, 2, "\(found.tries)")
+        XCTAssertEqual(found.tries.first?.landing, 8.3)
+        XCTAssertGreaterThan(try XCTUnwrap(found.tries.last).pop, 26)
+        XCTAssertTrue(found.scenes.allSatisfy { $0.score <= SkatePlan.spare })
+        // 音の技がどれも絵で確かめられない素材では、音も残す
+        XCTAssertEqual(SkateFinder.find(looks: looks, reference: reference, sounds: [voice]).tries.filter { !$0.isRough }.count, 1)
+    }
+
+    /// 人が小さく写り、カメラもずっと動く動画では、本当の技でも、カメラで説明できる割合が大きい。ほかの回と比べて決める
+    func testSmallRidersInAShakyTakeAreKept() {
+        var looks = SkateSample.looks(seconds: 40, near: [(6, 1.0, 0.2), (12, 0.8, 0.12), (22, 1.0, 0.18), (33, 1.0, 0.2)])
+        for (i, share) in zip([6.0, 12, 22, 33], [0.62, 0.85, 0.68, 0.6]) {
+            for k in Int((i - 2.5) * SkateEyes.fps)..<Int((i + 2.5) * SkateEyes.fps) { looks[k].sway = share * looks[k].area }
+        }
+        let found = passes(looks)
+        XCTAssertEqual(found.map(\.isCamera), [false, true, false, false], "\(found)")
+        // 1 回だけの短い動画では、比べる相手がいない。ほとんど全部がカメラの動きのときだけ、外す
+        for (share, isCamera) in [(0.7, false), (0.9, true)] {
+            var one = SkateSample.looks(seconds: 6, near: [(3, 0.8, 0.2)])
+            for k in one.indices { one[k].sway = share * one[k].area }
+            XCTAssertEqual(passes(one).map(\.isCamera), [isCamera], "\(share)")
+        }
     }
 
     func testMeterKeepsOneValuePerSlot() {
@@ -342,6 +406,16 @@ final class SkateEyesTests: XCTestCase {
         XCTAssertGreaterThan(found[2].score, found[1].score)
     }
 
+    /// 遠くで小さく滑っている人(画面の高さの 1〜2 割)も、見つける
+    func testFarRidersAreFound() {
+        let looks = SkateSample.looks(seconds: 44, near: [(6, 1.0, 0.014), (18, 0.9, 0.012), (36, 1.3, 0.016)], base: 0.001)
+        let found = SkateFinder.find(looks: looks, reference: SkateEyes.reference(of: [looks]), sounds: [])
+        XCTAssertEqual(found.tries.count, 3, "\(found.tries)")
+        // それより小さな揺れだけなら、何も見つからない
+        let still = SkateSample.looks(seconds: 44, near: [(6, 1.0, 0.005), (18, 0.9, 0.004)], base: 0.001)
+        XCTAssertTrue(SkateFinder.find(looks: still, reference: SkateEyes.reference(of: [still]), sounds: []).tries.isEmpty)
+    }
+
     func testWaitingAloneGivesNothing() {
         XCTAssertTrue(passes(SkateSample.looks(seconds: 30, near: [])).isEmpty)
         XCTAssertTrue(passes([]).isEmpty)
@@ -357,6 +431,18 @@ final class SkateEyesTests: XCTestCase {
             XCTAssertLessThanOrEqual(pass.end, 24)
             XCTAssertGreaterThanOrEqual(pass.score, SkateFinder.clearEnough)
         }
+        // 途中でカメラが揺れても、追いかけて撮った動画のまま
+        var shaken = SkateSample.looks(seconds: 24, near: [(10, 0.8, 0.35)], base: 0.12)
+        for i in shaken.indices { shaken[i].sway = 0.9 * shaken[i].area }
+        let mixed = passes(shaken)
+        XCTAssertTrue(mixed.contains(where: \.isCamera), "\(mixed)")
+        XCTAssertEqual(mixed.filter(\.isRide).count, 4, "\(mixed)")
+        XCTAssertFalse(SkateFinder.find(looks: shaken, reference: SkateEyes.reference(of: [shaken]), sounds: []).tries.isEmpty)
+        // 待っているだけの動画でカメラを動かしても、何も見つからない
+        var waiting = SkateSample.looks(seconds: 24, near: [(10, 0.8, 0.2)])
+        for i in waiting.indices { waiting[i].sway = 0.9 * waiting[i].area }
+        XCTAssertTrue(passes(waiting).allSatisfy(\.isCamera))
+        XCTAssertTrue(SkateFinder.find(looks: waiting, reference: SkateEyes.reference(of: [waiting]), sounds: []).tries.isEmpty)
     }
 
     /// 技 1 つだけの短い動画でも、滑っている間を全部見つける(短い動画は、技だけでいっぱいになる)

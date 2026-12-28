@@ -515,7 +515,7 @@ enum AutoEditOrder {
 
     static func parseDuration(_ raw: String) -> Double? {
         let gapBefore: String = #"(無言|無音|沈黙|(静かな|話して(い)?ない|しゃべって(い)?ない|黙って(い)?る)(所|ところ|とこ|部分|時間)"#
-            + #"|(?<![時期人瞬昼夜手仲空年週区民])(?<!この)間)(の(所|ところ|とこ|部分|長さ|時間))?(は|を|が|も|に)?$"#
+            + #"|(?<![時期人瞬昼夜手仲空年週区民日月分秒合])(?<!(この|[夏冬春秋旅休]の|休みの|旅行の|滞在の|留守の))間)(の(所|ところ|とこ|部分|長さ|時間))?(は|を|が|も|に)?$"#
             + #"|\b(pauses?|silences?|gaps?|pausas?|silencios?|silêncios?)( (to|at|of|should|must|can|be|are|is|under|below|within|max|no longer than|no more than|shorter than|a|de|en|em))*$"#
         let text = clockAsWords(raw)
         // 「1-minute」「30-second」のようにハイフンでつないだ書き方と、スペイン語・ポルトガル語の segundo(s)・minuto(s) も読む
@@ -587,6 +587,14 @@ enum AutoEditOrder {
 
             return true
         }
+        func length(of match: NSTextCheckingResult) -> Double {
+            let value = Double(ns.substring(with: match.range(at: 1))) ?? 0
+            let unit = ns.substring(with: match.range(at: 2)).lowercased()
+            let extra = match.range(at: 3).location == NSNotFound ? 0 : Double(ns.substring(with: match.range(at: 3))) ?? 0
+            if unit == "分半" { return value * 60 + 30 + extra }
+            return (unit.hasPrefix("分") || unit.hasPrefix("m") ? value * 60 : value) + extra
+        }
+
         let lengths = matches.compactMap { match -> (match: NSTextCheckingResult, rank: Int)? in
             let before = ns.substring(to: match.range.location).trimmingCharacters(in: .whitespaces).lowercased()
             let after = ns.substring(from: match.range.location + match.range.length).trimmingCharacters(in: .whitespaces).lowercased()
@@ -596,25 +604,16 @@ enum AutoEditOrder {
             if found(after, #"^or (less|under|shorter)\b"#), !found(before, #"(^|[,.!?]|\b(it|this|be|last|to|in|into|under|video|movie|clip|reel|short))$"#) { return nil }
             // 「1カット3秒以内で」「場面は3秒くらいで」は、1 つの場面の長さ
             if found(before, #"((1|一|ひと|各|どの|それぞれの)(カット|場面|シーン|クリップ|ショット)(は|を|が|も|につき|あたり|の長さ(は|を)?)?|(?<!この|その|今の|いまの)(カット|場面|シーン|クリップ|ショット)(は|の長さ(は|を)))(全部|だいたい|なるべく|約)?$"#) { return nil }
-            // 「無言は2秒以内に」「keep pauses under 2 seconds」は、間の長さ(前は、5 秒の動画になった)
-            if found(before, gapBefore) { return nil }
+            // 「無言は2秒以内に」「keep pauses under 2 seconds」は、間の長さ(前は、5 秒の動画になった)。
+            // 「cut the silences to 30 seconds」のように長ければ、動画の長さ
+            if found(before, gapBefore), length(of: match) <= 10 { return nil }
             if found(after, footageAfter) || (found(before, footageBefore) && found(after, #"^(long )?(videos?|clips?|footage|recordings?|movies?|films?)\b"#))
                 || (found(before, #"\b(video|vídeo|clip|película|filme|grabación|gravação) (de|con|com)( unos| uns)?$"#)
                     && (found(after, #"\b(en|a|em|para) \d"#) || found(before, footageBefore))) { return nil }
             return (match, found(after, wantedAfter) || found(before, wantedBefore) ? 1 : 0)
         }
-        guard let m = lengths.first(where: { $0.rank == 1 })?.match ?? lengths.first?.match,
-              let value = Double(ns.substring(with: m.range(at: 1))) else { return nil }
-        let unit = ns.substring(with: m.range(at: 2)).lowercased()
-        var seconds: Double
-        switch unit {
-        case "分半": seconds = value * 60 + 30
-        case _ where unit.hasPrefix("分") || unit.hasPrefix("m"): seconds = value * 60
-        default: seconds = value
-        }
-        if m.range(at: 3).location != NSNotFound, let extra = Double(ns.substring(with: m.range(at: 3))) {
-            seconds += extra
-        }
+        guard let chosen = lengths.first(where: { $0.rank == 1 })?.match ?? lengths.first?.match else { return nil }
+        let seconds = length(of: chosen)
         return seconds > 0 ? seconds : nil
     }
 
@@ -1119,7 +1118,8 @@ extension AutoEditOrder {
     private static let snowNames: String = "スノボー?|スノーボード|グラトリ|snow ?board(ing|ers?|s)?"
     /// 「スケート」だけの言い方。氷の上のスケートのこともあるので、続く言葉も見る
     private static let plainSkate: String = "(スケート|(?<![a-z])skate)(?=の?(動画|ビデオ|映像|編集|クリップ)|風|っぽ|みたい)|(?<![a-z])skate(?=[ -](video|edit|clip"
-        + "|part|park|style|movie|look|vibe))|(?<=(v[ií]deo|clip|estilo|edici[oó]n|edi[cç][aã]o) (de |do )?)skate(?![a-z])"
+        + "|part|park|style|movie|look|vibe))|(?<=(v[ií]deo|clip|estilo|edici[oó]n|edi[cç][aã]o) (de |do )?)skate(?![a-z])|(?<=(?<![a-z])(de"
+        + "|en|em) )skate(?![a-z])"
     private static let anySkate: String = #"(\#(skateNames)|\#(plainSkate)|スケート)"#
     private static let boardNames: String = #"(\#(skateNames)|\#(plainSkate)|スケート|\#(snowNames))"#
     /// 氷やローラーの上のスケート
@@ -1127,9 +1127,9 @@ extension AutoEditOrder {
         + "|rink)(?![a-z])"
     /// 話や旅行が中心の動画・ほかのことも入る 1 日の動画は、技を並べる作り方にしない
     private static let otherTopics: String = "旅行|vlog|ブイログ|話|トーク|解説|説明|紹介|レビュー|しゃべ|喋|インタビュー|講座|ハウツー|選び方|教え|カフェ|ごはん|ご飯"
-        + "|ランチ|温泉|ピクニック|買った|買い物|ショップ|お店|犬|猫|ペット|観戦|見に行|(?<![a-z])(travel|trips?|talks?|talking|interviews?"
-        + "|reviews?|tutorials?|how to|explain(s|ed|ing)?|cafe|lunch|dinner|dogs?|cats?|viajes?|viage(m|ns)|entrevistas?|rese[nñ]as?"
-        + "|hablar|falar)(?![a-z])"
+        + #"|ランチ|温泉|ピクニック|買った(?!ばかり|[^\s、。]{0,6}?で(乗|練習|滑|すべ))|買い物|ショップ|お店|犬|猫|ペット|観戦|見に行"#
+        + "|(?<![a-z])(travel|trips?|talks?|talking|interviews?|reviews?|tutorials?|how to|explain(s|ed|ing)?|cafe|lunch|dinner|dogs?"
+        + "|cats?|viajes?|viage(m|ns)|entrevistas?|rese[nñ]as?|hablar|falar)(?![a-z])"
     /// 動画全体を指す言葉
     private static let boardKind: String = "(動画|ビデオ|映像|ムービー|編集|作り方|つくりかた|スタイル|感じ|かんじ|雰囲気|ノリ|やつ|モード|バージョン|作品|仕上がり)"
     /// 「スケボーの場面」「スノボも入れて」のように、動画の一部としての言い方
@@ -1147,8 +1147,8 @@ extension AutoEditOrder {
     private static let sidePlace: String = #"(最後|最初|冒頭|終わり|途中|真ん中)(の方|あたり)?(に|で)(は|も)?(\#(boardScenes))"#
     private static let sideToo: String = #"\#(boardNames)(の(?!\#(boardDeeds))[^\s、。]{1,8})?も(少し|ちょっと)?(入れ|いれ|混ぜ|まぜ|加え|足し|使[いっ]|見せ|出し)"#
     private static let sideAlso: String = #"(?<![a-z])(also|and) (add|include|keep|put|show|use|have) ([a-z]+ ){0,3}\#(boardNames)"#
-    private static let sideSome: String = "(?<![a-z])((add|include|(put|throw|mix|sprinkle) in)( in)? (some|a few)|a bit of|a little|fewer|less|not too (many|much))( of)?( the"
-        + #"| my| our)? \#(boardNames)[ -](parts?|scenes?|shots?|bits?|sections?|clips?)"#
+    private static let sideSome: String = "(?<![a-z])((add|include|(put|throw|mix|sprinkle) in)( in)? (some|a few)|a bit of|a little (bit )?of|fewer|less|not too (many"
+        + #"|much))( of)?( the| my| our)? \#(boardNames)[ -](parts?|scenes?|shots?|bits?|sections?|clips?)"#
     private static let sideAtTheEnd: String = #"\#(boardNames)[ -](parts?|scenes?|shots?|bits?|sections?|clips?)( coming| right| all)? ((at|in|near|towards) the (very )?(end"#
         + "|start|beginning|middle)|too|as well)(?![a-z])"
     private static let sideEndWith: String = #"(?<![a-z])(end|start|finish|open|begin|close)(ing)?( it| up| off)? with ([a-z]+ ){0,3}\#(boardNames)[ -](parts?|scenes?"#
@@ -1158,15 +1158,17 @@ extension AutoEditOrder {
     private static let sideInLatinToo: String = #"(escenas?|partes?|cenas?|clips?) (de |do )?\#(boardNames) (tambi[eé]n|tamb[eé]m|al final|al principio|no final|no fim|no come[cç]o"#
         + "|no in[ií]cio)"
     private static let boardOnTheSide = [sideScenes, sidePlace, sideToo, sideAlso, sideSome, sideAtTheEnd, sideEndWith, sideInLatin, sideInLatinToo]
+    /// お祝いの会や行事
+    private static let occasions: String = "結婚|披露宴|運動会|誕生日|バースデー|卒業|入学|卒園|入園|文化祭|学園祭|体育祭|発表会|七五三|成人式|同窓会|忘年会|送別会"
+        + "|(?<![a-z])(weddings?|birthdays?|graduation|part(y|ies)|concerts?|boda|cumplea[nñ]os|graduaci[oó]n|casamento|anivers[aá]rio"
+        + "|formatura)(?![a-z])"
     /// ほかのことが中心の動画
-    private static let events: String = "結婚|披露宴|運動会|誕生日|バースデー|卒業|入学|卒園|入園|文化祭|学園祭|体育祭|発表会|七五三|成人式|同窓会|忘年会|送別会"
-        + "|(夏|冬|春)休み|正月|クリスマス|ハロウィン|キャンプ|バーベキュー|思い出|記念|(一|1)年|日常|フェス|(?<![a-z])(weddings?|birthdays?"
-        + "|graduation|part(y|ies)|holidays?|vacation|christmas|memories|festivals?|concerts?|boda|cumplea[nñ]os|graduaci[oó]n|vacaciones"
-        + "|recuerdos|casamento|anivers[aá]rio|formatura|f[eé]rias|lembran[cç]as)(?![a-z])"
+    private static let events: String = #"\#(occasions)|(夏|冬|春)休み|正月|クリスマス|ハロウィン|キャンプ|バーベキュー|思い出|記念|(一|1)年|日常|フェス|(?<![a-z])(holidays?"#
+        + "|vacation|christmas|memories|festivals?|vacaciones|recuerdos|f[eé]rias|lembran[cç]as)(?![a-z])"
     /// 「夏休みのスケボー」「キャンプで撮ったスノボ」: いつ・どこで撮ったかを言っているだけの所
-    private static let boardWhen: String = #"(\#(events))((?!\#(boardKind)|思い出|アルバム)[^\s、。]){0,8}?(の|撮った|撮影した|録った|やった|した)(?=\#(boardNames))"#
+    private static let boardWhen: String = #"(\#(events))((?!\#(boardKind)|思い出|アルバム)[^\s、。]){0,16}?(の|撮った|撮影した|録った|やった|した)(?=\#(boardNames))"#
     private static let boardFrom: String = #"(\#(boardNames)[ -](parts?|scenes?|shots?|bits?|sections?|clips?) (from|of|at|in|during)( (the|my|our|last|this|summer|winter"#
-        + #"|spring))*) (\#(events))"#
+        + #"|spring))*)( (\#(events)))+"#
     /// 「スケボーの場面だけで」
     private static let boardOnly: String = #"(\#(boardScenes))(だけ|のみ|ばかり)(?!(は|を|が)?(少な|減ら|切|消|外|カット|いらな|要らな|抜|なし|無し|飛ば))|(?<![a-z])(only"#
         + #"|just)( the| my| our)? \#(boardNames)|\#(boardNames)[ -](parts?|scenes?|shots?|bits?|sections?|clips?) only(?![a-z])"#
@@ -1179,6 +1181,31 @@ extension AutoEditOrder {
         + "|life|year|wedding)(?![a-z])|(?<![a-z])(family|school|kids'?|daily life) (video|movie|film|clip|vlog)|(?<![a-z])(v[ií]deos?"
         + "|pel[ií]cula|filme) (de|da|do|con|com) (((la|el|mi|mis|a|o|minha|meu|meus|minhas) ))?(familia|fam[ií]lia|hij[oa]s?|filh[oa]s?"
         + "|ni[nñ][oa]s?|crian[cç]as?|novi[oa]|namorad[oa]|espos[oa]|escuela|escola)(?![a-z])"
+    /// 動画全体が、滑っている動画だという言い方
+    private static let boardWhole: String = #"\#(boardNames)(を?(して(い)?る|した|やって(い)?る|やった))?の?\#(boardKind)|(\#(boardScenes))(だけ)?を?(全部|ぜんぶ)?(まとめ"#
+        + #"|つな|繋|集め)|\#(boardNames)[ -](videos?|edits?|movies?|films?|montages?)(?![a-z])|(?<![a-z])(v[ií]deos?|movies?|films?"#
+        + #"|edits?|edici[oó]n|edi[cç][aã]o) (of|de|do) ([a-zà-ÿ]+ ){0,3}\#(boardNames)"#
+    /// ほかのことの動画の話のあとで、「最後にスケボー」「スノボも」のように言う所
+    private static let boardAsPart: String = #"\#(boardNames)(の[^\s、。]{1,8}?)?(して(い)?る[^\s、。]{1,6}?)?(は|を|も|が)?(ほんの)?(少し|すこし|ちょっと|ちょこっと|少なめ"#
+        + #"|控えめ|おまけ|最後|最初|冒頭|途中|入れ|いれ|混ぜ|まぜ|足し|加え)|\#(boardNames)(の[^\s、。]{1,8}?)?も|(最後|最初|冒頭|途中"#
+        + #"|終わり)(の方|あたり)?(に|で|は)(も)?[^\s、。]{0,8}?\#(boardNames)|\#(boardNames)(と|や)(?!\#(boardNames)|\#(boardDeeds)"#
+        + #"|音楽|曲)[^\s、。]{2,12}$|(?<![a-z])(a (little|bit)( bit)? of|include|add|also|(end|start|finish|open|begin|close)s? with)( [a-z']+){0,3} \#(boardNames)"#
+        + #"|(?<![a-z])some( [a-z']+){0,3} \#(boardNames)(?![ -](clips?|footage|videos?|edits?)(?![a-z]))|\#(boardNames)[^\n]{0,16}? (at"#
+        + "|in|near|towards) the (very )?(end|start|beginning|middle)(?![a-z])|(?<![a-z])(algo|un poco|um pouco|a[nñ]ade|agrega|incluye"
+        + #"|adicione|inclua)( [a-zà-ÿ]+){0,3} \#(boardNames)|\#(boardNames)[^\n]{0,16}? (al (final|principio)|no (final|fim|come[cç]o"#
+        + "|in[ií]cio))(?![a-z])"
+    private static let boardAsGift: String = #"(プレゼント|贈り物|ギフト|お祝い)[^\n]{0,8}?\#(boardNames)|\#(boardNames)[^\n]{0,8}?(プレゼント|贈り物|ギフト|もらった|もらって"#
+        + #"|買っ|開け)|(?<![a-z])(gets?|got|gift|present|new|opens?|buys?|bought|regalo|presente|nuev[oa]|nov[oa])( [a-zà-ÿ']+){0,3} \#(boardNames)"#
+    /// 「運動会とスケボーの動画」
+    private static let boardAndOccasion: String = #"(\#(occasions)|キャンプ|バーベキュー|フェス|ハロウィン|クリスマス)(会|式|パーティー)?(と|や|、)(\#(boardNames))(の\#(boardKind))?"#
+        + #"|(\#(boardNames))(と|や)(\#(occasions)|キャンプ|バーベキュー|フェス|ハロウィン|クリスマス)"#
+    private static let otherSeason: String = #"\#(events)|成長|(?<![a-z])(summer|winter|spring|autumn|year)(?![a-z])"#
+    /// 「話してる所は切って」は、話が中心の動画だという意味ではない
+    private static let noTalk: String = #"(話|トーク|しゃべ|喋|会話|おしゃべり|インタビュー|解説|説明)[^\n]{0,10}?(なし|無し|抜き|ぬき|いらな|要らな|不要|切っ|切り"#
+        + "|切る|カット|消し|消す|省い|省く|はぶ|外し|外す|飛ばし|飛ばす|除い|使わな|入れな)|(?<![a-z])(no|without|cut|remove|skip"
+        + "|drop|delete|less|lose|mute)( out)?( all| any| the| of| my| our)* (talk(ing|s)?|speech|speaking|interviews?)(?![a-z])|(?<![a-zà-ÿ])(sin"
+        + "|sem|quita|quitar|corta|cortar|corte|elimina|tira|tire|remova)( (las|los|as|os|la|el|a|o|todas?|todos?|partes?|donde|onde"
+        + "|que|se|de))* (hablar?|falar?|entrevistas?)(?![a-zà-ÿ])"
     /// 「(スケボー)じゃなくて」「(スケボー)風にしたくない」「(スケボー)っぽくなってしまった」の、名前のあと
     private static let boardRefusal: String = #"(風|ふう|っぽ[くいさ]?|みたい|らし[くい]|系)?[のな]?\#(boardKind)?(には|では|とかは|とか|に|は|を|で|が|も|の)?(し|なら"#
         + "|なり|変え|かえ|作ら|作り|編集し|する|なる|使わ|使い|見え|なって|なっ)?(の(は|が|を|も)?)?(じゃな[いく]|じゃありません|ではな[いく]"
@@ -1236,8 +1263,25 @@ extension AutoEditOrder {
         if let asked { return asked }
         // はじめて頼むときは、何の動画かでも決める
         let text = all.map(withoutBoardRefusals).joined(separator: "\n")
-        guard !isChange, let sport = namedBoard(text), !refused.contains(sport), !found(text, otherTopics), !isSideBoard(text) else { return nil }
+        let topics = text.replacingOccurrences(of: noTalk, with: " ", options: .regularExpression)
+        guard !isChange, let sport = namedBoard(text), !refused.contains(sport), !found(topics, otherTopics),
+              !isOtherMovie(text), !isSideBoard(text) else { return nil }
         return sport
+    }
+
+    /// ほかのことの動画だと言っていて、板はその一部か(「誕生日の動画。プレゼントはスケボー」「家族の動画。最後にスケボー」)。
+    /// 「冬休み、家族でスノボ」は、いつ・だれと滑ったかを言っているだけ
+    private static func isOtherMovie(_ text: String) -> Bool {
+        if found(text, boardOnly) { return false }
+        if found(text, boardAndOccasion) { return true }
+        let lines = text.components(separatedBy: "\n")
+        let own = lines.filter { found($0, boardNames) }
+        let others = lines.filter { !found($0, boardNames) }.joined(separator: "\n")
+        let isWhole = own.contains { found($0, boardWhole) }
+        let asPart = own.filter { found($0, boardAsPart) || (!isWhole && found($0, boardAsGift)) }
+        guard !asPart.isEmpty else { return !isWhole && found(others, occasions) }
+        if found(others, otherSeason) || found(others, otherVideo) { return true }
+        return !isWhole && asPart.contains { found($0, otherVideo) || found($0, occasions) }
     }
 
     /// ほかの動画の一部としてだけ出てくるか(「結婚式の動画。スケボーの場面も入れて」「スノボの場面は少なめに」)
@@ -1246,7 +1290,9 @@ extension AutoEditOrder {
             .replacingOccurrences(of: boardFrom, with: "$1", options: .regularExpression)
         let rest = whole.replacingOccurrences(of: boardScenes, with: " ", options: .regularExpression)
         guard rest != whole, namedBoard(rest) == nil, !found(whole, boardOnly) else { return false }
-        return found(rest, events) || found(rest, otherVideo) || boardOnTheSide.contains { found(whole, $0) }
+        if found(rest, occasions) || found(rest, otherVideo) { return true }
+        if found(rest, events), !found(whole, boardWhole) { return true }
+        return boardOnTheSide.contains { found(whole, $0) }
     }
 
     /// タイトルに出す文字(「タイトルは「スケボー編集」にして」)は、作り方の話ではない。大文字と小文字は区別しない

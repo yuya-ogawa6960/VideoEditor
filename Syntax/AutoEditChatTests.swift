@@ -612,6 +612,9 @@ final class AutoEditChatTests: XCTestCase {
         XCTAssertEqual(length("短くしすぎ"), 140)
         XCTAssertEqual(length("長すぎる"), 70)
         XCTAssertNil(length("音を半分にして"))
+        XCTAssertNil(length("最後の場面を半分にして"))
+        XCTAssertNil(length("無言を半分にして"))
+        XCTAssertEqual(length("時間を半分にして"), 50)
         XCTAssertNil(length("半分に分けて"))
         // 最初の頼みでは、おまかせの長さ(60 秒)から決める。「半分に」は素材の半分
         func first(_ text: String) -> Double? { AutoEditTalk.firstLength(text, automatic: 60, footage: 300) }
@@ -847,6 +850,15 @@ final class AutoEditChatTests: XCTestCase {
         XCTAssertEqual(asked("30秒以内で").most, 30)
         XCTAssertEqual(asked("30秒以内で\nもっと短く").most, 30)
         XCTAssertNil(asked("30秒以内で\n1分にして").most)
+        // もう収まっている上限は、覚えるだけ。上限だけを言い直したら、新しい上限にする
+        XCTAssertEqual(asked("20秒にして\n30秒以内で"), .init(length: 20, stated: 20, most: 30))
+        XCTAssertEqual(asked("もっと長くして\n1分以内で"), .init(length: 56, most: 60))
+        XCTAssertEqual(asked("30秒以内で\n1分以内で"), .init(length: 60, most: 60))
+        XCTAssertEqual(asked("40秒にして\nやっぱり30秒以内で"), .init(length: 30, most: 30))
+        XCTAssertEqual(asked("30秒以内で\n20秒にして\n5秒短くして"), .init(length: 15, most: 30))
+        XCTAssertTrue(asked("30秒以内で").isLimitOnly)
+        XCTAssertFalse(asked("30秒以内で\n20秒にして").isLimitOnly)
+        XCTAssertFalse(asked("もっと明るく").isLimitOnly)
         // できあがりがあって、作り方を替えるときは、いまの長さから(前は、元の動画の長さから数えていた)
         func made(_ text: String) -> Double? { AutoEditTalk.firstLength(text, automatic: 60, footage: 120, made: 30) }
         XCTAssertEqual(made("スノボ風にして、5秒短くして"), 25)
@@ -881,6 +893,22 @@ final class AutoEditChatTests: XCTestCase {
         for wish in ["無言は2秒以内に、全体は30秒で", "30秒で、無言は2秒以内に", "無言を切って30秒に", "間を詰めて30秒にして", "この動画は30秒で", "make it 30 seconds, pauses under 1 second"] {
             XCTAssertEqual(AutoEditOrder.parseDuration(wish), 30, wish)
         }
+        // 「無言を2秒短くして」は、動画を短くする頼みではない
+        for wish in ["無言を2秒短くして", "無言の時間を2秒短くして", "沈黙をもっと短くして", "間をもう1秒長くして", "make the pauses 1 second shorter",
+                     "make all the silences a bit shorter", "haz las pausas más cortas", "deixe as pausas mais curtas"] {
+            XCTAssertNil(AutoEditTalk.followUpLength(wish, current: 100, footage: 300), wish)
+        }
+        XCTAssertEqual(AutoEditTalk.followUpLength("make the video 5 seconds shorter", current: 100, footage: 300), 95)
+    }
+
+    /// 「3日間を1分で」「夏の間を1分で」の「間」は、無言の間のことではない(前は、長さを読まなかった)
+    func testAPeriodIsNotAPause() {
+        let wishes: [(String, Double)] = [
+            ("3日間を1分で", 60), ("旅行の2日間を1分にまとめて", 60), ("1ヶ月間を1分で", 60), ("2ヶ月間を2分にまとめて", 120), ("1年間を3分で", 180),
+            ("10分間を1分に", 60), ("30分間を1分にまとめて", 60), ("夏の間を1分で", 60), ("夏の間を10秒で", 10), ("冬休みの間を1分にまとめて", 60),
+            ("練習の合間に30秒で", 30), ("この間の旅行を1分で", 60), ("cut the silences to 30 seconds", 30), ("un video sin silencios de 30 segundos", 30),
+        ]
+        for (wish, seconds) in wishes { XCTAssertEqual(AutoEditOrder.parseDuration(wish), seconds, wish) }
     }
 
     /// その場では直せなかったときに作り直す長さ。短すぎる動画・もう全部使っている動画では、作り直さない
@@ -1220,6 +1248,122 @@ final class AutoEditChatTests: XCTestCase {
             """)
         for text in scenes { XCTAssertNil(AutoEditOrder.board(in: text, isChange: false), text) }
         XCTAssertEqual(AutoEditOrder.board(in: "snowboard edit, triple cork at the end", isChange: false), .snow)
+    }
+
+    /// ほかのことの動画だと言っていて、板はその一部のとき(「誕生日の動画。プレゼントはスケボー」)と、
+    /// いつ・だれと滑ったかを言っているだけのとき(「冬休み、家族でスノボ」)
+    func testAMovieAboutSomethingElseIsNotABoardMovie() {
+        let others = phrases("""
+            夏休みの動画。スケボーを少し入れて
+            家族の動画。スケボーしてる息子も入れて
+            学校の動画。最後にスケボー
+            運動会とスケボーの動画
+            子どもの成長の動画。スケボーもやってる
+            誕生日の動画。プレゼントはスケボー
+            クリスマスの動画、プレゼントのスケボーを開ける所を最初に
+            北海道の思い出。スノボとスープカレー
+            家族の動画。スケボーは少しだけ
+            弟の成長記録。スケボーは最後に
+            a video of our summer, include some skateboarding
+            our family video with some snowboarding at the end
+            A birthday video, he got a skateboard
+            Christmas video. My son opens his new snowboard
+            our wedding video, start with him skateboarding
+            graduation party, some friends are skateboarding
+            夏休み、最後にスケボー
+            夏休み、スケボーと花火
+            家族の動画。途中でスノボもする
+            結婚式、二人はスノボで出会いました
+            友達の結婚式の動画。スノボの写真も入れて
+            夏休みの動画。スケボーの動画を最後に
+            誕生日にスケボーをもらった。その日の動画
+            キャンプの動画、スケボーもした
+            un video de cumpleaños, con un poco de skate
+            vídeo de família, e um pouco de snowboard no final
+            正月の動画。スノボもちょっとだけ
+            卒業式の動画。最後にみんなでスケボー
+            家族の動画の最後にスケボーを入れて
+            学校の動画、スケボーの場面は少しだけ
+            a video of my daughter's birthday, she opens her new skateboard
+            """)
+        for text in others { XCTAssertNil(AutoEditOrder.board(in: text, isChange: false), text) }
+        let skate = phrases("""
+            夏休み、友達とスケボー
+            Summer holidays. Skateboarding with my brother
+            夏休み。スケボーしてるところをまとめて
+            家族の動画。スケボーの練習
+            スケボーの動画。息子の誕生日に撮った
+            Skate clips from my birthday party
+            make a little skate clip of my brother
+            make a little skateboard clip out of these
+            edita mis clips de skate en 30 segundos
+            clips de skate en el parque
+            videos de skate
+            vídeos de skate com os amigos
+            mi sesión de skate
+            sessão de skate com os amigos
+            vídeo do meu filho andando de skate
+            manobras de skate em 30 segundos
+            trucos de skate en 30 segundos
+            video de mis trucos en skate
+            vídeo de skate com meus amigos
+            スケボーの動画。話してる所は切って
+            スケボーの動画。話はいらない
+            スケボーの動画、しゃべってる所はカット
+            スケボーの動画で、話してる所はなしで
+            Skate video, no talking
+            Skate video, cut the talking
+            Skateboard video without the talking parts
+            video de skate sin hablar
+            夏休みに友達と近くの公園で撮ったスケボーのシーンをつないで
+            夏休みに友達と撮ったスケボーのシーンをつないで
+            息子のスケボーの動画を30秒で
+            スケボーの場面を集めて30秒に
+            スケボーしてる所だけつないで
+            スケボーの一番いい場面を最初に
+            スケボー編集おねがい
+            子どものスケボー大会の動画
+            My son's SKATEBOARD clips, 30 seconds
+            SKATE EDIT PLEASE
+            skateboarding with my daughter
+            夏休みのスケボー。30秒で
+            キャンプ、スケボーの練習
+            スケボーの練習動画。最初は失敗、最後に成功
+            新しいスケボーで初めて滑った
+            買ったばかりのスケボーで練習
+            誕生日にもらったスケボーで初めて滑った
+            友達とスケボー。最後にジャンプ
+            春休みのスケボー、最後にいちばんいい技
+            Summer 2026. New skate edit
+            Last summer. Some skate clips, 30 seconds
+            new skateboard video of my son, start with his best trick
+            新しく買ったスケボーで滑った
+            夏休みに撮ったスケボーの動画
+            クリスマスの日にスケボーの練習。最後に技が決まった
+            """)
+        for text in skate { XCTAssertEqual(AutoEditOrder.board(in: text, isChange: false), .skate, text) }
+        let snow = phrases("""
+            冬休み、家族でスノボ
+            冬の思い出、家族でスノボ
+            今年の思い出。スノボ
+            今年の思い出。スノボの動画
+            正月休み、スノボ30秒で
+            お正月のスノボ
+            vacaciones, snowboard con amigos
+            スノボの動画。家族で行った
+            Snowboarding day with my family, 1 minute
+            Snowboard clips from our Christmas holidays
+            Snowboard clips from our Christmas
+            スノボの動画、BGMは激しめ
+            家族でスノボに行った日の動画
+            スノボの思い出
+            video de snowboard con mis amigos
+            mi hija haciendo snowboard
+            minha filha fazendo snowboard
+            冬休みに撮ったスノボの動画、短めに
+            スノボとグラトリの動画
+            """)
+        for text in snow { XCTAssertEqual(AutoEditOrder.board(in: text, isChange: false), .snow, text) }
     }
 
     /// できあがってからは、作り方を変える頼みだけ。前は「スノボの風の音を小さくして」でも、全部を作り直していた

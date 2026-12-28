@@ -499,6 +499,66 @@ final class AutoEditChatFlowTests: XCTestCase {
         checkLinesAreShort(talk)
     }
 
+    /// AI に頼むか選んでもらっている間に続けて書いた長さは、先に頼まれた長さから数える。
+    /// 何も書かずに送っても、選んでもらっている頼みは AI に届く(前は、ポイントだけ使って、頼みが届かなかった)
+    @MainActor
+    func testWhatIsWrittenAfterAnOpenWish() throws {
+        forgetDraft()
+        let place = AIPlace()
+        defer { place.leave() }
+        var sent: [[String: Any]] = []
+        AICutEditor.testServer = AICutEditor.FakeServer(points: 500) { body in
+            sent.append(body)
+            return Self.plan
+        }
+        let talk = try Talk(sample(), id: place.id)
+        defer { talk.close() }
+        func most() -> Double? { talk.project.autoEditReport?.recipe?.settings.most }
+        let open = "弟の笑っている所だけ使って"
+        talk.send("BGMなしで20秒に")
+        XCTAssertEqual(talk.stage, .result)
+        let first = talk.seconds
+
+        // 15 秒 → 12 秒
+        talk.send("15秒にして、" + open)
+        XCTAssertEqual(talk.stage, .offer, "\(talk.answers)")
+        talk.send("3秒短くして")
+        XCTAssertEqual(talk.stage, .offer, "\(talk.answers)")
+        XCTAssertTrue(talk.answers.joined().contains(open), "\(talk.answers)")
+        talk.act(.makeFree)
+        XCTAssertEqual(talk.stage, .result, "\(talk.answers)")
+        XCTAssertEqual(talk.seconds, 12, accuracy: 0.6)
+        while abs(talk.seconds - first) > 0.05, talk.probe.result?.canUndo == true { talk.act(.undo) }
+        XCTAssertEqual(talk.seconds, first, accuracy: 0.05)
+
+        // 上限のあとの、はっきりした長さ
+        talk.send("30秒以内で、" + open)
+        XCTAssertEqual(talk.stage, .offer, "\(talk.answers)")
+        talk.send("16秒にして")
+        XCTAssertEqual(talk.stage, .offer, "\(talk.answers)")
+        talk.act(.makeFree)
+        XCTAssertEqual(talk.seconds, 16, accuracy: 0.6, "\(talk.answers)")
+        XCTAssertEqual(most(), 30)
+        while abs(talk.seconds - first) > 0.05, talk.probe.result?.canUndo == true { talk.act(.undo) }
+
+        // 「こだわり設定」で選んだ長さは、何も書かずに送っても・すぐボタンを押しても使う
+        talk.send(open)
+        XCTAssertEqual(talk.stage, .offer, "\(talk.answers)")
+        talk.probe.length = 13
+        talk.wait()
+        XCTAssertEqual(talk.stage, .offer)
+        talk.send("")
+        XCTAssertEqual(talk.stage, .offer, "\(talk.answers)")
+        XCTAssertTrue(talk.answers.joined().contains(open), "\(talk.answers)")
+        talk.act(.makeWithAI)
+        XCTAssertEqual(talk.stage, .result, "\(talk.answers)")
+        XCTAssertEqual(sent.count, 1)
+        XCTAssertTrue((sent.first?["order"] as? String)?.contains(open) == true, "\(String(describing: sent.first?["order"]))")
+        XCTAssertEqual(sent.first?["seconds"] as? Double, 13)
+        XCTAssertTrue(talk.project.autoEditReport?.recipe?.order.contains(open) == true)
+        checkLinesAreShort(talk)
+    }
+
     /// 「〜しないで」で、反対のことをしない。切らないでと言われた所は、そのあとの直しでも切らない
     @MainActor
     func testRefusalsLeaveTheMovieAlone() throws {
