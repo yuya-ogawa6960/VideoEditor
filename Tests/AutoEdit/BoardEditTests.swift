@@ -842,8 +842,13 @@ final class BoardEditTests: XCTestCase {
         // 残す場面だけで、もう頼まれた長さの 8 割・ちょうどになるとき(前は 15 秒の頼みが 26 秒になった)
         let many: [ClosedRange<Double>] = [1...4, 8...12, 17...21.5]
         let full: [ClosedRange<Double>] = [0.5...8, 9...12.5, 16...20]
-        for (sample, hasTricks, kept) in [(BoardSample.park, true, few), (BoardSample.park, true, many), (BoardSample.park, true, full), (nobody, false, few)] {
-            let start = try input([sample], hasSong: false)
+        // 並べ方が替わる所で、行ったり来たりしていたとき(前は 16.75 秒になった)
+        let between: [ClosedRange<Double>] = [2.12...6.53]
+        let cases: [(samples: [BoardSample], hasTricks: Bool, kept: [ClosedRange<Double>], slack: Double)] = [
+            ([.park], true, few, 0.1), ([.park], true, many, 1.2), ([.park], true, full, 1.2), ([.park, .street], true, between, 0.35), ([nobody], false, few, 0),
+        ]
+        for (samples, hasTricks, kept, slack) in cases {
+            let start = try input(samples, hasSong: false)
             let clip = start.clips[0]
             var wanted = TrendStyle.skate.applying(to: AutoEditSettings())
             wanted.targetDuration = 15
@@ -859,12 +864,12 @@ final class BoardEditTests: XCTestCase {
             }
             let ranges = made.clips.filter { $0.speed > 0.95 }.map { [$0.startTime, $0.endTime] }
             if hasTricks {
-                XCTAssertEqual(CompositionBuilder.totalDuration(for: made), 15, accuracy: kept == few ? 0.1 : 1.2, "\(kept): \(ranges)")
+                XCTAssertEqual(CompositionBuilder.totalDuration(for: made), 15, accuracy: slack, "\(kept): \(ranges)")
             }
             for scene in kept {
                 XCTAssertTrue(ranges.contains { $0[0] <= scene.lowerBound + 0.1 && $0[1] >= scene.upperBound - 0.1 }, "残す場面 \(scene) が無い: \(ranges)")
             }
-            XCTAssertEqual(seen.values, seen.values.sorted(), "\(sample.name): 進み具合が戻っている")
+            XCTAssertEqual(seen.values, seen.values.sorted(), "\(samples[0].name): 進み具合が戻っている")
         }
     }
 

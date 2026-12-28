@@ -888,27 +888,47 @@ enum AutoEditor {
                                     settings: AutoEditSettings, keeping wanted: [AutoEditShotHint]) -> [Piece] {
         let goal = settings.targetDuration
         let isExact = !settings.automaticLength && settings.most == nil
-        var pieces = boardPieces(sources, sport: sport, grid: grid, clips: clips, settings: settings)
-        guard !wanted.isEmpty, !pieces.isEmpty else { return pieces }
+        let first = boardPieces(sources, sport: sport, grid: grid, clips: clips, settings: settings)
+        guard !wanted.isEmpty, !first.isEmpty else { return first }
         /// wanted も入れた長さの、頼まれた長さからのずれ
         func gap(_ pieces: [Piece]) -> Double {
             var whole = pieces
             _ = addKeeps(wanted, to: &whole, clips: clips)
             return whole.reduce(0) { $0 + $1.outputDuration } - goal
         }
-        var result = pieces
-        var left = gap(pieces)
-        var length = goal
-        for _ in 0..<6 {
-            guard left > (isExact ? 0.05 : 0.3) || (isExact && left < -0.05) else { break }
-            // いちばん短い並べ方(いちばんの技だけ)までは試す
-            let next = min(goal, max(min(goal, 2), length - gap(pieces)))
-            guard abs(next - length) > 0.01 else { break }
-            length = next
-            pieces = boardPieces(sources, sport: sport, grid: grid, clips: clips, settings: settings, length: length)
-            guard !pieces.isEmpty else { break }
+        /// 直したいずれの大きさ(おまかせの長さと「1分以内で」は、長すぎるときだけ)
+        func off(_ gap: Double) -> Double { isExact ? abs(gap) : max(0, gap) }
+        let line = isExact || settings.most != nil ? 0.05 : 0.3
+        // いちばん短い並べ方(いちばんの技だけ)までは試す
+        let least = min(goal, 2)
+        var result = first
+        var left = gap(first)
+        var best = goal
+        /// その長さで並べ直して、頼まれた長さに近づいたら、それにする。戻り値: ずれ(並べられなければ nil)
+        func attempt(_ length: Double) -> Double? {
+            let pieces = boardPieces(sources, sport: sport, grid: grid, clips: clips, settings: settings, length: length)
+            guard !pieces.isEmpty else { return nil }
             let now = gap(pieces)
-            if abs(now) < abs(left) { (result, left) = (pieces, now) }
+            if off(now) < off(left) { (result, left, best) = (pieces, now, length) }
+            return now
+        }
+        var length = goal
+        var now = left
+        for _ in 0..<6 where off(left) > line {
+            let next = min(goal, max(least, length - now))
+            guard abs(next - length) > 0.01, let found = attempt(next) else { break }
+            (length, now) = (next, found)
+        }
+        if isExact || settings.most != nil {
+            // 並べ方が替わる所で行ったり来たりするときは、いちばん近かった長さのまわりを、細かく試す
+            // (前は、15 秒の頼みが 16.75 秒になることがあった)
+            let middle = best
+            for step in 1...8 {
+                for side in [-0.25, 0.25] where off(left) > line {
+                    let next = min(goal, max(least, middle + side * Double(step)))
+                    if abs(next - middle) > 0.01 { _ = attempt(next) }
+                }
+            }
         }
         // 残す場面だけで頼まれた長さになるなら、それだけにする(前は、残す場面が多いと、15 秒の頼みが 26 秒になった)
         if left > 0.3 {
