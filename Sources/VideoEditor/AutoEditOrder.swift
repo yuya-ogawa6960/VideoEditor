@@ -892,13 +892,14 @@ extension AutoEditOrder {
                 if isChange { result.scenes.append(sceneName(wish) ?? shortName(part)) }
             } else if !keepsPlace, found(text, dullPlaces) {
                 continue
+            } else if onBoard, isBoardWork(wish) {
+                // 「スラッシャーマガジンでよく見るようなエフェクトをかけたい」も、作り方の仕事
+                continue
             } else if found(text, notHere) || found(text, pointer) || (!touched.title && found(text, #"」(と|を|って)?(入れ|いれ|書|出し|表示)"#)) {
                 result.unsupported.append(shortName(part))
             } else if let wants = captionWish(text) {
                 result.captions = wants
             } else if touched.cutSilence || touched.cutRetakes || touched.cutLookups || subject(in: wish) != nil {
-                continue
-            } else if onBoard, isBoardWork(wish) {
                 continue
             } else if let scene = sceneName(wish) {
                 result.scenes.append(scene)

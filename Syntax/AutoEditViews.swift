@@ -865,7 +865,7 @@ struct AutoEditSheetView: View {
         let asked = startsNew ? nil : styleWish(in: wish)
         if let asked, showsMade, hasHandEdits {
             // 手で直した所が消えるので、作り方のシートで確かめてもらう
-            beforeStyles = (trend, saidStyle)
+            beforeStyles = (trend: trend, said: saidStyle)
             choose(asked)
             orderText = wish
             openStyles()
@@ -3208,8 +3208,9 @@ struct AutoEditSheetView: View {
             // 超えてはいけない長さがあるときは、その少し手前を目ざす。前は、5 分 4 秒の動画に「5分に収めて」と頼んでも、
             // ほとんど同じ長さなので全部使ってよいことになり、書き出せない長さのまま「できた」と出ていた
             let most = ceiling(for: requested)
-            // 余裕があれば(5 分まで書き出せて、頼まれたのは 1 分)、頼まれた長さをそのまま目ざす
-            if !aiCut, let most, current.targetDuration > LengthFit.aim(under: most), CompositionBuilder.totalDuration(for: snapshot) > most {
+            // 余裕があれば(5 分まで書き出せて、頼まれたのは 1 分)、頼まれた長さをそのまま目ざす。できあがりは、頼まれた長さより 1 割ほど長くなることがある
+            if !aiCut, let most, current.targetDuration > 0, current.targetDuration * 1.15 + 5 > most,
+               CompositionBuilder.totalDuration(for: snapshot) > most {
                 current.limit(to: most)
                 current.targetDuration = min(current.targetDuration, LengthFit.aim(under: most))
             }

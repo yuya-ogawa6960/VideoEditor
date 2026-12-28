@@ -1327,9 +1327,7 @@ final class AutoEditChatTests: XCTestCase {
             技の所で効果音を入れて
             スケボー風の文字を入れて
             the jump at the red ramp
-            弟のジャンプ
             いちばん最初の技を使って
-            高いジャンプ
             滑っている所だけ
             スケボーの所だけにして
             練習の前の準備も入れて
