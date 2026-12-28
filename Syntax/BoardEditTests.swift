@@ -610,10 +610,11 @@ final class BoardEditTests: XCTestCase {
         let silent = FileManager.default.temporaryDirectory.appendingPathComponent("BoardEdit/silent-\(UUID().uuidString).mov")
         try AutoEditChatFlowTests.waitFor {
             let asset = AVURLAsset(url: clip.url)
-            let picture = try await XCTUnwrap(asset.loadTracks(withMediaType: .video).first)
+            let tracks = try await asset.loadTracks(withMediaType: .video)
+            let length = try await asset.load(.duration)
             let movie = AVMutableComposition()
             let track = try XCTUnwrap(movie.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid))
-            try await track.insertTimeRange(CMTimeRange(start: .zero, duration: asset.load(.duration)), of: picture, at: .zero)
+            try track.insertTimeRange(CMTimeRange(start: .zero, duration: length), of: XCTUnwrap(tracks.first), at: .zero)
             let export = try XCTUnwrap(AVAssetExportSession(asset: movie, presetName: AVAssetExportPresetPassthrough))
             try await export.export(to: silent, as: .mov)
         }
@@ -646,10 +647,10 @@ final class BoardEditTests: XCTestCase {
         var nobody = BoardSample.street
         nobody.name = "nobody"
         nobody.runs = []
-        let few = [8...10.5]
+        let few: [ClosedRange<Double>] = [8...10.5]
         // 残す場面だけで、もう頼まれた長さの 8 割・ちょうどになるとき(前は 15 秒の頼みが 26 秒になった)
-        let many = [1...4, 8...12, 17...21.5]
-        let full = [0.5...8, 9...12.5, 16...20]
+        let many: [ClosedRange<Double>] = [1...4, 8...12, 17...21.5]
+        let full: [ClosedRange<Double>] = [0.5...8, 9...12.5, 16...20]
         for (sample, hasTricks, kept) in [(BoardSample.park, true, few), (BoardSample.park, true, many), (BoardSample.park, true, full), (nobody, false, few)] {
             let start = try input([sample], hasSong: false)
             let clip = start.clips[0]

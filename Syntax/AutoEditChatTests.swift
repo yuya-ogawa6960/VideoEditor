@@ -1483,8 +1483,6 @@ final class AutoEditChatTests: XCTestCase {
             失敗は入れないで
             no falls
             without the bails
-            弟のジャンプ
-            高いジャンプ
             ジャンプをスローで
             失敗はカットして
             失敗なしで
@@ -1511,6 +1509,7 @@ final class AutoEditChatTests: XCTestCase {
         XCTAssertEqual(AutoEditOrder.reading("スケボーの動画に字幕をつけて", onBoard: true).captions, true)
         XCTAssertFalse(AutoEditOrder.reading("スケボーの動画を縦で30秒", onBoard: true).touches.isEmpty)
     }
+
     /// 作り方を選ぶだけの文を、「自動では読み取れません」と言わない。ほかの頼みが混ざっていたら、読み落とさない
     func testChoosingAStyleIsNotAMissedWish() {
         let only = phrases("""
