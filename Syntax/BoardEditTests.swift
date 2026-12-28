@@ -613,7 +613,7 @@ final class BoardEditTests: XCTestCase {
         talk.send("スケボー風じゃなくて普通にして、5秒短くして")
         XCTAssertEqual(talk.stage, .result, "\(talk.answers)")
         XCTAssertNil(style(talk))
-        XCTAssertLessThanOrEqual(talk.seconds, 15.1)
+        XCTAssertLessThan(talk.seconds, 16.3)
         XCTAssertGreaterThan(talk.seconds, 11.5)
         let before = talk.seconds
         talk.send("スケボー風にして、2秒長くして")

@@ -1148,8 +1148,10 @@ struct AutoEditSheetView: View {
         let adds = continues && !rereads && !round.isChange
         // できあがりへの直しとして読んであった頼み。「10秒短くして」の長さや「最初の5秒」は、いまの動画のものなので、読み直さない
         let open = rereads && round.isChange ? round : nil
-        // 1 つずつ読む。まとめて読むと、「30秒で」のあとの「5秒短くして」が、30 秒のままになる
-        let wishes = (rereads && open == nil ? [round.wish, wish] : [wish]).flatMap(AutoEditTalk.lines(of:))
+        // 前に送った文は、1 つずつ読む。まとめて読むと、「曲なしで」のあとの「やっぱり曲を付けて」などが分からなくなる。
+        // いま書いた文は、改行してあっても、分けずに読む(前後の関係が分かるように。1 つ読むたびに、端末の中の AI に聞く)
+        let earlier = rereads && open == nil ? AutoEditTalk.lines(of: round.wish) : []
+        let wishes = (earlier.count > 4 ? [round.wish] : earlier) + (wish.isEmpty ? [] : [wish])
         cancelTalk()
         player.pause()
         usesAI = false
@@ -1218,6 +1220,7 @@ struct AutoEditSheetView: View {
                     let next = await read(wish)
                     guard !Task.isCancelled else { return }
                     found.addMissed(next)
+                    if !lengthPickedByHand, takeLastLength(of: wish, length: wasAutomatic ? nil : length, most: most, made: made) { continue }
                     if !settings.automaticLength, wasAutomatic || settings.targetDuration != length {
                         round.stated = AutoEditTalk.saysLimit(wish) ? nil : settings.targetDuration
                     } else if !wasAutomatic, !lengthPickedByHand,
@@ -1248,6 +1251,23 @@ struct AutoEditSheetView: View {
             guard !Task.isCancelled else { return }
             decide(found)
         }
+    }
+
+    /// 改行して続けて書いた頼みの長さは、1 行ずつ数える(「30秒で」の次の行の「5秒短くして」は 25 秒)。戻り値: 長さを決めたか。
+    /// length・most: その前に頼まれていた長さ
+    private func takeLastLength(of wish: String, length: Double?, most: Double?, made: Double?) -> Bool {
+        guard AutoEditTalk.lines(of: wish).count > 1 else { return false }
+        let before = AutoEditTalk.AskedLength(length: length, stated: round.stated, most: most)
+        let asked = AutoEditTalk.askedLength(in: wish, current: automaticTarget, footage: sourceTotal, after: before) { line in
+            AutoEditTalk.firstLength(line, automatic: automaticTarget, footage: sourceTotal, made: made)
+        }
+        guard asked != before, let goal = asked.length else { return false }
+        settings.targetDuration = goal
+        settings.automaticLength = false
+        if let most = asked.most { settings.limit(to: most) }
+        lengthIsExplicit = true
+        round.stated = asked.stated
+        return true
     }
 
     /// できあがりに頼まれていた長さとテンポを、新しく作るときにも使う

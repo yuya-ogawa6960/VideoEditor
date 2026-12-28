@@ -856,6 +856,18 @@ final class AutoEditChatTests: XCTestCase {
         XCTAssertEqual(made("スノボ風にして、切らないで"), 0)
         XCTAssertNil(made("スノボ風にして"))
         XCTAssertEqual(AutoEditTalk.firstLength("スノボ風にして、5秒短くして", automatic: 60, footage: 120), 115)
+        // 新しく作る頼みを、改行して続けて書いたとき
+        func new(_ text: String, after: AutoEditTalk.AskedLength = .init(), made: Double? = nil) -> AutoEditTalk.AskedLength {
+            AutoEditTalk.askedLength(in: text, current: 60, footage: 120, after: after) {
+                AutoEditTalk.firstLength($0, automatic: 60, footage: 120, made: made)
+            }
+        }
+        XCTAssertEqual(new("30秒で\n弟の技だけ使って\n5秒短くして").length, 25)
+        XCTAssertEqual(new("弟の技だけ使って\n5秒短くして").length, 115)
+        XCTAssertEqual(new("弟の技だけ使って\n5秒短くして", made: 30).length, 25)
+        XCTAssertEqual(new("弟の技だけ使って\n5秒短くして", after: .init(length: 40)).length, 35)
+        XCTAssertEqual(new("弟の技だけ使って\n1分以内で"), .init(length: 60, most: 60))
+        XCTAssertEqual(new("弟の技だけ使って\nもっと明るく", after: .init(length: 40, stated: 40)), .init(length: 40, stated: 40))
     }
 
     /// 「無言は2秒以内に」は、間の長さ(前は、これだけを頼むと、5 秒の動画になった)

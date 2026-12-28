@@ -404,12 +404,15 @@ struct AutoEditTalk: Equatable {
     }
 
     /// 1 行ずつ読んで、あとに書いた方にする。「30秒にして」のあとの「5秒短くして」は 25 秒
-    /// (前は、全部を 1 つの文として読んだので、30 秒短くしていた)
-    static func askedLength(in text: String, current: Double, footage: Double) -> AskedLength {
-        var asked = AskedLength()
+    /// (前は、全部を 1 つの文として読んだので、30 秒短くしていた)。
+    /// after: 先に頼まれていた長さ。first: まだ長さを言っていないときの読み方(新しく作る頼みは firstLength で読む)
+    static func askedLength(in text: String, current: Double, footage: Double, after earlier: AskedLength = AskedLength(),
+                            first: ((String) -> Double?)? = nil) -> AskedLength {
+        var asked = earlier
         for line in lines(of: text) {
             let from = asked.length.map { $0 > 0 ? $0 : footage } ?? current
-            let next = followUpLength(line, current: from, footage: footage)
+            var next = followUpLength(line, current: from, footage: footage)
+            if asked.length == nil, let first { next = first(line) }
             let limit = ceiling(in: line)
             guard next != nil || limit != nil else { continue }
             // 「1分以内で」のあとの「もっと短く」でも、1 分は超えない
