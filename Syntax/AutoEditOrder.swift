@@ -862,7 +862,6 @@ extension AutoEditOrder {
                     if changesMore(wish, touched) { result.changesMore = true }
                 }
             }
-            if onBoard, isBoardWork(wish) { continue }
             if let title = titleWish(part) { result.title = title }
             // 「TikTok用に縦で30秒」: 画面の形を先に読んで、残りを読む
             if !inClip, AutoEditChat.touch(in: wish) == nil, let shape = AutoEditChat.shape(in: wish) {
@@ -896,6 +895,8 @@ extension AutoEditOrder {
             } else if let wants = captionWish(text) {
                 result.captions = wants
             } else if touched.cutSilence || touched.cutRetakes || touched.cutLookups || subject(in: wish) != nil {
+                continue
+            } else if onBoard, isBoardWork(wish) {
                 continue
             } else if let scene = sceneName(wish) {
                 result.scenes.append(scene)
@@ -1114,14 +1115,18 @@ extension AutoEditOrder {
         return isSkate ? .skate : .snow
     }
 
-    /// 作り方「スケボー」「スノボ」が、頼まれなくてもすること(「技をつないで」「失敗も入れて」)。
-    /// 決まった所だけ・何回目の技・スローにする所などは、選べないので入れない
+    /// 作り方「スケボー」「スノボ」が、頼まれなくてもすること(「技をつないで」「失敗も入れて」「もっとスケボーっぽく」)。
+    /// 決まった所だけ・何回目の技などは、自動では選べないので入れない
     static func isBoardWork(_ part: String) -> Bool {
         let text = part.precomposedStringWithCompatibilityMapping.lowercased()
-        guard found(text, skateWords + "|" + snowWords + #"|技|トリック|ジャンプ|オーリー|メイク|滑|すべ(り|る|って)|失敗|転ん|こけ|練習"#
+        let names = found(text, skateWords + "|" + snowWords)
+        let refused = #"切っ|切る|消|削|除|外|抜|なし|以外|(?<!つ)ない(で|よう)|(?<![a-z])(remove|delete|without|except|no|sin|sem)(?![a-z])"#
+        if names, found(text, #"風|っぽ|みたい|らし|(?<![a-z])(style|like|look|estilo|como)(?![a-z])"#) { return !found(text, refused) }
+        guard names || found(text, #"技|トリック|ジャンプ|オーリー|メイク|滑|すべ(り|る|って)|失敗|転ん|こけ|練習"#
             + #"|(?<![a-z])(tricks?|jumps?|bails?|lands?|landings?|ride|riding|trucos?|saltos?|manobras?|tombos?|ca[ií]das?)(?![a-z])"#) else { return false }
-        return !found(text, #"成功|決ま|決め|(失敗|転んだ)(した)?(の|所|ところ|場面)?(だけ|は|しか|のみ)|切っ|切る|消|削|除|外|抜|スロー|もっと|多め|少な|回目|番目|以外|ない(で|よう)|なし"#
-            + #"|(?<![a-z])(only|just|remove|delete|without|except|slow|more|less|no|sin|sem|solo|s[oó]lo|apenas|m[aá]s|mais)(?![a-z])"#)
+        return !found(text, refused
+            + #"|成功|決ま|決め|(失敗|転んだ)(した)?(の|所|ところ|場面)?(だけ|は|しか|のみ)|スロー|もっと|多め|少な|回目|番目"#
+            + #"|(?<![a-z])(only|just|slow|more|less|solo|s[oó]lo|apenas|m[aá]s|mais)(?![a-z])"#)
     }
 
     /// 優先して選んでほしい、映っているもの(「料理を多めに」「猫を中心に」)。端末の中で見分けられるものだけ

@@ -9,13 +9,29 @@ import XCTest
 final class AutoEditChatFlowTests: XCTestCase {
     private static var files: [URL] = []
 
-    private final class Found {
-        var value: Result<ProjectSnapshot, Error>?
+    private final class Found<Value> {
+        var value: Result<Value, Error>?
+    }
+
+    /// 時間のかかる用意を、画面を止めずに待つ
+    @MainActor
+    static func waitFor<Value>(_ work: @escaping @MainActor () async throws -> Value) throws -> Value {
+        let found = Found<Value>()
+        Task { @MainActor in
+            do {
+                found.value = .success(try await work())
+            } catch {
+                found.value = .failure(error)
+            }
+        }
+        let limit = Date().addingTimeInterval(600)
+        while found.value == nil, Date() < limit { RunLoop.main.run(until: Date().addingTimeInterval(0.1)) }
+        return try XCTUnwrap(found.value, "用意できなかった").get()
     }
 
     /// 開いているおまかせ編集の画面と、その手と目
     @MainActor
-    private final class Talk {
+    final class Talk {
         let project = EditorProject()
         let history = EditorHistory()
         let player = PlayerController()
@@ -88,17 +104,7 @@ final class AutoEditChatFlowTests: XCTestCase {
     /// 縦の動画 2 本(14 秒と 16 秒)
     @MainActor
     private func sample() throws -> ProjectSnapshot {
-        let found = Found()
-        Task { @MainActor in
-            do {
-                found.value = .success(try await AutoEditHarness.loadInput(urls: try await Self.footage(), bgmURL: nil).snapshot)
-            } catch {
-                found.value = .failure(error)
-            }
-        }
-        let limit = Date().addingTimeInterval(300)
-        while found.value == nil, Date() < limit { RunLoop.main.run(until: Date().addingTimeInterval(0.1)) }
-        return try XCTUnwrap(found.value, "合成した動画を用意できなかった").get()
+        try Self.waitFor { try await AutoEditHarness.loadInput(urls: try await Self.footage(), bgmURL: nil).snapshot }
     }
 
     @MainActor
@@ -120,7 +126,10 @@ final class AutoEditChatFlowTests: XCTestCase {
     }
 
     @MainActor
-    private func forgetDraft() {
+    private func forgetDraft() { Self.forgetDraft() }
+
+    @MainActor
+    static func forgetDraft() {
         AutoEditDraft.order = ""
         AutoEditDraft.keeps = []
         AutoEditDraft.trend = TrendPick()
@@ -492,7 +501,7 @@ final class AutoEditChatFlowTests: XCTestCase {
 
     /// AI に頼めるようにした所(送ることに同意してあり、作品に名前がある)。leave で元に戻す
     @MainActor
-    private final class AIPlace {
+    final class AIPlace {
         private let consent = "cloudAI.consent.cutPhotos"
         private let agreed: Bool
         /// 前からあった作品

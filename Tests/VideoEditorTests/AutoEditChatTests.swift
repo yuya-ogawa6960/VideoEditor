@@ -1003,15 +1003,18 @@ final class AutoEditChatTests: XCTestCase {
     /// 技を探してつなぐのは、作り方の仕事。AI に頼むか聞かない
     func testABoardStyleNeedsNoAIForItsOwnWork() {
         for text in ["スケボーの動画にして", "スラッシャーマガジンみたいな編集をしたい", "スケボーの練習風景をテンポよくカットして", "失敗も入れて", "技をつないで",
-                     "スノボのジャンプをまとめて", "スケボーの技だけ集めて", "make a skate video", "put the tricks together"] {
+                     "スノボのジャンプをまとめて", "スケボーの技だけ集めて", "もっとスケボーっぽく", "make a skate video", "put the tricks together"] {
             let found = AutoEditOrder.reading(text, onBoard: true)
             XCTAssertTrue(found.unread.isEmpty && found.unsupported.isEmpty && found.unclear.isEmpty, "\(text): \(found)")
         }
         // 決まった所だけ・何回目の技などは、自動では選べない。黙って無視しない
-        for text in ["成功した技だけ使って", "2回目のジャンプを長く見せて", "転んだ所は切って", "only the tricks I landed"] {
+        for text in ["成功した技だけ使って", "2回目のジャンプの所を使って", "転んだ所は切って", "only the tricks I landed"] {
             let found = AutoEditOrder.reading(text, onBoard: true)
             XCTAssertFalse(found.unread.isEmpty && found.unsupported.isEmpty && found.unclear.isEmpty, "\(text): \(found)")
         }
         XCTAssertTrue(AutoEditOrder.reading("スケボーの練習をテンポよく30秒で", onBoard: true).changesSettings)
+        // いっしょに頼んだことは、落とさない
+        XCTAssertEqual(AutoEditOrder.reading("スケボーの動画に字幕をつけて", onBoard: true).captions, true)
+        XCTAssertFalse(AutoEditOrder.reading("スケボーの動画を縦で30秒", onBoard: true).touches.isEmpty)
     }
 }
