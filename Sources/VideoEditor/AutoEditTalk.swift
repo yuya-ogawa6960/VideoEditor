@@ -285,8 +285,9 @@ struct AutoEditTalk: Equatable {
     static func firstLength(_ text: String, automatic: Double, footage: Double, made: Double? = nil) -> Double? {
         if let made {
             if let length = followUpLength(text, current: made, footage: footage) { return length }
-            // 「これ以上短くしないで」「長くしないで」は、いまの長さのまま
-            return AutoEditOrder.refusedLength(in: text).map { $0 == .all ? 0 : made }
+            // 「短くしないで」「長くしないで」は、いまの長さのまま。「どこも切らないで」は、全部使う
+            let isAboutLength = AutoEditOrder.found(text, #"短|縮|\bshort|\bcort[oa]s?\b|\bcurt[oa]s?\b"#)
+            return AutoEditOrder.refusedLength(in: text).map { $0 == .all && !isAboutLength ? 0 : made }
         }
         let order = AutoEditOrder.asked(text).precomposedStringWithCompatibilityMapping.lowercased()
         let fromFootage = wantsHalf(order) || changesLength(by: order) != nil

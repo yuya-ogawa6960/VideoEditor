@@ -666,6 +666,31 @@ final class SkatePlanTests: XCTestCase {
         }
     }
 
+    /// 素材より長い動画を頼まれても、同じ所を 2 回は見せない(スローでもう一度見せる所のほかは)
+    func testNoPlaceIsShownTwice() {
+        let single = [source(0, 10.03, [item(8.37, length: 0.87)], scenes: [.init(start: 0.4, end: 6.9, score: 0.5)])]
+        let pair = [source(0, 14.2, [item(3.1), item(9.7)], scenes: [.init(start: 5.2, end: 8.4, score: 0.4)]), source(1, 6.4, [item(2.6)])]
+        var tried = 0
+        for sources in [single, pair] {
+            for length in [12.0, 20, 60, 180] {
+                for tempo in [0.75, 1, 1.35] {
+                    for period in stride(from: 0.33, through: 0.71, by: 0.0211) {
+                        let wish = SkatePlan.Wish(length: length, isExact: true, tempo: tempo, period: period, origin: 0.05)
+                        let shots = SkatePlan.shots(from: sources, wish: wish).filter { $0.role != .replay }
+                        for (k, shot) in shots.enumerated() {
+                            for other in shots[(k + 1)...] where other.clip == shot.clip {
+                                let shared = min(shot.end, other.end) - max(shot.start, other.start)
+                                XCTAssertLessThan(shared, 0.05, "\(length) 秒 \(tempo) \(period): \(shot) と \(other)")
+                            }
+                        }
+                        tried += 1
+                    }
+                }
+            }
+        }
+        XCTAssertGreaterThan(tried, 400)
+    }
+
     /// 長い技が入らない短い動画にも、余った長さに入る短い技は入れる
     func testShortTricksFillAShortMovie() {
         let runs: [Try] = [item(5, 0, score: 0.9), item(14, 0.5, score: 0.95, length: 1.8), item(24, 0.5, score: 0.9, length: 1.8),

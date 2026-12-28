@@ -516,7 +516,7 @@ enum AutoEditOrder {
     static func parseDuration(_ raw: String) -> Double? {
         let gapBefore: String = #"(無言|無音|沈黙|(静かな|話して(い)?ない|しゃべって(い)?ない|黙って(い)?る)(所|ところ|とこ|部分|時間)"#
             + #"|(?<![時期人瞬昼夜手仲空年週区民])(?<!この)間)(の(所|ところ|とこ|部分|長さ|時間))?(は|を|が|も|に)?$"#
-            + #"|\b(pauses?|silences?|gaps?|pausas?|silencios?|silêncios?)( (to|at|of|be|are|is|under|below|within|max|no longer than|shorter than|a|de|en|em))*$"#
+            + #"|\b(pauses?|silences?|gaps?|pausas?|silencios?|silêncios?)( (to|at|of|should|must|can|be|are|is|under|below|within|max|no longer than|no more than|shorter than|a|de|en|em))*$"#
         let text = clockAsWords(raw)
         // 「1-minute」「30-second」のようにハイフンでつないだ書き方と、スペイン語・ポルトガル語の segundo(s)・minuto(s) も読む
         let second = "秒|segundos?|seg(?![a-z])|seconds?|secs?(?![a-z])|s(?![a-z])"
