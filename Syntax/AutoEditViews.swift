@@ -128,6 +128,8 @@ struct AutoEditSheetView: View {
     @State private var saidStyle: SaidStyle?
     /// 文で頼まれた作り方を、シートで確かめてもらっている間の、その前の選び方
     @State private var beforeStyles: (trend: TrendPick, said: SaidStyle?)?
+    /// その場の直しをしている間の、先に選んでもらっていた頼み
+    @State private var waitingWish: Round?
     /// おまかせ編集をかけた動画の、かける前のもの(無い・使えないときは nil)
     @State private var firstBase: ProjectSnapshot?
     /// 曲が替わる前の動画(「さっきの曲に戻して」のため)
@@ -178,6 +180,11 @@ struct AutoEditSheetView: View {
         var knowsLoss = false
         /// この頼みと一緒に作り直す、その場では直せなかったもの
         var remake: Remake? = nil
+
+        /// 選んでもらっている「もう少し短く」など
+        var waiting: Remake? {
+            remake ?? quick.flatMap { change in length.map { Remake(change: change, length: $0, startsOver: startsOver) } }
+        }
     }
 
     /// 文で頼まれた、作り方の選び直し。style が nil なら、作り方を使わない(「スケボー風じゃなくて普通に」)
@@ -273,6 +280,11 @@ struct AutoEditSheetView: View {
 
     /// 選んだ作り方(クリップ 1 つだけのときは使わない)
     private var activeTrend: TrendStyle? { onlyClipID == nil ? trend.style : nil }
+
+    /// いまの頼みで作る動画の作り方。できあがりを直すときは、カードで選んだだけの作り方は、まだ使わない
+    /// (前は、「もう少し短く」で、全部がその作り方になった)。入力欄の上に出したままにして、次に送ったときに使う
+    private var roundTrend: TrendPick { round.isChange ? used.trend : trend }
+    private var roundStyle: TrendStyle? { onlyClipID == nil ? roundTrend.style : nil }
 
     private var cutSource: AICutSource { AICutSource(rawValue: cutSourceRaw) ?? .quick }
 
@@ -503,12 +515,20 @@ struct AutoEditSheetView: View {
                 trend = chosen.pick
                 makesAfterStyles = chosen.makes
                 makeAfterStyles()
+            } else if let typed = probe.typed {
+                probe.typed = nil
+                orderText = typed
             } else if canAct, !probe.waiting.isEmpty {
                 probe.isBusy = true
                 let next = probe.waiting.removeFirst()
-                // 本物と同じに、入力欄に書いてから送る
-                if case .send(let text) = next { orderText = text }
+                // 本物と同じに、入力欄に書いてから送る(空なら、入力欄に残っている文を送る)
+                if case .send(let text) = next, !text.isEmpty { orderText = text }
                 act(next)
+                // その場の直しはすぐ終わるので、始めたところで止める
+                if probe.stopsNext, quickTask != nil {
+                    probe.stopsNext = false
+                    act(.stop)
+                }
             } else if probe.stopsNext, buildID != nil, analysis.isRunning {
                 probe.stopsNext = false
                 act(.stop)
@@ -1039,7 +1059,13 @@ struct AutoEditSheetView: View {
         if quickTask != nil {
             cancelTalk()
             chat.say(String(localized: "キャンセルしました。"))
-            settle()
+            // やめるのは、その場の直しだけ。先に選んでもらっていた頼みは、もう一度選んでもらう
+            if let open = waitingWish {
+                waitingWish = nil
+                askAgain(open)
+            } else {
+                settle()
+            }
         } else if quickWork != nil {
             // 元の動画を読み込んでいるところ(まだ何も変えていない)
             cancelTalk()
@@ -1122,13 +1148,16 @@ struct AutoEditSheetView: View {
         let adds = continues && !rereads && !round.isChange
         // できあがりへの直しとして読んであった頼み。「10秒短くして」の長さや「最初の5秒」は、いまの動画のものなので、読み直さない
         let open = rereads && round.isChange ? round : nil
-        let wishes = (rereads && open == nil ? [round.wish, wish] : [wish]).filter { !$0.isEmpty }
+        // 1 つずつ読む。まとめて読むと、「30秒で」のあとの「5秒短くして」が、30 秒のままになる
+        let wishes = (rereads && open == nil ? [round.wish, wish] : [wish]).flatMap(AutoEditTalk.lines)
         cancelTalk()
         player.pause()
         usesAI = false
         if adds {
             forgetAnswer()
             round.wish = [round.wish, wish].filter { !$0.isEmpty }.joined(separator: "\n")
+            // シートで同じ作り方をもう一度選んだときも、キャンセルしたら、できあがりの作り方に戻す
+            if showsMade, saidStyle == nil, changesStyle, beforeWish?.trend == nil { beforeWish?.trend = (before: used.trend, used: trend) }
         } else {
             dropPending()
             // キャンセルしたら、できあがりの設定に戻す(前は、「1分以内で」などの、先に頼んだことを忘れていた)
@@ -1181,6 +1210,9 @@ struct AutoEditSheetView: View {
                     }
                     takeLength(of: open)
                 }
+                // 「短めに」「半分に」: 数字で言っていなければ、おまかせの長さから決める。できあがりがあれば、いまの動画の長さから
+                // (前は、30 秒のできあがりへの「スノボ風にして、5秒短くして」が、2 分の元の動画から 5 秒短い長さになった)
+                let made = showsMade ? CompositionBuilder.playbackDuration(for: project.snapshot()) : nil
                 for wish in wishes {
                     let (length, wasAutomatic, most) = (settings.targetDuration, settings.automaticLength, settings.most)
                     let next = await read(wish)
@@ -1196,11 +1228,20 @@ struct AutoEditSheetView: View {
                         if let most, changed > 0, changed <= most + 0.04 { settings.limit(to: most) }
                         round.stated = nil
                     }
-                    // 「短めに」「半分に」: 数字で言っていなければ、おまかせの長さから決める
-                    if settings.automaticLength, let length = AutoEditTalk.firstLength(wish, automatic: automaticTarget, footage: sourceTotal) {
+                    if settings.automaticLength,
+                       let length = AutoEditTalk.firstLength(wish, automatic: automaticTarget, footage: sourceTotal, made: made) {
                         settings.targetDuration = length
                         settings.automaticLength = false
                         lengthIsExplicit = true
+                    }
+                }
+                // 作り方を替えても、先に頼まれた長さは守る(「20秒で」のあとの「スケボー風にして」)
+                if made != nil, settings.automaticLength {
+                    if !used.settings.automaticLength, used.settings.targetDuration > 0 {
+                        settings = settings.withLength(of: used.settings)
+                        lengthIsExplicit = true
+                    } else if let most = used.settings.most {
+                        settings.limit(to: most)
                     }
                 }
             }
@@ -1247,10 +1288,12 @@ struct AutoEditSheetView: View {
         let present = project.snapshot()
         let current = CompositionBuilder.playbackDuration(for: present)
         let footage = max(current, firstBase.map { CompositionBuilder.playbackDuration(for: $0) } ?? 0)
-        let asked = wish.isEmpty ? nil : AutoEditTalk.followUpLength(wish, current: current, footage: footage)
-        let most = AutoEditTalk.ceiling(in: wish).map { max(5, $0) } ?? open?.most
+        let said = AutoEditTalk.askedLength(in: wish, current: current, footage: footage)
+        let asked = said.length
+        let most = said.most.map { max(5, $0) } ?? open?.most
         // 「2分以内にして」で、もう 2 分より短い: 長くはしない(前は、2 分まで長くしていた)。これから作り直すときの上限にする
         let fits = most.map { current <= $0 + 0.04 } == true && !AutoEditTalk.wantsLonger(wish)
+            && !AutoEditTalk.wantsLonger(open?.wish ?? "")
         if open == nil, fits, let most, remake == nil, !isPending, picks.isEmpty,
            AutoEditOrder.parts(wish).allSatisfy(AutoEditOrder.onlyLength) {
             dropPending()
@@ -1259,8 +1302,10 @@ struct AutoEditSheetView: View {
             forgetWish()
             return
         }
-        let length = (fits ? nil : asked) ?? remake?.length ?? open?.length
-        let stated = AutoEditTalk.statedLength(wish) ?? (asked == nil && length == open?.length ? open?.stated : nil)
+        var length = (fits ? nil : asked) ?? remake?.length ?? open?.length
+        // 「30秒以内で」を選んでもらっている間に「もう少し短く」して、もう収まっているときも、30 秒まで長くはしない
+        if fits, remake?.change.addsFootage != true, let goal = length, goal <= 0 || goal > current + 0.04 { length = nil }
+        let stated = said.stated ?? (asked == nil && length == open?.length ? open?.stated : nil)
         let whole = [open?.wish ?? "", wish].filter { !$0.isEmpty }.joined(separator: "\n")
         if adds {
             forgetAnswer()
@@ -1278,10 +1323,11 @@ struct AutoEditSheetView: View {
             let picked = lengthPickedByHand ? min(settings.targetDuration, most ?? .infinity) : nil
             startChange(Round(wish: whole, isChange: true, startsOver: remake?.startsOver ?? false, length: length ?? picked,
                               stated: length == nil ? picked : stated, most: most, remake: remake))
+            if whole.isEmpty { round.quick = remake?.change }
             if remake?.change == .faster { settings.pace = .fast }
             if remake?.change == .slower { settings.pace = .slow }
         }
-        talk = followUp(round.wish)
+        talk = followUp(whole.isEmpty ? remake?.change.label ?? "" : round.wish)
         chat.stage = .reading
         talkTask = Task { @MainActor in
             var found = AutoEditOrder.Reading()
@@ -1421,7 +1467,7 @@ struct AutoEditSheetView: View {
 
     /// アプリだけで、頼みの一部でもかなえられるか
     private var canDoSomething: Bool {
-        !round.isChange || changesSettings || round.length != nil || changesAfter || !picks.isEmpty
+        !round.isChange || changesSettings || round.length != nil || changesAfter || picks.contains { $0.kind != .style }
     }
 
     /// 読み終わったあと: アプリだけで作れるならすぐ作る。AI に頼まないと伝わらないことがあれば、選んでもらう
@@ -1655,9 +1701,10 @@ struct AutoEditSheetView: View {
 
     // MARK: できあがり
 
-    /// できあがりの設定から続ける
-    private func adoptRecipe() {
+    /// できあがりの設定から続ける。keepsPick: カードで選んだだけで、まだ送っていない作り方は、入力欄の文と同じで、消さない
+    private func adoptRecipe(keepsPick: Bool = false) {
         guard let report = project.autoEditReport, let recipe = report.recipe else { return }
+        let picked = keepsPick && changesStyle ? trend : nil
         settings = recipe.settings
         trend = recipe.trendPick
         saidStyle = nil
@@ -1669,6 +1716,7 @@ struct AutoEditSheetView: View {
         lengthIsExplicit = !settings.automaticLength
         lengthPickedByHand = false
         used = Used(trend: trend, keeps: keeps, settings: settings)
+        if let picked { trend = picked }
     }
 
     /// 作る前の動画に戻ったとき: また最初から頼めるようにする
@@ -1777,35 +1825,52 @@ struct AutoEditSheetView: View {
     /// rest: 同じ文にあった、作り直しに回す頼み
     private func fix(_ actions: [AutoEditChat.Action], rest: String = "") {
         let open = round
-        let waits = isPending && !wasStopped && !open.isRedo && !open.wish.isEmpty
+        // 元に戻す・書き出すなどは、いまの動画から離れること
+        let leaves = actions.contains { [.undo, .export, .cuts, .restart].contains($0) }
+        let canAsk = open.isChange && isChoosing && !leaves
+        // 「もう少し長く」だけを選んでもらっているときに「もう少し短く」と頼まれたら、そちらにする
+        let isQuick = actions.contains { if case .quick = $0 { return true } else { return false } }
+        let hasWish = !open.wish.isEmpty || (canAsk && open.waiting != nil && !isQuick)
+        let waits = isPending && !wasStopped && !open.isRedo && hasWish
         if waits, actions == [.thanks], rest.isEmpty {
             chat.say(String(localized: "ありがとうございます。"))
             return
         }
-        // 元に戻す・書き出すなどは、いまの動画から離れること
-        let leaves = actions.contains { [.undo, .export, .cuts, .restart].contains($0) }
-        let asksAgain = waits && open.isChange && isChoosing && !leaves
-        if waits, !asksAgain, orderText.isEmpty {
-            orderText = open.wish
+        let asksAgain = waits && canAsk
+        if waits, !asksAgain {
+            returnToField(open)
             // カードで選んだ作り方も、選んだまま
             if !open.isChange { beforeWish?.trend = nil }
         }
         endWish()
+        waitingWish = asksAgain ? open : nil
         guard asksAgain else {
             perform(actions, next: rest.isEmpty ? nil : { change(rest, isRest: true, remake: $0) })
             return
         }
         perform(actions) { left in
+            waitingWish = nil
             if let left, rest.isEmpty {
                 // 「もう少し短く」は、その場でできなければ、すぐ作り直す。選んでもらっていた文は、入力欄に戻す
-                if orderText.isEmpty { orderText = open.wish }
+                returnToField(open, except: left.change)
                 make(left)
             } else {
-                var again = left ?? open.remake
-                if left == nil, let length = open.length { again?.length = length }
-                change(rest, isRest: true, remake: again, open: open)
+                askAgain(open, rest: rest, left: left)
             }
         }
+    }
+
+    /// 選んでもらっていた頼みを、もう一度選んでもらう。left: いま頼まれて、その場ではできなかったもの
+    private func askAgain(_ open: Round, rest: String = "", left: Remake? = nil) {
+        var again = left ?? open.waiting
+        if left == nil, let length = open.length { again?.length = length }
+        change(rest, isRest: true, remake: again, open: open)
+    }
+
+    /// 選んでもらっていた頼みの文を、入力欄に戻す(書きかけの文があれば、その前に)。except: これからするので、書かなくてよいもの
+    private func returnToField(_ open: Round, except change: AutoEditTalk.QuickChange? = nil) {
+        let quick = open.waiting.flatMap { $0.change == change ? nil : $0.change.label } ?? ""
+        orderText = [quick, open.wish, orderText].filter { !$0.isEmpty }.joined(separator: "\n")
     }
 
     /// 順に行う(どれも無料で、「元に戻す」で 1 つずつ戻せる)。seconds: 長くする秒数。
@@ -1876,9 +1941,15 @@ struct AutoEditSheetView: View {
         player.seek(to: 0)
         chat.say(String(localized: "元に戻しました。"))
         if project.autoEditReport?.recipe == nil {
+            let picked = changesStyle ? trend : nil
             leaveMade()
+            if let picked {
+                trend = picked
+                if settings.automaticLength { settings.targetDuration = automaticTarget }
+                refreshFirstBase()
+            }
         } else {
-            adoptRecipe()
+            adoptRecipe(keepsPick: true)
             refreshFirstBase()
         }
     }
@@ -2084,10 +2155,11 @@ struct AutoEditSheetView: View {
         history.record(project)
         project.subtitles.removeAll()
         // 元の動画から作り直しても、また付けない
-        if trend.style != nil {
-            trend.captions = false
+        if used.trend.style != nil {
+            let isPicked = changesStyle
             used.trend.captions = false
-            project.autoEditReport?.recipe?.trendPick = trend
+            if !isPicked { trend = used.trend }
+            project.autoEditReport?.recipe?.trendPick = used.trend
         }
         follow(from: present)
         chat.say(String(localized: "字幕を消しました。"))
@@ -2180,7 +2252,7 @@ struct AutoEditSheetView: View {
         let hadMusic = EditMusic.hasMusic(present)
         var wanted = settings
         var hints = wanted.planHints ?? AutoEditPlanHints()
-        activeTrend?.apply(to: &hints, pace: wanted.pace)
+        used.trend.style?.apply(to: &hints, pace: wanted.pace)
         if let mood {
             hints.musicMood = mood.rawValue
             hints.songs = []
@@ -2303,7 +2375,7 @@ struct AutoEditSheetView: View {
                 round.length = remake.length
                 startBuild(makeJob(ai: false))
             } else {
-                adoptRecipe()
+                adoptRecipe(keepsPick: true)
                 forgetWish()
             }
         }
@@ -2321,7 +2393,7 @@ struct AutoEditSheetView: View {
             } else if more {
                 startBuild(makeJob(ai: false))
             } else {
-                adoptRecipe()
+                adoptRecipe(keepsPick: true)
                 forgetWish()
             }
         }
@@ -3120,12 +3192,12 @@ struct AutoEditSheetView: View {
         let all = AutoEditScenes.merged(handmade + scenes + SponsorCheck.mustSayKeeps(project.sponsorBrief, snapshot: snapshot))
         let mood = onlyClipID == nil ? AutoEditOrder.musicMood(talk.request) : nil
         let subject = AutoEditOrder.subject(in: talk.request)
-        guard !all.isEmpty || settings.planHints != nil || activeTrend != nil || protected != nil || mood != nil || subject != nil else {
+        guard !all.isEmpty || settings.planHints != nil || roundStyle != nil || protected != nil || mood != nil || subject != nil else {
             return settings
         }
         var hints = settings.planHints ?? AutoEditPlanHints()
         hints.keeps = all
-        activeTrend?.apply(to: &hints, pace: settings.pace)
+        roundStyle?.apply(to: &hints, pace: settings.pace)
         if let mood {
             hints.musicMood = mood.rawValue
             hints.songs = []
@@ -3191,7 +3263,9 @@ struct AutoEditSheetView: View {
         let buildEnd = cleanup.isEnabled ? 0.8 : 1.0
         let buildStart = aiCut ? 0.42 : 0.08
         // 「流行りの作り方」の仕上げ(字幕・色・音・最初の文字)。手直しを守る作り直しでは、いまの作品に付いているのでしない
-        let pick = activeTrend == nil || job.protected != nil ? TrendPick() : trend
+        let madeTrend = roundTrend
+        let usesTrend = roundStyle != nil
+        let pick = usesTrend && job.protected == nil ? madeTrend : TrendPick()
         // 前に付けた字幕は、元の動画から作り直しても付ける
         let hadCaptions = submittedTalk.isFollowUp && !beforeBuilding.subtitles.isEmpty
         /// 作り方で付けた字幕を、編集画面で消してあるか
@@ -3200,7 +3274,6 @@ struct AutoEditSheetView: View {
             && (submittedReading.wantsCaptions || hadCaptions || (pick.style != nil && pick.makesCaptions && !deletedCaptions))
         let makesCaptions = wantsCaptions && TrendFinisher.CaptionWork(original) == .make
         let captionScopes = CaptionScopes(project: recoveryProjectID, hasBrief: project.sponsorBrief != nil)
-        let usesTrend = activeTrend != nil
         let appliedPattern = activeVideoPattern
         let idForBuild = UUID()
         buildID = idForBuild
@@ -3634,7 +3707,7 @@ struct AutoEditSheetView: View {
                 recorded.addTitleCard = keptSettings.addTitleCard
                 recorded.planHints = keptSettings.planHints
             }
-            var recordedTrend = trend
+            var recordedTrend = madeTrend
             if let titleWish { AutoEditChat.remember(titleWish, replacesOpening: opening != nil, settings: &recorded, trend: &recordedTrend) }
             if let captions = submittedReading.captions { recordedTrend.captions = captions }
             var edit = AutoEditReport(
@@ -3712,6 +3785,7 @@ struct AutoEditSheetView: View {
     private func finishRound(before: ProjectSnapshot, remarks: [String], hint: String? = nil) {
         let wasChange = round.isChange && !round.isRedo
         let quick = usesAI ? nil : round.quick
+        let keepsPick = round.isChange
         showsMade = true
         startsFromFirst = false
         round = Round()
@@ -3722,7 +3796,9 @@ struct AutoEditSheetView: View {
         photosOnly = false
         AutoEditDraft.order = ""
         AutoEditDraft.trend = TrendPick()
-        adoptRecipe()
+        adoptRecipe(keepsPick: keepsPick)
+        // 入力欄に戻してある文は、閉じても残す
+        if !orderText.isEmpty { saveDraft() }
         refreshFirstBase()
         refreshResult()
         noteSong(before)
@@ -3868,6 +3944,8 @@ final class AutoEditChatProbe {
     var styles: (pick: TrendPick, makes: Bool)? { didSet { if styles != nil { isBusy = true } } }
     /// 入力欄に残っている文
     fileprivate(set) var text = ""
+    /// 入力欄に書くだけで、まだ送らない文
+    var typed: String? { didSet { if typed != nil { isBusy = true } } }
     /// いまの設定と作り方
     fileprivate(set) var settings = AutoEditSettings()
     fileprivate(set) var trend = TrendPick()

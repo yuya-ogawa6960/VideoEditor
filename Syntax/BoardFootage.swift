@@ -68,9 +68,10 @@ enum BoardFootage {
                                                       scenes: [SkatePlan.Scene(start: clip.startTime, end: end, score: 0.5)], canSlow: false))
             } else if let entry = seen[index] {
                 found.sources.append(source(index, clip, entry, reference: reference))
-                if let levels = entry.levels, SkateSound.hasLoudMusic(in: levels) { found.loud.insert(index) }
             }
         }
+        let heard = movies.compactMap { item in seen[item.offset]?.levels.map { (clip: item.offset, levels: $0) } }
+        for (item, isLoud) in zip(heard, SkateSound.loudMusic(in: heard.map { $0.levels })) where isLoud { found.loud.insert(item.clip) }
         return found
     }
 

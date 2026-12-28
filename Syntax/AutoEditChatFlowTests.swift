@@ -315,6 +315,38 @@ final class AutoEditChatFlowTests: XCTestCase {
         checkLinesAreShort(talk)
     }
 
+    /// 「もう少し長く」を選んでもらっている間に、ほかの直しをしても、その頼みを忘れない(前は、黙って消えた)
+    @MainActor
+    func testAWaitingLongerIsAskedAgain() throws {
+        forgetDraft()
+        AICutEditor.isClosedForTest = true
+        defer { AICutEditor.isClosedForTest = false }
+        let place = AIPlace()
+        defer { place.leave() }
+        let talk = try Talk(sample(), id: place.id)
+        defer { talk.close() }
+        talk.send("BGMなしで10秒に")
+        talk.send("7秒にして")
+        XCTAssertEqual(talk.stage, .result)
+        talk.project.textClips.append(TextClip(text: "手で足した文字", start: 1))
+        // 前の回に切った場面は、元の動画にしか無い
+        for _ in 0..<6 where talk.stage == .result { talk.act(.quick(.longer)) }
+        let loss = String(localized: "手で直した所は、作り直しになります。")
+        XCTAssertEqual(talk.stage, .offer)
+        XCTAssertEqual(talk.answers.last, loss)
+        let before = talk.seconds
+        talk.send("もっと明るく")
+        XCTAssertEqual(talk.stage, .offer)
+        XCTAssertEqual(talk.answers, [String(localized: "明るくしました。"), loss])
+        // 反対の「もう少し短く」なら、そちらだけをする
+        talk.act(.makeFree)
+        XCTAssertEqual(talk.stage, .result)
+        XCTAssertGreaterThan(talk.seconds, before + 0.4)
+        XCTAssertTrue(talk.project.clips.allSatisfy { abs($0.filter.adjustments.exposure - 0.3) < 0.01 })
+        XCTAssertEqual(talk.probe.text, "")
+        checkLinesAreShort(talk)
+    }
+
     /// サインインしていない人にも、AI で作れることと使うポイントを見せて、押したときにサインインをすすめる。無料ではすぐ作れる
     @MainActor
     func testSomeoneNotSignedInSeesThePriceAndCanStillMakeItFree() throws {

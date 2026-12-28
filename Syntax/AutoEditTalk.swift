@@ -280,8 +280,14 @@ struct AutoEditTalk: Equatable {
     }
 
     /// 最初の頼みの「短めに」「長めに」「半分に」「10秒短く」「切らないで」(秒。0 = 全部使う)。
-    /// automatic: おまかせのときの長さ。footage: 素材の長さ(「半分に」「10秒短く」は、素材から決める)
-    static func firstLength(_ text: String, automatic: Double, footage: Double) -> Double? {
+    /// automatic: おまかせのときの長さ。footage: 素材の長さ(「半分に」「10秒短く」は、素材から決める)。
+    /// made: できあがりがあって、作り方を替えて作り直すときの、いまの長さ(どれも、ここから決める)
+    static func firstLength(_ text: String, automatic: Double, footage: Double, made: Double? = nil) -> Double? {
+        if let made {
+            if let length = followUpLength(text, current: made, footage: footage) { return length }
+            // 「これ以上短くしないで」「長くしないで」は、いまの長さのまま
+            return AutoEditOrder.refusedLength(in: text).map { $0 == .all ? 0 : made }
+        }
         let order = AutoEditOrder.asked(text).precomposedStringWithCompatibilityMapping.lowercased()
         let fromFootage = wantsHalf(order) || changesLength(by: order) != nil
         if let length = followUpLength(text, current: fromFootage ? footage : automatic, footage: footage) { return length }
@@ -384,6 +390,37 @@ struct AutoEditTalk: Equatable {
     static func wantsLonger(_ text: String) -> Bool {
         let order = AutoEditOrder.asked(text).precomposedStringWithCompatibilityMapping.lowercased()
         return AutoEditOrder.found(order, #"長く(?!ても|な|し(ない|すぎ|たくな))|長め|のば|伸ば|延ば|増や|足し|\b(longer(?! than)|lengthen|extend|alarg\w*|along\w*|(más|mais) (larg|long)[oa](?! (de|que|do)\b))\b"#)
+    }
+
+    /// 続けて書いた直しの、長さのこと
+    struct AskedLength: Equatable {
+        /// 新しい長さ(秒。0 = 全部使う)。言っていなければ nil
+        var length: Double?
+        /// 数字で言っていれば、その長さ
+        var stated: Double?
+        /// 「1分以内に」の長さ
+        var most: Double?
+    }
+
+    /// 1 行ずつ読んで、あとに書いた方にする。「30秒にして」のあとの「5秒短くして」は 25 秒
+    /// (前は、全部を 1 つの文として読んだので、30 秒短くしていた)
+    static func askedLength(in text: String, current: Double, footage: Double) -> AskedLength {
+        var asked = AskedLength()
+        for line in lines(of: text) {
+            let from = asked.length.map { $0 > 0 ? $0 : footage } ?? current
+            let next = followUpLength(line, current: from, footage: footage)
+            let limit = ceiling(in: line)
+            guard next != nil || limit != nil else { continue }
+            // 「1分以内で」のあとの「もっと短く」でも、1 分は超えない
+            let kept = asked.most.flatMap { most in next.map { $0 > 0 && $0 <= most + 0.04 } == true ? most : nil }
+            asked = AskedLength(length: next, stated: statedLength(line), most: limit ?? kept)
+        }
+        return asked
+    }
+
+    /// 続けて送った頼みは、改行でつないである
+    static func lines(of text: String) -> [String] {
+        text.components(separatedBy: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
     }
 
     /// 直しの文から、新しい長さ(秒。0 = 全部使う)を決める。長さのことを言っていなければ nil
