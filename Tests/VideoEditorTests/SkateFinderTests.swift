@@ -234,7 +234,7 @@ final class SkateEyesTests: XCTestCase {
             let meter = SkateEyes.Meter(seconds: 4)
             for k in 0..<48 {
                 let time = Double(k) / SkateEyes.fps
-                let person: (x: Int, y: Int, width: Int, height: Int)? = (12..<36).contains(k) ? (x: 2 + (k - 12), y: 30, width: 12, height: 36) : nil
+                let person: (x: Int, y: Int, width: Int, height: Int)? = (12..<36).contains(k) ? (x: 2 * (k - 12) - 2, y: 30, width: 12, height: 36) : nil
                 let grid = SkateSample.grid(width: 45, height: 80, x: 0.4 * Double(k), y: 0, person: person).map { 128 + ($0 - 128) * contrast }
                 meter.add(grid: grid, width: 45, height: 80, sharp: 900 * Double(contrast * contrast), at: time)
             }

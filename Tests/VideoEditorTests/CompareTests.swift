@@ -38,7 +38,7 @@ final class CompareTests: XCTestCase {
         for (n, contrast) in [Float(1.35), 0.45, 0.2].enumerated() {
             let meter = SkateEyes.Meter(seconds: 3)
             for k in 0..<36 {
-                let person: (x: Int, y: Int, width: Int, height: Int)? = (8..<28).contains(k) ? (x: 2 + (k - 8), y: 30, width: 12, height: 36) : nil
+                let person: (x: Int, y: Int, width: Int, height: Int)? = (8..<28).contains(k) ? (x: 2 * (k - 8), y: 30, width: 12, height: 36) : nil
                 let grid = SkateSample.grid(width: 45, height: 80, x: 0.7 * Double(k), y: 0.3 * Double(k), person: person).map { 128 + ($0 - 128) * contrast }
                 meter.add(grid: grid, width: 45, height: 80, sharp: 700, at: Double(k) / SkateEyes.fps)
             }
