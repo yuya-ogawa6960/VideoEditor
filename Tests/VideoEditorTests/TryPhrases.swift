@@ -57,6 +57,18 @@ final class TryPhrases: XCTestCase {
         }
     }
 
+    /// 話していない所を詰める設定がまだ入っていないできあがりへの、間の頼み
+    func testCLoose() async {
+        for wish in lines("loose.txt") {
+            let s = AutoEditChat.split(wish, tightens: false)
+            var base = AutoEditSettings()
+            base.cutNonSpeech = false
+            let i = await AutoEditOrder.interpret(s.rest, current: base, keepsLength: true, notesLength: false)
+            let r = AutoEditOrder.reading(s.rest, isChange: true)
+            say("TRY L | \(wish) | DO \(s.actions) | REST \(s.rest) | cut \(i.settings.cutNonSpeech) | " + words(r).joined(separator: " | "))
+        }
+    }
+
     func testBChange() async {
         for file in ["change.txt", "en_change.txt"] {
             for wish in lines(file) {

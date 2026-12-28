@@ -656,7 +656,7 @@ enum AutoEditOrder {
             let after = ns.substring(from: match.range.location + match.range.length).trimmingCharacters(in: .whitespaces).lowercased()
             let isAtLeast = length(of: match) >= 10 && (found(after, atLeast) || found(before, leastBefore))
             // 「30秒から1分の間で」は、できあがりの長さ
-            let isBetween = found(after, between) && found(before, rangeBefore)
+            let isBetween = (found(after, between) && found(before, rangeBefore)) || found(after, #"^の間に[^、。\n]{0,10}(まと|収め|おさめ|詰め込)"#)
             guard isAtLeast || isBetween || !conditions.contains(where: { after.hasPrefix($0) }) else { return nil }
             // 「2秒未満の無言」「pauses of 2 seconds or less」は、間の長さ。「1分未満で」「make it 30 seconds or less」は、できあがりの長さ
             if after.hasPrefix("未満"), !found(after, underAfter) { return nil }
@@ -1006,6 +1006,7 @@ extension AutoEditOrder {
             // 「長いから、30秒にして」「長くて退屈だから最後の5秒を切って」: わけの所は、頼みではない
             let asked = AutoEditChat.withoutReason(part)
             if !asked.isEmpty {
+                if AutoEditChat.isBareFix(asked), asked != part || all.contains(where: { AutoEditChat.withoutReason($0).isEmpty }) { continue }
                 part = asked
             } else if all.count > 1, touched == Touched() {
                 continue
