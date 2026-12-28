@@ -102,14 +102,28 @@ enum SkateSound {
 
     // MARK: - 会場の曲
 
-    /// 会場で大きな曲が流れ続けているか。静かになる間が無く、低い音の強弱が、同じ間隔でくり返している。
-    /// 車輪・風・人の声は、ずっと大きくても、低い音の強弱がそろわない
-    static func hasLoudMusic(in levels: Levels) -> Bool {
-        let (n, size) = (levels.low.count, 600)
-        guard n >= size, levels.full.count == n, SkateEyes.share(levels.full, 0.05) > -32 else { return false }
-        guard SkateEyes.share(zip(levels.low, levels.full).map { $0 - $1 }, 0.5) > -14 else { return false }
-        let beats = stride(from: 0, through: n - size, by: size / 2).map { beat(in: levels.low[$0..<($0 + size)]) }
-        return SkateEyes.share(beats, 0.5) >= 0.2
+    /// 会場で大きな曲が流れ続けている素材か(素材ごとに)。静かになる間が無く、低い音の強弱が、同じ間隔でくり返している。
+    /// 車輪・風・人の声は、ずっと大きくても、低い音の強弱がそろわない。
+    /// 短い動画は、1 本では分かりにくいので、全部まとめて聞く(同じ場所で続けて撮った物が多い)
+    static func loudMusic(in all: [Levels]) -> [Bool] {
+        let size = 600
+        /// 静かな間の大きさと、低い音の割合
+        let places = all.map { levels -> (floor: Double, low: Double) in
+            guard !levels.low.isEmpty, levels.full.count == levels.low.count else { return (-120, -120) }
+            return (SkateEyes.share(levels.full, 0.05), SkateEyes.share(zip(levels.low, levels.full).map { $0 - $1 }, 0.5))
+        }
+        let beats = zip(all, places).map { levels, place -> [Double] in
+            let n = levels.low.count
+            guard n >= 500, place.floor > -32, place.low > -14 else { return [] }
+            guard n >= size else { return [beat(in: levels.low[...])] }
+            return stride(from: 0, through: n - size, by: size / 2).map { beat(in: levels.low[$0..<($0 + size)]) }
+        }
+        let isThere = SkateEyes.share(beats.flatMap { $0 }, 0.6) >= 0.21
+        return zip(places, beats).map { place, own in
+            // 長い動画は、自分の音で分かる
+            if own.count >= 3 { return SkateEyes.share(own, 0.5) >= (isThere ? 0.18 : 0.2) }
+            return isThere && place.floor > -40 && place.low > -17 && (own.max() ?? 1) >= 0.16
+        }
     }
 
     /// 音が大きくなる所が、同じ間隔(0.28〜1 秒)で並んでいる度合い(ばらばらなら 0 に近い)
