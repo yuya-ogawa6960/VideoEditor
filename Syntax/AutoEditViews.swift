@@ -1226,16 +1226,17 @@ struct AutoEditSheetView: View {
     }
 
     /// できあがりを直す。その場で終わる直しは先に済ませて、残りだけを作り直しに回す。
-    /// isRest: その残りか。remake: その場では直せなかったもの
-    private func change(_ wish: String, isRest: Bool = false, remake: Remake? = nil) {
+    /// isRest: その残りか。remake: その場では直せなかったもの。
+    /// open: 選んでもらっていた頼みに足して、もう一度選んでもらうとき(「10秒短くして」は、頼まれたときに数えた長さのまま)
+    private func change(_ wish: String, isRest: Bool = false, remake: Remake? = nil, open: Round? = nil) {
         let split = AutoEditChat.split(wish, tightens: settings.cutNonSpeech)
         if !isRest { keep(split.keepTimes) }
-        if !split.actions.isEmpty {
+        if !split.actions.isEmpty, open == nil {
             fix(split.actions, rest: split.rest)
             return
         }
         // 「字幕は消さないで」だけなら、することは無い(AI に頼むところなら、その頼みに足す)
-        if split.leaves, split.rest.isEmpty, !isPending, picks.isEmpty {
+        if open == nil, split.leaves, split.rest.isEmpty, !isPending, picks.isEmpty {
             chat.say(String(localized: "そのままにします。"))
             forgetWish()
             return
@@ -1247,18 +1248,20 @@ struct AutoEditSheetView: View {
         let current = CompositionBuilder.playbackDuration(for: present)
         let footage = max(current, firstBase.map { CompositionBuilder.playbackDuration(for: $0) } ?? 0)
         let asked = wish.isEmpty ? nil : AutoEditTalk.followUpLength(wish, current: current, footage: footage)
-        let most = AutoEditTalk.ceiling(in: wish).map { max(5, $0) }
+        let most = AutoEditTalk.ceiling(in: wish).map { max(5, $0) } ?? open?.most
         // 「2分以内にして」で、もう 2 分より短い: 長くはしない(前は、2 分まで長くしていた)。これから作り直すときの上限にする
         let fits = most.map { current <= $0 + 0.04 } == true && !AutoEditTalk.wantsLonger(wish)
-        if fits, let most, remake == nil, !isPending, picks.isEmpty, AutoEditOrder.parts(wish).allSatisfy(AutoEditOrder.onlyLength) {
+        if open == nil, fits, let most, remake == nil, !isPending, picks.isEmpty,
+           AutoEditOrder.parts(wish).allSatisfy(AutoEditOrder.onlyLength) {
             dropPending()
             remember(most: most)
             if !isRest { chat.say(String(localized: "もう、そうしてあります。")) }
             forgetWish()
             return
         }
-        let length = (fits ? nil : asked) ?? remake?.length
-        let stated = AutoEditTalk.statedLength(wish)
+        let length = (fits ? nil : asked) ?? remake?.length ?? open?.length
+        let stated = AutoEditTalk.statedLength(wish) ?? (asked == nil && length == open?.length ? open?.stated : nil)
+        let whole = [open?.wish ?? "", wish].filter { !$0.isEmpty }.joined(separator: "\n")
         if adds {
             forgetAnswer()
             round.wish = [round.wish, wish].filter { !$0.isEmpty }.joined(separator: "\n")
@@ -1273,7 +1276,7 @@ struct AutoEditSheetView: View {
             }
         } else {
             let picked = lengthPickedByHand ? min(settings.targetDuration, most ?? .infinity) : nil
-            startChange(Round(wish: wish, isChange: true, startsOver: remake?.startsOver ?? false, length: length ?? picked,
+            startChange(Round(wish: whole, isChange: true, startsOver: remake?.startsOver ?? false, length: length ?? picked,
                               stated: length == nil ? picked : stated, most: most, remake: remake))
             if remake?.change == .faster { settings.pace = .fast }
             if remake?.change == .slower { settings.pace = .slow }
@@ -1282,7 +1285,7 @@ struct AutoEditSheetView: View {
         chat.stage = .reading
         talkTask = Task { @MainActor in
             var found = AutoEditOrder.Reading()
-            if !wish.isEmpty { found = await read(wish, length: length) }
+            if !whole.isEmpty { found = await read(whole, length: length) }
             guard !Task.isCancelled else { return }
             if wantsCutTalkBack { round.startsOver = true }
             decide(found)
@@ -1792,14 +1795,15 @@ struct AutoEditSheetView: View {
             perform(actions, next: rest.isEmpty ? nil : { change(rest, isRest: true, remake: $0) })
             return
         }
-        let wishes = [open.wish, rest].filter { !$0.isEmpty }.joined(separator: "\n")
         perform(actions) { left in
             if let left, rest.isEmpty {
                 // 「もう少し短く」は、その場でできなければ、すぐ作り直す。選んでもらっていた文は、入力欄に戻す
                 if orderText.isEmpty { orderText = open.wish }
                 make(left)
             } else {
-                change(wishes, isRest: true, remake: left ?? open.remake)
+                var again = left ?? open.remake
+                if left == nil, let length = open.length { again?.length = length }
+                change(rest, isRest: true, remake: again, open: open)
             }
         }
     }

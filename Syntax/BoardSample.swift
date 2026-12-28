@@ -62,6 +62,29 @@ struct BoardSample {
         Run(start: 11, pop: 13.2, landing: 14.1, end: 16.3, size: 0.42)
     ], isSnow: true, seed: 24)
 
+    /// 1 回滑るごとに撮った、短い動画(いちばん多い撮り方)。2 本目と 5 本目は転ぶ。6 本目がいちばん高い。最後の 1 本には、だれもいない
+    static let tries: [BoardSample] = [
+        short("try1", 5.5, Run(start: 0.3, pop: 2.3, landing: 2.7, end: 4.9, size: 0.42), seed: 31),
+        short("try2", 5, Run(start: 0.4, pop: 2.4, landing: 2.85, end: 4.6, isMade: false, size: 0.44), seed: 32),
+        short("try3", 6.5, Run(start: 1.2, pop: 3.2, landing: 3.6, end: 5.6, size: 0.38), seed: 33),
+        short("try4", 4.2, Run(start: -0.6, pop: 1.4, landing: 1.8, end: 3.9, size: 0.46), seed: 34),
+        short("try5", 7.5, Run(start: 2, pop: 4.1, landing: 4.5, end: 6.6, isMade: false, size: 0.40), seed: 35),
+        short("try6", 5.2, Run(start: 0.6, pop: 2.7, landing: 3.35, end: 5, size: 0.50), seed: 36),
+        short("wait", 4, nil, seed: 37)
+    ]
+
+    /// 雪の上で、1 回滑るごとに撮った、短い動画。2 本目は転ぶ。3 本目のジャンプがいちばん長い
+    static let laps: [BoardSample] = [
+        short("run1", 6, Run(start: 0.5, pop: 2.7, landing: 3.4, end: 5.6, size: 0.38), isSnow: true, seed: 41),
+        short("run2", 7, Run(start: 1.2, pop: 3.4, landing: 4.1, end: 6.4, isMade: false, size: 0.42), isSnow: true, seed: 42),
+        short("run3", 5.5, Run(start: 0.2, pop: 2.4, landing: 3.4, end: 5.4, size: 0.44), isSnow: true, seed: 43),
+        short("run4", 8, Run(start: 1.5, pop: 3.7, landing: 4.5, end: 6.8, size: 0.36), isSnow: true, seed: 44)
+    ]
+
+    private static func short(_ name: String, _ seconds: Double, _ run: Run?, isSnow: Bool = false, seed: UInt64) -> BoardSample {
+        BoardSample(name: name, width: 540, height: 960, seconds: seconds, fps: 30, runs: run.map { [$0] } ?? [], isSnow: isSnow, seed: seed)
+    }
+
     /// SyntheticFootage.writeClip に渡す形
     var spec: SyntheticClipSpec {
         let world = self.world()
