@@ -385,6 +385,8 @@ extension EditorProject {
                 w.end += length
                 return w
             }
+            // 映像と一緒にずれただけなので、言葉の時刻は合ったまま
+            result.cutTimed = cue.cutTimed
             return result
         }
         titleCards = titleCards.map { item in
@@ -789,6 +791,10 @@ extension EditorProject {
     func rippleTimelineItems(from snapshot: ClipLayoutSnapshot, keepingAudioLength: Bool = false) {
         let remap = TimelineRemap(before: snapshot, after: captureClipLayout())
         guard !remap.isIdentity else { return }
+        // 端を縮めたときに、そこを隠していたモザイクを覚えておく
+        var before = self.snapshot()
+        before.clips = snapshot.entries.map(\.clip)
+        defer { rememberHidden(in: before) }
         let bgmStartBefore = audio.bgmStart
 
         // 被写体フラッシュ(クリップの出力上の先頭からの秒で持つ)も、頭のトリミング・速度の変更で同じ素材のコマに付いたまま動かす
@@ -816,6 +822,8 @@ extension EditorProject {
                 w.end = we
                 return w
             }
+            // 前のクリップを縮めて、ずれただけなら、言葉の時刻は合ったまま
+            result.cutTimed = cue.cutTimed && result.words.count == cue.words.count && abs(result.duration - cue.duration) < 0.001
             return result
         }
         titleCards = titleCards.compactMap { card in

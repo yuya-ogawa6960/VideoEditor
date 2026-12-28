@@ -35,6 +35,18 @@ extension MosaicCarry {
 }
 
 extension MosaicCarry {
+    /// 作品 old で隠してあったのに、present にはもう映っていない所(切った場面)のモザイクとスタンプを、元の作品 original にも写したもの。
+    /// その場面を戻したり、元の動画から作り直したりしても、隠した顔が映らないように
+    static func remembering(_ old: ProjectSnapshot, in original: ProjectSnapshot, present: ProjectSnapshot) -> ProjectSnapshot {
+        guard old.textClips.contains(where: { $0.isMosaic || $0.isSticker }) else { return original }
+        let lost = FootageRoute(from: old, to: original).hidden(beside: original.textClips, unlessIn: present, completes: true)
+        guard !lost.isEmpty else { return original }
+        var result = original
+        TextClip.add(lost, to: &result.textClips)
+        result.textClips = TextClip.separated(result.textClips).sorted { $0.start < $1.start }
+        return result
+    }
+
     /// 隠したものを、新しく出る場面にも写した・のばしたとき、位置を確かめてもらう一言(していなければ nil)
     static func checkHint(before: [TextClip], after: [TextClip]) -> String? {
         if after.filter(\.isMosaic).count > before.filter(\.isMosaic).count {
@@ -42,6 +54,22 @@ extension MosaicCarry {
         }
         func seconds(_ clips: [TextClip]) -> Double { clips.filter(\.isSticker).reduce(0) { $0 + $1.duration } }
         return seconds(after) > seconds(before) + 0.05 ? String(localized: "ステッカーの位置を確かめてください。") : nil
+    }
+}
+
+extension EditorProject {
+    /// 場面を切ったあとに呼ぶ(before: 切る前の作品)。切った所を隠していたモザイクとスタンプを、おまかせ編集の記録の「元の作品」にも
+    /// 写しておく(前は、手で隠した場面を切ってから戻すと、隠した顔が映っていた)
+    func rememberHidden(in before: ProjectSnapshot) {
+        guard before.textClips.contains(where: { $0.isMosaic || $0.isSticker }),
+              var report = autoEditReport, let original = report.original.first else { return }
+        var present = snapshot()
+        // 場面と一緒に消えたスタンプを、手で消したものと間違えない
+        present.textClips = before.textClips
+        let kept = MosaicCarry.remembering(before, in: original, present: present)
+        guard kept.textClips != original.textClips else { return }
+        report.original[0] = kept
+        autoEditReport = report
     }
 }
 
@@ -69,8 +97,9 @@ struct FootageRoute {
 
     /// source で隠しているものを、base の時刻と位置に合わせたもの。existing が同じ所をもう隠していれば足さない。
     /// present: この作品に映っている絵の分は写さない(そちらの隠し方に合わせてあるとき)。
-    /// スタンプを 2 か所以上に出すときは、どれも元の番号のまま(TextClip.separated で分ける)
-    func hidden(beside existing: [TextClip], unlessIn present: ProjectSnapshot? = nil) -> [TextClip] {
+    /// スタンプを 2 か所以上に出すときは、どれも元の番号のまま(TextClip.separated で分ける)。
+    /// completes: 同じスタンプが existing にもうあっても、足りない所の分は足す(切った場面の分を、少しずつ覚えていくとき)
+    func hidden(beside existing: [TextClip], unlessIn present: ProjectSnapshot? = nil, completes: Bool = false) -> [TextClip] {
         // スタンプ(ステッカー)で顔を隠す人もいるので、スタンプも写す
         let items = source.textClips.filter { $0.isMosaic || $0.isSticker }
         guard !items.isEmpty, !source.clips.isEmpty, !base.clips.isEmpty else { return [] }
@@ -82,7 +111,7 @@ struct FootageRoute {
         for item in items {
             guard item.isMosaic else {
                 result += stickers(for: item, now: present?.textClips.first { $0.id == item.id }, seen: seen,
-                                   isKnown: known.contains(item.id), beside: existing + result)
+                                   isKnown: !completes && known.contains(item.id), beside: existing + result, completes: completes)
                 continue
             }
             let parts: [Piece]
@@ -326,7 +355,7 @@ struct FootageRoute {
     /// スタンプ item を、同じ絵が映る所に出したもの。others に同じものが出ている所には重ねない。
     /// now: いまの作品にある同じスタンプ。seen: いまの作品に映っている所。isKnown: 作り直す元の作品にもあるか
     private func stickers(for item: TextClip, now: TextClip?, seen: [(start: Double, end: Double)], isKnown: Bool,
-                          beside others: [TextClip]) -> [TextClip] {
+                          beside others: [TextClip], completes: Bool) -> [TextClip] {
         var item = item
         var parts: [Piece]
         if let now {
@@ -341,11 +370,17 @@ struct FootageRoute {
             }) else { return [] }
         }
         let made = TextClip.joined(parts.map(\.whole))
-        guard item.keyframes.isEmpty else { return made }
-        let same = others.filter { $0.isSticker && $0.keyframes.isEmpty && $0.looksSame(as: item) }.map { (start: $0.start, end: $0.end) }
+        guard item.keyframes.isEmpty || completes else { return made }
+        let same = others.filter { other in
+            guard other.isSticker else { return false }
+            if completes { return other.id == item.id || other.looksSame(as: item) }
+            return other.keyframes.isEmpty && other.looksSame(as: item)
+        }.map { (start: $0.start, end: $0.end) }
         return made.flatMap { one in
-            EditorProject.subtracting(same, from: [(start: one.start, end: one.end)], minimumLength: 0.05)
-                .map { one.timed(from: $0.start, to: $0.end) }
+            EditorProject.subtracting(same, from: [(start: one.start, end: one.end)], minimumLength: 0.05).map { part in
+                one.keyframes.isEmpty ? one.timed(from: part.start, to: part.end)
+                    : one.mosaicSlice(from: part.start, to: part.end, newStart: part.start, newEnd: part.end) { $0 }
+            }
         }
     }
 

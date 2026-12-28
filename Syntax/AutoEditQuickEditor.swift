@@ -507,6 +507,7 @@ enum AutoEditQuickEditor {
         recipe.settings.targetDuration = newDuration
         recipe.settings.automaticLength = false
 
+        report.original = after.autoEditReport?.original ?? report.original
         report.recipe = recipe
         report.reasons.append(contentsOf: reasons)
 
@@ -1106,8 +1107,9 @@ enum AutoEditQuickEditor {
         }
 
         for cue in before.subtitles {
+            // 途中で切れていた字幕に、続きの言葉が戻るのはよい
             guard let remaining = after.subtitles.first(where: { $0.id == cue.id }),
-            remaining.text == cue.text else {
+            remaining.text == cue.text || CutCaption.isCompleted(cue, by: remaining) else {
                 return false
             }
         }

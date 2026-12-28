@@ -7635,6 +7635,7 @@ struct ContentView: View {
         }
 
         history.record(project)
+        let before = project.snapshot()
         project.clips = newClips
         // 字幕・テキスト(モザイク)・章タイトル・テロップ・手書き・映像エフェクト・重ね合わせ(Bロール)・ナレーション(効果音)も、
         // クリップを削除したときと同じ removeTimelineRange で消したり詰めたりする(TimelineRipple.swift)。
@@ -7654,6 +7655,7 @@ struct ContentView: View {
             project.markers.append(moved)
         }
         project.sortMarkers()
+        project.rememberHidden(in: before)
         movePlayheadAfterDelete(to: playhead)
         let secondsText = String(format: "%.1f", removedOutputSeconds)
         PatternPace.save(pace, for: project.autoEditReport?.recipe?.patternID)

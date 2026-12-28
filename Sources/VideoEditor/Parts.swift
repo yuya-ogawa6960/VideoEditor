@@ -28,8 +28,8 @@ struct AutoEditSettings: Equatable, Codable {
     /// 目標の長さ(秒)。0 = 全部使う
     var targetDuration: Double = 60 {
         didSet {
-            // 前に言われた上限より長くしてほしい(または全部使う)ときは、上限を忘れる
-            if let limit = most, targetDuration <= 0 || targetDuration > limit { most = nil }
+            // 前に言われた上限より長くしてほしい(または全部使う)ときは、上限を忘れる(計算の端数では忘れない)
+            if let limit = most, targetDuration <= 0 || targetDuration > limit + 0.05 { most = nil }
         }
     }
     /// 「1分以内に」と頼まれた、できあがりが超えてはいけない長さ(秒)。このあとの直しでも守る
