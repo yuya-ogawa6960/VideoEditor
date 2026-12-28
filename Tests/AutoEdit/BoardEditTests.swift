@@ -321,6 +321,7 @@ final class BoardEditTests: XCTestCase {
         let made = talk.project.snapshot()
         let all = check(made, [event], "event")
         XCTAssertGreaterThanOrEqual(shown(all, [event]), 3, "4 回のうち、見つけて見せた数")
+        XCTAssertTrue(all.allSatisfy { $0.share > 0.4 }, "だれもいない場面がある: \(all.map(\.share))")
         print("BOARD 会場の音: \(made.clips.map { "\($0.audio.volume)" })")
         try export(made, "event")
     }
