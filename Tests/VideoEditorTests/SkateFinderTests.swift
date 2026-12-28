@@ -492,6 +492,31 @@ final class SkatePlanTests: XCTestCase {
         }
     }
 
+    /// 「テンポよく」なら、技の終わりは残したまま、1 場面が短くなる
+    func testABriskTempoShortensTheScenes() {
+        func pace(_ tempo: Double, _ period: Double) -> Double {
+            var total = 0.0
+            var count = 0
+            for sources in [samples[0], samples[1]] {
+                let shots = SkatePlan.shots(from: sources, wish: .init(length: 40, tempo: tempo, period: period, origin: 0.13))
+                total += SkatePlan.length(of: shots, sources: sources)
+                count += shots.count
+            }
+            return total / Double(max(1, count))
+        }
+        for period in [0.4, 0.469, 0.5128, 0.6] {
+            let normal = pace(1, period)
+            XCTAssertLessThan(pace(0.75, period), normal * 0.95, "\(period)")
+            XCTAssertGreaterThan(pace(1.35, period), normal, "\(period)")
+        }
+        for (s, sources) in samples.enumerated() where s != 3 {
+            for length in [15.0, 30] {
+                let shots = SkatePlan.shots(from: sources, wish: .init(length: length, isExact: true, tempo: 0.75, period: 0.469))
+                XCTAssertEqual(SkatePlan.length(of: shots, sources: sources), length, accuracy: 0.02, "\(s)")
+            }
+        }
+    }
+
     /// 頼まれた長さは、素材が足りるかぎり、ちょうど
     func testAskedLengthIsExact() {
         for (s, sources) in samples.enumerated() where s != 3 {
