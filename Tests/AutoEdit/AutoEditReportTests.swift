@@ -1083,18 +1083,20 @@ final class AutoEditReportTests: XCTestCase {
         XCTAssertNil(ScenePlacement.finale([part(0, 0, 4), part(0, 4, 8), part(0, 9, 12)]))
     }
 
-    /// 並べ替えても、字幕と文字は、付けた場面に付いていく。間に入ったほかの場面の上には出ない・始まりを切られても消えない
-    func testCaptionsAndTextsStayWithTheirScenes() async throws {
+    /// 並べ替えても、文字は、付けた場面に付いていく。間に入ったほかの場面の上には出ない・始まりを切られても消えない
+    func testTextsStayWithTheirScenes() async throws {
         let urls = try await FootageLibrary.shared.shortSet()
         let input = try await AutoEditHarness.loadInput(urls: urls, bgmURL: nil)
         var before = input.snapshot
-        before.clips = [before.clips[0]]
-        let clip = before.clips[0]
+        // 話の途中では切らないので、音の無い動画で確かめる
+        let sound = before.clips[0]
+        let clip = Clip(url: sound.url, duration: sound.duration, naturalSize: sound.naturalSize, preferredTransform: sound.preferredTransform,
+                        hasAudio: false, thumbnail: nil, name: sound.name)
+        before.clips = [clip]
         let origin = clip.startTime
         XCTAssertGreaterThan(clip.trimmedDuration, 9)
         // 1〜4 秒 → 7〜8 秒 → 5〜6 秒の順に並べる
         func shot(_ from: Double, _ to: Double) -> AutoEditShotHint { AutoEditShotHint(clipID: clip.id, start: origin + from, end: origin + to) }
-        before.subtitles = [cue(1.5, 3, "一つの場面"), cue(3.4, 5.8, "二つにまたがる"), cue(7.2, 7.8, "別の場面")]
         before.textClips = [TextClip(text: "始まりが切れる", start: 0.2, duration: 2), TextClip(text: "またがる", start: 2, duration: 3.9),
                             TextClip(text: "全部", start: 0, duration: CompositionBuilder.totalDuration(for: before))]
         var settings = AutoEditSettings()
@@ -1107,8 +1109,6 @@ final class AutoEditReportTests: XCTestCase {
         let middle = try XCTUnwrap(made.clips.firstIndex { $0.startTime > origin + 6.5 })
         let first = try XCTUnwrap(made.clips.firstIndex { $0.startTime < origin + 1.6 })
         func text(_ name: String) throws -> TextClip { try XCTUnwrap(made.textClips.first { $0.text == name }, name) }
-        let across = try XCTUnwrap(made.subtitles.first { $0.text == "二つにまたがる" })
-        XCTAssertLessThanOrEqual(across.end, places[middle].start + 0.05, "字幕が、間のほかの場面の上まで出ている")
         XCTAssertEqual(try text("始まりが切れる").start, places[first].start, accuracy: 0.05)
         XCTAssertGreaterThan(try text("始まりが切れる").duration, 0.9)
         XCTAssertLessThanOrEqual(try text("またがる").end, places[middle].start + 0.05)

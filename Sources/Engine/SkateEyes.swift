@@ -85,6 +85,9 @@ enum SkateEyes {
             previous = (grid, width, height, time)
         }
 
+        /// 最後に測ったコマの時刻。まだなら -1
+        var reached: Double { previous?.time ?? -1 }
+
         /// 測れなかったマスは、となりの値で埋める。1 コマも測れなければ空。
         /// 薄い絵はピントの値も小さく出るので、明るい所で撮った素材とまざっても比べられるように、濃さの分を戻す
         var looks: [Look] {
@@ -280,13 +283,38 @@ enum SkateEyes {
         return smoothed(values, 3)
     }
 
+    /// 動きがこれより大きい所を、人が滑っている所の候補にする
+    private static func need(_ values: [Double], reference: Reference) -> Double {
+        max(0.004, 2.2 * share(values, 0.25), 0.3 * share(values, 0.98), 0.18 * reference.level)
+    }
+
+    /// 着地のときに、絵の中でだれも動いていない音を除く(滑り終わったあとの歓声や、話し始めの声を、技と間違えないため)。
+    /// 遠くの小さな人は絵では分からないので、同じ素材のほかの技が、絵でも確かめられたときだけ
+    static func heard(_ sounds: [SkateSound.Try], looks: [Look], reference: Reference) -> [SkateSound.Try] {
+        guard sounds.count > 1, looks.count >= 6, reference.level > 0 else { return sounds }
+        let values = movement(of: looks, sharp: reference.sharp)
+        let line = 0.4 * need(values, reference: reference)
+        /// 着地のあたりの動きの広さ。カメラを大きく振っている・ぼけていて分からないときは nil
+        func moves(at time: Double) -> Double? {
+            let first = max(0, Int(((time - 0.1) * fps).rounded()))
+            let end = min(looks.count, Int(((time + 0.4) * fps).rounded()))
+            guard end - first >= 3 else { return nil }
+            let dim = looks[first..<end].filter { $0.speed > 0.14 || $0.sharp < 0.35 * reference.sharp }.count
+            guard Double(dim) <= 0.4 * Double(end - first) else { return nil }
+            return values[first..<end].reduce(0, +) / Double(end - first)
+        }
+        let moved = sounds.map { moves(at: $0.landing) }
+        guard moved.contains(where: { ($0 ?? 0) >= 2 * line }) else { return sounds }
+        return zip(sounds, moved).filter { ($0.1 ?? line) >= line }.map { $0.0 }
+    }
+
     static func passes(in looks: [Look], reference: Reference) -> [Pass] {
         let n = looks.count
         guard n >= 6, reference.level > 0 else { return [] }
         let values = movement(of: looks, sharp: reference.sharp)
         let pan = smoothed(looks.map(\.speed), 2)
         let floor = share(values, 0.25)
-        let need = max(0.004, 2.2 * floor, 0.3 * share(values, 0.98), 0.18 * reference.level)
+        let need = Self.need(values, reference: reference)
         let gap = Int(0.7 * fps)
 
         // 動きの大きい所から順に、小さくなるまでを 1 回分にする
@@ -471,6 +499,7 @@ enum SkateFinder {
     /// sounds: 音から見つけた技。looks が空(絵が読めない)なら、音だけで決める
     static func find(looks: [SkateEyes.Look], reference: SkateEyes.Reference, sounds: [SkateSound.Try]) -> Found {
         let passes = SkateEyes.passes(in: looks, reference: reference)
+        let sounds = SkateEyes.heard(sounds, looks: looks, reference: reference)
         var found = Found()
         var used = Set<Int>()
         for pass in passes {

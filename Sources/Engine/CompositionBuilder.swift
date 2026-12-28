@@ -108,6 +108,17 @@ enum CompositionBuilder {
 
     // MARK: - renderSize
 
+    /// クリップの形(幅 ÷ 高さ)。
+    /// 「位置・クロップ」で 90° / 270° 回したクリップは縦横が入れ替わる(ClipFramingMath.sourceSize と同じ)。
+    /// 前は横長の枠のまま、縦の映像が小さく黒帯付きで書き出されていた
+    static func shape(of clip: Clip) -> CGFloat? {
+        var size = clip.displaySize
+        let turns = ((clip.geometry.rotationQuarterTurns % 4) + 4) % 4
+        if turns % 2 == 1 { size = CGSize(width: size.height, height: size.width) }
+        guard size.width > 0, size.height > 0, size.width.isFinite, size.height.isFinite else { return nil }
+        return size.width / size.height
+    }
+
     /// Output pixel size (even integers). export: short side = canvas.resolution.maxShortSide;
     /// preview: short side = min(that, 720). Aspect = canvas.aspect.ratio, or for .original the first clip's
     /// displaySize ratio (9:16 if there are no clips).
@@ -122,17 +133,8 @@ enum CompositionBuilder {
         var ratio: CGFloat = 9.0 / 16.0
         if let r = snapshot.canvas.aspect.ratio {
             ratio = r
-        } else if let first = snapshot.clips.first {
-            var size = first.displaySize
-            // 「位置・クロップ」で 90° / 270° 回したクリップは縦横が入れ替わる(ClipFramingMath.sourceSize と同じ)。
-            // 前は横長の枠のまま、縦の映像が小さく黒帯付きで書き出されていた
-            let turns = ((first.geometry.rotationQuarterTurns % 4) + 4) % 4
-            if turns % 2 == 1 {
-                size = CGSize(width: size.height, height: size.width)
-            }
-            if size.width > 0, size.height > 0 {
-                ratio = size.width / size.height
-            }
+        } else if let shape = snapshot.clips.first.flatMap(Self.shape) {
+            ratio = shape
         }
         if !ratio.isFinite || ratio <= 0 { ratio = 9.0 / 16.0 }
 

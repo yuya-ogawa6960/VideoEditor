@@ -6,6 +6,7 @@ import Vision
 // BoardFinisher.swift — スケボー・スノボの作品の仕上げ(TrendFinisher から呼ぶ)
 //
 //   スケボー: 近くで撮った場面は魚眼 + 昔のビデオ、足元などの短い場面は昔のビデオと白黒コピー、全体にうすい粒子。
+//     短い場面が無ければ、冒頭に昔のビデオ、挑戦 1 つの滑り出しに白黒コピー(技そのものと、いちばんの技にはかけない)。
 //   スノボ: 効果は足さない(雪の白と空の青を、色だけで見せる)。
 //   効果は映像だけにかかり、文字と字幕にはかからない。足したものは AutoEditReport.Additions に覚えて、作り直すときに外す。
 // =====================================================================
@@ -15,6 +16,8 @@ struct BoardCut {
     var sport: BoardSport
     /// できあがりのクリップの ID ごとの役割
     var roles: [UUID: SkatePlan.Role] = [:]
+    /// できあがりのクリップの ID ごとの、板を弾く所(元素材の秒)
+    var pops: [UUID: Double] = [:]
     /// 途中で切らない所(元の作品のクリップの ID と、元素材の秒)
     var tries: [AutoEditShotHint] = []
     /// 撮ったときの音に、もう大きな音楽が入っているか
@@ -62,6 +65,8 @@ enum BoardFinisher {
         var start: Double
         var end: Double
         var role: SkatePlan.Role
+        /// 板を弾く所(できあがりの秒)
+        var pop: Double? = nil
         /// 人が大きく写っているか
         var isClose = false
     }
@@ -69,7 +74,9 @@ enum BoardFinisher {
     /// できあがりの順に並べた場面。覚えていないクリップ(あとから足した所)は入れない
     static func shots(in snapshot: ProjectSnapshot, cut: BoardCut, close: Set<UUID>) -> [Shot] {
         zip(snapshot.clips, CompositionBuilder.timelineLayout(for: snapshot)).compactMap { clip, place in
-            cut.roles[clip.id].map { Shot(start: place.start, end: place.end, role: $0, isClose: close.contains(clip.id)) }
+            guard let role = cut.roles[clip.id] else { return nil }
+            let pop = cut.pops[clip.id].map { place.start + clip.outputOffset(atSourceTime: $0) }
+            return Shot(start: place.start, end: place.end, role: role, pop: pop, isClose: close.contains(clip.id))
         }
     }
 
@@ -102,7 +109,19 @@ enum BoardFinisher {
                 break
             }
         }
-        return result
+        // 短い場面も近くの場面も無い動画でも、昔のビデオと白黒コピーを 1 回ずつは見せる
+        if !result.contains(where: { $0.type == .oldCamcorder }), let opening = shots.first(where: { $0.role == .opening }) {
+            add(.oldCamcorder, opening, 0.6)
+        }
+        if !result.contains(where: { $0.type == .photocopy }) {
+            // まん中あたりの挑戦の、滑り出しだけ。板を弾く所で色が戻る
+            let runs = shots.compactMap { shot -> Shot? in
+                guard shot.role == .attempt, !shot.isClose, let pop = shot.pop, pop - 0.1 - shot.start >= 0.45 else { return nil }
+                return Shot(start: shot.start, end: pop - 0.1, role: .attempt)
+            }
+            if let run = runs.min(by: { abs($0.start - total / 2) < abs($1.start - total / 2) }) { add(.photocopy, run, 0.7) }
+        }
+        return result.sorted { $0.start < $1.start }
     }
 
     /// 人が大きく写っている場面(着地のあたりのコマで、人の高さが画面の半分以上)。調べられなければ、入れない

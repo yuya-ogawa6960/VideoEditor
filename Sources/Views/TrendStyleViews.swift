@@ -328,31 +328,31 @@ struct TrendStylePreview: View {
                 .fill(Color(red: 1, green: 0.86, blue: 0.58))
                 .frame(width: 30, height: 30)
                 .blur(radius: 9)
-                .offset(x: 32, y: -16)
+                .offset(x: 32, y: -26)
             VStack(spacing: 0) {
                 Spacer()
                 Rectangle().fill(Color(red: 0.80, green: 0.77, blue: 0.74)).frame(height: 3)
-                Rectangle().fill(Color(red: 0.34, green: 0.33, blue: 0.36)).frame(height: 30)
+                Rectangle().fill(Color(red: 0.34, green: 0.33, blue: 0.36)).frame(height: 42)
             }
             Image(systemName: Self.symbol("figure.skateboarding", or: "skateboard.fill"))
                 .font(.system(size: 50))
                 .foregroundStyle(.white)
-                .offset(y: 14)
+                .offset(y: 2)
             RadialGradient(colors: [.clear, .black.opacity(0.9)], center: .center, startRadius: 60, endRadius: 88)
             VStack {
+                Spacer()
                 Text("ラスト1本")
                     .font(.custom("DelaGothicOne-Regular", fixedSize: 16))
                     .foregroundStyle(.white)
                     .lineLimit(1)
                     .minimumScaleFactor(0.6)
                     .padding(.horizontal, 8)
-                    .padding(.top, 20)
-                Spacer()
+                    .padding(.bottom, 12)
             }
         }
     }
 
-    /// 青い空と雪の斜面 + すっきりした白い文字
+    /// 青い空と雪の斜面 + すっきりした文字
     private var snow: some View {
         ZStack {
             LinearGradient(colors: [Color(red: 0.10, green: 0.38, blue: 0.78), Color(red: 0.60, green: 0.81, blue: 0.97)],
@@ -364,18 +364,17 @@ struct TrendStylePreview: View {
             Image(systemName: Self.symbol("figure.snowboarding", or: "snowboard.fill"))
                 .font(.system(size: 48))
                 .foregroundStyle(Color(red: 0.10, green: 0.18, blue: 0.34))
-                .offset(y: 6)
+                .offset(y: -4)
             VStack {
+                Spacer()
                 Text("最高の1本")
                     .font(.system(size: 12, weight: .semibold))
                     .tracking(1.5)
-                    .foregroundStyle(.white)
+                    .foregroundStyle(Color(red: 0.10, green: 0.18, blue: 0.34))
                     .lineLimit(1)
                     .minimumScaleFactor(0.6)
-                    .shadow(color: .black.opacity(0.4), radius: 1.5)
                     .padding(.horizontal, 8)
-                    .padding(.top, 22)
-                Spacer()
+                    .padding(.bottom, 14)
             }
         }
     }
