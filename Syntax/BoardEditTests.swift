@@ -21,11 +21,31 @@ final class BoardEditTests: XCTestCase {
         return url
     }
 
+    /// 同じ動画を、iPhone の標準の設定で撮ったときと同じ形(HDR・横向きに記録して回す印)にしたもの
     @MainActor
-    private func input(_ samples: [BoardSample], hasSong: Bool = true) throws -> ProjectSnapshot {
+    private static func phoneFile(_ sample: BoardSample) async throws -> URL {
+        let key = "phone/" + sample.name
+        if let url = files[key] { return url }
+        let source = try await file(sample)
+        let folder = source.deletingLastPathComponent().appendingPathComponent("phone", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let url = folder.appendingPathComponent(source.lastPathComponent)
+        try await PhoneFootage.write(source, to: url)
+        files[key] = url
+        return url
+    }
+
+    @MainActor
+    private func input(_ samples: [BoardSample], hasSong: Bool = true, isFromPhone: Bool = false) throws -> ProjectSnapshot {
         try AutoEditChatFlowTests.waitFor {
             var urls: [URL] = []
-            for sample in samples { urls.append(try await Self.file(sample)) }
+            for sample in samples {
+                if isFromPhone {
+                    urls.append(try await Self.phoneFile(sample))
+                } else {
+                    urls.append(try await Self.file(sample))
+                }
+            }
             var song: URL?
             if hasSong { song = try await FootageLibrary.shared.musicFile() }
             return try await AutoEditHarness.loadInput(urls: urls, bgmURL: song).snapshot
@@ -225,7 +245,28 @@ final class BoardEditTests: XCTestCase {
 
     /// 1 回滑るごとに撮った短い動画を、まとめて入れたとき(いちばん多い使い方)
     @MainActor
-    func testManyShortClipsFromTheChatToTheFile() throws {
+    func testManyShortClipsFromTheChatToTheFile() throws { try makeFromManyShortClips() }
+
+    /// 同じことを、iPhone の標準の設定で撮った形の動画(HDR・横向きに記録して回す印)で
+    @MainActor
+    func testClipsFilmedLikeAnIPhone() throws {
+        let clip = try AutoEditChatFlowTests.waitFor { () -> (size: CGSize, turn: CGAffineTransform, transfer: String) in
+            let asset = AVURLAsset(url: try await Self.phoneFile(BoardSample.tries[0]))
+            let tracks = try await asset.loadTracks(withMediaType: .video)
+            let track = try XCTUnwrap(tracks.first)
+            let (size, turn, formats) = try await track.load(.naturalSize, .preferredTransform, .formatDescriptions)
+            let format = try XCTUnwrap(formats.first)
+            let transfer = CMFormatDescriptionGetExtension(format, extensionKey: kCMFormatDescriptionExtension_TransferFunction) as? String
+            return (size, turn, transfer ?? "")
+        }
+        XCTAssertEqual(clip.size, CGSize(width: 1920, height: 1080))
+        XCTAssertEqual(clip.turn.b, 1)
+        XCTAssertEqual(clip.transfer, kCVImageBufferTransferFunction_ITU_R_2100_HLG as String)
+        try makeFromManyShortClips(isFromPhone: true)
+    }
+
+    @MainActor
+    private func makeFromManyShortClips(isFromPhone: Bool = false) throws {
         AutoEditChatFlowTests.forgetDraft()
         AICutEditor.isClosedForTest = true
         defer { AICutEditor.isClosedForTest = false }
@@ -233,10 +274,11 @@ final class BoardEditTests: XCTestCase {
             (BoardSample.tries, "スケボーの練習をしている風景などをテンポよくカットしたい", "tries", 5),
             (BoardSample.laps, "スノボの動画にして", "laps", 3)
         ]
-        for (samples, wish, name, least) in days {
+        for (samples, wish, kind, least) in days {
+            let name = kind + (isFromPhone ? "-iphone" : "")
             let place = AutoEditChatFlowTests.AIPlace()
             defer { place.leave() }
-            let talk = try AutoEditChatFlowTests.Talk(input(samples), id: place.id)
+            let talk = try AutoEditChatFlowTests.Talk(input(samples, isFromPhone: isFromPhone), id: place.id)
             defer { talk.close() }
             talk.send(wish)
             XCTAssertEqual(talk.stage, .result, "\(name): \(talk.answers)")
@@ -639,6 +681,37 @@ final class BoardEditTests: XCTestCase {
         XCTAssertLessThanOrEqual(talk.seconds, 20.1)
         XCTAssertGreaterThan(talk.seconds, 16)
         XCTAssertEqual(talk.project.autoEditReport?.recipe?.settings.most, 30)
+    }
+
+    /// もう頼まれた長さの動画: 長さは覚えておき、あとで作り方を替えても、その長さにする。
+    /// 「15秒で、もっとテンポよく」は、もう 15 秒でも、テンポの頼みを落とさずに、15 秒のまま選び直す
+    @MainActor
+    func testALengthAlreadyThereIsKeptWithOtherWishes() throws {
+        AutoEditChatFlowTests.forgetDraft()
+        AICutEditor.isClosedForTest = true
+        defer { AICutEditor.isClosedForTest = false }
+        let place = AutoEditChatFlowTests.AIPlace()
+        defer { place.leave() }
+        let talk = try AutoEditChatFlowTests.Talk(input([BoardSample.slope]), id: place.id)
+        defer { talk.close() }
+        let already = String(localized: "もう、その長さになっています。")
+        talk.send("スノボ風に")
+        XCTAssertEqual(style(talk), .snow, "\(talk.answers)")
+        XCTAssertTrue(talk.probe.settings.automaticLength)
+        let there = (talk.seconds * 10).rounded(.up) / 10
+        talk.send("\(there)秒にして")
+        XCTAssertEqual(talk.answers, [already])
+        XCTAssertFalse(talk.probe.settings.automaticLength)
+        XCTAssertEqual(talk.project.autoEditReport?.recipe?.settings.targetDuration, there)
+        talk.send("15秒にして")
+        XCTAssertEqual(talk.seconds, 15, accuracy: 0.3, "\(talk.answers)")
+        XCTAssertEqual(talk.project.autoEditReport?.recipe?.settings.pace, .normal)
+        talk.send("15秒で、もっとテンポよく")
+        XCTAssertEqual(talk.stage, .result, "\(talk.answers)")
+        XCTAssertFalse(talk.answers.contains(already), "\(talk.answers)")
+        XCTAssertEqual(talk.seconds, 15, accuracy: 0.3, "\(talk.answers)")
+        XCTAssertEqual(talk.project.autoEditReport?.recipe?.settings.pace, .fast)
+        XCTAssertEqual(style(talk), .snow)
     }
 
     /// 長さを頼んでいない直しのあとでも、作り方を替えたら、その作り方の長さになる

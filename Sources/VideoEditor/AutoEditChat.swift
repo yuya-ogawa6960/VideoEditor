@@ -220,19 +220,35 @@ struct AutoEditChat: Equatable {
         var split = Split()
         var rest: [String] = []
         var left: [String] = []
-        for part in AutoEditOrder.parts(raw) {
+        /// 「長くて退屈だから、」のように、わけだけを言った所(次の頼みと合わせて読む)と、それだけのときの直し
+        var why = ""
+        var fromWhy: Action?
+        let parts = AutoEditOrder.parts(raw)
+        for (index, part) in parts.enumerated() {
+            if index + 1 < parts.count, let action = reason(in: part, before: parts[index + 1]) {
+                why += part
+                fromWhy = action
+                continue
+            }
+            // 「間が長い。詰めて」「too long, cut it」: 困っていることは、もう直した
+            if index > 0, !split.actions.isEmpty, AutoEditOrder.found(plain(parts[index - 1]), complaints), groups(bareFix, in: plain(part)) != nil { continue }
+            let whole = why + part
             let reading = AutoEditOrder.reading(part, isChange: true)
             if groups("^(この|いまの|今の)まま(で)?(保存|書き出|投稿|シェア|共有).{0,4}$", in: plain(part)) != nil {
                 if !split.actions.contains(.export) { split.actions.append(.export) }
             } else if !reading.leaves.isEmpty || !reading.keepTimes.isEmpty {
                 left.append(part)
                 split.keepTimes += reading.keepTimes
-            } else if let action = action(in: part, reading, tightens: tightens) {
+                // 「長くて退屈だから、字幕は残して短くして」のわけは、その次の頼みに
+                continue
+            } else if let action = known(whole, tightens: tightens) ?? action(in: part, reading, tightens: tightens) {
                 if !split.actions.contains(action) { split.actions.append(action) }
             } else {
-                rest.append(part)
+                rest.append(why.isEmpty ? part : why + (AutoEditOrder.isLatin(part) ? ", " : "、") + part)
             }
+            why = ""
         }
+        if !why.isEmpty, let fromWhy, !split.actions.contains(fromWhy) { split.actions.append(fromWhy) }
         // 「いいね。もう少し短くして」は、直すだけ
         if split.actions.count + rest.count + left.count > 1 { split.actions.removeAll { $0 == .thanks } }
         // 書き出す・はじめから作り直すのは、直してから自分で押してもらう
@@ -250,14 +266,60 @@ struct AutoEditChat: Equatable {
         return found.actions.allSatisfy { [.undo, .export, .cuts, .restart, .thanks].contains($0) }
     }
 
+    /// 決まった言い方で頼まれた直し
+    private static func known(_ part: String, tightens: Bool) -> Action? {
+        // 「長い所は切らないで」を、「長い所を切って」と読まない
+        guard AutoEditOrder.refusal(in: part) == nil else { return nil }
+        let text = plain(part)
+        if tightens, groups(tighter, in: text) != nil { return .tighten(AutoEditOrder.shortName(part)) }
+        for (action, words) in phrases where words.contains(text) { return action }
+        for (action, pattern) in patterns where groups(pattern, in: text) != nil { return action }
+        return afterBoredom(text).flatMap { known($0, tightens: tightens) }
+    }
+
+    /// 「長くて退屈だから」「間が長いから」「テンポが悪いので」: 次の頼み(next)のわけだけの所。
+    /// 「長すぎる。10秒短くして」「too long, make it 30 seconds」のように、困っていることと、その直し方を続けて言ったときも
+    private static func reason(in part: String, before next: String) -> Action? {
+        let stem = part.replacingOccurrences(of: "(だ|です|なん|な)*(から|ので|んで|けど|し|ため)$", with: "", options: .regularExpression)
+        guard let action = known(stem, tightens: true) else { return nil }
+        let isLength = action == .quick(.shorter) || action == .quick(.longer)
+        guard isLength || isTempo(action) else { return nil }
+        if stem != part { return action }
+        // 「もっと短く。テンポよく」「長すぎる。曲も変えて」は、どちらもする
+        guard AutoEditOrder.found(plain(part), complaints) else { return nil }
+        let then = known(next, tightens: true)
+        if isLength { return then == action || AutoEditTalk.followUpLength(next, current: 100, footage: 200) != nil ? action : nil }
+        return then.map(isTempo) == true ? action : nil
+    }
+
+    private static func isTempo(_ action: Action) -> Bool {
+        switch action {
+        case .quick(.faster), .quick(.slower), .tighten: return true
+        default: return false
+        }
+    }
+
+    /// 「長い」「短すぎる」「テンポが悪い」「too long」: 頼みの言葉が無い、困っていることだけの文
+    private static let complaints = "(長|短|遅|おそ|速|早|悪|多|少な|細か|だる)(い|すぎ(る|ます|た)?|過ぎ(る|ます|た)?|くて.{1,20})$|間延び(し(て(い)?る)?|する)$"
+        + #"|\b(too|muy|demasiado|muito) (long|short|slow|fast|larg[oa]|long[oa]|cort[oa]|curt[oa]|lent[oa]|r[áa]pid[oa])$"#
+
+    /// 何を直すかを言わない、直し方だけの文
+    private static let bareFix = "^(もっと|もう少し|もうちょっと|ちょっと|少し)?(直|なお|何とか|なんとか|どうにか|改善|調整|詰め|つめ|切|カット|削|減ら|縮め)[^、。0-9]{0,6}$"
+        + #"|^(please )?(cut|trim|shorten|tighten|remove|fix|change|reduce) (them|it|this|that|those)( please| down| up| out)?$|^(c[óo]rta|ac[óo]rta|arr[ée]gla|corte|encurte|arrume|corrija)(l[oa]s?|-[oa]s?|-?l[oa]s?)?$"#
+
+    /// 「飽きるから短くして」「眠くなるからテンポよくして」「長くて退屈だから曲を入れて」の、頼みの所(「字幕が読めないから長くして」は別)
+    private static func afterBoredom(_ text: String) -> String? {
+        let because: String = "(なの?|な|だ|です)?(から|ので|んで)、?"
+        let about: String = "((動画|映像|全体|これ|なんか|ちょっと|少し|すごく|とても|途中で|見て(い)?て|正直|たぶん)(が|は|だと|で)?)*"
+        let bored: String = "^\(about)((退屈|飽き|眠|だれ|つまら|つまん|疲れ|しんど|見て(い)?られ|見てもら|見られ|見る気|最後まで見)[^0-9をがはの、。]{0,8}?"
+            + "|(長|短|遅|おそ|速|早)(い|(すぎ|過ぎ)(る|た)?|くて[^0-9を、。]{1,16}?)|(テンポ|展開)(が|は)?(悪|遅|おそ|速|早)(い|(すぎ|過ぎ)(る|た)?))\(because)"
+        guard let found = text.range(of: bored, options: .regularExpression), found.upperBound < text.endIndex else { return nil }
+        return String(text[found.upperBound...])
+    }
+
     private static func action(in part: String, _ reading: AutoEditOrder.Reading, tightens: Bool) -> Action? {
         let text = plain(part)
-        // 「長い所は切らないで」を、「長い所を切って」と読まない
-        if AutoEditOrder.refusal(in: part) == nil {
-            if tightens, groups(tighter, in: text) != nil { return .tighten(AutoEditOrder.shortName(part)) }
-            for (action, words) in phrases where words.contains(text) { return action }
-            for (action, pattern) in patterns where groups(pattern, in: text) != nil { return action }
-        }
+        if let action = known(part, tightens: tightens) { return action }
         if let touch = touch(in: AutoEditOrder.withoutTitle(part)) { return .touch(touch) }
         if let cut = reading.cuts.first { return .cut(cut) }
         if reading.wantsSong { return .song(nil) }
@@ -284,7 +346,7 @@ struct AutoEditChat: Equatable {
         let span: String = #"\d+(\.\d+)?秒(くらい|ぐらい|ほど|近く)?(以上|超え?|を?(超|越|こ)え(る|た)|より(も)?長[いく])?"#
         let lasting: String = "(続|つづ|あ[っいる]|空)[^、。を]{0,4}"
         let long: String = "(長い|長すぎる|長過ぎる|長めの|余計な|余分な|無駄な|変な|\(span)(の|も)?(\(lasting))?)?"
-        let quiet: String = "(無音|無言|沈黙|間|(話して|しゃべって|喋って)(い)?ない|黙って(い)?る|静かな)"
+        let quiet: String = "(無音|無言|沈黙|空白|((話|会話|しゃべり|喋り|トーク|言葉|セリフ|せりふ|文)(と(話|会話|言葉|セリフ|せりふ|文))?の)?(?<![秒分])間|(誰も|だれも)?(話して|しゃべって|喋って)(い)?ない|黙って(い)?る|静かな)"
         let place: String = "((が|は|も)?(\(span)(\(lasting))?|長い|長すぎる|長過ぎる|\(lasting)))?(の)?(所|ところ|とこ|部分|場面|シーン|時間)?(を|は|が|も)?"
         /// 「無言が長すぎるから」「間が3秒を超えたら」
         let why: String = "((が|は|も)(長い|長すぎる|長過ぎる|長くて|長すぎて|多い|多すぎる|\(span))(から|ので|んで|し|ら|なら|場合は?|時は?|ときは?)?)?"
@@ -293,6 +355,8 @@ struct AutoEditChat: Equatable {
             + #"( ((longer|more|greater) than|over|above|of|lasting))*( (an?|half a|one|two|three|four|five|\d+(\.\d+)?)[ -]?(s|secs?|seconds?))?( or (more|longer))?$"#
         /// 「make the pauses shorter」「keep pauses under 1 second」
         let tighten: String = #"^(make|keep)( the| all| my)* (pauses|silences|gaps)( (a bit|a little|much|even|\d+(\.\d+)? ?(s|secs?|seconds?)))?( (shorter|tighter|short|tight|under|below|within|up to|max|less|than))+( (an?|half a|one|two|three|\d+(\.\d+)?)[ -]?(s|secs?|seconds?))?$"#
+            + #"|^(the |those |these |my )?(pauses|silences|gaps|silent parts|quiet parts) (are|feel|seem) (way |a bit |a little |far |just )?too long$"#
+            + #"|^(l[oa]s|[oa]s) (silencios|pausas|silêncios) (son|están|s[ãa]o|est[ãa]o) (muy|demasiado|muito) (larg|long)[oa]s$"#
             + #"|^(haz|deja|fa[cç]a|deixe|deixa)( los| las| os| as)? (silencios|pausas|silêncios) (m[áa]s|mais) (cort|curt)[oa]s( (que|do que) (un|um|\d+) segundos?)?$"#
         let latin: String = #"^(quita|elimina|recorta|acorta|corta|corte|tire|tira|remova|remove|encurta|encurte)( todos| todas)?( los| las| os| as)?( larg[oa]s| long[oa]s)? (silencios|pausas|silêncios)( larg[oa]s| long[oa]s)?"#
             + #"( que dur[ae][nm]| de| mais| m[áa]s| larg[oa]s| long[oa]s| maiores| mayores| do| que| a)*( (un|um|dos|dois|tres|três|\d+([.,]\d+)?) ?(s|segundos?))?( o m[áa]s| ou mais)?$"#
@@ -633,29 +697,39 @@ struct AutoEditChat: Equatable {
     /// 言い方がいろいろあるもの。「長い」は「長すぎる」の意味で、「もっと長い」は「長くして」の意味で書かれる
     private static let patterns: [(Action, String)] = {
         let time = "\(more)((動画|映像|全体)の)?(尺|時間|長さ)"
-        /// 「長くて退屈」「短くて物足りない」(「長くてもいい」「短くていい感じ」は別)
-        let unwelcome = "(?!も|.{0,6}(いい|良い|よい|好き|最高|気に入|見やす|楽し|ちょうど|大丈夫)).{1,16}"
-        let shorter = "^((話|しゃべり|喋り|トーク|会話|\(time))(が|は|も|を)?)?(\(bit)長くて\(unwelcome)|\(more)(短く|縮め(て)?)|\(bit)長(い|\(over))|\(more)短(い|め)\(better)|(もっと|もう少し|もうちょっと)短い(の|やつ)?|\(bit)長く(し|なり)?\(over))$"
-        let longer = "^(\(time)(が|は|も|を)?)?(\(bit)短くて\(unwelcome)|\(bit)足りない|\(more)(長く|伸ばし?(て)?|のばし?(て)?)|\(bit)短(い|\(over))|\(more)長(い|め)\(better)|(もっと|もう少し|もうちょっと)長い(の|やつ)?|\(bit)(短く(し|なり)?|切り|カットし|削り)\(over))$"
+        /// 「長くて退屈」「短くて物足りない」。後ろに続くのは、同じ向きの頼みだけ(「長くて退屈だから30秒にして」は、30 秒の方を読む)
+        let because = "(から|ので|んで|けど)、?"
+        let unwelcome = AutoEditTalk.complaint + "((?!\(because))[^0-9、。]){0,8}"
+        let fixes = "(直|なお|何とか|なんとか|どうにか).{0,4}"
+        let shorter = "^\(bit)(だるい|遅い|(だらだら|もたもた|ダラダラ|モタモタ)[^、。]{0,6})(から|ので)、?\(more)(短く|縮め).{0,4}$|^((話|しゃべり|喋り|トーク|会話|\(time))(が|は|も|を)?)?(\(bit)長くて\(unwelcome)(\(because)(\(more)(短く|縮め(て)?|カット|削).{0,4}|\(fixes))?)?|\(more)(短く|縮め(て)?)|\(bit)長(い|\(over))|\(more)短(い|め)\(better)|(もっと|もう少し|もうちょっと)短い(の|やつ)?|\(bit)長く(し|なり)?\(over))$"
+        let longer = "^(\(time)(が|は|も|を)?)?(\(bit)短くて\(unwelcome)(\(because)(\(more)(長く|伸ばし?(て)?|のばし?(て)?).{0,4}|\(fixes))?)?|\(bit)足りない|\(more)(長く|伸ばし?(て)?|のばし?(て)?)|\(bit)短(い|\(over))|\(more)長(い|め)\(better)|(もっと|もう少し|もうちょっと)長い(の|やつ)?|\(bit)(短く(し|なり)?|切り|カットし|削り)\(over))$"
         let dull = "^\(more)(" + AutoEditOrder.dullPlaces + ")(を|は|が)?(もっと|全部|すべて)?(切|カット|削|消|省|除|なくし|減ら|短く|詰め|多).{0,8}$"
         let dullLatin = "^(cut|remove|trim|skip|delete|quita|elimina|corta|tira|corte|remova)( out)?( all)?( the| las| as)? (" + AutoEditOrder.dullPlaces + ")$"
         let tempo = "(テンポ|スピード|展開|(場面の)?切り?替え|カット)(が|は|を|も)?"
         /// 「〜すぎて見づらい」「〜から疲れる」のような、わけ
         let glad = "(?!.{0,6}(いい|良い|よい|好き|最高|気に入|見やす|楽し))"
-        let why = "((て|から|ので|し|けど|んで)\(glad).{1,16})?"
+        /// 「テンポが悪いから30秒にして」「速いから曲を変えて」は、うしろの頼みを読む
+        let reason = "\(glad)((?![0-9]|半分|倍|最初|最後|冒頭|ラスト|(曲|bgm|音楽|字幕|テロップ|タイトル|題名)[をはにも]).){1,16}"
+        let why = "((て|から|ので|し|けど|んで)\(reason))?"
         /// 「間を詰めすぎ」「間が消えてる」
         let gone = "(無音|無言|沈黙|間|静かな(所|ところ|とこ|部分))(を|が|は|も|まで)?\(bit)((詰め|つめ|切り|カットし|削り|消し|なくし|減らし)\(over)|(消え|(な|無)くなっ|切れ|切られ|カットされ|削られ|消され)(て(い)?る|た|ちゃった|てしまった)|詰まりすぎ)"
-        let cutCount = "カット(の数)?(が|は|を)?"
-        let wantsFast = "\(more)(速く|早く|(テンポ|スピード)(を|が)?(速く|早く|良く|よく|上げて?|アップ))|(テンポ|スピード)(を|が)?\(more)(速く|早く|上げて?|アップ|2倍(に|で)?|倍(に|で)?)|\(tempo)\(more)(速く|早く|(速|早)め(に|で)?)"
+        let cutCount = "(カット|切り?替え)(の数)?(が|は|を|も)?"
+        /// 「1つの場面」「ひとつひとつのカット」「ワンシーン」(「弟の場面」は別)
+        let oneCut = "((1|一|ひと)つ((1|一|ひと)つ)?の|(1|一|ワン)|(全部|全体|それぞれ)の)?(カット|場面|シーン)(が|は|を|も)?"
+        let gap = "((話|会話|しゃべり|喋り|トーク|言葉|セリフ|せりふ|文)(と(話|会話|言葉|セリフ|せりふ|文))?の)?間"
+        let wantsFast = "\(more)(速く|早く|(テンポ|スピード)(を|が|も)?(速く|早く|良く|よく|上げて?|アップ))|(テンポ|スピード)(を|が|も)?\(more)(速く|早く|上げて?|アップ|2倍(に|で)?|倍(に|で)?)|\(tempo)\(more)(速く|早く|(速|早)め(に|で)?)"
             + "|\(cutCount)(\(more)(増やし?(て)?|多く|多め(に|で)?|短く|短め(に|で)?|細かく)|\(bit)少(ない|な\(over)))"
         let isSlow = "\(tempo)\(bit)(悪い|遅い|おそい|遅\(over))|\(bit)(遅い|おそい|遅\(over)|だるい|もたもたする|モタモタする|だらだら(する|して(い)?る)|ダラダラ(する|して(い)?る)|間延び(する|してる|している)?)"
-            + "|間が\(bit)(長い|長\(over)|多い|多\(over)|空(いて(い)?る|き\(over)|く))|\(tempo)\(bit)(落とし|下げ|遅くし|ゆっくりし)\(over)|\(bit)(ゆっくり|ゆったり)し?\(over)"
-            + "|\(cutCount)\(bit)(減らし\(over)|長(い|\(over)))|\(tempo)\(bit)(遅|長|少な)くて\(glad).{1,16}"
-        let wantsSlow = "\(tempo)\(more)(ゆっくり(に)?|ゆったり|遅く|長く|長め(に|で)?)|\(cutCount)\(more)(減らし?(て)?|少なく|少なめ(に|で)?)"
-            + "|\(more)(間|余韻)(を|が)\(more)(空け|あけ|開け|取|とっ|入れ|作|残|持たせ|足し|ほしい|足りない).{0,3}"
-        let isFast = "(\(bit)|\(tempo)\(bit))((速|早)(い|\(over))|せわしない|慌ただしい|せかせか(し(て(い)?る)?|する)?)|\(tempo)\(bit)(速|早|多|細か|短)くて\(glad).{1,16}"
-            + "|\(cutCount)\(bit)(多い|多\(over)|短い|短\(over)|細かい|細か\(over))|詰め\(over)|間が\(bit)(ない|無い|短い|短\(over)|足りない)|\(gone)"
+            + "|\(gap)が\(bit)(長い|長\(over)|多い|多\(over)|空(いて(い)?る|き\(over)|く))|\(oneCut)\(bit)(長(い|\(over)|くて\(reason))|\(more)(短く|短め(に|で)?))|\(tempo)\(bit)(落とし|下げ|遅くし|ゆっくりし)\(over)|\(bit)(ゆっくり|ゆったり)し?\(over)"
+            + "|\(cutCount)\(bit)(減らし\(over)|長(い|\(over)))|\(tempo)\(bit)(遅|長|少な|悪)くて\(reason)"
+        let wantsSlow = "\(more)(ゆっくり|ゆったり)め?(に|と|で)?|\(tempo)\(more)(ゆっくり(に)?|ゆったり|遅く|長く|長め(に|で)?)|\(cutCount)\(more)(減らし?(て)?|少なく|少なめ(に|で)?)"
+            + "|\(oneCut)\(more)(長く|長め(に|で)?)|\(more)(間|余韻)(を|が)\(more)(空け|あけ|開け|取|とっ|入れ|作|残|持たせ|足し|ほしい|足りない).{0,3}"
+        let isFast = "(\(bit)|\(tempo)\(bit))((速|早)(い|\(over))|せわしない|慌ただしい|せかせか(し(て(い)?る)?|する)?)|\(tempo)\(bit)(速|早|多|細か|短)くて\(reason)"
+            + "|\(oneCut)\(bit)短(い|\(over)|くて\(reason))|\(cutCount)\(bit)(多い|多\(over)|短い|短\(over)|細かい|細か\(over))|詰め\(over)|間が\(bit)(ない|無い|短い|短\(over)|足りない)|\(gone)"
             + "|\(tempo)\(bit)(上げ|速くし|早くし)\(over)|\(bit)(速くし|早くし|(サクサク|さくさく)し?|テンポが?(良|よ))\(over)|\(cutCount)\(bit)(増やし|多くし)\(over)"
+        /// 「es muy largo」「está muito lento e chato」
+        let is3 = "((el|este|o|esse) v[íi]deo )?((es|está|é|esta|ficou|quedó) )?(muy|demasiado|muito) "
+        let and = "( (y|e) [a-zà-ÿ ]{1,16})?"
         let undo = "^(さっき|前|まえ|元|もと|ひとつ前|一つ前|1つ前)(の|に)?(ほう|方|やつ|まま|動画)?(が|で)?(いい|良い|よい|よかった|良かった|好き|戻す|戻して)$"
         let cutPlace = "(さっき|前に|勝手に)?(切|カットし|削|消し|外し)(った|た|ちゃった)(場面|所|ところ|とこ|部分|シーン|もの|やつ)"
         let cuts = "^(\(cutPlace)(を|は|が)?(全部|すべて|もう一度)?(見せ.{0,2}|見たい|見る|見れる|確認.{0,3}|どこ.{0,3}|教えて|戻.{0,4}|復活.{0,3}|直.{0,2})?"
@@ -667,6 +741,8 @@ struct AutoEditChat: Equatable {
             + "|^(もう一度|もう一回|もっかい|新しく|一から|ゼロから)作(って|る|り)?$"
         let happy = "^(この|今の|いまの)(曲|bgm|音楽|字幕|動画|感じ)(が|は|も|で)?(すごく|とても)?(いい|良い|最高|好き|気に入った|気に入りました|完璧)$"
             + "|^(曲|bgm|音楽|字幕|動画)(は|も|が)(最高|好き|気に入った|気に入りました|完璧)$"
+            // 「短くてわかりやすい」「長くて見応えがある」
+            + "|^((この|今の|いまの)?(曲|bgm|音楽|字幕|動画|テンポ)(が|は|も)?)?((長|短|速|早)くて|テンポが(よ|良)くて|ゆっくりで|ゆったりして(い)?て)(すごく|とても|すごい)?(わかりやす|分かりやす|見やす|聞きやす|助か|ちょうど(いい|良い|よい)|見応え|見ごたえ|感動|楽し|面白|おもしろ|かわい|可愛|かっこ|最高|好き|気に入|いいね|良いね|いい感じ)[いるたかっくてですねよながあだ]{0,7}$"
             + "|^(この|今の|いまの)?(演奏|歌声?|声|音声?|音質)(が|は|も)?(すごく|とても|だいぶ|ずいぶん)?((いい|良い|よい|きれい|綺麗|最高|完璧)|(よく|良く|きれいに|綺麗に|聞きやすく)なった|聞きやすい)$"
             + "|^(すごく|とても)?(いい|良い|最高の|素敵な|すてきな)(曲|bgm|音楽|動画|映像|仕上がり)(だ|になった|になりました)?$"
         let backSong = "^(さっき|前|まえ|元|もと|ひとつ前|一つ前|1つ前|最初)の\(song)(に|が|の(方|ほう)が)?(戻し?|戻す|戻して|いい|良い|よい|よかった|良かった|好き)$"
@@ -676,6 +752,10 @@ struct AutoEditChat: Equatable {
             + "|^(share|post|download)( it| this| the video)?$"
         return [
             (.previousSong, backSong), (.thanks, happy), (.export, share), (.cuts, cuts), (.cuts, cutsLatin), (.quick(.shorter), shorter), (.quick(.longer), longer), (.quick(.shorter), dull), (.quick(.shorter), dullLatin), (.quick(.shorter), wasteful),
+            (.quick(.shorter), #"^(it.?s |it is )?(just |a bit |a little |way |much )?too long( and [a-z ]{1,16})$"#),
+            (.quick(.faster), #"^(it.?s |it is )?(just |a bit |a little |way |much )?too slow( and [a-z ]{1,16})$"#),
+            (.quick(.shorter), "^\(is3)(larg|long)[oa]\(and)$"), (.quick(.longer), "^\(is3)(cort|curt)[oa]\(and)$"),
+            (.quick(.faster), "^\(is3)lent[oa]\(and)$"), (.quick(.slower), "^\(is3)r[áa]pid[oa]\(and)$"),
             (.quick(.slower), "^(\(wantsSlow)|(\(isFast))\(why))$"), (.quick(.faster), "^(\(wantsFast)|(\(isSlow))\(why))$"),
             (.undo, undo), (.restart, restart),
         ]

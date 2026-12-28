@@ -1488,6 +1488,15 @@ struct AutoEditSheetView: View {
         project.autoEditReport?.recipe?.settings.limit(to: most)
     }
 
+    /// 「30秒にして」と言われて、もうその長さのとき: 動画は変えずに、あとで作り方を替えても、その長さにする
+    private func remember(length: Double) {
+        guard used.settings.automaticLength, length > 0 else { return }
+        settings = settings.lasting(length)
+        used.settings = used.settings.lasting(length)
+        if let kept = project.autoEditReport?.recipe?.settings { project.autoEditReport?.recipe?.settings = kept.lasting(length) }
+        lengthIsExplicit = true
+    }
+
     /// できあがりへの、新しい直しを始める
     private func startChange(_ next: Round) {
         dropPending()
@@ -2479,13 +2488,20 @@ struct AutoEditSheetView: View {
         let isMet = round.isChange && !round.startsOver && round.length.map { hasLength($0, at: present) } == true
         if isMet, round.quick == nil, !wantsMore {
             // 作り直すと、かえって短くなることがある
-            chat.say(String(localized: "もう、その長さになっています。"))
-            let most = round.most
+            let remark = lengthRemark(at: present)
+            chat.say(remark.text)
+            let (length, most) = (round.length, round.most)
             forgetWish()
+            if remark.isThere, let length { remember(length: length) }
             if let most { remember(most: most) }
             return
         }
         if round.isChange, rearrangesTricks { round.startsOver = true }
+        // 「30秒で、テンポよくして」で、もう 30 秒: 長さを変えずに 1 場面の長さを変えるには、元の動画から選び直す
+        if round.isChange, changesTempo, let length = round.length, length <= 0 || length > present - 0.3,
+           first != nil, !hasHandEdits, project.autoEditReport?.isFromAI != true {
+            round.startsOver = true
+        }
         if round.isChange, !round.startsOver, let length = round.length {
             // 長くするときは、切った場面を戻す(いまの動画から作り直しても、長くはならない)
             if !isMet, length <= 0 || length > present + 0.3 {
@@ -2515,11 +2531,32 @@ struct AutoEditSheetView: View {
     /// (「30秒にして」「倍の長さに」は、その長さまで長くする)
     private func hasLength(_ length: Double, at present: Double) -> Bool {
         guard length > 0, length >= present - 0.02 else { return false }
-        if length <= present + 0.3 { return true }
+        // 5 秒より短くはしない。「3秒にして」で、4 秒の動画を 5 秒にのばさない
+        if length <= present + 0.3 || round.stated.map({ $0 < 4.7 && present > $0 - 0.3 }) == true { return true }
         guard round.stated == nil, round.waiting?.change.addsFootage != true else { return false }
         let footage = max(present, firstBase.map { CompositionBuilder.playbackDuration(for: $0) } ?? 0)
         guard let again = AutoEditTalk.askedLength(in: round.wish, current: present, footage: footage).length else { return round.waiting != nil }
         return again > 0 && again < present
+    }
+
+    /// もう頼まれた長さのときの一言。元の動画がそこまで長くないときや、これより短くはできないときは、そう伝える。
+    /// isThere: 本当に、頼まれた長さになっているか
+    private func lengthRemark(at present: Double) -> (text: String, isThere: Bool) {
+        if let stated = round.stated {
+            if stated < 4.7, present > stated + 0.3 { return (AutoEditChat.cannot(.shorter), false) }
+            if let left = AutoEditChat.shortfall(asked: stated, actual: present) { return (left, false) }
+        } else if let share = AutoEditTalk.askedLength(in: round.wish, current: 100, footage: 200).length, share > 0 {
+            // 「10秒長くして」「半分にして」: 元の動画を使いきっている・これより短くはできない
+            let footage = firstBase.map { CompositionBuilder.playbackDuration(for: $0) } ?? present
+            if share > 100, footage <= present + 1 { return (AutoEditChat.cannot(.longer), false) }
+            if share < 100, present <= 5.3 { return (AutoEditChat.cannot(.shorter), false) }
+        }
+        return (String(localized: "もう、その長さになっています。"), true)
+    }
+
+    /// その場では直せなかった「テンポよく」「ゆっくり」が、いまの頼みに入っているか
+    private var changesTempo: Bool {
+        round.remake?.change == .faster || round.remake?.change == .slower
     }
 
     /// 長さのほかにも、作り直して変えることがあるか
@@ -2527,7 +2564,7 @@ struct AutoEditSheetView: View {
         // 端末の中の AI が読み取ったこと(長さしか書いていなければ、見ない)
         let isRead = !orderSummary.isEmpty && reading.unread.isEmpty
             && !AutoEditOrder.parts(round.wish).allSatisfy(AutoEditOrder.onlyLength)
-        return reading.changesMore || isRead || changesAfter || manualChanges.contains { $0.changesMore } || keeps != used.keeps
+        return changesTempo || reading.changesMore || isRead || changesAfter || manualChanges.contains { $0.changesMore } || keeps != used.keeps
     }
 
     /// 少しだけ短くするとき: 静かな所を詰めて、頼まれた長さにちょうど合わせる。足りなければ、残す場面を選び直す

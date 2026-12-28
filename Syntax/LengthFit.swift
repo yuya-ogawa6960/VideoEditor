@@ -523,6 +523,15 @@ enum LengthFit {
 }
 
 extension AutoEditSettings {
+    /// 長さを、自動ではなく seconds 秒にしたもの
+    func lasting(_ seconds: Double) -> AutoEditSettings {
+        var result = self
+        result.targetDuration = seconds
+        result.automaticLength = false
+        result.limit(to: most)
+        return result
+    }
+
     /// ちょうどの長さを頼まれているか。おまかせの長さと、「1分以内で」のような上限だけのときは、短めでもよい
     /// (上限の少し手前を目ざすので、その長さより短く頼まれているときだけ)
     var asksExactLength: Bool {

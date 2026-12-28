@@ -192,6 +192,10 @@ enum AutoEditOrder {
     private static let quietPlaces = #"(静かな|音の(ない|無い)|音が(ない|無い))(所|ところ|とこ|部分|場面|シーン)(を|は|も)?(全部|すべて)?(切|カット|削|消|飛ば|なくし|いらな|要らな)"#
         + #"|\b(cut|remove|trim|drop|delete|tighten|shorten|no|without|fewer)( out| down)?( the| all| any| my| long| longer| awkward)* (pauses?|gaps|dead air)\b"#
         + #"|\b(quita\w*|elimina\w*|recorta\w*|acorta\w*|cort[ae]|tir[ae]|remov\w*|encurt\w*|sin|sem)( todos| todas)?( los| las| os| as)?( larg[oa]s| long[oa]s)? pausas?\b"#
+        + #"|(?<![時人期瞬仲手昼夜週年空世中山民居客秒分])間(が|は|を|も)[^、。\n]{0,8}?(詰め|つめ|切(?!り替)|縮め|短く|カット|削|減ら|なくし)(?!.{0,3}(すぎ|過ぎ|ない|な(い|く)で))|空白(の(所|ところ|とこ|部分|時間))?(を|は|も)"#
+        + #"|間延び[^、。\n]{0,8}(詰め|つめ|切|縮め|短く|カット|削|減ら|なくし|直)"#
+        + #"|\b(make|keep)( the| all| my)* (pauses|silences|gaps)( (a bit|a little|much|even))*( (shorter|tighter|short|tight|under|below|within))\b"#
+        + #"|\b(haz|deja|fa[cç]a|deixe|deixa)( los| las| os| as)? (silencios|pausas|silêncios) (m[áa]s|mais) (cort|curt)[oa]s\b"#
         + #"|\b(u+mm+s?|ums|u+hm?s?|erm+s?)\b|\b(every|all the|the|my|those|these|saying) um\b"#
 
     /// 「切り替えを速く」「展開が早い動画に」「カット多めで」と、その反対
@@ -520,26 +524,41 @@ enum AutoEditOrder {
         return digits + seconds + latin
     }()
 
-    static func parseDuration(_ raw: String) -> Double? {
+    /// 頼まれた長さ(秒)。「1〜2分で」「1分以上に」なら、aim = 作るときの長さ、least = 届けばよい長さ、most = 超えない長さ
+    struct AskedRange: Equatable {
+        var aim: Double
+        var least: Double
+        var most: Double
+        /// 幅のある言い方か
+        var isWide: Bool { least < most }
+
+        init(_ seconds: Double) { (aim, least, most) = (seconds, seconds, seconds) }
+        init(aim: Double, least: Double, most: Double) { (self.aim, self.least, self.most) = (aim, least, most) }
+    }
+
+    static func parseDuration(_ raw: String) -> Double? { parseRange(raw)?.aim }
+
+    static func parseRange(_ raw: String) -> AskedRange? {
         /// 「(2秒)より長い」「(3秒)を超える」「longer than」のような、くらべ方
         let than: String = "(以上|以下|以内|未満|超え?|を?(超|越|こ)える|より(も)?(長い|短い|長く|短く))"
         let latinThan: String = #"(no )?(longer|more|greater) than|(shorter|less) than|over|above|under|below|within|max|m[áa]s (de|(larg|cort)[oa]s? (que|de))"#
             + #"|mais (de|(long|curt)[oa]s? (do que|que|de))|mayores (a|de|que)|maiores (do que|que|de)|superiores a"#
         /// 「any pause that lasts」「las pausas que duran」(「a video without pauses that lasts」は、動画のこと)
-        let latinGap: String = #"\b((pause|silence|gap)( (that|which))?( (lasts|lasting|is))?|(pauses|silences|gaps)( (that|which))?( (last|lasting|are))?"#
+        let latinGap: String = #"\b((pause|silence|gap)( (that|which))?( (lasts|lasting|is|goes on|runs))?|(pauses|silences|gaps)( (that|which))?( (last|lasting|are|go on|run))?"#
             + #"|(pausas?|silencios?|silêncios?)( que (dur[ae]n|dur[ae]m|durarem))?)( for)?"#
         let quiet: String = "無言|無音|沈黙|(静かな|話して(い)?ない|しゃべって(い)?ない|黙って(い)?る)(所|ところ|とこ|部分|時間)"
-        let around: String = "(くらい|ぐらい|ほど|近く|前後)?"
+        let around: String = "間?(くらい|ぐらい|ほど|近く|前後)?"
         let gapBefore: String = "(\(quiet)|(?<![時期人瞬昼夜手仲空年週区民日月分秒合])(?<!(この|[夏冬春秋旅休]の|休みの|旅行の|滞在の|留守の))間)(の(所|ところ|とこ|部分|長さ|時間))?(は|を|が|も|に)?$"
             + "|\(latinGap)( (to|at|of|should|must|can|be|are|is|a|de|en|em|\(latinThan)))*$"
         // 10 秒より長くても、間そのものの長さ(「無言が30秒続く」「間は15秒以内に」「a pause of 20 seconds」)
-        let gapOwnBefore: String = #"(が|も|は)$|\b(last|lasting|lasts|dur[ae]n|dur[ae]m|durarem)( (\#(latinThan)))?$"#
+        let gapOwnBefore: String = #"(が|も|は)$|(^|[、。\n\s])((話|会話|場面|シーン|カット)の)?間を$|\b(last|lasting|lasts|goes on|go on|runs?|dur[ae]n|dur[ae]m|durarem)( for)?( (\#(latinThan)))?$"#
             + "|\(latinGap)( (of|de|are|is|be|should|must|can|\(latinThan)))+$"
         /// 「20秒くらいの無言」「2秒より長い間を」「the 20 second pause」
-        let gapNext: String = "^\(around)\(than)?(の|も)?(続く|続いた|続いてる|ある|あいた|空く|空いた)?(無言|無音|沈黙|間が|話して(い)?ない|しゃべって(い)?ない|黙って|静かな)"
-            + #"|^\#(around)\#(than)(の)?間(を|は|も|の(所|ところ|とこ))|^ ?(long |of )?(pauses?|silences?|gaps?)\b(?!-)"#
+        let gapNext: String = "^\(around)\(than)?(の|も)?(続く|続いた|続いてる|ある|あいた|空く|空いた)?(無言|無音|沈黙|間が(?!(ちょうど|一番|いちばん)?(いい|良い|よい|理想|ベスト|ほし|欲し|希望|限界|限度|上限))"
+            + "|(誰も|だれも|何も|なにも)?(話して|しゃべって)(い)?ない|黙って|静かな(所|ところ|とこ|部分|時間|場面|シーン))"
+            + #"|^\#(around)\#(than)(の)?間(を|は|も|の(所|ところ|とこ))|^ ?(long |of |de )?(pauses?|silences?|gaps?(?! year)|pausas?|silencios?|silêncios?)\b(?!-)"#
         /// 「1秒以下の場面」「5秒より長いカット」
-        let partNext: String = "^\(around)\(than)(の)?(場面|シーン|カット|クリップ|ショット|写真|所|ところ|とこ|部分)(を|は|が|も|だけ|しか|とか|なし|無し|[、。]|$)"
+        let partNext: String = "^\(around)\(than)(の)?(場面|シーン|カット|クリップ(?!(を|が)(作|つく|いい|良い|よい|ほし|欲し))|ショット|写真|所|ところ|とこ|部分)(を|は|が|も|だけ|しか|とか|なし|無し|[、。]|$)"
         let gapOwnAfter: String = #"^(くらい|ぐらい|ほど|近く)?(も|が)?(ある|あっ|あり|続|つづ|空[いくけ]|あい|入っ|入る|カット|切|消|削|詰|以内|以下|未満|まで|long\b)"#
         /// 「videos sin silencios de 30 segundos」は、動画の長さ
         let withoutGap: String = #"\b(no|without|sin|sem|zero)( [a-zà-ÿ]+)? (pauses?|silences?|gaps?|pausas?|silencios?|silêncios?) (of|de|lasting|that lasts|which lasts)$"#
@@ -556,19 +575,19 @@ enum AutoEditOrder {
             "以内の間", "以下の間", "or more"
         ]
         // 「最初の 5 秒」「10 秒目」のように、動画の一部を言っている秒は長さとして読まない
-        let partHeads = ["最初の", "冒頭の", "冒頭", "はじめの", "初めの", "最後の", "ラスト", "終わりの",
-                         "first", "last", "opening", "primeros", "últimos", "primeiros"]
+        let partHeads = "(最初|冒頭|はじめ|初め|始め|始まり|出だし|頭|最後|ラスト|終わり|おわり|末尾|後ろ|うしろ|お尻|おしり|真ん中|途中|中盤|直前|直後)の?(約|だいたい)?$"
+            + "|(first|last|opening|primeros|últimos|primeiros)$"
         let matches = regex.matches(in: text, range: NSRange(location: 0, length: ns.length)).filter { match in
             let before = ns.substring(to: match.range.location).trimmingCharacters(in: .whitespaces).lowercased()
             let after = ns.substring(from: match.range.location + match.range.length).trimmingCharacters(in: .whitespaces)
             // 「make it last 30 seconds」は、できあがりの長さ
-            if partHeads.contains(where: { before.hasSuffix($0) }), !found(before, #"\b(it|this|should|must|to|will|video|movie|clip|reel) last$"#) {
+            if found(before, partHeads), !found(before, #"\b(it|this|should|must|to|will|video|movie|clip|reel) last$"#) {
                 return false
             }
 
             if after.hasPrefix("目") { return false }
             // 「3分の1にして」は、割合。「30秒の前後を切って」は、動画の一部
-            if found(after, #"^(の\s*\d|の?前後(を|の(所|ところ|とこ|場面|シーン|部分)))"#) { return false }
+            if found(after, #"^(の\s*\d(?!\s*(カット|場面|シーン|本|つ|枚))|の?前後(を|の(所|ところ|とこ|場面|シーン|部分)))"#) { return false }
 
             // 「45秒に変な音がする」「remove the cough at 0:45」は、動画の中の一点
             if found(after, momentAfter) || found(before, #"\b(at|after|before|since|until|near|from)$"#) || found(after, #"^in\s*($|[,.!?\n])"#) { return false }
@@ -605,7 +624,8 @@ enum AutoEditOrder {
             let rangeStart = #"\d+\s*(秒|分|分半)(\s*\d+\s*秒)?\s*(から|〜|～|-)\s*$"#
 
             // 「30秒から1分くらいで」は、できあがりの長さ(「10秒から15秒を消して」は、動画の一部)
-            if clause.range(of: rangeStart, options: .regularExpression) != nil, !found(after, rangeOfLength) {
+            let isOnlyRange = after.isEmpty && found(before, #"^(だいたい|約)?\d+(秒|分|分半)?(から|〜|~|-)$"#)
+            if clause.range(of: rangeStart, options: .regularExpression) != nil, !isOnlyRange, !found(after, rangeOfLength) {
                 return false
             }
 
@@ -625,10 +645,10 @@ enum AutoEditOrder {
             return (unit.hasPrefix("分") || unit.hasPrefix("m") ? value * 60 : value) + extra
         }
 
-        let lengths = matches.compactMap { match -> (match: NSTextCheckingResult, rank: Int, rate: Double)? in
+        let lengths = matches.compactMap { match -> (match: NSTextCheckingResult, rank: Int, asked: AskedRange)? in
             let before = ns.substring(to: match.range.location).trimmingCharacters(in: .whitespaces).lowercased()
             let after = ns.substring(from: match.range.location + match.range.length).trimmingCharacters(in: .whitespaces).lowercased()
-            let isAtLeast = length(of: match) >= 10 && found(after, atLeast)
+            let isAtLeast = length(of: match) >= 10 && (found(after, atLeast) || found(before, leastBefore))
             guard isAtLeast || !conditions.contains(where: { after.hasPrefix($0) }) else { return nil }
             // 「2秒未満の無言」「pauses of 2 seconds or less」は、間の長さ。「1分未満で」「make it 30 seconds or less」は、できあがりの長さ
             if after.hasPrefix("未満"), !found(after, underAfter) { return nil }
@@ -641,11 +661,13 @@ enum AutoEditOrder {
             // 「着地は3秒くらい見せて」「転んだ所は2秒で」「技のあと1秒残して」も
             if length(of: match) < 10 {
                 let isAboutPart = found(before, topic) && !found(before, movieTopic) && !found(after, gathered)
-                if isAboutPart || found(before, perOne) || found(after, shownFor) { return nil }
+                if isAboutPart || found(before, perOne) || found(after, shownFor) || found(after, switches) { return nil }
             }
             // 「無言は2秒以内に」「keep pauses under 2 seconds」は、間の長さ(前は、5 秒の動画になった)。
             // 10 秒より長ければ、「長い間を1分に」「cut the silences to 30 seconds」のように、動画の長さのことが多い
-            if found(after, gapNext) || found(after, partNext) { return nil }
+            // 「30秒 無言カット」は、30 秒の動画で、無言を切る
+            let isApart = length(of: match) >= 10 && found(after, "^間?(くらい|ぐらい|ほど)?(で)?(無言|無音|沈黙|間)(は|を|も)?(カット|なし|無し|抜き|ぬき)")
+            if !isApart, found(after, gapNext) || found(after, partNext) { return nil }
             if found(before, gapBefore) {
                 let isOwn = found(after, gapOwnAfter) || (found(before, gapOwnBefore) && !found(before, withoutGap))
                 if isOwn || length(of: match) <= 10 { return nil }
@@ -654,25 +676,55 @@ enum AutoEditOrder {
                 || (found(before, #"\b(video|vídeo|clip|película|filme|grabación|gravação) (de|con|com)( unos| uns)?$"#)
                     && (found(after, #"\b(en|a|em|para) \d"#) || found(before, footageBefore))) { return nil }
             // 「1分以上で」は、少し長めに。「1〜2分で」は、2 分を超えないように(できあがりは、拍に合わせて少し前後する)
-            let isRange = found(before, rangeBefore) && !found(before, #"\b(cut|remove|trim|drop|delete|skip|corta|quita|elimina|recorta|corte|tire|remova)\b"#)
-            let rate = isAtLeast ? 1.09 : isRange ? 0.92 : 1
-            return (match, found(after, wantedAfter) || found(before, wantedBefore) ? 1 : 0, rate)
+            let size = length(of: match)
+            var asked = AskedRange(size)
+            if isAtLeast {
+                asked = AskedRange(aim: (size * 1.09).rounded(), least: size, most: .infinity)
+            } else if let low = lowEnd(before, after, high: size, unit: ns.substring(with: match.range(at: 2)).lowercased()) {
+                asked = AskedRange(aim: (size * 0.92).rounded(), least: low, most: size)
+            }
+            return (match, found(after, wantedAfter) || found(before, wantedBefore) ? 1 : 0, asked)
         }
         guard let chosen = lengths.first(where: { $0.rank == 1 }) ?? lengths.first else { return nil }
-        let seconds = length(of: chosen.match)
-        guard seconds > 0 else { return nil }
-        return chosen.rate == 1 ? seconds : (seconds * chosen.rate).rounded()
+        return chosen.asked.aim > 0 ? chosen.asked : nil
+    }
+
+    /// 「1〜(2分)」「30秒から(1分)」「2、(3分)」「between 30 and (60 seconds)」の、短い方の長さ(秒)。
+    /// 「旅行2026、(30秒)」「2分から(30秒)に」「30秒から(1分)に伸ばして」は、幅ではない(前は、28 秒や 55 秒にしていた)
+    private static func lowEnd(_ before: String, _ after: String, high: Double, unit: String) -> Double? {
+        guard let regex = try? NSRegularExpression(pattern: rangeBefore), !found(before, changesFrom),
+              let match = regex.firstMatch(in: before, range: NSRange(before.startIndex..., in: before)) else { return nil }
+        func group(_ index: Int) -> String { Range(match.range(at: index), in: before).map { String(before[$0]) } ?? "" }
+        let own = group(4)
+        let joint = group(5)
+        let kind = own.isEmpty ? unit : own
+        guard let value = Double(group(3)) else { return nil }
+        // 「1分30秒〜(2分)」
+        let minutes = (Double(group(2)) ?? 0) * 60
+        let low = minutes + (kind == "分半" ? value * 60 + 30 : (kind.hasPrefix("分") || kind.hasPrefix("m") ? value * 60 : value))
+        guard low > 0, low < high else { return nil }
+        // 「2、3分」「20, 30 seconds」は、近い数のときだけ
+        if joint == "、" || joint == "," { return own.isEmpty && low >= high * 0.5 ? low : nil }
+        // 「30秒か1分」は、どちらか
+        if ["か", "or", "o", "ou"].contains(joint) { return own.isEmpty ? low : nil }
+        if ["and", "y", "e"].contains(joint) { return group(1).isEmpty ? nil : low }
+        if joint == "から", found(after, "^に(し|変|かえ|伸|延|のば|短|縮)") { return nil }
+        return low
     }
 
     /// 「(1分)以上にして」「(1分)以上の動画に」(「10秒以上の場面」「2秒以上の無言」は、動画の長さではない)
-    private static let atLeast = #"^以上(に(し|す|な|まと)|で(?!切|カ|消|削)|の(長さ|尺|(動画|映像|ムービー|ビデオ|ショート|リール)(に|で|が(いい|良い|よい|ほし|欲し)|$))|は?(ほし|欲し|必要)|が(いい|良い|よい)|$|[、。])"#
+    private static let atLeast = #"^以上(に(し|す|な|まと)|で(?!切|カ|消|削)|の(長さ|尺|(動画|映像|ムービー|ビデオ|ショート|リール)(に|で|が(いい|良い|よい|ほし|欲し)|$))|は?(ほし|欲し|必要)|が(いい|良い|よい)|$|[、。])|^(は|を)?(超え|越え|こえ)(たい|てほし|て欲し)"#
+    /// 「最低でも(1分)」「at least (1 minute)」
+    private static let leastBefore = #"(最低(でも|限)?|少なくとも|せめて|\b(at least|al menos|por lo menos|pelo menos|no m[íi]nimo|m[íi]nimo))、?$"#
     /// 「30秒から(1分)くらいで」
-    private static let rangeOfLength = #"^((くらい|ぐらい|ほど|程度)($|[、。])|(くらい|ぐらい|ほど|程度|以内)*(で(?!切|カ|消|削)|に(し|まと|収|おさ|な|編集)|の(長さ|尺|(動画|映像|ムービー|ビデオ|ショート|リール|vlog)(に|で|が(いい|良い|よい)|$))|が(いい|良い|よい|理想)))"#
-    /// 「1〜(2分)」「30秒から(1分)」「2、(3分)」「between 30 and (60 seconds)」
+    private static let rangeOfLength = #"^((くらい|ぐらい|ほど|程度)($|[、。])|(くらい|ぐらい|ほど|程度|以内)*(で(?!切|カ|消|削)|に(し|まと|収|おさ|な|編集|伸|延|のば|短|縮|変)|の(長さ|尺|(動画|映像|ムービー|ビデオ|ショート|リール|vlog)(に|で|が(いい|良い|よい)|$))|が(いい|良い|よい|理想)))"#
+    /// 1 = between、2 = 分(「1分30秒」のとき)、3 = 数、4 = 単位、5 = つなぎの言葉
     private static let rangeBefore: String = {
-        let unit = #"(秒|分|分半|s|secs?|seconds?|mins?|minutes?|segundos?|minutos?)?"#
-        return #"\d\s*\#(unit)\s*(から|〜|～|~|-|–|か|\b(to|or|a|o|ou|até|hasta)\b)\s*$|\d\s*[、,]\s*$|\b(between|entre) [\d.]+\s*\#(unit)\s*(and|y|e)\s*$"#
+        let unit = "(分半|分|秒|seconds?|secs?|s|minutes?|mins?|segundos?|minutos?)?"
+        return #"(\b(?:between|entre) )?(?<![0-9a-z第.])(?:(\d+)分)?(\d+(?:\.\d+)?)\s*\#(unit)\s*(から|〜|～|~|-|–|か|、|,|\b(?:to|or|a|o|ou|até|hasta|and|y|e)\b)\s*$"#
     }()
+    /// 「shorten it from 2 minutes to (30 seconds)」「cut 10 to (15 seconds)」は、幅ではない
+    private static let changesFrom = #"\b(cut|remove|trim|drop|delete|skip|shorten|reduce|bring|take|go|extend|lengthen|stretch|expand|change|increase|corta|quita|elimina|recorta|corte|tire|remova|reduc\w*|reduz\w*|acort\w*|encurt\w*|alarg\w*|extiend\w*|estend\w*|aument\w*|pasa\w*|cambia\w*|mud[ae]\w*)\b"#
 
     /// 時刻のすぐ後ろが、動画の中の一点を言っているか(「45秒に変な音がする」「0:45で字幕がずれてる」)。「45秒にまとめて」「45秒でテンポよく」は長さ
     static let momentAfter: String = {
@@ -693,31 +745,34 @@ enum AutoEditOrder {
         + #"|\b(start|beginning|inicio|principio|comienzo|início|começo) (to|until|till|through|up to|hasta|até|al?)$|\b(después|despues|depois|antes|a partir) (de|do|dos)$"#
 
     /// 動画の中の、決まった所に付くことば(「タイトルは(3秒)」「1枚(3秒)」「each photo for (3 seconds)」)
+    private static let ownEnglish = "titles?|captions?|subtitles?|intro|outro|opening|ending|transitions?|logo|slow ?mo(tion)?|(each|every|per|first|second|third|last|final|next) (photo|picture|image|slide|clip|scene|shot)"
+    private static let ownLatin = "t[ií]tulos?|introducci[oó]n|introdução|abertura|transici[oó]n(es)?|transiç(ão|ões)|cada (foto|imagen|imagem|clipe?|escena|cena|toma)"
     private static let ownPart: String = {
         let place = "(最初|最後|冒頭|はじめ|初め|始め|ラスト|次|1つ|ひとつ|一つ|[1-9一二三四五][つ番]目)の?(場面|シーン|カット|クリップ|ショット|所|ところ|とこ|部分|写真)"
         let item = "タイトル|題名|字幕|テロップ|文字|テキスト|キャプション|ロゴ|スタンプ|ステッカー|曲|音楽|bgm|効果音|ナレーション|トランジション|切り?替え|フェード(イン|アウト)?|スロー(モーション)?"
         let end = "オープニング|エンディング|イントロ|アウトロ|出だし|つかみ|前半|後半"
-        let english = "titles?|captions?|subtitles?|intro|outro|opening|ending|transitions?|logo|slow ?mo(tion)?|(each|every|per|first|second|third|last|final|next) (photo|picture|image|slide|clip|scene|shot)"
-        let latin = "t[ií]tulos?|introducci[oó]n|introdução|abertura|transici[oó]n(es)?|transiç(ão|ões)|cada (foto|imagen|imagem|clipe?|escena|cena|toma)"
         let when = "((最初|最後|頭|冒頭|途中|真ん中)(に|で|の))?"
         return "(\(item)|\(end)|\(place))(の(長さ|表示(時間)?|時間))?(を|は|が|も|だけ)\(when)\(each)$|(1|一)枚(を|は|が|も|につき|あたり|ごとに?)?$"
-            + #"|\b(\#(english))( (card|scene|shot|text))?( (should|must|to|be|is|are|for|last|at|about|around|only|just|stay|under|within|below|max|up to|(no )?(less|more|longer|shorter) than))*$"#
-            + #"|\b(\#(latin))( (debe|deben|que|dur[ae][nm]?|durar|sea|sean|ser|seja|por|durante|a|unos|uns|em|en))*$"#
+            // 「no captions 30 seconds」は、30 秒の動画(つなぎの言葉が無い)
+            + #"|\b(\#(ownEnglish))( (card|scene|shot|text))?( (should|must|to|be|is|are|for|last|at|about|around|only|just|stay|under|within|below|max|up to|(no )?(less|more|longer|shorter) than))+$"#
+            + #"|\b(\#(ownLatin))( (debe|deben|que|dur[ae][nm]?|durar|sea|sean|ser|seja|por|durante|a|unos|uns|em|en))+$"#
     }()
     /// 10 秒までなら、その所の長さ(「写真は(3秒)」「場面を(5秒)」。「写真を30秒に」は、動画の長さ)
     private static let shortPart = "(?<!この|その|今の|いまの)((場面|シーン|カット|ショット)(を|が|も)|(写真|画像|スライド|静止画|最初|最後|冒頭|ラスト|締め|終わり|タイトル|オープニング|エンディング|イントロ)(を|は|が|も)?)\(each)$"
         + #"|\b(photos|pictures|images|slides|fotos|im[aá]genes|imagens)( (should|must|to|be|are|for|last|at|about|around|duren|durem|por|durante|a))*$"#
-        + #"|\b(t[ií]tulo|introducci[oó]n|introdução|abertura|transici[oó]n|transição) (de|con|com)$"#
+        + #"|\b(t[ií]tulo|introducci[oó]n|introdução|abertura|transici[oó]n|transição) (de|con|com)$|\b(\#(ownEnglish))( (card|scene|shot|text))?$|\b(\#(ownLatin))$"#
     /// 「着地は(3秒)」「技のあと(1秒)」「hold the landing for (3 seconds)」(「動画は(8秒)」「これを(8秒)」は、動画の長さ)
     private static let topic = "((?<!じゃ|で)(を|は|が|も)|(の|た|る)(あと|後|前)(に|で)?)(、)?(少し|ちょっと)?\(each)$"
         + #"|\b(show|hold|keep|leave|muestra|mostra|mostre|mant[eé]n|mantenha) (?!(it|this|that|everything|the (whole|entire|video|movie|clip|reel))\b)[a-zà-ÿ' ]{2,30}?( (for|at|por|durante))?$"#
     /// 「技ごとに(3秒)」「1つ(3秒)くらいでつないで」
     private static let perOne = "((ごと|毎|につき|あたり)(に|で)?|(1|一|ひと)(つ|人|本|個|回|行|文))(、)?\(each)$"
-    private static let movieTopic = "(動画|映像|ビデオ|ムービー|作品|全体|全部|ぜんぶ|合計|トータル|長さ|尺|時間|ショート|リール|ストーリーズ?|vlog|編集|これ|それ|今の|いまの|さっきの)(を|は|が|も)(、)?(少し|ちょっと)?\(each)$"
+    private static let movieTopic = "(動画|映像|ビデオ|ムービー|作品|全体|全部|ぜんぶ|合計|トータル|長さ|尺|時間|ショート|リール|ストーリーズ?|vlog|ダイジェスト|広告|(?<![a-z])(cm|gif|pv|mv)|予告(編)?|ティザー|ループ|編集|これ|それ|今の|いまの|さっきの)(を|は|が|も)(、)?(少し|ちょっと)?\(each)$"
     /// 「(3秒)くらい見せて」「(1秒)残して」(「(5秒)だけ残して」は、動画の長さ)
     private static let shownFor = "^(くらい|ぐらい|ほど|間)?(は)?(、)?(残し|のこし|見せ|みせ|映し|写し|止め|止ま|待っ|待ち|表示|出し|流し|あけ|空け|開け|キープ)"
+    /// 「(0.5秒)でパッパッと切り替えて」
+    private static let switches = "^(くらい|ぐらい|ほど)?((に|で)[^、。0-9]{0,10}(切り?替|入れ替|変わ)|で(1|一|ワン)(場面|カット|シーン))"
     private static let each = "(全部|それぞれ|だいたい|大体|なるべく|約|(1|一)枚(ずつ|につき|あたり|ごとに?)?)?"
-    private static let perPart = #"^((に|で)(1|一)(枚|場面|カット|シーン)|(per|each|for each|for every|every|por|cada|para cada|em cada) (photo|picture|image|slide|clip|scene|shot|foto|imagen|imagem|clipe|escena|cena|toma)\b)"#
+    private static let perPart = #"^((に(1|一)(枚|場面|カット|シーン)|で(1|一)枚)|(per|each|for each|for every|every|por|cada|para cada|em cada) (photo|picture|image|slide|clip|scene|shot|foto|imagen|imagem|clipe|escena|cena|toma)\b)"#
     /// 「a (5 second) intro」(「a 5 second intro video」は、動画の長さ)
     private static let shortItem = #"^[ -]?(long )?(titles?|captions?|subtitles?|intro|outro|opening|ending|transitions?|logo|fades?( ?(in|out))?)\b(?! (video|movie|film|reel|clip|short))"#
     private static let gathered = "^(くらい|ぐらい|ほど)?((に|で)(まとめ|つな|編集|仕上|縮め|収め|切り?詰め)|の(動画|映像|ムービー|ビデオ|ショート|リール|vlog|スライドショー))"
@@ -1190,7 +1245,7 @@ extension AutoEditOrder {
         return result + [String(part[from...])]
     }
 
-    private static let verbEnd = #"((?<=[間言音黙][をはも])(詰め|つめ)|付け|つけ|入れ|いれ|切っ|消し|けし|削っ|外し|残し|変え|かえ|替え|減らし|増やし|まとめ|カットし|載せ|のせ|なくし|上げ|下げ|(?<!どう)[にくを]し)て"#
+    private static let verbEnd = #"((?<=[間言音黙][をはも])(詰め|つめ)(?!て(もっと|もう少し|ちょっと|少し|全体(を|的に)?)?短)|付け|つけ|入れ|いれ|切っ|消し|けし|削っ|外し|残し|変え|かえ|替え|減らし|増やし|まとめ|カットし|載せ|のせ|なくし|上げ|下げ|(?<!どう)[にくを]し)て"#
         // 「〜してください」「〜していた」「〜してみて」などは、続きの言葉
         + #"(?=[^\s!?]{2})(?!くださ|下さ|ほし|欲し|もら|くれ|いただ|頂|み[てたよる]|見て|見せ|みせ|おい|おく|おき|い[るたまなくきっ]|ある|あげ|や[っる]|き[たてま]|く[るだ]|から|しま|しょ"#
         + #"|お願|おね|けど|は(?!じめ)|も(?!う|っと)|の(?!んび)|た(?!くさん)|ね(?!こ)|よ(?!く)|る)"#
@@ -1216,10 +1271,15 @@ extension AutoEditOrder {
         + "|rink)(?![a-z])"
     /// 話や旅行が中心の動画・ほかのことも入る 1 日の動画は、技を並べる作り方にしない
     private static let otherTopics: String = "旅行|vlog|ブイログ|話|トーク|解説|説明|紹介|レビュー|しゃべ|喋|インタビュー|講座|ハウツー|選び方|教え|カフェ|ごはん|ご飯"
-        + #"|ランチ|温泉|ピクニック|買った(?!ばかり|[^\s、。]{0,6}?で(乗|練習|滑|すべ))|買い物|ショップ|お店|開封|組み立て|メンテ|手入れ"#
-        + "|犬|猫|ペット|観戦|見に行|(?<![a-z])(travel|trips?|talks?|talking|interviews?|reviews?|tutorials?|how to|explain(s|ed|ing)?"
-        + "|cafe|lunch|dinner|dogs?|cats?|unboxing|shoes|shop(s|ping)?|store|viajes?|viage(m|ns)|entrevistas?|rese[nñ]as?|hablar|falar"
-        + "|charlas?|conversas?|conversaci[oó]n(es)?|zapatillas|t[eê]nis|tiendas?|lojas?)(?![a-zà-ÿ])"
+        + #"|ランチ|温泉|ピクニック|買った(?!ばかり|[^\s、。]{0,6}?で(乗|練習|滑|すべ))|買い物|ショップ|お店|開封|(?<![にをでと、。\s])組み立て(?!て)"#
+        + "|(板|ボード|デッキ|トラック|ウィール|スケボー?)(を|の)組み立て|メンテ|(?<!拍)手入れ|犬|猫|ペット|観戦|見に行|(?<![a-z])(travel"
+        + "|trips?|talks?|talking|interviews?|reviews?|tutorials?|how to|explain(s|ed|ing)?|cafe|lunch|dinner|dogs?|cats?|unboxing"
+        + "|(?<!(in|with|wearing|on) (my|the|his|her) )(?<!(in|with|wearing|on) (my|the|his|her) (new|old) )(?<!(in|with|wearing|on) (new"
+        + "|old) )shoes|shopping|(?<!(outside|near|by|behind|beside|at|around|to|from) (the|a|my|our|this) )(?<!front of (the|a|my"
+        + "|our|this) )(shops?|stores?)|viajes?|viage(m|ns)|entrevistas?|rese[nñ]as?|hablar|falar|charlas?|conversas?|conversaci[oó]n(es)?"
+        + "|(?<!con (mis|las) )(?<!con (mis|las) nuevas )(?<!con mis viejas )zapatillas|(?<!com (o|meu|meus) )(?<!com (o|meu) novo )t[eê]nis"
+        + "|(?<!(frente a|cerca de|fuera de|delante de|detr[aá]s de|al lado de) (la|una|mi) )tiendas?|(?<!(frente|perto|fora|atr[aá]s"
+        + "|porta|lado) (da|de uma) )(?<!frente [aà] )lojas?)(?![a-zà-ÿ])"
     /// 動画全体を指す言葉
     private static let boardKind: String = "(動画|ビデオ|映像|ムービー|編集|作り方|つくりかた|スタイル|感じ|かんじ|雰囲気|ノリ|やつ|モード|バージョン|作品|仕上がり)"
     /// 「スケボーの場面」「スノボも入れて」のように、動画の一部としての言い方
@@ -1278,16 +1338,17 @@ extension AutoEditOrder {
     /// ほかのことの動画の話のあとで、「最後にスケボー」「スノボも」のように言う所
     private static let boardAsPart: String = #"\#(boardNames)(の(?!\#(boardDeeds))[^\s、。に]{1,8}?)?(して(い)?る[^\s、。]{1,6}?)?(は|を|も|が)?((ほんの)?(少し|すこし"#
         + "|ちょっと|ちょこっと)(?=だけ|入れ|いれ|混ぜ|まぜ|足し|加え|使|見せ|出|映|写|$)|少なめ|控えめ|おまけ|(最後|最初|冒頭|途中)(?=に"
-        + #"|で|へ|だけ|$)|入れ|いれ|混ぜ|まぜ|足し|加え)|\#(boardNames)(の[^\s、。]{1,8}?)?も|(最後|最初|冒頭|途中|終わり)(の方|あたり)?(に"#
-        + #"|で)(は|も)?[^\s、。]{0,8}?\#(boardNames)(?!ー|の?(大|神|いちばんの|一番の)?\#(boardDeeds))|\#(boardNames)(と|や)(?!\#(boardNames)"#
-        + #"|\#(boardDeeds)|音楽|曲|仲間|友達|友だち|ともだち|家族|みんな|息子|娘|弟|兄|姉|妹|彼|僕|俺|私|青春|雪|風|街|海|夏|冬)[^\s、。]{2,12}$"#
-        + #"|(?<![a-z])(a (little|bit)( bit)? of|include|add|also|(end|start|finish|open|begin|close)s? with)( (?!to )[a-z']+){0,3} \#(boardNames)(?![a-z]"#
+        + #"|で|へ|だけ|$)|入れ|いれ|混ぜ|まぜ|足し|加え)|\#(boardNames)(の(?!\#(boardDeeds))[^\s、。]{1,8}?)?も|(最後|最初|冒頭|途中"#
+        + #"|終わり)(の方|あたり)?(に|で)(は|も)?[^\s、。]{0,8}?\#(boardNames)(?!ー|の?(大|神|いちばんの|一番の)?\#(boardDeeds))|\#(boardNames)(と"#
+        + #"|や)(?!\#(boardNames)|\#(boardDeeds)|音楽|曲|仲間|友達|友だち|ともだち|家族|みんな|息子|娘|弟|兄|姉|妹|彼|僕|俺|私|青春"#
+        + #"|雪|風|街|海|夏|冬)[^\s、。]{2,12}$|(?<![a-z])(a (little|bit)( bit)? of|include|add|also|(end|start|finish|open|begin|close)s? with)( (?!to )[a-z']+){0,3} \#(boardNames)(?![a-z]"#
         + #"| (tricks?|runs?|lines?|jumps?)(?![a-z]))|(?<![a-z])((with|and) some( [a-z']+){0,2}|some( [a-z']+){1,3}) \#(boardNames)(?![a-z]"#
         + #"|[ -](clips?|footage|videos?|edits?)(?![a-z]))|\#(boardNames)[^\n]{0,16}? (at|in|near|towards) the (very )?(end|start|beginning"#
         + #"|middle)(?![a-z])|(?<![a-z])((con|com|y|e) (algo|un poco|um pouco)|a[nñ]ade|agrega|incluye|adicione|inclua)( [a-zà-ÿ]+){0,3} \#(boardNames)"#
         + #"|\#(boardNames)[^\n]{0,16}? (al (final|principio)|no (final|fim|come[cç]o|in[ií]cio))(?![a-z])"#
-    private static let boardAsGift: String = #"(プレゼント|贈り物|ギフト|お祝い)[^\n]{0,8}?\#(boardNames)|\#(boardNames)[^\n]{0,8}?(プレゼント|贈り物|ギフト|もらった|もらって"#
-        + #"|買っ|開け)|(?<![a-z])(gets?|got|gift|present|new|opens?|buys?|bought|regalo|presente|nuev[oa]|nov[oa])( [a-zà-ÿ']+){0,3} \#(boardNames)"#
+    private static let boardAsGift: String = #"(プレゼント|贈り物|ギフト|お祝い)[^\n]{0,8}?\#(boardNames)(?!ー|で、?(初めて|はじめて|さっそく|早速|もう|公園で|家の前で)*(滑"#
+        + #"|すべ|乗|練習|技|デビュー|オーリー))|\#(boardNames)[^\n]{0,8}?(プレゼント|贈り物|ギフト|もらった|もらって|買っ|開け)|(?<![a-z])(gets?"#
+        + #"|got|gift|present|new|opens?|buys?|bought|regalo|presente|nuev[oa]|nov[oa])( [a-zà-ÿ']+){0,3} \#(boardNames)"#
     /// 「運動会とスケボーの動画」
     private static let boardAndOccasion: String = #"(\#(occasions)|キャンプ|バーベキュー|フェス|ハロウィン|クリスマス)(会|式|パーティー)?(と|や|、)(\#(boardNames))(の\#(boardKind))?"#
         + #"|(\#(boardNames))(と|や)(\#(occasions)|キャンプ|バーベキュー|フェス|ハロウィン|クリスマス)"#
@@ -1310,14 +1371,23 @@ extension AutoEditOrder {
     private static let boardFilmAsPart: String = #"\#(boardNames)の?\#(boardKind)(を|は|も)((ほんの)?(少し|すこし|ちょっと)(だけ)?|(最後|最初|冒頭|途中)(に|で)?)*(も)?(入れ"#
         + "|いれ|混ぜ|まぜ|足し|加え|使|$)"
     /// 「話してる所は切って」は、話が中心の動画だという意味ではない
-    private static let noTalk: String = "(?<!(スケボー?|スケートボード|スケート|スノボー?|スノーボード|グラトリ|選手|プロ|スケーター|ボーダー)の)(話|トーク|しゃべ"
-        + "|喋|会話|おしゃべり|インタビュー|解説|説明)(して|って|し|り|す)?い?[るた]?(時間|時|とき|間)?(の(?=所|ところ|とこ|部分|場面"
-        + "|シーン|声|は|が|を|も))?(所|ところ|とこ(?!ろ)|部分|場面|シーン|声)?(は|を|が|も)?(全部|ぜんぶ|できるだけ|なるべく|もう)?(なし"
+    private static let noTalk: String = "(?<!(スケボー?|スケートボード|スケート|スノボー?|スノーボード|グラトリ|選手|プロ|スケーター|ボーダー)の)(話(?!題)|トーク"
+        + "|しゃべ|喋|会話|雑談|おしゃべり|インタビュー|解説|説明)((や|と|・)(話(?!題)|トーク|しゃべ|喋|会話|雑談|おしゃべり|インタビュー"
+        + "|解説|説明))*(して|って|し|り|す)?い?[るた]?(だけ)?((の)?(人|友達|友だち|誰か|みんな|家族)(の)?(?=声|(所|ところ|とこ(?!ろ)"
+        + "|部分|場面|シーン|クリップ)))?(時間|時|とき|間)?(の(?=(所|ところ|とこ(?!ろ)|部分|場面|シーン|クリップ)|声|は|が|を|も))?((所"
+        + "|ところ|とこ(?!ろ)|部分|場面|シーン|クリップ)|声)?(とか|など)?(は|を|が|も)?(全部|ぜんぶ|できるだけ|なるべく|もう)?(なし"
         + "|無し|抜き|ぬき|いらな|要らな|不要|切っ|切り(?!抜|取|出)|切る|カット(?!編集)|消し|消す|省い|省く|はぶ|外し|外す|飛ばし|飛ばす"
-        + "|除い|使わな|入れな)|(?<![a-z])(no|without|cut|remove|skip|drop|delete|less|lose|mute)( out)?( all| any| the| of| my| our)* (talk(ing"
-        + "|s)?|speech|speaking|interviews?)(?![a-z])(?! (with|about|on|to|into|down|video))|(?<![a-zà-ÿ])(sin|sem|quita|quitar|corta"
-        + "|cortar|corte|elimina|tira|tire|remova)( (las|los|as|os|la|el|a|o|todas?|todos?|partes?|donde|onde|que|se|de))* (hablar?"
-        + "|falar?|entrevistas?|charlas?|conversas?|conversaci[oó]n(es)?)(?![a-zà-ÿ])(?! (de|del|do|da|con|com|sobre) )"
+        + "|除い|使わな|入れな)|(話(?!題)|トーク|しゃべ|喋|会話|雑談|おしゃべり|インタビュー|解説|説明)(して|って|し|り|す)?い?[るた]?(だけ)?の?(所"
+        + "|ところ|とこ(?!ろ)|部分|場面|シーン|クリップ)(とか|など)?は(全部|ぜんぶ|できるだけ|なるべく|もう)?(なし|無し|抜き|ぬき|いらな"
+        + "|要らな|不要|切っ|切り(?!抜|取|出)|切る|カット(?!編集)|消し|消す|省い|省く|はぶ|外し|外す|飛ばし|飛ばす|除い|使わな|入れな)"
+        + #"|(?<![^\s、。])[^\s、。]{1,12}?(の|な|た|る)(所|ところ|とこ(?!ろ)|部分|場面|シーン|クリップ)(とか|など)?(は|を|も)?(全部"#
+        + "|ぜんぶ|できるだけ|なるべく|もう)?(なし|無し|抜き|ぬき|いらな|要らな|不要|切っ|切り(?!抜|取|出)|切る|カット(?!編集)|消し"
+        + "|消す|省い|省く|はぶ|外し|外す|飛ばし|飛ばす|除い|使わな|入れな)|(?<![a-z])(no|without|cut|remove|skip|drop|delete|less"
+        + "|lose|mute)( out)?( all| any| the| of| my| our)* (talk(ing|s)?|speech|speaking|interviews?)(?![a-z])(?! (with|about|on|into"
+        + "|down|video|to (me|you|him|her|them|us|my|the|a|his|their|our|your|each|people|friends|camera)(?![a-z])))|(?<![a-zà-ÿ])(sin"
+        + "|sem|quita|quitar|corta|cortar|corte|elimina|tira|tire|remova)( (las|los|as|os|la|el|a|o|todas?|todos?|partes?|donde|onde"
+        + "|que|se|de))* (hablar?|falar?|entrevistas?|charlas?|conversas?|conversaci[oó]n(es)?)(?![a-zà-ÿ])(?! (de|del|do|da|con|com"
+        + "|sobre) )"
     /// 「(スケボー)じゃなくて」「(スケボー)風にしたくない」「(スケボー)っぽくなってしまった」の、名前のあと
     private static let boardRefusal: String = #"(風|ふう|っぽ[くいさ]?|みたい|らし[くい]|系)?[のな]?\#(boardKind)?(には|では|とかは|とか|に|は|を|で|が|も|の)?(し|なら"#
         + "|なり|変え|かえ|作ら|作り|編集し|する|なる|使わ|使い|見え|なって|なっ)?(の(は|が|を|も)?)?(じゃな[いく]|じゃありません|ではな[いく]"
@@ -1645,6 +1715,8 @@ extension AutoEditOrder {
     /// 曲の雰囲気(「明るい曲で」「元気な感じに」)。言っていなければ nil
     static func musicMood(_ raw: String) -> BGMMood? {
         let text = asked(raw).precomposedStringWithCompatibilityMapping.lowercased()
+            // 「曲が静かなので変えて」は、静かな曲の頼みではない
+            .replacingOccurrences(of: "(曲|bgm|音楽)が(?![^、。]{0,10}(いい|良|よい|好き|ほし|欲し|たい))[^、。]{1,10}?(から|ので|んで|けど)", with: "曲", options: .regularExpression)
         // 「画面を明るく」は、曲のことではない
         guard !found(text, "画面|映像を|画質|色を|顔を") else { return nil }
         let words: [(BGMMood, String)] = [
@@ -1824,7 +1896,7 @@ extension AutoEditOrder {
         return isGeneric(target) ? nil : shortName(target)
     }
 
-    private static func isLatin(_ text: String) -> Bool {
+    static func isLatin(_ text: String) -> Bool {
         !text.unicodeScalars.contains { (0x3040...0x30FF).contains($0.value) || (0x4E00...0x9FFF).contains($0.value) }
     }
 

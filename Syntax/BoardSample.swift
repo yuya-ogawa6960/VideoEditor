@@ -1,5 +1,8 @@
+import AVFoundation
 import CoreGraphics
+import CoreImage
 import UIKit
+import VideoToolbox
 
 // =====================================================================
 // 計算で描いた「スケボー」「スノボ」の動画(おまかせ編集の「スケボー」「スノボ」を、書き出しまで通して確かめるため)。
@@ -363,5 +366,124 @@ struct BoardSample {
             for (delay, strength) in [(0.19, 0.40), (0.41, 0.28), (0.72, 0.18), (1.10, 0.10)] { hit(run.landing + delay, strength * close, thump: 0.1) }
         }
         return out.map { max(-0.98, min(0.98, $0)) }
+    }
+}
+
+// MARK: - iPhone で撮ったのと同じ形のファイル
+
+/// iPhone の標準の設定で撮った動画と同じ形に書き直す: HEVC 10 ビット・HDR(HLG)・ステレオの音。
+/// 縦の動画は、横向きのまま記録して「右へ 90 度回す」の印を付ける。明るい所は、ふつうの白よりも明るくする(HDR の空や雪)
+enum PhoneFootage {
+    static func write(_ source: URL, to url: URL) async throws {
+        try? FileManager.default.removeItem(at: url)
+        let asset = AVURLAsset(url: source)
+        let pictures = try await asset.loadTracks(withMediaType: .video)
+        let sounds = try await asset.loadTracks(withMediaType: .audio)
+        guard let picture = pictures.first, let sound = sounds.first else {
+            throw SyntheticFootageError.writerFailed(url.lastPathComponent, "tracks")
+        }
+        let upright = try await picture.load(.naturalSize)
+        let isTall = upright.height > upright.width
+        // 2 倍の大きさ(1080p)で記録する
+        let long = Int(max(upright.width, upright.height)) * 2
+        let short = Int(min(upright.width, upright.height)) * 2
+
+        let reader = try AVAssetReader(asset: asset)
+        let frames = AVAssetReaderTrackOutput(track: picture, outputSettings: [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA])
+        let samples = AVAssetReaderAudioMixOutput(audioTracks: [sound], audioSettings: [
+            AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: 48_000, AVNumberOfChannelsKey: 2, AVLinearPCMBitDepthKey: 16,
+            AVLinearPCMIsFloatKey: false, AVLinearPCMIsBigEndianKey: false, AVLinearPCMIsNonInterleaved: false
+        ])
+        reader.add(frames)
+        reader.add(samples)
+
+        let writer = try AVAssetWriter(outputURL: url, fileType: .mov)
+        let colors: [String: Any] = [
+            AVVideoColorPrimariesKey: AVVideoColorPrimaries_ITU_R_2020,
+            AVVideoTransferFunctionKey: AVVideoTransferFunction_ITU_R_2100_HLG,
+            AVVideoYCbCrMatrixKey: AVVideoYCbCrMatrix_ITU_R_2020
+        ]
+        let compression: [String: Any] = [
+            AVVideoAverageBitRateKey: 8_000_000,
+            AVVideoProfileLevelKey: kVTProfileLevel_HEVC_Main10_AutoLevel as String
+        ]
+        let videoInput = AVAssetWriterInput(mediaType: .video, outputSettings: [
+            AVVideoCodecKey: AVVideoCodecType.hevc.rawValue, AVVideoWidthKey: long, AVVideoHeightKey: short,
+            AVVideoColorPropertiesKey: colors, AVVideoCompressionPropertiesKey: compression
+        ])
+        videoInput.expectsMediaDataInRealTime = false
+        if isTall { videoInput.transform = CGAffineTransform(a: 0, b: 1, c: -1, d: 0, tx: CGFloat(short), ty: 0) }
+        let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: videoInput, sourcePixelBufferAttributes: [
+            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange,
+            kCVPixelBufferWidthKey as String: long,
+            kCVPixelBufferHeightKey as String: short
+        ])
+        let audioInput = AVAssetWriterInput(mediaType: .audio, outputSettings: [
+            AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: 48_000, AVNumberOfChannelsKey: 2, AVEncoderBitRateKey: 160_000
+        ])
+        audioInput.expectsMediaDataInRealTime = false
+        guard writer.canAdd(videoInput), writer.canAdd(audioInput) else { throw SyntheticFootageError.cannotAddInput(url.lastPathComponent) }
+        writer.add(videoInput)
+        writer.add(audioInput)
+        guard reader.startReading(), writer.startWriting() else {
+            throw SyntheticFootageError.writerFailed(url.lastPathComponent, (reader.error ?? writer.error)?.localizedDescription ?? "start")
+        }
+        writer.startSession(atSourceTime: .zero)
+        // 正しい向きの絵(左下が原点)を 2 倍にして、横向きに寝かせる
+        let turn = isTall ? CGAffineTransform(a: 0, b: 2, c: -2, d: 0, tx: CGFloat(long), ty: 0) : CGAffineTransform(scaleX: 2, y: 2)
+        await SyntheticFootage.pump([
+            .init(input: videoInput, producer: Pictures(output: frames, adaptor: adaptor, turn: turn)),
+            .init(input: audioInput, producer: Sounds(output: samples, input: audioInput))
+        ])
+        try await SyntheticFootage.finish(writer, name: url.lastPathComponent)
+    }
+
+    private final class Pictures: SampleProducer, @unchecked Sendable {
+        private let output: AVAssetReaderTrackOutput
+        private let adaptor: AVAssetWriterInputPixelBufferAdaptor
+        private let turn: CGAffineTransform
+        private let space = CGColorSpace(name: CGColorSpace.itur_2100_HLG)
+        private let context: CIContext = {
+            guard let linear = CGColorSpace(name: CGColorSpace.extendedLinearSRGB) else { return CIContext() }
+            return CIContext(options: [.workingColorSpace: linear, .workingFormat: CIFormat.RGBAh])
+        }()
+
+        init(output: AVAssetReaderTrackOutput, adaptor: AVAssetWriterInputPixelBufferAdaptor, turn: CGAffineTransform) {
+            self.output = output
+            self.adaptor = adaptor
+            self.turn = turn
+        }
+
+        func appendNext() -> Bool {
+            autoreleasepool {
+                guard let sample = output.copyNextSampleBuffer(), let source = CMSampleBufferGetImageBuffer(sample),
+                      let pool = adaptor.pixelBufferPool else { return false }
+                var made: CVPixelBuffer?
+                CVPixelBufferPoolCreatePixelBuffer(kCFAllocatorDefault, pool, &made)
+                guard let target = made else { return false }
+                CVBufferSetAttachment(target, kCVImageBufferColorPrimariesKey, kCVImageBufferColorPrimaries_ITU_R_2020, .shouldPropagate)
+                CVBufferSetAttachment(target, kCVImageBufferTransferFunctionKey, kCVImageBufferTransferFunction_ITU_R_2100_HLG, .shouldPropagate)
+                CVBufferSetAttachment(target, kCVImageBufferYCbCrMatrixKey, kCVImageBufferYCbCrMatrix_ITU_R_2020, .shouldPropagate)
+                // x + x²: 暗い所はそのまま、白は 2 倍の明るさ
+                let curve = CIVector(x: 0, y: 1, z: 1, w: 0)
+                let image = CIImage(cvPixelBuffer: source)
+                    .applyingFilter("CIColorPolynomial", parameters: ["inputRedCoefficients": curve, "inputGreenCoefficients": curve, "inputBlueCoefficients": curve])
+                    .transformed(by: turn)
+                context.render(image, to: target, bounds: CGRect(x: 0, y: 0, width: CVPixelBufferGetWidth(target), height: CVPixelBufferGetHeight(target)), colorSpace: space)
+                return adaptor.append(target, withPresentationTime: CMSampleBufferGetPresentationTimeStamp(sample))
+            }
+        }
+    }
+
+    private final class Sounds: SampleProducer, @unchecked Sendable {
+        private let output: AVAssetReaderAudioMixOutput
+        private let input: AVAssetWriterInput
+
+        init(output: AVAssetReaderAudioMixOutput, input: AVAssetWriterInput) {
+            self.output = output
+            self.input = input
+        }
+
+        func appendNext() -> Bool { output.copyNextSampleBuffer().map { input.append($0) } ?? false }
     }
 }

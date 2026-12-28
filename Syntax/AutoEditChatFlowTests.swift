@@ -620,6 +620,36 @@ final class AutoEditChatFlowTests: XCTestCase {
         checkLinesAreShort(talk)
     }
 
+    /// 頼まれた長さにできないとき(元の動画を使いきっている・これより短くできない)は、そう伝える。前は「もう、その長さになっています。」と言っていた
+    @MainActor
+    func testALengthThatCannotBeReachedIsSaid() throws {
+        forgetDraft()
+        AICutEditor.isClosedForTest = true
+        defer { AICutEditor.isClosedForTest = false }
+        let place = AIPlace()
+        defer { place.leave() }
+        let talk = try Talk(sample(), id: place.id)
+        defer { talk.close() }
+        talk.send("BGMなしで全部使って")
+        XCTAssertEqual(talk.stage, .result, "\(talk.answers)")
+        XCTAssertGreaterThan(talk.seconds, 29)
+        let whole = talk.project.snapshot()
+        let short = try XCTUnwrap(AutoEditChat.shortfall(asked: 60, actual: talk.seconds))
+        talk.send("1分にして")
+        XCTAssertEqual(talk.answers, [short])
+        talk.send("10秒長くして")
+        XCTAssertEqual(talk.answers, [AutoEditChat.cannot(.longer)])
+        XCTAssertEqual(talk.project.snapshot(), whole)
+        talk.send("5秒にして")
+        XCTAssertEqual(talk.stage, .result, "\(talk.answers)")
+        XCTAssertEqual(talk.seconds, 5, accuracy: 0.6)
+        let smallest = talk.project.snapshot()
+        talk.send("3秒にして")
+        XCTAssertEqual(talk.answers, [AutoEditChat.cannot(.shorter)])
+        XCTAssertEqual(talk.project.snapshot(), smallest)
+        checkLinesAreShort(talk)
+    }
+
     /// 選んでもらっている間に「こだわり設定」で選んだ長さが、書いた長さより先。✗ で、書いた長さに戻る
     @MainActor
     func testALengthPickedWhileAWishWaits() throws {
