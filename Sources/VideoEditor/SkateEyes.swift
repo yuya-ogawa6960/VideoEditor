@@ -432,6 +432,7 @@ enum SkateEyes {
             }
         }
         var result: [Pass] = []
+        var solids: [Double] = []
         for span in joined where span.last + 1 - span.first >= 4 {
             let count = span.last + 1 - span.first
             var focus = 0.0
@@ -441,9 +442,14 @@ enum SkateEyes {
             let core = busiest(values, from: span.first, to: span.last + 1, seconds: min(2.4, max(1.2, 0.5 * length)))
             result.append(Pass(start: Double(span.first) / fps, end: Double(span.last + 1) / fps,
                                coreStart: Double(core.lowerBound) / fps, coreEnd: Double(core.upperBound) / fps,
-                               score: unit(values[span.peak] / reference.level) * clear * min(1, length / 0.8),
-                               isCamera: solid(looks, pan: pan, from: span.first, to: span.last + 1) < 0.4))
+                               score: unit(values[span.peak] / reference.level) * clear * min(1, length / 0.8)))
+            solids.append(solid(looks, pan: pan, from: span.first, to: span.last + 1))
         }
+        // 人が小さく写る動画・カメラがずっと動く動画では、どの回も割合が低い。同じ動画の、動きの大きい回と比べて決める
+        let strongest = result.map(\.score).max() ?? 0
+        let best = result.indices.filter { result[$0].score >= 0.5 * strongest }.map { solids[$0] }.max() ?? 1
+        let line = min(0.45, max(0.2, 0.55 * best))
+        for i in result.indices { result[i].isCamera = solids[i] < line }
         guard !result.contains(where: { !$0.isCamera }) else { return result }
         return result + rides(values, floor: share(values, 0.25), travel: share(pan, 0.5), level: reference.level)
     }

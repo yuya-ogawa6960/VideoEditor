@@ -99,7 +99,7 @@ final class CompareTests: XCTestCase {
         // 追いかけて撮った動画の中で、カメラだけが動いた所
         for (n, base) in [0.12, 0.02].enumerated() {
             var shaken = SkateSample.looks(seconds: 24, near: [(10, 0.8, 0.35)], base: base)
-            for i in shaken.indices { shaken[i].sway = 0.8 * shaken[i].area }
+            for i in shaken.indices { shaken[i].sway = (0.9 - 0.01 * Double(i % 7)) * shaken[i].area }
             let own = SkateEyes.reference(of: [shaken])
             for pass in SkateEyes.passes(in: shaken, reference: own) { print(String(format: "LAB CPASS %.3f %.3f %.3f %d", pass.start, pass.end, pass.score, pass.isCamera ? 1 : 0)) }
             for (k, sounds) in [[], [SkateSound.Try(pop: 9.8, landing: 10.3, score: 0.6, made: 0.9), .init(pop: 15.8, landing: 16.3, score: 0.5, made: 0.9)]].enumerated() {
@@ -107,6 +107,15 @@ final class CompareTests: XCTestCase {
                 for item in found.tries { print(String(format: "LAB CTRY %d %.3f %.3f %.3f %.2f %d", 10 + 10 * n + k, item.pop, item.landing, item.score, item.made, item.isRough ? 1 : 0)) }
                 for scene in found.scenes { print(String(format: "LAB CSCENE %d %.3f %.3f %.3f", 10 + 10 * n + k, scene.start, scene.end, scene.score)) }
             }
+        }
+        // 回ごとに割合がちがうとき
+        for (n, shares) in [[0.62, 0.85, 0.68, 0.6], [0.3, 0.72, 0.5, 0.86], [0.7, 0.78, 0.75, 0.82]].enumerated() {
+            var mixed = SkateSample.looks(seconds: 40, near: [(6, 1.0, 0.2), (12, 0.8, 0.12), (22, 1.0, 0.18), (33, 1.0, 0.2)])
+            for (center, share) in zip([6.0, 12, 22, 33], shares) { for k in Int((center - 2.5) * 12)..<Int((center + 2.5) * 12) { mixed[k].sway = share * mixed[k].area } }
+            let own = SkateEyes.reference(of: [mixed])
+            for pass in SkateEyes.passes(in: mixed, reference: own) { print(String(format: "LAB CPASS %.3f %.3f %.3f %d", pass.start, pass.end, pass.score, pass.isCamera ? 1 : 0)) }
+            let found = SkateFinder.find(looks: mixed, reference: own, sounds: [.init(pop: 11.8, landing: 12.3, score: 0.5, made: 0.9), .init(pop: 21.8, landing: 22.3, score: 0.5, made: 0.9)])
+            for item in found.tries { print(String(format: "LAB CTRY %d %.3f %.3f %.3f %.2f %d", 30 + n, item.pop, item.landing, item.score, item.made, item.isRough ? 1 : 0)) }
         }
         for beat in [0.42, 0.5, 0.63] {
             let song = SkateSample.levels(SkateSample.song(seconds: 20, beat: beat))

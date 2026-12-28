@@ -332,6 +332,22 @@ final class SkateEyesTests: XCTestCase {
         XCTAssertEqual(SkateFinder.find(looks: looks, reference: reference, sounds: [voice]).tries.filter { !$0.isRough }.count, 1)
     }
 
+    /// 人が小さく写り、カメラもずっと動く動画では、本当の技でも、カメラで説明できる割合が大きい。ほかの回と比べて決める
+    func testSmallRidersInAShakyTakeAreKept() {
+        var looks = SkateSample.looks(seconds: 40, near: [(6, 1.0, 0.2), (12, 0.8, 0.12), (22, 1.0, 0.18), (33, 1.0, 0.2)])
+        for (i, share) in zip([6.0, 12, 22, 33], [0.62, 0.85, 0.68, 0.6]) {
+            for k in Int((i - 2.5) * SkateEyes.fps)..<Int((i + 2.5) * SkateEyes.fps) { looks[k].sway = share * looks[k].area }
+        }
+        let found = passes(looks)
+        XCTAssertEqual(found.map(\.isCamera), [false, true, false, false], "\(found)")
+        // 1 回だけの短い動画では、比べる相手がいない。ほとんど全部がカメラの動きのときだけ、外す
+        for (share, isCamera) in [(0.7, false), (0.9, true)] {
+            var one = SkateSample.looks(seconds: 6, near: [(3, 0.8, 0.2)])
+            for k in one.indices { one[k].sway = share * one[k].area }
+            XCTAssertEqual(passes(one).map(\.isCamera), [isCamera], "\(share)")
+        }
+    }
+
     func testMeterKeepsOneValuePerSlot() {
         let meter = SkateEyes.Meter(seconds: 2)
         for i in 0..<48 {
@@ -407,14 +423,14 @@ final class SkateEyesTests: XCTestCase {
         }
         // 途中でカメラが揺れても、追いかけて撮った動画のまま
         var shaken = SkateSample.looks(seconds: 24, near: [(10, 0.8, 0.35)], base: 0.12)
-        for i in shaken.indices { shaken[i].sway = 0.8 * shaken[i].area }
+        for i in shaken.indices { shaken[i].sway = 0.9 * shaken[i].area }
         let mixed = passes(shaken)
         XCTAssertTrue(mixed.contains(where: \.isCamera), "\(mixed)")
         XCTAssertEqual(mixed.filter(\.isRide).count, 4, "\(mixed)")
         XCTAssertFalse(SkateFinder.find(looks: shaken, reference: SkateEyes.reference(of: [shaken]), sounds: []).tries.isEmpty)
         // 待っているだけの動画でカメラを動かしても、何も見つからない
         var waiting = SkateSample.looks(seconds: 24, near: [(10, 0.8, 0.2)])
-        for i in waiting.indices { waiting[i].sway = 0.8 * waiting[i].area }
+        for i in waiting.indices { waiting[i].sway = 0.9 * waiting[i].area }
         XCTAssertTrue(passes(waiting).allSatisfy(\.isCamera))
         XCTAssertTrue(SkateFinder.find(looks: waiting, reference: SkateEyes.reference(of: [waiting]), sounds: []).tries.isEmpty)
     }
