@@ -117,6 +117,57 @@ enum MosaicCarry {
                                  newEnd: reachesEnd ? new.end : to + shift) { $0 + shift }]
     }
 
+    /// 話を消さないつなぎ方では、切り替わりの前後に、クリップの外側(切った所)の映像が少し見える。
+    /// 元の作品 original でそこを隠していたモザイクやスタンプが、効果の間は出ないなら、その効果を外して、ふつうに切り替える
+    /// (前は、切った所に映っていた顔が、一瞬だけ見えることがあった)。
+    /// joins: 調べるつなぎ目(前のクリップの番号。nil なら全部)
+    static func removeRevealingEffects(from clips: inout [Clip], original: ProjectSnapshot,
+                                       joins: [Int]? = nil, includingStickers: Bool = true) {
+        guard clips.contains(where: { $0.transition.isActive }) else { return }
+        let items = original.textClips.filter { hides($0, includingStickers: includingStickers) && !hidesOnlyOverlay($0, in: original) }
+        guard !items.isEmpty else { return }
+        typealias Span = (start: Double, end: Double)
+        let places = CompositionBuilder.timelineLayout(for: original)
+
+        /// clip の端の外側(もう映像が無ければ nil)と内側が、元の作品で映っている時間
+        func spans(_ clip: Clip, atEnd: Bool, handle: Double) -> (outside: Span?, inside: Span)? {
+            guard let index = ClipOrigin.index(of: clip, in: original.clips), index < places.count else { return nil }
+            let source = original.clips[index]
+            let reach = handle * max(clip.speed, 0.01)
+            // 逆再生では、元素材の手前の方が後に映る
+            let isUpper = atEnd != clip.showsReversed
+            let edge = isUpper ? clip.endTime : clip.startTime
+            func shown(_ from: Double, _ to: Double) -> Span {
+                let part = source.shownOutputRange(from: max(source.startTime, from), to: min(source.endTime, to))
+                return (start: places[index].start + part.start, end: places[index].start + part.end)
+            }
+            let upper = shown(edge, edge + reach), lower = shown(edge - reach, edge)
+            let outside = isUpper ? upper : lower
+            return (outside: outside.end - outside.start > 0.001 ? outside : nil, inside: isUpper ? lower : upper)
+        }
+        func overlap(_ item: TextClip, _ span: Span) -> Double { min(item.end, span.end) - max(item.start, span.start) }
+        func covers(_ item: TextClip, _ span: Span) -> Bool { item.start <= span.start + 0.02 && item.end >= span.end - 0.02 }
+
+        for i in joins ?? Array(clips.indices) where clips.indices.contains(i) && clips.indices.contains(i + 1) {
+            let handle = CompositionBuilder.contentHandle(from: clips[i], to: clips[i + 1])
+            guard handle > 0.001 else { continue }
+            let sides = [spans(clips[i], atEnd: true, handle: handle), spans(clips[i + 1], atEnd: false, handle: handle)]
+            let reveals = sides.indices.contains { k in
+                guard let side = sides[k], let outside = side.outside else { return false }
+                return items.contains { item in
+                    guard overlap(item, outside) > 0.001 else { return false }
+                    let reachesCut = covers(item, side.inside) || overlap(item, side.inside) > 0.06
+                    // 切れ目まで続くモザイクは、下の coveringTransitions で、効果の間も隠れる
+                    if item.isMosaic { return !reachesCut }
+                    // スタンプはのばさないので、切り替わった先の場面にも出ているときだけ
+                    guard reachesCut, let other = sides[1 - k] else { return true }
+                    return !covers(item, other.inside)
+                }
+            }
+            if reveals { clips[i].transition = ClipTransition() }
+        }
+    }
+
     /// 話を消さないつなぎ方(ClipTransition.keepsContent)では、切り替わりの前後に、クリップの外側の映像が少し見える。
     /// 切れ目で終わる(始まる)モザイクは、その分だけ描く時間をのばす(作品のデータは変えない。描くときだけ)。
     /// のばした間は、切れ目の位置で止めておく

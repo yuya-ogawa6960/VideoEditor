@@ -231,15 +231,44 @@ enum TrendFinisher {
         return seconds >= 1 ? result : []
     }
 
+    /// 字幕の付いた動画の、まだ字幕の無い場面(before があれば、そのあとに足した場面だけ)。字幕の無い動画なら空
+    static func uncaptioned(in snapshot: ProjectSnapshot, since before: ProjectSnapshot? = nil) -> Set<UUID> {
+        guard !(before ?? snapshot).subtitles.isEmpty else { return [] }
+        let known = Set(before?.clips.map(\.id) ?? [])
+        var result = Set<UUID>()
+        for (clip, place) in zip(snapshot.clips, CompositionBuilder.timelineLayout(for: snapshot)) where !known.contains(clip.id) {
+            if !hasCaption(snapshot, from: place.start, to: place.end) { result.insert(clip.id) }
+        }
+        return result
+    }
+
+    private static func hasCaption(_ snapshot: ProjectSnapshot, from: Double, to: Double) -> Bool {
+        snapshot.subtitles.contains { $0.start < to - 0.1 && $0.end > from + 0.1 }
+    }
+
+    /// 話している場面の、だいたい全部に字幕が付いているか。自分で 1〜2 行だけ書いた字幕なら false
+    static func isCaptioned(_ snapshot: ProjectSnapshot, talking: Set<UUID>) -> Bool {
+        let places = zip(snapshot.clips, CompositionBuilder.timelineLayout(for: snapshot)).filter { talking.contains($0.0.id) }
+        let captioned = places.filter { hasCaption(snapshot, from: $0.1.start, to: $0.1.end) }
+        return !places.isEmpty && Double(captioned.count) >= Double(places.count) * 0.6
+    }
+
     /// 話した言葉を iPhone の中で文字にして、できあがりの時刻の字幕にする。投げるのは、途中で中止したときの CancellationError だけ。
-    /// started: 準備が済んで、文字にし始めるとき
+    /// only: この場面だけ(followsRest なら、ほかの話している場面に字幕が付いているときだけ作る)。
+    /// canRead: 話している言語を読めるか(読めなければ、話している場面があったときだけ、そう返す)。started: 準備が済んで、文字にし始めるとき
     @MainActor
     static func captions(for snapshot: ProjectSnapshot, reader: SpokenReader, scopes: CaptionScopes,
+                         only: Set<UUID>? = nil, followsRest: Bool = false, canRead: Bool = true,
                          started: () -> Void, progress: @escaping (Double) -> Void) async throws -> Captions {
         try await HighlightAnalyzer.ensureVoiceRuns(snapshot: snapshot, progress: nil)
-        let talking = talkingClips(in: snapshot, voice: SpeechGuard(snapshot: snapshot, pad: 0))
-        let readsNarration = hasNarration(snapshot)
+        var talking = talkingClips(in: snapshot, voice: SpeechGuard(snapshot: snapshot, pad: 0))
+        if let only {
+            guard !followsRest || isCaptioned(snapshot, talking: talking.subtracting(only)) else { return Captions(trouble: .silent) }
+            talking.formIntersection(only)
+        }
+        let readsNarration = only == nil && hasNarration(snapshot)
         guard !talking.isEmpty || readsNarration else { return Captions(trouble: .silent) }
+        guard canRead else { return Captions(trouble: .unsupported) }
         guard let language = try await reader.languageForCaptions() else {
             switch reader.trouble {
             case .permission: return Captions(trouble: .permission)

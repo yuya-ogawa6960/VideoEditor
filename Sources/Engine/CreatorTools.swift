@@ -182,7 +182,8 @@ extension EditorProject {
         //      短い切れ端が挟まって重なりが変わり、作品の長さと字幕などの詰め方が合わなくなって、つなぎ目ごとに遅れていった
         //    区間がクリップを丸ごと覆うときは、クリップごと取り除く。
         //    逆再生のクリップは分割と同じく切らない(画面の向きと元素材の向きが逆で、違う所を切ってしまう)
-        let oldLayout = CompositionBuilder.timelineLayout(for: snapshot())
+        let before = snapshot()
+        let oldLayout = CompositionBuilder.timelineLayout(for: before)
         /// つなぎ目 k(クリップ k と k+1 の間)の重なり [後ろのクリップの頭, 前のクリップの終わり]。無ければ nil
         func overlapRegion(_ k: Int) -> (start: Double, end: Double)? {
             guard k >= 0, k + 1 < oldLayout.count else { return nil }
@@ -258,6 +259,8 @@ extension EditorProject {
                 newClips.append(piece)
             }
         }
+        // 切った所をモザイクで隠してあれば、つなぎの効果の間に見えないようにする
+        MosaicCarry.removeRevealingEffects(from: &newClips, original: before, includingStickers: false)
         clips = newClips
 
         // 部品を詰める区間: 1 本のクリップだけが映っている所はそのクリップで取り除いた所。トランジションの重なりは、

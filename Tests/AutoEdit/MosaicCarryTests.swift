@@ -667,6 +667,49 @@ final class MosaicCarryTests: XCTestCase {
         }
     }
 
+    /// 切った所を隠してあって、効果の間だけそこが見えてしまうなら、ふつうに切り替える
+    func testEffectsDoNotUncoverWhatWasHidden() {
+        let a = clip("a", seconds: 20), b = clip("b", seconds: 20)
+        /// 元の作品では a が 0〜20 秒、b が 20〜40 秒。効果の間だけ見えるのは、a の 10〜10.25 秒と b の 4.75〜5 秒
+        func keepsEffect(_ items: [TextClip], stickers: Bool = true) -> Bool {
+            var first = a, second = b
+            first.endTime = 10
+            second.startTime = 5
+            first.transition = ClipTransition(type: .dissolve, duration: 0.5)
+            var clips = [first, second]
+            MosaicCarry.removeRevealingEffects(from: &clips, original: snapshot([a, b], items), includingStickers: stickers)
+            return clips[0].transition.isActive
+        }
+        XCTAssertTrue(keepsEffect([]))
+        XCTAssertTrue(keepsEffect([mosaic(12, 3), mosaic(5, 4)]))
+        XCTAssertFalse(keepsEffect([mosaic(10.1, 2)]), "前のクリップの続きの顔が見える")
+        XCTAssertFalse(keepsEffect([mosaic(23, 1.9)]), "次のクリップの手前の顔が見える")
+        // 切れ目まで続いていれば、効果の間も、のばして隠す
+        XCTAssertTrue(keepsEffect([mosaic(8, 4)]))
+        XCTAssertTrue(keepsEffect([mosaic(23, 4)]))
+        // スタンプはのばさないので、どちらの場面にも出ているときだけ
+        XCTAssertFalse(keepsEffect([sticker(8, 4)]))
+        XCTAssertFalse(keepsEffect([sticker(10.1, 1)]))
+        XCTAssertTrue(keepsEffect([sticker(0, 40)]))
+        XCTAssertTrue(keepsEffect([sticker(8, 2)]))
+        XCTAssertTrue(keepsEffect([sticker(8, 4)], stickers: false))
+    }
+
+    /// 顔が映り始める手前まで切ったとき
+    func testCuttingUpToAHiddenFaceRemovesTheEffect() {
+        func keepsEffect(_ item: TextClip) -> Bool {
+            var a = clip("a", seconds: 20)
+            a.transition = ClipTransition(type: .dissolve, duration: 0.5)
+            let project = makeProject([a, clip("b", seconds: 10)], [item])
+            XCTAssertEqual(project.removeOutputRanges([(start: 15, end: 20)]), 5, accuracy: 0.01)
+            XCTAssertEqual(project.clips.map(\.endTime), [15, 10])
+            return project.clips[0].transition.isActive
+        }
+        XCTAssertFalse(keepsEffect(mosaic(15.1, 2)))
+        XCTAssertTrue(keepsEffect(mosaic(14, 4)))
+        XCTAssertTrue(keepsEffect(mosaic(2, 4)))
+    }
+
     // MARK: もう隠れているか
 
     func testHalfHiddenFaceIsNotCalledHidden() {

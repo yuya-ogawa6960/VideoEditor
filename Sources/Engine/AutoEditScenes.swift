@@ -221,13 +221,29 @@ enum ScenePlacement {
         var start: Double
     }
 
+    private static func before(_ a: Item, _ b: Item) -> Bool { a.clip != b.clip ? a.clip < b.clip : a.start < b.start }
+
+    /// いまの並びを、元の作品 originals のどこから来たかで表す
+    static func items(_ clips: [Clip], originals: [Clip]) -> [Item?] {
+        zip(clips, ClipOrigin.assign(clips, to: originals)).map { clip, origin in
+            // 逆再生のクリップは、元素材の後ろの方から先に映る
+            origin.map { Item(clip: $0, start: originals[$0].showsReversed ? -clip.endTime : clip.startTime) }
+        }
+    }
+
+    /// いちばんの見どころを頭に出しているか(先頭の場面が、撮った順では次の場面より後ろ)
+    static func opensWithHighlight(_ items: [Item?]) -> Bool {
+        let marks = items.compactMap { $0 }
+        guard marks.count > 2, let first = items.first, let opening = first else { return false }
+        return before(marks[1], opening)
+    }
+
     /// 撮った順で前にある切れ端のすぐ後ろ(無ければ、後ろにある切れ端のすぐ前)。
     /// いちばんの見どころを頭に出しているときは、その 1 つを目印にしない
     static func insertionIndex(_ items: [Item?], clip: Int, start: Double) -> Int {
-        func before(_ a: Item, _ b: Item) -> Bool { a.clip != b.clip ? a.clip < b.clip : a.start < b.start }
         let target = Item(clip: clip, start: start)
         var marks = items.enumerated().compactMap { index, item in item.map { (index: index, item: $0) } }
-        if marks.count > 2, marks[0].index == 0, before(marks[1].item, marks[0].item) { marks.removeFirst() }
+        if opensWithHighlight(items) { marks.removeFirst() }
         if let previous = marks.filter({ before($0.item, target) }).max(by: { before($0.item, $1.item) }),
            previous.item.clip == clip || !marks.contains(where: { $0.item.clip == clip }) {
             return previous.index + 1
@@ -236,5 +252,36 @@ enum ScenePlacement {
             return next.index
         }
         return items.count
+    }
+
+    /// a の終わりから b の頭へ、撮ったままひと続きか
+    private static func runsOn(_ a: Clip, into b: Clip) -> Bool {
+        guard ClipOrigin.key(a) == ClipOrigin.key(b), !a.isStill, a.showsReversed == b.showsReversed else { return false }
+        return abs(a.showsReversed ? a.startTime - b.endTime : b.startTime - a.endTime) < 0.08
+    }
+
+    /// つなぎの効果 clips[index - 1].transition のある所に場面 added を入れたあとの、前の場面と、入れた場面の効果。
+    /// 効果は、素材の変わる所に残す。ひと続きの撮影の途中には残さない
+    static func effects(in clips: [Clip], adding added: Clip, at index: Int) -> (previous: ClipTransition, added: ClipTransition) {
+        let none = ClipTransition()
+        guard clips.indices.contains(index - 1) else { return (none, none) }
+        let previous = clips[index - 1], effect = previous.transition
+        guard clips.indices.contains(index) else { return runsOn(previous, into: added) ? (none, effect) : (effect, none) }
+        let next = clips[index]
+        let joins = Array(clips.indices.dropLast())
+        // どのつなぎ目にも付けてある動画なら、増えたつなぎ目にも(ひと続きの所のほかは)付ける
+        if joins.count > 1, joins.allSatisfy({ clips[$0].transition.isActive }) {
+            return (runsOn(previous, into: added) ? none : effect, runsOn(added, into: next) ? none : effect)
+        }
+        if runsOn(previous, into: added) { return (none, runsOn(added, into: next) ? none : effect) }
+        if runsOn(added, into: next) { return (effect, none) }
+        let key = ClipOrigin.key(added)
+        let staysBefore = ClipOrigin.key(previous) == key, staysAfter = ClipOrigin.key(next) == key
+        if staysBefore != staysAfter { return staysBefore ? (none, effect) : (effect, none) }
+        // 前とも後ろとも違う素材: 素材が変わるたびに効果を付けてある動画なら、後ろにも付ける
+        let changes = joins.filter { ClipOrigin.key(clips[$0]) != ClipOrigin.key(clips[$0 + 1]) }
+        let isEverywhere = !staysAfter && changes.allSatisfy { clips[$0].transition.isActive }
+            && (changes.count > 1 || effect.type == .dissolve)
+        return (effect, isEverywhere ? effect : none)
     }
 }

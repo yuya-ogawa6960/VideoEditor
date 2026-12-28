@@ -384,6 +384,13 @@ extension AutoEditReport {
         return result
     }
 
+    /// この場面が、いまのクリップに少しも入っていないか
+    func isMissing(_ scene: AutoEditScene, current: [Clip]) -> Bool {
+        missingRanges(current: current).contains {
+            $0.clip == scene.clipIndex && $0.start <= scene.start + 0.01 && $0.end >= scene.end - 0.01
+        }
+    }
+
     /// カットした場面の一覧(元の並びの順)。長い所は数秒ずつに分ける
     func cutScenes(current: [Clip]) -> [AutoEditCutScene] {
         guard let before = original.first else { return [] }
@@ -803,10 +810,7 @@ extension EditorProject {
         }
 
         // 2) 入れる場所
-        let items: [ScenePlacement.Item?] = zip(clips, ClipOrigin.assign(clips, to: before.clips)).map { item, origin in
-            // 逆再生のクリップは、元素材の後ろの方から先に映る
-            origin.map { ScenePlacement.Item(clip: $0, start: before.clips[$0].showsReversed ? -item.endTime : item.startTime) }
-        }
+        let items = ScenePlacement.items(clips, originals: before.clips)
         let order = source.showsReversed ? -end : start
         let index = min(ScenePlacement.insertionIndex(items, clip: scene.clipIndex, start: order), clips.count)
         // 元の作品で、この場面が映っていた時間(出力の秒)
@@ -851,7 +855,11 @@ extension EditorProject {
             }
         }
 
-        if index > 0 {
+        if index > 0, clips[index - 1].transition.isActive, clips[index - 1].transition.keepsContent {
+            let effects = ScenePlacement.effects(in: clips, adding: clip, at: index)
+            clips[index - 1].transition = effects.previous
+            clip.transition = effects.added
+        } else if index > 0 {
             // 前の切れ端から続いているなら、つなぎの効果は戻した場面の後ろへ移す
             let previous = clips[index - 1]
             let gap = source.showsReversed ? previous.startTime - end : previous.endTime - start
@@ -861,6 +869,8 @@ extension EditorProject {
             }
         }
         clips.insert(clip, at: index)
+        // まだ切ったままの所に、隠してあった顔などがあれば、効果の間に見えないようにする
+        MosaicCarry.removeRevealingEffects(from: &clips, original: before, joins: [index - 1, index])
         let newLayout = CompositionBuilder.timelineLayout(for: snapshot())
         guard index < newLayout.count else { return nil }
         let placed = newLayout[index]

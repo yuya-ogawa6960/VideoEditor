@@ -393,6 +393,16 @@ final class SoundCleanerTests: XCTestCase {
         // 演奏の前後が無音でも、演奏
         XCTAssertEqual(SoundKindFinder.choose([nothing, guitar, guitar, nothing, nothing]), .music)
         XCTAssertEqual(SoundKindFinder.choose([nothing]), .scene)
+        // 本物の録音で測った値: 拍手・雷・猫は、少し音楽に似て聞こえても「まわりの音」。鼓・寺の鐘・オルゴールは「歌・演奏」
+        func kind(_ places: [(music: Double, scene: Double)]) -> SoundCleanup.Kind {
+            SoundKindFinder.choose(places.map { Hearing(speech: 0, music: $0.music, scene: $0.scene) })
+        }
+        XCTAssertEqual(kind([(0.68, 0.98), (0.39, 0.98)]), .scene)
+        XCTAssertEqual(kind([(0.61, 0.99), (0.34, 0.99)]), .scene)
+        XCTAssertEqual(kind([(0.54, 1)]), .scene)
+        XCTAssertEqual(kind([(0.63, 0.58)]), .music)
+        XCTAssertEqual(kind([(0.71, 0.35), (0.36, 0.23)]), .music)
+        XCTAssertEqual(kind([(0.97, 0.87), (0.95, 0.71)]), .music)
         XCTAssertEqual(SoundKindFinder.choose([]), .scene)
     }
 

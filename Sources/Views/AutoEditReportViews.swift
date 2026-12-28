@@ -882,6 +882,12 @@ struct AutoEditReportView: View {
             quickMessage = String(localized: "この場面を戻せませんでした。今のプロジェクトは変更していません。")
             return
         }
+        // 消音や「音をきれいに」も、ほかの場面と同じにする(前は、戻した場面だけ雑音が残った)
+        let known = Set(before.clips.map(\.id))
+        if let index = draft.clips.firstIndex(where: { !known.contains($0.id) }) {
+            AutoEditQuickEditor.matchSound(in: &draft.clips, at: index, keepsVolume: true,
+                                           detached: Set(before.narration.filter { $0.track != nil }.map(\.url)))
+        }
 
         current.rememberRestoredScene(item.scene)
 

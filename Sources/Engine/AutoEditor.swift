@@ -368,6 +368,8 @@ enum AutoEditor {
             }
             newClips.append(clip)
         }
+        // 切った所に、隠してあった顔などがあれば、効果の間に見えないようにする
+        MosaicCarry.removeRevealingEffects(from: &newClips, original: snapshot)
         // 話のクリップとして間を詰めた切れ端を覚えておく(このあとの「話の整理」で、同じ所をもう一度詰めない)
         var planned: [TalkPlannedRange] = []
         for (i, piece) in pieces.enumerated() where piece.locked && i < newClips.count {
