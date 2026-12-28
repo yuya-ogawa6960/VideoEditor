@@ -272,9 +272,11 @@ struct AutoEditTalk: Equatable {
         return abs(length - current) > 0.9 && (length > current) == change.addsFootage ? length : nil
     }
 
-    /// 「半分にして」「半分くらいの長さに」(「前半分」「音を半分に」「半分に分けて」は別)
+    /// 「半分にして」「半分くらいの長さに」(「前半分」「音を半分に」「最後の場面を半分に」「半分に分けて」は別)
     private static func wantsHalf(_ order: String) -> Bool {
-        let pattern = #"(?<![前後左右上下])(?<!(画面|映像|音量|音|曲|声|音楽|bgm|明るさ|速さ|大きさ|サイズ)[をのがは])半分(くらい|ぐらい|ほど)?(の長さ)?(に(?!分|割|切)|まで|で|$)"#
+        let others = "画面|映像|音量|音|曲|声|音楽|bgm|明るさ|速さ|大きさ|サイズ|場面|シーン|所|ところ|とこ|部分|クリップ|カット|冒頭|前半|後半"
+            + "|字幕|テロップ|タイトル|文字|写真|無言|無音|沈黙|エフェクト|効果|(?<![時人期瞬])間"
+        let pattern = #"(?<![前後左右上下])(?<!("# + others + #")[をのがは])半分(くらい|ぐらい|ほど)?(の長さ)?(に(?!分|割|切)|まで|で|$)"#
             + #"|\bhalf (as long|the length)\b|\bin half\b|\ba la mitad\b|\b(pela|na) metade\b"#
         return order.range(of: pattern, options: .regularExpression) != nil
     }
@@ -401,6 +403,15 @@ struct AutoEditTalk: Equatable {
         var stated: Double?
         /// 「1分以内に」の長さ
         var most: Double?
+
+        /// 「1分以内に」だけで決まった長さか(「30秒で」とは言っていない)
+        var isLimitOnly: Bool { length != nil && stated == nil && length == most }
+
+        /// 「20秒で」のあとの「30秒以内で」のように、もう収まっているか(20 秒のまま、上限だけを覚える。前は、30 秒にしていた)
+        func fits(under limit: Double, _ text: String) -> Bool {
+            guard let length, length > 0, !isLimitOnly else { return false }
+            return length <= limit + 0.04 && !AutoEditTalk.wantsLonger(text)
+        }
     }
 
     /// 1 行ずつ読んで、あとに書いた方にする。「30秒にして」のあとの「5秒短くして」は 25 秒
@@ -415,6 +426,10 @@ struct AutoEditTalk: Equatable {
             if asked.length == nil, let first { next = first(line) }
             let limit = ceiling(in: line)
             guard next != nil || limit != nil else { continue }
+            if let limit, asked.fits(under: limit, line) {
+                asked.most = limit
+                continue
+            }
             // 「1分以内で」のあとの「もっと短く」でも、1 分は超えない
             let kept = asked.most.flatMap { most in next.map { $0 > 0 && $0 <= most + 0.04 } == true ? most : nil }
             asked = AskedLength(length: next, stated: statedLength(line), most: limit ?? kept)
@@ -433,8 +448,12 @@ struct AutoEditTalk: Equatable {
         let order = AutoEditOrder.asked(text).precomposedStringWithCompatibilityMapping.lowercased()
             .replacingOccurrences(of: #"(短く|長く)[^、。]{0,4}(すぎ|過ぎ)ない(で|ように?)"#, with: "", options: .regularExpression)
             // 「最後の場面をもう少し長く」「字幕を長く」は、動画の長さのことではない
-            .replacingOccurrences(of: #"(場面|所|ところ|とこ|シーン|部分|クリップ|冒頭|最初|最後|前半|後半|の方|のほう|の辺り?|のあたり|始まり|終わり|字幕|テロップ|タイトル|題名|文字|写真|曲|音楽|bgm|(?<![時人期瞬])間|トランジション)(を|は|が|も)"#
-                                    + #"(もっと|もう少し|もうちょっと|もうちょい|少し|ちょっと|さらに|あと)?(\d+秒(くらい|ほど)?)?(短|長)(く|め|い|すぎ|過ぎ)"#, with: "", options: .regularExpression)
+            .replacingOccurrences(of: #"(場面|所|ところ|とこ|シーン|部分|クリップ|冒頭|最初|最後|前半|後半|の方|のほう|の辺り?|のあたり|始まり|終わり|字幕|テロップ|タイトル|題名|文字|写真|曲|音楽|bgm|(?<![時人期瞬])間|(無言|無音|沈黙)(の時間)?|トランジション)(を|は|が|も)"#
+                                    + #"(もっと|もう少し|もうちょっと|もうちょい|もう|少し|ちょっと|さらに|あと)?(\d+秒(くらい|ほど)?)?(短|長)(く|め|い|すぎ|過ぎ)"#, with: "", options: .regularExpression)
+            // 「make the pauses 1 second shorter」「haz las pausas más cortas」も
+            .replacingOccurrences(of: #"\b(make|keep|haz|deja|fa[cç]a|deixe)( (the|all|my|those|these|las|los|as|os|todas|todos))* (pauses|silences|gaps|breaks|pausas|silencios|sil[eê]ncios)"#
+                                    + #"( (a bit|a little|much|even|\d+(\.\d+)? ?(s|secs?|seconds?|segundos?)))* (shorter|longer|tighter|m[aá]s cort[ao]s|m[aá]s larg[ao]s|mais curt[ao]s|mais long[ao]s)"#,
+                                  with: "", options: .regularExpression)
         func has(_ words: [String]) -> Bool { words.contains { order.contains($0) } }
         // 「カットを短く」はテンポのこと
         let aboutCuts = has(["短めのカット", "短いカット", "カットは短", "カットを短", "長めのカット", "長いカット", "カットは長", "カットを長",

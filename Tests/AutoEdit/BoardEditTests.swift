@@ -622,6 +622,52 @@ final class BoardEditTests: XCTestCase {
         XCTAssertEqual(talk.seconds, before + 2, accuracy: 0.15)
     }
 
+    /// 作り方と一緒に上限だけを頼まれたときは、もう収まっていれば、長くしない(前は、20 秒の動画が 30 秒近くになった)
+    @MainActor
+    func testAStyleWithALimitDoesNotGetLonger() throws {
+        AutoEditChatFlowTests.forgetDraft()
+        AICutEditor.isClosedForTest = true
+        defer { AICutEditor.isClosedForTest = false }
+        let place = AutoEditChatFlowTests.AIPlace()
+        defer { place.leave() }
+        let talk = try AutoEditChatFlowTests.Talk(input([BoardSample.park]), id: place.id)
+        defer { talk.close() }
+        talk.send("20秒で")
+        XCTAssertEqual(talk.stage, .result, "\(talk.answers)")
+        talk.send("スケボー風にして、30秒以内で")
+        XCTAssertEqual(style(talk), .skate, "\(talk.answers)")
+        XCTAssertLessThanOrEqual(talk.seconds, 20.1)
+        XCTAssertGreaterThan(talk.seconds, 16)
+        XCTAssertEqual(talk.project.autoEditReport?.recipe?.settings.most, 30)
+    }
+
+    /// 長さを頼んでいない直しのあとでも、作り方を替えたら、その作り方の長さになる
+    /// (前は、だれも頼んでいない、いまの長さちょうどになった)
+    @MainActor
+    func testAChangeWithoutALengthDoesNotFixTheLength() throws {
+        AutoEditChatFlowTests.forgetDraft()
+        let place = AutoEditChatFlowTests.AIPlace()
+        defer { place.leave() }
+        AICutEditor.testServer = AICutEditor.FakeServer(points: 500) { _ in
+            AICutPlan(keep: [.init(clip: 0, start: 2, end: 12, part: "intro", reason: ""), .init(clip: 0, start: 20, end: 29, part: "ending", reason: "")])
+        }
+        let talk = try AutoEditChatFlowTests.Talk(input([BoardSample.park, .street]), id: place.id)
+        defer { talk.close() }
+        talk.act(.suggest(.automatic))
+        XCTAssertEqual(talk.stage, .result, "\(talk.answers)")
+        XCTAssertTrue(talk.probe.settings.automaticLength)
+        talk.send("弟の技だけ使って")
+        XCTAssertEqual(talk.stage, .offer, "\(talk.answers)")
+        talk.act(.makeWithAI)
+        XCTAssertEqual(talk.stage, .result, "\(talk.answers)")
+        XCTAssertTrue(talk.probe.settings.automaticLength)
+        talk.send("スケボー風にして")
+        XCTAssertEqual(style(talk), .skate, "\(talk.answers)")
+        XCTAssertTrue(talk.probe.settings.automaticLength)
+        XCTAssertGreaterThanOrEqual(talk.seconds, 18)
+        XCTAssertLessThanOrEqual(talk.seconds, 28)
+    }
+
     /// 作り方を選び直したら、前に書いた頼みも、1 つずつ順に読み直す(前は「30秒で」のあとの「5秒短くして」を忘れて、30 秒に戻った)
     @MainActor
     func testEarlierLinesAreReadOneByOne() throws {

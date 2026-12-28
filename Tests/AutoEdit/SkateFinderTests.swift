@@ -406,6 +406,16 @@ final class SkateEyesTests: XCTestCase {
         XCTAssertGreaterThan(found[2].score, found[1].score)
     }
 
+    /// 遠くで小さく滑っている人(画面の高さの 1〜2 割)も、見つける
+    func testFarRidersAreFound() {
+        let looks = SkateSample.looks(seconds: 44, near: [(6, 1.0, 0.014), (18, 0.9, 0.012), (36, 1.3, 0.016)], base: 0.001)
+        let found = SkateFinder.find(looks: looks, reference: SkateEyes.reference(of: [looks]), sounds: [])
+        XCTAssertEqual(found.tries.count, 3, "\(found.tries)")
+        // それより小さな揺れだけなら、何も見つからない
+        let still = SkateSample.looks(seconds: 44, near: [(6, 1.0, 0.005), (18, 0.9, 0.004)], base: 0.001)
+        XCTAssertTrue(SkateFinder.find(looks: still, reference: SkateEyes.reference(of: [still]), sounds: []).tries.isEmpty)
+    }
+
     func testWaitingAloneGivesNothing() {
         XCTAssertTrue(passes(SkateSample.looks(seconds: 30, near: [])).isEmpty)
         XCTAssertTrue(passes([]).isEmpty)

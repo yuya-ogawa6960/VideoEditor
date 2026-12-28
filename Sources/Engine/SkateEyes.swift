@@ -300,8 +300,8 @@ enum SkateEyes {
         let sharp = max(1, share(all.flatMap { $0.map(\.sharp) }, 0.7))
         let values = all.map { movement(of: $0, sharp: sharp) }
         let level = values.map { share($0, 0.98) }.max() ?? 0
-        // ほとんど動きの無い素材(待っているだけ など)で、小さな揺れを技にしない
-        return Reference(sharp: sharp, level: max(0.04, level), quiet: share(values.flatMap { $0 }, 0.25))
+        // ほとんど動きの無い素材(待っているだけ など)で、小さな揺れを技にしない。遠くで小さく滑っている人は、残す
+        return Reference(sharp: sharp, level: max(0.02, level), quiet: share(values.flatMap { $0 }, 0.25))
     }
 
     /// 動きの広さ。大きく振っている間と、ぼけている間は 0 に近づける
