@@ -167,7 +167,7 @@ enum SyntheticFootage {
         return input
     }
 
-    private static func finish(_ writer: AVAssetWriter, name: String) async throws {
+    static func finish(_ writer: AVAssetWriter, name: String) async throws {
         if writer.status == .writing {
             await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
                 writer.finishWriting {
@@ -182,13 +182,13 @@ enum SyntheticFootage {
 
     // MARK: 流し込み
 
-    private struct PumpJob {
+    struct PumpJob {
         let input: AVAssetWriterInput
         let producer: SampleProducer
     }
 
     /// 各入力に requestMediaDataWhenReady で流し込み、全部終わるまで待つ(書き手が止まったときのため 10 分で打ち切る)
-    private static func pump(_ jobs: [PumpJob]) async {
+    static func pump(_ jobs: [PumpJob]) async {
         let group = DispatchGroup()
         for (i, job) in jobs.enumerated() {
             group.enter()

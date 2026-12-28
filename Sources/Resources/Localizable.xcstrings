@@ -143712,6 +143712,29 @@
           }
         }
       }
+    },
+    "もう、その長さになっています。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "It’s already that length."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ya tiene esa duración."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Já está com essa duração."
+          }
+        }
+      }
     }
   },
   "version": "1.0"
