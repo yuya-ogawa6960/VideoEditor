@@ -84,6 +84,13 @@ final class AutoEditChatFlowTests: XCTestCase {
             act(.send(text), file: file, line: line)
         }
 
+        /// 作り方のシートで選ぶ。makes: 「この作り方で作る」を押すか(押さなければ「完了」)
+        func pick(_ style: TrendPick, makes: Bool, file: StaticString = #filePath, line: UInt = #line) {
+            probe.styles = (pick: style, makes: makes)
+            wait(file: file, line: line)
+            print("CHAT シート \(String(describing: style.style)) → \(probe.chat.stage) \(answers) \(String(format: "%.1f", seconds)) 秒")
+        }
+
         /// 「続きを作らなくていいですか？」への返事(true: 作らない)
         func giveUp(_ yes: Bool, file: StaticString = #filePath, line: UInt = #line) {
             probe.givesUp = yes

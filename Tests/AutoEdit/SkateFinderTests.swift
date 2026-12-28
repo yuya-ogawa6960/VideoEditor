@@ -375,6 +375,7 @@ final class SkateEyesTests: XCTestCase {
         XCTAssertEqual(found.tries[2].score, 0.35, accuracy: 0.001)
         XCTAssertNil(found.tries[2].seenFrom)
         XCTAssertEqual(found.tries.map(\.isLast), [false, false, true])
+        XCTAssertEqual(found.tries.map(\.isRough), [false, true, false], "弾く所と着地がおおよそなのは、絵だけの技")
     }
 
     /// 滑り終わったあとの歓声や、話し始めの声を、技と間違えない(前は、だれもいない場面が混ざった)
@@ -390,6 +391,20 @@ final class SkateEyesTests: XCTestCase {
         let far = SkateSample.looks(seconds: 40, near: [])
         XCTAssertEqual(SkateEyes.heard(sounds, looks: far, reference: reference), sounds)
         XCTAssertEqual(SkateFinder.find(looks: far, reference: reference, sounds: sounds).tries.count, 4)
+    }
+
+    /// 滑り終わって画面の端へ出ていく所を、別の場面として使わない(前は、人が消えて、だれもいなくなる場面が混ざった)
+    func testRidingOutIsNotASceneOfItsOwn() throws {
+        // 8 秒の所を滑って、そのまま弱い動きが続く。28 秒の所には、離れた弱い動き
+        let looks = SkateSample.looks(seconds: 40, near: [(8, 2.2, 0.2), (12.8, 1.2, 0.064), (28, 1.2, 0.064)])
+        let reference = SkateEyes.reference(of: [looks])
+        let weak = SkateEyes.passes(in: looks, reference: reference).filter { $0.score < SkateFinder.clearEnough }
+        XCTAssertEqual(weak.count, 2, "\(weak)")
+        let found = SkateFinder.find(looks: looks, reference: reference, sounds: [])
+        XCTAssertEqual(found.tries.count, 1)
+        let scenes = found.scenes.filter { $0.score > SkatePlan.spare }
+        XCTAssertEqual(scenes.count, 1, "\(scenes)")
+        XCTAssertGreaterThan(try XCTUnwrap(scenes.first).start, 25)
     }
 
     /// 絵が読めないときは、音だけで決める
@@ -413,6 +428,7 @@ final class SkatePlanTests: XCTestCase {
             for i in tries.indices {
                 tries[i].seenFrom = tries[i].pop - 1.2
                 tries[i].seenTo = tries[i].landing + 1.0
+                tries[i].isRough = tries[i].made == 0.5
             }
         }
         return SkatePlan.Source(clip: clip, start: 0, end: seconds, speed: speed, tries: tries, scenes: scenes, frameRate: frameRate)
@@ -645,6 +661,35 @@ final class SkatePlanTests: XCTestCase {
         var still = sources
         still[0].canSlow = false
         XCTAssertFalse(SkatePlan.shots(from: still, wish: .init(length: 30, isExact: true)).contains { $0.role == .replay })
+    }
+
+    /// スローにも、技が全部入る(前は、見つけた動きのまん中の 1.5 秒だけで、着地の前に終わることがあった)
+    func testTheSlowReplayShowsTheWholeTrick() throws {
+        // 絵だけから見つけた技: 本当の着地は、動きのまん中より 1 秒ほどあとのことがある
+        for length in [0.7, 1.2, 1.9] {
+            let sources = [source(0, 44, [6.0, 16, 27, 38].map { item($0, 0.5, score: 0.85, length: length) }, seen: true, frameRate: 60)]
+            for wish in [SkatePlan.Wish(length: 30, isExact: true), .init(length: 20), .init(length: 25, tempo: 0.75)] {
+                let slow = SkatePlan.shots(from: sources, wish: wish).filter { $0.role == .replay }
+                XCTAssertFalse(slow.isEmpty, "\(length) \(wish.length)")
+                for shot in slow {
+                    let middle = try XCTUnwrap(shot.landing) - length / 2
+                    XCTAssertLessThan(shot.start, middle - 0.65, "\(length) \(wish.length)")
+                    XCTAssertGreaterThan(shot.end, middle + 1.1, "\(length) \(wish.length)")
+                }
+            }
+        }
+        // 音で分かった技は、弾く少し前から着地の少しあとまで。長いグラインドでも切らない
+        let grinds = [source(0, 44, [6.0, 16, 27, 38].map { item($0, 0.9, score: 0.85, length: 1.7) }, seen: true, frameRate: 60)]
+        let shot = try XCTUnwrap(SkatePlan.shots(from: grinds, wish: .init(length: 30)).first { $0.role == .replay })
+        XCTAssertLessThan(shot.start, try XCTUnwrap(shot.landing) - 1.7 - 0.3)
+        XCTAssertGreaterThan(shot.end, try XCTUnwrap(shot.landing) + 0.3)
+    }
+
+    /// 最後に見せるのは、長く宙にいた技(絵でも見つけた技の長さも、音から分かる)
+    func testTheLongestJumpIsTheBest() {
+        let sources = [source(0, 40, [item(8, 0.9, length: 0.4), item(20, 0.9, length: 0.9), item(32, 0.9, length: 0.4)], seen: true),
+                       source(1, 20, [item(10, 0.9, length: 0.4)], seen: true)]
+        XCTAssertEqual(SkatePlan.shots(from: sources, wish: .init(length: 30)).first { $0.role == .best }?.landing, 20.9)
     }
 
     /// 転んでばかりの日は、転んだ所をスローで見せず、ほかの場面で終わる

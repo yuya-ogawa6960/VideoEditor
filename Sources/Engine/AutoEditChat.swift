@@ -269,6 +269,13 @@ struct AutoEditChat: Equatable {
         return split
     }
 
+    /// 「元に戻して」「書き出して」「ありがとう」だけの文か(いつも、いまのできあがりのこと)
+    static func isCommand(_ raw: String) -> Bool {
+        let found = split(raw)
+        guard !found.actions.isEmpty, found.rest.isEmpty, !found.leaves else { return false }
+        return found.actions.allSatisfy { [.undo, .export, .cuts, .restart, .thanks].contains($0) }
+    }
+
     private static func action(in part: String, _ reading: AutoEditOrder.Reading, tightens: Bool) -> Action? {
         let text = plain(part)
         // 「長い所は切らないで」を、「長い所を切って」と読まない
