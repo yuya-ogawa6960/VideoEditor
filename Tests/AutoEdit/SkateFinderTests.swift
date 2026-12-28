@@ -268,7 +268,7 @@ final class SkateEyesTests: XCTestCase {
                 let shift = SkateEyes.camera(from: old, to: new, width: width, height: height)
                 XCTAssertEqual(shift.x, x, "\(width) \(x) \(y)")
                 XCTAssertEqual(shift.y, y, "\(width) \(x) \(y)")
-                XCTAssertLessThan(SkateEyes.moving(from: old, to: new, width: width, height: height, shift: shift), 0.02)
+                XCTAssertLessThan(SkateEyes.moving(from: old, to: new, width: width, height: height, shift: shift).area, 0.02)
             }
         }
     }
@@ -279,9 +279,57 @@ final class SkateEyesTests: XCTestCase {
         let new = SkateSample.grid(width: 45, height: 80, x: 4, y: 0, person: (13, 31, 12, 30))
         let shift = SkateEyes.camera(from: old, to: new, width: 45, height: 80)
         XCTAssertEqual(shift.x, -4)
-        let area = SkateEyes.moving(from: old, to: new, width: 45, height: 80, shift: shift)
-        XCTAssertGreaterThan(area, 0.04)
-        XCTAssertLessThan(area, 0.2)
+        let moved = SkateEyes.moving(from: old, to: new, width: 45, height: 80, shift: shift)
+        XCTAssertGreaterThan(moved.area, 0.04)
+        XCTAssertLessThan(moved.area, 0.2)
+        XCTAssertLessThan(moved.sway, 0.4 * moved.area, "人の動きは、カメラのせいにしない")
+    }
+
+    /// 白い線や建物の輪郭は、カメラが 1 マスより小さく動いただけでも、明るさが大きく変わる。それは人の動きではない
+    func testEdgesFlickerWhenTheCameraMovesALittle() {
+        /// はっきりした模様(幅 7 マスの格子)を、x だけずらして撮った絵
+        func board(_ x: Double) -> [Float] {
+            func cover(_ position: Double) -> Double {
+                // そのマスのうち、明るい方の割合
+                let inside = (position / 14 - (position / 14).rounded(.down)) * 14
+                return max(0, min(1, 7 - inside)) + max(0, inside - 13)
+            }
+            return (0..<(45 * 80)).map { i in
+                let light = cover(Double(i % 45) + x)
+                let isOdd = (i / 45) / 7 % 2 == 1
+                return Float(40 + 170 * (isOdd ? 1 - light : light))
+            }
+        }
+        for step in [0.35, 0.5, 0.65] {
+            let shift = SkateEyes.camera(from: board(0), to: board(step), width: 45, height: 80)
+            let moved = SkateEyes.moving(from: board(0), to: board(step), width: 45, height: 80, shift: shift)
+            XCTAssertGreaterThan(moved.area, 0.05, "\(step)")
+            XCTAssertGreaterThan(moved.sway, 0.9 * moved.area, "\(step)")
+        }
+        // メーターも、広い方のコマの値をそのまま覚える
+        let meter = SkateEyes.Meter(seconds: 1)
+        for k in 0..<12 { meter.add(grid: board(0.5 * Double(k)), width: 45, height: 80, sharp: 900, at: Double(k) / 12) }
+        XCTAssertGreaterThan(meter.looks.map(\.sway).max() ?? 0, 0.05)
+        XCTAssertTrue(meter.looks.allSatisfy { $0.sway <= $0.area })
+    }
+
+    /// 滑り終わって、カメラを元の所へ戻しただけの動きは、技にも場面にもしない。そのとき話し始めた声も、着地の音と間違えない
+    func testMovingTheCameraBackIsNotATrick() throws {
+        var looks = SkateSample.looks(seconds: 40, near: [(8, 1.0, 0.2), (13, 0.9, 0.2), (28, 1.0, 0.2)])
+        let reference = SkateEyes.reference(of: [looks])
+        let voice = SkateSound.Try(pop: 12.4, landing: 13.2, score: 0.56, made: 0.9)
+        let run = SkateSound.Try(pop: 7.8, landing: 8.3, score: 0.6, made: 0.9)
+        XCTAssertEqual(SkateFinder.find(looks: looks, reference: reference, sounds: [run, voice]).tries.count, 3, "人が動いていれば、技")
+        for i in Int(10.5 * SkateEyes.fps)..<Int(16 * SkateEyes.fps) { looks[i].sway = 0.8 * looks[i].area }
+        let passes = SkateEyes.passes(in: looks, reference: reference)
+        XCTAssertEqual(passes.map(\.isCamera), [false, true, false], "\(passes)")
+        let found = SkateFinder.find(looks: looks, reference: reference, sounds: [run, voice])
+        XCTAssertEqual(found.tries.count, 2, "\(found.tries)")
+        XCTAssertEqual(found.tries.first?.landing, 8.3)
+        XCTAssertGreaterThan(try XCTUnwrap(found.tries.last).pop, 26)
+        XCTAssertTrue(found.scenes.allSatisfy { $0.score <= SkatePlan.spare })
+        // 音の技がどれも絵で確かめられない素材では、音も残す
+        XCTAssertEqual(SkateFinder.find(looks: looks, reference: reference, sounds: [voice]).tries.filter { !$0.isRough }.count, 1)
     }
 
     func testMeterKeepsOneValuePerSlot() {

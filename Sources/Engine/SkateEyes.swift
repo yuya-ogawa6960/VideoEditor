@@ -21,6 +21,8 @@ enum SkateEyes {
         var speed = 0.0
         /// ピント(大きいほどはっきり)
         var sharp = 0.0
+        /// area のうち、カメラが 1 マスより小さく動いたことで説明できる広さ(物の輪郭のちらつき)
+        var sway = 0.0
     }
 
     /// 作品全体でそろえるための基準
@@ -44,6 +46,8 @@ enum SkateEyes {
         var score: Double
         /// 後ろから追いかけて撮った動画で、いちばん動いた所(滑っている人は、ずっと見えている)
         var isRide = false
+        /// 滑り終わったあとにカメラを戻した所など、カメラだけが動いた(人は写っていない)
+        var isCamera = false
     }
 
     // MARK: - コマを受け取る
@@ -74,14 +78,19 @@ enum SkateEyes {
                 let dx = Double(shift.x) / Double(width)
                 let dy = Double(shift.y) / Double(height)
                 look.speed = (dx * dx + dy * dy).squareRoot() / share
-                look.area = SkateEyes.moving(from: previous.grid, to: grid, width: width, height: height, shift: shift,
+                let moved = SkateEyes.moving(from: previous.grid, to: grid, width: width, height: height, shift: shift,
                                              line: Float(min(16, max(6, 0.32 * level))))
+                look.area = moved.area
+                look.sway = moved.sway
             }
             let slot = min(cells.count - 1, max(0, Int(time * SkateEyes.fps + 0.01)))
             // 最初のコマは比べる相手がいない。次のコマの値を使う
             if previous == nil { look.area = -1 }
             if let already = cells[slot], already.area >= 0 {
-                look.area = max(look.area, already.area)
+                if already.area > look.area {
+                    look.area = already.area
+                    look.sway = already.sway
+                }
                 look.speed = max(look.speed, already.speed)
                 look.sharp = (look.sharp + already.sharp) / 2
             }
@@ -111,6 +120,7 @@ enum SkateEyes {
                 if var cell {
                     if cell.area < 0 {
                         cell.area = first.area
+                        cell.sway = first.sway
                         cell.speed = first.speed
                     }
                     last = cell
@@ -196,8 +206,10 @@ enum SkateEyes {
     }
 
     /// カメラの動きを打ち消しても合わない所の広さ(0...1)。1 マスまでのずれ(回転・奥行きの差)は、動いたことにしない。
-    /// line: 明るさがこれより変わった所を、動いたと数える
-    static func moving(from previous: [Float], to current: [Float], width: Int, height: Int, shift: Shift, line: Float = 16) -> Double {
+    /// line: 明るさがこれより変わった所を、動いたと数える。
+    /// sway: そのうち、前のコマのまわりのマスの明るさの間に収まる所。1 マスより小さなずれで、輪郭がちらついただけ
+    static func moving(from previous: [Float], to current: [Float], width: Int, height: Int, shift: Shift,
+                       line: Float = 16) -> (area: Double, sway: Double) {
         let unknown: Float = 1_000_000
         var least = [Float](repeating: unknown, count: width * height)
         previous.withUnsafeBufferPointer { p in
@@ -227,11 +239,28 @@ enum SkateEyes {
         }
         var known = 0
         var moved = 0
-        for value in least where value < unknown {
+        var swayed = 0
+        for i in least.indices where least[i] < unknown {
             known += 1
-            if value > line { moved += 1 }
+            guard least[i] > line else { continue }
+            moved += 1
+            var darkest = unknown
+            var brightest = -unknown
+            for oy in -1...1 {
+                for ox in -1...1 {
+                    let x = i % width - shift.x - ox
+                    let y = i / width - shift.y - oy
+                    guard x >= 0, x < width, y >= 0, y < height else { continue }
+                    let old = previous[y * width + x]
+                    darkest = min(darkest, old)
+                    brightest = max(brightest, old)
+                }
+            }
+            let value = current[i] - shift.offset
+            if value >= darkest - line, value <= brightest + line { swayed += 1 }
         }
-        return known > 0 ? Double(moved) / Double(known) : 0
+        guard known > 0 else { return (0, 0) }
+        return (Double(moved) / Double(known), Double(swayed) / Double(known))
     }
 
     private static func halved(_ grid: [Float], _ width: Int, _ height: Int) -> [Float] {
@@ -335,6 +364,15 @@ enum SkateEyes {
         return zip(sounds, moved).filter { ($0.1 ?? line) >= line }.map { $0.0 }
     }
 
+    /// first..<end の動きのうち、カメラの小さな動きでは説明できない割合(動きの広い 6 マスで比べる)
+    private static func solid(_ looks: [Look], pan: [Double], from first: Int, to end: Int) -> Double {
+        let used = (first..<end).filter { pan[$0] < 0.15 }.map { looks[$0] }
+        let all = used.map(\.area).sorted(by: >).prefix(6).reduce(0, +)
+        let real = used.map { $0.area - $0.sway }.sorted(by: >).prefix(6).reduce(0, +)
+        return all > 0 ? real / all : 1
+    }
+
+    /// 動きの大きい所を 1 回分ずつに分ける。カメラだけが動いた所(isCamera)も入る
     static func passes(in looks: [Look], reference: Reference) -> [Pass] {
         let n = looks.count
         guard n >= 6, reference.level > 0 else { return [] }
@@ -403,7 +441,8 @@ enum SkateEyes {
             let core = busiest(values, from: span.first, to: span.last + 1, seconds: min(2.4, max(1.2, 0.5 * length)))
             result.append(Pass(start: Double(span.first) / fps, end: Double(span.last + 1) / fps,
                                coreStart: Double(core.lowerBound) / fps, coreEnd: Double(core.upperBound) / fps,
-                               score: unit(values[span.peak] / reference.level) * clear * min(1, length / 0.8)))
+                               score: unit(values[span.peak] / reference.level) * clear * min(1, length / 0.8),
+                               isCamera: solid(looks, pan: pan, from: span.first, to: span.last + 1) < 0.4))
         }
         return result.isEmpty ? rides(values, floor: share(values, 0.25), travel: share(pan, 0.5), level: reference.level) : result
     }
@@ -534,8 +573,17 @@ enum SkateFinder {
 
     /// sounds: 音から見つけた技。looks が空(絵が読めない)なら、音だけで決める
     static func find(looks: [SkateEyes.Look], reference: SkateEyes.Reference, sounds: [SkateSound.Try]) -> Found {
-        let passes = SkateEyes.passes(in: looks, reference: reference)
-        let sounds = SkateEyes.heard(sounds, looks: looks, reference: reference)
+        let spans = SkateEyes.passes(in: looks, reference: reference)
+        // カメラだけが動いた所には、だれも写っていない
+        let passes = spans.filter { !$0.isCamera }
+        var sounds = SkateEyes.heard(sounds, looks: looks, reference: reference)
+        func isRiding(_ sound: SkateSound.Try) -> Bool { passes.contains { belongs(sound, to: $0) } }
+        if sounds.contains(where: isRiding) {
+            // その間の音(話し始めた声など)も使わない。人が遠くて、どの技も絵では確かめられない素材では、音を信じる
+            sounds = sounds.filter { sound in
+                isRiding(sound) || !spans.contains { $0.isCamera && sound.landing >= $0.start && sound.landing <= $0.end + 0.1 }
+            }
+        }
         let values = SkateEyes.movement(of: looks, sharp: reference.sharp)
         var found = Found()
         var used = Set<Int>()
