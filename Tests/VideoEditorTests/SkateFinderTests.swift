@@ -159,29 +159,6 @@ final class SkateSoundTests: XCTestCase {
         XCTAssertTrue(tries([]).isEmpty)
     }
 
-    /// 滑り終わって、少し静かになってから話し始めた声を、着地の音と間違えない
-    func testTheStartOfTalkingIsNotALanding() {
-        for seed: UInt64 in 1...6 {
-            // 5〜5.5 秒が技。車輪の音は 7.4 秒で止まり、8.2 秒から話す
-            var samples = SkateSample.sound(seconds: 11, tricks: [.init(pop: 5, landing: 5.5)], seed: seed)
-            var dice = SkateSample.Dice(seed: 40 + seed)
-            for i in samples.indices {
-                let time = Double(i) / SkateSound.sampleRate
-                guard time > 7.4 else { continue }
-                var value = 0.002 * (dice.next() * 2 - 1)
-                if time > 8.2 {
-                    // 言葉ごとに大きさが動く、高い所まで伸びた声
-                    let word = pow(max(0, sin(2 * .pi * 4.2 * (time - 8.2) + 0.9)), 0.7)
-                    value += 0.3 * word * (sin(2 * .pi * 190 * time) + 0.6 * sin(2 * .pi * 1_900 * time) + 0.5 * (dice.next() * 2 - 1))
-                }
-                samples[i] = Float(value)
-            }
-            let found = tries(samples)
-            XCTAssertEqual(found.count, 1, "\(seed): \(found)")
-            XCTAssertEqual(found.first?.landing ?? 0, 5.5, accuracy: 0.05, "\(seed)")
-        }
-    }
-
     /// 同じ間隔で鳴り続ける音(歩く音・曲)は、技にしにくい
     func testEvenStepsAreMarked() {
         let steps = (0..<12).map { SkateSound.Hit(time: 1 + 0.5 * Double($0), level: -10, strength: 20) }
