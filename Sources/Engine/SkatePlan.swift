@@ -749,9 +749,14 @@ enum SkatePlan {
                 if item.landing <= shot.start + 0.01 { lower = max(lower, item.landing + 0.25) }
                 if item.pop >= shot.end - 0.01 { upper = min(upper, item.pop - 0.2) }
             }
+            // 前の場面か後ろの場面かは、まん中で決める。拍に合わせた場面どうしは、ごくわずかに重なることがあり、
+            // 端で決めると、となりがいないことになって、同じ所を 2 回見せていた
             for (k, other) in shots.enumerated() where k != index && other.clip == shot.clip && other.role != .replay {
-                if other.end <= shot.start + 0.001 { lower = max(lower, (other.end + shot.start) / 2) }
-                if other.start >= shot.end - 0.001 { upper = min(upper, (other.start + shot.end) / 2) }
+                if other.start + other.end <= shot.start + shot.end {
+                    lower = max(lower, (other.end + shot.start) / 2)
+                } else {
+                    upper = min(upper, (other.start + shot.end) / 2)
+                }
             }
             return (max(0, shot.start - lower) / rate, max(0, upper - shot.end) / rate, rate)
         }
@@ -820,7 +825,7 @@ enum SkatePlan {
                 // スローは、拍に足りない分だけ
                 limit = min(limit, shot.end + 0.7 * source.speed * shot.slow)
             } else {
-                let used = shots.filter { $0.clip == shot.clip && $0.role != .replay && $0.start >= shot.end - 0.001 }.map(\.start).min()
+                let used = shots.filter { $0.clip == shot.clip && $0.role != .replay && $0.start + $0.end > shot.start + shot.end }.map(\.start).min()
                 limit = min(limit, used ?? .infinity)
             }
             return max(shot.end, limit)

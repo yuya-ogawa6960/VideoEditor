@@ -594,6 +594,134 @@ final class BoardEditTests: XCTestCase {
         XCTAssertEqual(talk.seconds, before - 5, accuracy: 0.15)
     }
 
+    /// できあがりの作り方を替えるときの長さは、いまの動画から数える。長さを言わなければ、前に頼まれた長さのまま
+    /// (前は、20 秒のできあがりへの「スケボー風にして、5秒短くして」が、38 秒の元の動画から 5 秒短い、33 秒になった)
+    @MainActor
+    func testAStyleKeepsTheLengthOfTheFinishedVideo() throws {
+        AutoEditChatFlowTests.forgetDraft()
+        AICutEditor.isClosedForTest = true
+        defer { AICutEditor.isClosedForTest = false }
+        let place = AutoEditChatFlowTests.AIPlace()
+        defer { place.leave() }
+        let talk = try AutoEditChatFlowTests.Talk(input([BoardSample.park]), id: place.id)
+        defer { talk.close() }
+        talk.send("20秒で")
+        XCTAssertEqual(talk.stage, .result, "\(talk.answers)")
+        talk.send("スケボー風にして")
+        XCTAssertEqual(style(talk), .skate, "\(talk.answers)")
+        XCTAssertEqual(talk.seconds, 20, accuracy: 0.15)
+        talk.send("スケボー風じゃなくて普通にして、5秒短くして")
+        XCTAssertEqual(talk.stage, .result, "\(talk.answers)")
+        XCTAssertNil(style(talk))
+        XCTAssertLessThan(talk.seconds, 16.3)
+        XCTAssertGreaterThan(talk.seconds, 11.5)
+        let before = talk.seconds
+        talk.send("スケボー風にして、2秒長くして")
+        XCTAssertEqual(style(talk), .skate, "\(talk.answers)")
+        XCTAssertEqual(talk.seconds, before + 2, accuracy: 0.15)
+    }
+
+    /// 作り方を選び直したら、前に書いた頼みも、1 つずつ順に読み直す(前は「30秒で」のあとの「5秒短くして」を忘れて、30 秒に戻った)
+    @MainActor
+    func testEarlierLinesAreReadOneByOne() throws {
+        AutoEditChatFlowTests.forgetDraft()
+        AICutEditor.isClosedForTest = true
+        defer { AICutEditor.isClosedForTest = false }
+        let place = AutoEditChatFlowTests.AIPlace()
+        defer { place.leave() }
+        let talk = try AutoEditChatFlowTests.Talk(input([BoardSample.park]), id: place.id)
+        defer { talk.close() }
+        talk.send("弟の技だけ使って、30秒で")
+        XCTAssertEqual(talk.stage, .offer, "\(talk.answers)")
+        talk.send("5秒短くして")
+        XCTAssertEqual(talk.probe.settings.targetDuration, 25, "\(talk.answers)")
+        talk.send("スケボー風にして")
+        XCTAssertEqual(talk.stage, .offer, "\(talk.answers)")
+        XCTAssertEqual(talk.probe.settings.targetDuration, 25)
+        XCTAssertTrue(talk.answers.joined().contains("弟の技だけ使って"), "\(talk.answers)")
+        talk.act(.makeFree)
+        XCTAssertEqual(style(talk), .skate, "\(talk.answers)")
+        XCTAssertEqual(talk.seconds, 25, accuracy: 0.15)
+    }
+
+    /// カードで選んだだけの作り方は、「もう少し短く」や「元に戻す」では使わず、次に送るまで、選んだまま残す
+    /// (前は、「もう少し短く」で、全部がその作り方に変わった)
+    @MainActor
+    func testAPickedStyleWaitsForTheNextSend() throws {
+        AutoEditChatFlowTests.forgetDraft()
+        AICutEditor.isClosedForTest = true
+        defer { AICutEditor.isClosedForTest = false }
+        let place = AutoEditChatFlowTests.AIPlace()
+        defer { place.leave() }
+        let talk = try AutoEditChatFlowTests.Talk(input([BoardSample.park]), id: place.id)
+        defer { talk.close() }
+        talk.send("スケボーの動画を25秒で")
+        XCTAssertEqual(style(talk), .skate, "\(talk.answers)")
+        let (before, snow) = (talk.seconds, TrendPick(style: .snow))
+        talk.pick(snow, makes: false)
+        XCTAssertEqual(talk.probe.trend, snow)
+        talk.act(.quick(.shorter))
+        XCTAssertEqual(talk.stage, .result, "\(talk.answers)")
+        XCTAssertLessThan(talk.seconds, before - 0.4)
+        XCTAssertEqual(style(talk), .skate)
+        XCTAssertEqual(talk.project.autoEditReport?.recipe?.settings.pace, TrendStyle.skate.pace)
+        XCTAssertEqual(talk.probe.trend, snow)
+        talk.act(.undo)
+        XCTAssertEqual(talk.seconds, before, accuracy: 0.05)
+        XCTAssertEqual(style(talk), .skate)
+        XCTAssertEqual(talk.probe.trend, snow)
+        // 途中で止めても
+        talk.probe.stopsNext = true
+        talk.act(.quick(.longer))
+        XCTAssertFalse(talk.probe.stopsNext)
+        XCTAssertEqual(talk.seconds, before, accuracy: 0.05)
+        XCTAssertEqual(talk.probe.trend, snow)
+        talk.send("キャンセル")
+        XCTAssertEqual(talk.probe.trend.style, .skate, "\(talk.answers)")
+
+        // できあがりへの直しを選んでもらっているときも、その直しだけをする
+        AICutEditor.isClosedForTest = false
+        AICutEditor.testServer = AICutEditor.FakeServer(points: 500) { _ in throw AICutError.connectionLost }
+        talk.send("5秒短くして、弟の技だけ使って")
+        XCTAssertEqual(talk.stage, .offer, "\(talk.answers)")
+        talk.pick(snow, makes: false)
+        talk.act(.makeFree)
+        XCTAssertEqual(talk.stage, .result, "\(talk.answers)")
+        XCTAssertEqual(style(talk), .skate)
+        XCTAssertEqual(talk.seconds, before - 5, accuracy: 0.15)
+        XCTAssertEqual(talk.probe.trend, snow)
+        // 次に送ったら、選んだ作り方で作る
+        talk.send("")
+        XCTAssertEqual(talk.stage, .result, "\(talk.answers)")
+        XCTAssertEqual(style(talk), .snow)
+    }
+
+    /// 文と一緒に、カードで同じ作り方を 2 回選んでから「キャンセル」しても、できあがりの作り方に戻る
+    @MainActor
+    func testAStylePickedTwiceEndsWithTheCancelledWish() throws {
+        AutoEditChatFlowTests.forgetDraft()
+        AICutEditor.isClosedForTest = true
+        defer { AICutEditor.isClosedForTest = false }
+        let place = AutoEditChatFlowTests.AIPlace()
+        defer { place.leave() }
+        let talk = try AutoEditChatFlowTests.Talk(input([BoardSample.park]), id: place.id)
+        defer { talk.close() }
+        talk.send("20秒で")
+        XCTAssertEqual(talk.stage, .result, "\(talk.answers)")
+        talk.probe.typed = "弟の技だけ使って"
+        for _ in 0..<2 {
+            talk.pick(TrendPick(style: .skate), makes: true)
+            XCTAssertEqual(talk.stage, .offer, "\(talk.answers)")
+        }
+        talk.send("キャンセル")
+        XCTAssertEqual(talk.stage, .result, "\(talk.answers)")
+        XCTAssertEqual(talk.probe.trend, TrendPick())
+        let clips = talk.project.clips.map(\.startTime)
+        talk.send("曲を小さくして")
+        XCTAssertNil(style(talk), "\(talk.answers)")
+        XCTAssertEqual(talk.project.clips.map(\.startTime), clips)
+    }
+
     /// AI に頼むかを選んでもらっている間に、その場の直しをしても、先の頼みを黙って捨てない・勝手に全部を作り直さない
     @MainActor
     func testAQuickFixKeepsTheOpenWish() throws {
@@ -664,6 +792,64 @@ final class BoardEditTests: XCTestCase {
         XCTAssertEqual(talk.answers, [String(localized: "元に戻しました。")])
         XCTAssertNil(style(talk))
         XCTAssertEqual(talk.probe.trend, TrendPick())
+    }
+
+    /// 選んでもらっている頼みは、その場の直しを途中で止めても、書きかけの文があっても、なくならない
+    @MainActor
+    func testAnOpenWishIsNeverLost() throws {
+        AutoEditChatFlowTests.forgetDraft()
+        let place = AutoEditChatFlowTests.AIPlace()
+        defer { place.leave() }
+        AICutEditor.testServer = AICutEditor.FakeServer(points: 500) { _ in throw AICutError.connectionLost }
+        let talk = try AutoEditChatFlowTests.Talk(input([BoardSample.park]), id: place.id)
+        defer { talk.close() }
+        talk.send("スケボーの動画を20秒で")
+        XCTAssertEqual(style(talk), .skate, "\(talk.answers)")
+        let (before, volume, open) = (talk.seconds, talk.project.audio.bgmVolume, "弟の技だけ使って")
+        talk.send(open)
+        XCTAssertEqual(talk.stage, .offer, "\(talk.answers)")
+        // その場の直しを、途中で止める
+        talk.probe.stopsNext = true
+        talk.send("曲を小さくして")
+        XCTAssertFalse(talk.probe.stopsNext)
+        XCTAssertEqual(talk.project.audio.bgmVolume, volume)
+        XCTAssertEqual(talk.stage, .offer, "\(talk.answers)")
+        XCTAssertTrue(talk.answers.joined().contains(open), "\(talk.answers)")
+        // 書きかけの文があるときに「もう少し短く」: 選んでもらっていた文も、書きかけの文も、入力欄に残る
+        talk.probe.typed = "もっと明るく"
+        talk.act(.quick(.shorter))
+        XCTAssertEqual(talk.stage, .result, "\(talk.answers)")
+        XCTAssertLessThan(talk.seconds, before - 0.4)
+        XCTAssertEqual(talk.probe.text, open + "\nもっと明るく")
+        XCTAssertEqual(AutoEditDraft.order, talk.probe.text)
+        // そのまま送ると、どちらも読む
+        talk.send("")
+        XCTAssertEqual(talk.stage, .offer, "\(talk.answers)")
+        XCTAssertTrue(talk.answers.joined().contains(open), "\(talk.answers)")
+        XCTAssertTrue(talk.project.clips.allSatisfy { $0.filter.adjustments.exposure > 0.05 }, "\(talk.answers)")
+        talk.act(.forget)
+        XCTAssertEqual(talk.stage, .result)
+    }
+
+    /// 「30秒以内で」を選んでもらっている間に「もう少し短く」しても、そのあとで長くならない(前は、30 秒まで長くなった)
+    @MainActor
+    func testALimitDoesNotMakeAShorterVideoLonger() throws {
+        AutoEditChatFlowTests.forgetDraft()
+        let place = AutoEditChatFlowTests.AIPlace()
+        defer { place.leave() }
+        AICutEditor.testServer = AICutEditor.FakeServer(points: 500) { _ in throw AICutError.connectionLost }
+        let talk = try AutoEditChatFlowTests.Talk(input([BoardSample.park]), id: place.id)
+        defer { talk.close() }
+        talk.send("20秒で")
+        XCTAssertEqual(talk.stage, .result, "\(talk.answers)")
+        talk.send("30秒以内で、弟の技だけ使って")
+        XCTAssertEqual(talk.stage, .offer, "\(talk.answers)")
+        let before = talk.seconds
+        talk.act(.quick(.shorter))
+        let shorter = talk.seconds
+        XCTAssertLessThan(shorter, before - 0.4, "\(talk.answers)")
+        if talk.stage == .offer, talk.probe.offer.canMakeFree { talk.act(.makeFree) }
+        XCTAssertLessThanOrEqual(talk.seconds, shorter + 0.6, "\(talk.answers)")
     }
 
     /// はじめの頼みを選んでもらっている間の「10秒短くして」「もっと短くして」は、先に頼んだ長さから数える(前は、何も変わらなかった)
