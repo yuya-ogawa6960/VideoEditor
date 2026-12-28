@@ -295,13 +295,13 @@ enum SkateEyes {
 
     // MARK: - 滑っている場面
 
-    /// 作品で使う素材を全部見て決める基準
-    static func reference(of all: [[Look]]) -> Reference {
+    /// 作品で使う素材を全部見て決める基準。isTalk: ほとんどの間、人が話している素材か(身ぶりを、遠くで滑っている人と間違えないように)
+    static func reference(of all: [[Look]], isTalk: Bool = false) -> Reference {
         let sharp = max(1, share(all.flatMap { $0.map(\.sharp) }, 0.7))
         let values = all.map { movement(of: $0, sharp: sharp) }
         let level = values.map { share($0, 0.98) }.max() ?? 0
         // ほとんど動きの無い素材(待っているだけ など)で、小さな揺れを技にしない。遠くで小さく滑っている人は、残す
-        return Reference(sharp: sharp, level: max(0.02, level), quiet: share(values.flatMap { $0 }, 0.25))
+        return Reference(sharp: sharp, level: max(isTalk ? 0.04 : 0.02, level), quiet: share(values.flatMap { $0 }, 0.25))
     }
 
     /// 動きの広さ。大きく振っている間と、ぼけている間は 0 に近づける
@@ -569,6 +569,9 @@ enum SkateFinder {
 
     /// これより低い場面は、挑戦ではなく、短い場面に使う
     static let clearEnough = 0.42
+    /// 技の音がはっきり聞こえる素材では、音の無い動きは、これより高いときだけ挑戦にする
+    /// (前は、滑り終わってカメラを戻しただけの、だれもいない場面が入ることがあった)
+    static let clearAlone = 0.66
     /// これより弱い音は、曲の太鼓や足音かもしれない
     static let loudEnough = 0.4
 
@@ -602,8 +605,9 @@ enum SkateFinder {
             return heard
         }
         func isNext(_ a: SkateEyes.Pass, _ b: SkateEyes.Pass) -> Bool { abs(a.start - b.end) < 0.45 || abs(b.start - a.end) < 0.45 }
+        let isHeard = matches.filter { heard in heard.contains { sounds[$0].score >= loudEnough } }.count >= 2
         for (pass, heard) in zip(passes, matches) {
-            guard pass.score >= clearEnough else {
+            guard pass.score >= (heard.isEmpty && isHeard ? clearAlone : clearEnough) else {
                 // 短くて弱い動きは、手前を横切った物などが多い。
                 // はっきりした動きのすぐ前後は、同じ人が入ってくる・出ていく所(それだけ見せると、人が端で消える場面になる)
                 let isEdge = passes.contains { $0.score >= clearEnough && isNext(pass, $0) }
