@@ -438,7 +438,7 @@ enum SkateEyes {
     private static func unit(_ value: Double) -> Double { value.isFinite ? min(1, max(0, value)) : 0 }
 
     /// 小さい方から share の所の値
-    private static func share(_ values: [Double], _ share: Double) -> Double {
+    static func share(_ values: [Double], _ share: Double) -> Double {
         let sorted = values.sorted()
         return sorted.isEmpty ? 0 : sorted[Int(share * Double(sorted.count - 1))]
     }

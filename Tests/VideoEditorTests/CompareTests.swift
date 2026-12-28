@@ -44,6 +44,10 @@ final class CompareTests: XCTestCase {
             }
             for (k, look) in meter.looks.enumerated() { print(String(format: "LAB LOOK %d %d %.4f %.4f %.1f", n, k, look.area, look.speed, look.sharp)) }
         }
+        for beat in [0.42, 0.5, 0.63] {
+            let song = SkateSample.levels(SkateSample.song(seconds: 20, beat: beat))
+            for first in stride(from: 0, through: 1_400, by: 300) { print(String(format: "LAB BEAT %.2f %d %.3f %.2f %.2f %.2f", beat, first, SkateSound.beat(in: song.low[first..<(first + 600)]), song.low[first + 50], song.full[first + 50], song.sharp[first + 50])) }
+        }
         let levels = SkateSample.levels(SkateSample.sound(seconds: 24, tricks: [
             .init(pop: 4, landing: 4.45), .init(pop: 11, landing: 11.6, isMade: false), .init(pop: 19, landing: 19.5)
         ], seed: 5))
