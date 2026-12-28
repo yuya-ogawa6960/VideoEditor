@@ -463,6 +463,35 @@ final class SkatePlanTests: XCTestCase {
         }
     }
 
+    /// 絵で見つけた技は、滑り去る所まで見せる。拍に合わせるために、着地のすぐあとで切らない
+    func testATrickFoundByThePictureIsShownToItsEnd() {
+        var tries: [Try] = []
+        var scenes: [SkatePlan.Scene] = []
+        for k in 0..<6 {
+            let start = 9 * Double(k)
+            var trick = item(5 + start, k == 5 ? 0.9 : 0.5, score: 0.5 + 0.05 * Double(k), length: 0.6)
+            trick.seenFrom = 3.5 + start
+            trick.seenTo = 6.1 + start
+            tries.append(trick)
+            // すぐ後ろに、短い場面にしたい所がある
+            scenes.append(.init(start: 6.55 + start, end: 8.6 + start, score: 0.5))
+        }
+        let sources = [source(0, 56, tries, scenes: scenes, frameRate: 60)]
+        for length in [15.0, 20, 30, 40] {
+            for tempo in [0.7, 1, 1.3] {
+                for period in [0.4, 0.44, 0.469, 0.5, 0.5454, 0.61, 0.66] {
+                    for isExact in [false, true] {
+                        let wish = SkatePlan.Wish(length: length, isExact: isExact, tempo: tempo, period: period, origin: 0.13)
+                        for shot in SkatePlan.shots(from: sources, wish: wish) where shot.role != .replay {
+                            guard let landing = shot.landing else { continue }
+                            XCTAssertGreaterThanOrEqual(shot.end - landing, 0.599, "\(length) \(tempo) \(period) \(isExact): \(shot)")
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     /// 頼まれた長さは、素材が足りるかぎり、ちょうど
     func testAskedLengthIsExact() {
         for (s, sources) in samples.enumerated() where s != 3 {
