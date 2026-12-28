@@ -98,8 +98,8 @@ enum TrendStyle: String, CaseIterable, Identifiable {
 
     var pace: AutoEditPace {
         switch self {
-        case .miniVlog, .cafe: return .fast
-        case .outing, .poko, .pets, .skate, .snow: return .normal
+        case .miniVlog, .cafe, .skate: return .fast
+        case .outing, .poko, .pets, .snow: return .normal
         }
     }
 
