@@ -838,6 +838,8 @@ extension AutoEditOrder {
             applyKeywords(part, to: &settings, touched: &touched)
             // 直しで、長さとして使えない秒(「5秒の無音を入れて」)を、分かったことにしない
             if isChange, touched.duration, AutoEditTalk.followUpLength(wish, current: 60, footage: 600) == nil { touched.duration = false }
+            // 「スケボー風にしないで」「スケボーじゃなくて普通にして」: 作り方は、画面の方で外してある
+            if !inClip, leavesBoard(part) { continue }
             if isForPart(part) {
                 // 「後半はテンポよく」は、場面を選び直せばできる(AI)。字幕・曲・音は、編集画面で
                 if inClip || !isPaceOfPart(part) { result.unsupported.append(shortName(part)) } else { result.others.append(shortName(part)) }
@@ -890,13 +892,14 @@ extension AutoEditOrder {
                 if isChange { result.scenes.append(sceneName(wish) ?? shortName(part)) }
             } else if !keepsPlace, found(text, dullPlaces) {
                 continue
+            } else if onBoard, isBoardWork(wish) {
+                // 「スラッシャーマガジンでよく見るようなエフェクトをかけたい」も、作り方の仕事
+                continue
             } else if found(text, notHere) || found(text, pointer) || (!touched.title && found(text, #"」(と|を|って)?(入れ|いれ|書|出し|表示)"#)) {
                 result.unsupported.append(shortName(part))
             } else if let wants = captionWish(text) {
                 result.captions = wants
             } else if touched.cutSilence || touched.cutRetakes || touched.cutLookups || subject(in: wish) != nil {
-                continue
-            } else if onBoard, isBoardWork(wish) {
                 continue
             } else if let scene = sceneName(wish) {
                 result.scenes.append(scene)
@@ -1094,40 +1097,145 @@ extension AutoEditOrder {
 
     // MARK: 板に乗って滑る動画
 
-    private static let skateWords = #"スケボ|スケートボード|ストリートスケート|スケートパーク|(?<!フィギュア|アイス|スピード|ローラー)スケート(?=の?(動画|ビデオ|映像|編集|クリップ)|風|っぽ|みたい|$)"#
-        + #"|スラッシャー|skateboard|thrasher|monopat[ií]n|patineta|(?<![a-z]|ice |figure )skate (video|edit|clip|part|park|style|movie)"#
-        + #"|(v[ií]deo|clip|estilo|edici[oó]n|edi[cç][aã]o) (de |do )?skate(?![a-z])"#
-    private static let snowWords = "スノボ|スノーボード|グラトリ|snowboard"
+    private static let skateNames = #"スケボー?|スケートボード|ストリートスケート|スケートパーク|(?<!ホラー|ホラーの)スラッシャー(マガジン)?(?!映画|ムービー|ホラー|系|マガ)"#
+        + #"|skate ?board(ing|ers?|s)?|thrasher( mag(azine)?)?|monopat[ií]n(es)?|patineta"#
+    private static let snowNames = "スノボー?|スノーボード|グラトリ|snow ?board(ing|ers?|s)?"
+    /// 「スケート」だけの言い方。氷の上のスケートのこともあるので、続く言葉も見る
+    private static let plainSkate = #"(スケート|(?<![a-z])skate)(?=の?(動画|ビデオ|映像|編集|クリップ)|風|っぽ|みたい)"#
+        + #"|(?<![a-z])skate(?=[ -](video|edit|clip|part|park|style|movie))|(?<=(v[ií]deo|clip|estilo|edici[oó]n|edi[cç][aã]o) (de |do )?)skate(?![a-z])"#
+    private static let boardNames = "(" + skateNames + "|" + plainSkate + "|スケート|" + snowNames + ")"
+    /// 「(スケボー)じゃなくて」「(スケボー)風にしないで」の、名前のあと
+    private static let boardRefusal = #"(風|っぽ[くい]|みたい|らし[くい]|系)?[のな]?(動画|ビデオ|映像|編集|感じ|雰囲気|作り方|スタイル)?(には|では|に|は|を|で|の)?"#
+        + #"(じゃな[いく]|ではな[いく]|でな[いく]|しない|しなく|な[いくし]|やめ|以外|いらな[いく]|要らな[いく]|不要)(で|て)?"#
+    private static let boardRefusals = [
+        boardNames + boardRefusal,
+        #"(?<![a-z])(don'?t|do not|never|stop|not|instead of|rather than)( want| make| making| edit| editing| turn| do| need)?( it| this| that)?"#
+            + #"( to be| look)?( into| in| like| as)?( a| an| the)? "# + boardNames,
+        #"(?<![a-zà-ÿ])(no|sin|nunca|n[aã]o|sem|en vez de|em vez de)( quiero| hagas| lo hagas| quero| fa[cç]a| es| é)?( como| estilo| tipo)?"#
+            + #"( de)?( un| una| um| uma| el| o)?( v[ií]deo)?( de)? "# + boardNames
+    ]
 
     /// 「スケボー風に」「スノボの動画にして」のように、文で頼まれた作り方。
-    /// isChange: できあがりへの頼みか(「スケボーの所を切って」では、作り方を変えない)
+    /// isChange: できあがりがあるとき。はっきり「変えて」と頼まれたときだけにする
+    /// (「スノボの風の音を小さくして」「スケボーの動画に字幕を付けて」で、全部を作り直さない)
     static func board(in raw: String, isChange: Bool) -> BoardSport? {
-        let text = raw.precomposedStringWithCompatibilityMapping.lowercased()
-        let isSkate = found(text, skateWords)
-        guard isSkate != found(text, snowWords) else { return nil }
-        // 話や旅行が中心の動画は、技を並べる作り方にしない
+        var text = boardText(raw)
+        for pattern in boardRefusals { text = text.replacingOccurrences(of: pattern, with: " ", options: .regularExpression) }
+        let isIce = found(text, "フィギュア|アイス|リンク|スピードスケート|ローラー|氷|家族|子ども|子供|こども|娘|息子|孫|デート"
+            + #"|(?<![a-z])(ice|figure|roller|rink)(?![a-z])"#)
+        let isSkate = found(text, skateNames) || (!isIce && found(text, plainSkate))
+        guard isSkate != found(text, snowNames) else { return nil }
+        // 話や旅行が中心の動画・ほかのことも入る 1 日の動画は、技を並べる作り方にしない
         guard !found(text, "旅行|vlog|ブイログ|話|トーク|解説|説明|紹介|レビュー|しゃべ|喋|インタビュー|講座|ハウツー|選び方|教え"
-            + #"|(?<![a-z])(travel|trip|talk|interview|review|tutorial|how to|explain|viaje|viagem|entrevista|rese[nñ]a|hablar|falar)"#) else { return nil }
-        if isChange {
-            guard found(text, #"風|みたい|っぽ|編集|作り方|スタイル|(動画|ビデオ|映像)に|(?<![a-z])(style|like an?|edit|video|estilo|v[ií]deo)(?![a-z])"#),
-                  !found(text, #"切っ|切る|消|削|外し|(?<![a-z])(cut|remove|delete)(?![a-z])"#) else { return nil }
-        }
+            + "|カフェ|ごはん|ご飯|ランチ|温泉|ピクニック|買った|買い物|ショップ|お店|犬|猫|ペット|観戦|見に行"
+            + #"|(?<![a-z])(travel|trips?|talks?|talking|interviews?|reviews?|tutorials?|how to|explain(s|ed|ing)?|cafe|lunch|dinner|dogs?|cats?"#
+            + #"|viajes?|viage(m|ns)|entrevistas?|rese[nñ]as?|hablar|falar)(?![a-z])"#) else { return nil }
+        let name = "(" + (isSkate ? skateNames + "|" + plainSkate + "|スケート" : snowNames) + ")"
+        // 「スケボーの動画だけど、スケボー風にはしないで」
+        guard !parts(raw).contains(where: { leavesBoard($0) && found(boardText($0), name) }) else { return nil }
+        guard !isChange || asksBoard(text, name) else { return nil }
         return isSkate ? .skate : .snow
     }
 
-    /// 作り方「スケボー」「スノボ」が、頼まれなくてもすること(「技をつないで」「失敗も入れて」「もっとスケボーっぽく」)。
-    /// 決まった所だけ・何回目の技などは、自動では選べないので入れない
-    static func isBoardWork(_ part: String) -> Bool {
-        let text = part.precomposedStringWithCompatibilityMapping.lowercased()
-        let names = found(text, skateWords + "|" + snowWords)
-        let refused = #"切っ|切る|消|削|除|外|抜|なし|以外|(?<!つ)ない(で|よう)|(?<![a-z])(remove|delete|without|except|no|sin|sem)(?![a-z])"#
-        if names, found(text, #"風|っぽ|みたい|らし|(?<![a-z])(style|like|look|estilo|como)(?![a-z])"#) { return !found(text, refused) }
-        guard names || found(text, #"技|トリック|ジャンプ|オーリー|メイク|滑|すべ(り|る|って)|失敗|転ん|こけ|練習"#
-            + #"|(?<![a-z])(tricks?|jumps?|bails?|lands?|landings?|ride|riding|trucos?|saltos?|manobras?|tombos?|ca[ií]das?)(?![a-z])"#) else { return false }
-        return !found(text, refused
-            + #"|成功|決ま|決め|(失敗|転んだ)(した)?(の|所|ところ|場面)?(だけ|は|しか|のみ)|スロー|もっと|多め|少な|回目|番目"#
-            + #"|(?<![a-z])(only|just|slow|more|less|solo|s[oó]lo|apenas|m[aá]s|mais)(?![a-z])"#)
+    /// タイトルに出す文字(「タイトルは「スケボー編集」にして」)は、作り方の話ではない
+    private static func boardText(_ raw: String) -> String {
+        raw.precomposedStringWithCompatibilityMapping.lowercased()
+            .replacingOccurrences(of: #"(タイトル|題|見出し|文字|テロップ|字幕|テキスト|title|caption|text|t[ií]tulo|legenda)[^「『“"]{0,8}[「『“"][^」』”"]*[」』”"]"#,
+                                  with: " ", options: .regularExpression)
+            .replacingOccurrences(of: #"[「」『』“”"]"#, with: "", options: .regularExpression)
     }
+
+    /// 「スケボー風にしないで」「スケボーじゃなくて普通にして」だけの文か(作り方を外す)
+    static func leavesBoard(_ part: String) -> Bool {
+        var text = boardText(part)
+        guard boardRefusals.contains(where: { found(text, $0) }) else { return false }
+        for pattern in boardRefusals + ["もう|やっぱり?|普通|ふつう|いつも|おまかせ|もと|元|通り|どおり|とおり|前|編集|作り方|スタイル|動画|感じ|やり直|作り直|作っ|戻|変え|お願い|ください|下さい|ほしい|欲しい|[方ほ]う?が|いい|良い|よい"
+                                         + #"|して|した|する|って|[のをにがはもでとやてし、。・…~!?\s]"#] {
+            text = text.replacingOccurrences(of: pattern, with: " ", options: .regularExpression)
+        }
+        let known: Set<String> = ["make", "it", "normal", "regular", "again", "please", "just", "style", "video", "edit", "normally", "back", "to", "the",
+                                  "hazlo", "haz", "por", "favor", "faça", "estilo", "de", "vídeo"]
+        return text.split { !$0.isLetter && $0 != "'" }.allSatisfy { known.contains(String($0)) }
+    }
+
+    /// できあがりの作り方を変えてほしいと、はっきり分かる言い方か
+    private static func asksBoard(_ text: String, _ name: String) -> Bool {
+        let kind = "(動画|ビデオ|映像|ムービー|編集|作り方|つくりかた|スタイル|感じ|かんじ|雰囲気|ノリ|やつ|モード|バージョン|作品)"
+        let like = "(っぽい|風の|風な|みたいな|らしい|系の|用の|の|な)?"
+        let make = "作|つく|仕上|お願|おね|やっ|頼|たの|編集|まとめ"
+        let end = #"(?=$|[\s、。,.!?])"#
+        let thing = name + like + kind
+        var patterns: [String] = []
+        // 日本語
+        patterns.append(name + #"(系|用)?(っぽく|らしく|風に|風で|ふうに)(?!字幕|文字|テロップ|タイトル|曲|音|色|bgm)"#)
+        patterns.append(name + "風" + end)
+        patterns.append(thing + "?みたいに(" + end + "|し|変|か[えわ]|な|" + make + ")")
+        patterns.append(thing + "に(" + end + "|し[てたよなま]|変|か[えわ]|な[るれっ]|直|" + make + ")")
+        patterns.append(thing + "(で(" + make + ")|を(し[てた]|作|つく|お願|おね)|が(いい|良い|よい|ほしい|欲しい))")
+        patterns.append(name + "(に(し[てた]|変え|かえ|切り?替え)|で(" + make + "))")
+        patterns.append(#"^\s*"# + thing + #"?(で|に|を|がいい)?(お願い(します)?)?[\s、。,.!?]*$"#)
+        // 英語
+        let change = "(?<![a-z])(make|turn|change|switch|convert|redo|remake|re-?edit|edit|do) "
+        let whole = "(it|this|that|everything|the (whole |entire )?(video|movie|clip|edit|style))"
+        let again = "( all)?( again| over)?( look)?( more)?"
+        let noun = "( video| edit| clip| movie| montage| style| look)?"
+        let close = #"( please)?[\s,.!?]*$"#
+        patterns.append(change + whole + again + "( like| into| in| to| as)?( a| an| the) " + name)
+        patterns.append(change + whole + again + " (like|into|in|to|as) " + name)
+        patterns.append("(?<![a-z])(make|create|do|want|give me)( me)? (a|an) " + name + noun + close)
+        patterns.append(#"^\s*((more )?like )?(a |an |the )?"# + name + noun + close)
+        patterns.append("(?<!the )(?<!my )(?<!this )" + name + "([ -]?(like|ish)|[ -](style|version|mode))(?![a-z])")
+        // スペイン語・ポルトガル語
+        let skate = "(skate|" + name + ")"
+        let hazlo = "(hazlo|convi[eé]rtelo|c[aá]mbialo|ed[ií]talo|transf[oó]rmalo|haz que sea|(faz|fa[cç]a|deixe?|transforme?|edite?|mude?) (ele|isso))"
+        let como = "( m[aá]s| mais)?( como| en| em| a| al| para)?( un| una| um| uma| el| o)?"
+        let haz = "(haz|hazme|crea|quiero|faz|fa[cç]a|cria|crie|quero)( un| una| um| uma) "
+        patterns.append("(?<![a-z])(estilo|tipo) (de )?" + skate)
+        patterns.append("(?<![a-z])" + hazlo + como + "( v[ií]deo| clip| edit| estilo)?( de| do)? " + skate)
+        patterns.append("(?<![a-z])" + haz + "(v[ií]deo|clip|edit|edici[oó]n|edi[cç][aã]o) (de |do |tipo |estilo )?" + skate + #"( por favor)?[\s,.!?]*$"#)
+        return patterns.contains { found(text, $0) }
+    }
+
+    /// 作り方「スケボー」「スノボ」が、頼まれなくてもすることだけの文か(「技をつないで」「失敗も入れて」「もっとスケボーっぽく」)。
+    /// 分かる言葉を外して何か残れば(「友達が滑っている所だけ」「最初にジャンプを見せて」)、自動ではかなえられない。黙って無視しない
+    static func isBoardWork(_ part: String) -> Bool {
+        let names = skateNames + "|" + snowNames + "|スケート"
+        let deeds = "技|トリック|ジャンプ|オーリー|グラインド|ランプ|滑(り|る|って|走)|すべ(り|る|って)|失敗|転ん[だで]|転[ぶび]|転倒|こけ[たてる]|練習|挑戦|チャレンジ|トライ"
+        var rest = boardText(part)
+        guard found(rest, names + "|" + deeds + #"|(?<![a-z])(skate|tricks?|jumps?|bails?|falls?|landings?|ride|riding|trucos?|saltos?|manobras?|tombos?|ca[ií]das?)(?![a-z])"#)
+        else { return false }
+        // 「練習の所は短く」: 場面ごとの長さは決められない
+        guard !found(rest, "(" + deeds + ")[^、。]{0,6}[はをも][^、。]{0,4}(短|長|早|速)[くめ](?!つな|繋|まとめ|カット|編集|切)") else { return false }
+        // いちばんの技は、いつも最後に見せる
+        let gathered = "(技|トリック|ジャンプ)(だけ|集(?!め))|(?<![a-z])best (tricks?|jumps?)( (at the end|to the end|last|for last))?(?![a-z])"
+        let best = "((いちばん|一番|最高|ベスト)[のな]?(技|トリック|ジャンプ)|(技|トリック|ジャンプ)が?(決ま|きま|成功し)った?た?(所|ところ|場面|シーン|瞬間)?)"
+        let last = "(最後|ラスト|締め)"
+        let filler = #"もっと(?=\s*(っぽ|風|みたい|らし))|(?<![a-z])more (like|of)(?![a-z])|(m[aá]s|mais) (como|estilo|tipo)|っぽ[くい]|風(?!景)|みたい|ような|ように|らし[くい]"#
+            + #"|(テンポ|リズム|ノリ)(よく|良く|のいい|の良い|を?(早|速|はや)く)?|(スピード|疾走|ストリート)感?(のある|を?出して)?|勢い(よく|のある)?|激し[いくめ]+"#
+            + "|(さくさく|サクサク|どんどん|次々|ゆったり|ゆっくり|よく)と?"
+            + "|(短|長|早|速)(め|く)|(曲|音楽|ビート|リズム|bgm)に(合わ|あわ)せ|[0-9.]+(秒|分)(半|間)?(くらい|ぐらい|ほど|以内)?"
+            + "|(かっこ|カッコ|格好)(よく|良く|いい|良い|よい)|(いい|良い)感じ|おしゃれ|オシャレ|迫力(のある|を?出して)?|(エフェクト|効果|加工)(?!音)"
+            + "|動画|映像|ビデオ|ムービー|作品|クリップ|素材|場面|シーン|ところ|とこ|所|瞬間|様子|風景|姿|感じ|雰囲気|スタイル|作り方|編集|1日|一日|今日|昨日|日"
+            + "|全部|ぜんぶ|すべて|全て|たくさん|いっぱい|いろいろ|色々|続けて|連続|など|とか"
+            + "|カット|まとめ|つな[いげぎぐ]|繋[いげぎぐ]|集め|あつめ|並べ|ならべ|入れ|いれ|見せ|みせ|見る|みる|出し|使[っい]|つかっ|作[っりる]|つく[っりる]|仕上げ|撮[っり]|かけ"
+            + "|(友だち|友達|仲間|みんな)と|(公園|パーク|広場|街|ゲレンデ|雪山|山)で"
+            + "|お願い|おねがい|ください|下さい|ほしい|欲しい|したい|した|して|する|い[るた]|たい|ます|です|って|から|まで"
+            + #"|[のをにがはもでとやへなよねさかただてし、。・…~!?\s]"#
+        for pattern in [gathered, best + "[をはが]?" + last + "[にで]?|" + last + "[には]*" + best, names, deeds, filler] {
+            rest = rest.replacingOccurrences(of: pattern, with: " ", options: .regularExpression)
+        }
+        return rest.split { !$0.isLetter && $0 != "'" }.allSatisfy { boardFiller.contains(String($0)) }
+    }
+
+    /// 英語・スペイン語・ポルトガル語の、分かる言葉
+    private static let boardFiller = Set((
+        "skate skater skaters skating trick tricks jump jumps bail bails fall falls fail fails attempt attempts land landing landings ride rides riding run runs"
+        + " session practice practicing style like look a an the my our all of and with to in on for from it this that these me us i we want make turn cut put keep"
+        + " show use add include join string link stitch together edit video videos clip clips movie film montage short fast fastpaced quick cool nice good tight snappy"
+        + " punchy upbeat music beat second seconds sec minute minutes min long please day today one after another lots into as effect effects street"
+        + " truco trucos salto saltos caída caídas caida caidas manobra manobras tombo tombos el la los las o os as un una um uma y e de del do da dos das mi mis meu"
+        + " minha meus minhas todo todos toda todas con com en em por para que quiero quero haz faz hazme faça une junta muestra mostra usa incluye inclui vídeo"
+        + " montaje montagem estilo como tipo rápido rapido ritmo corto curto segundos minuto minutos favor").split(separator: " ").map(String.init))
 
     /// 優先して選んでほしい、映っているもの(「料理を多めに」「猫を中心に」)。端末の中で見分けられるものだけ
     static func subject(in raw: String) -> AutoEditSubject? {

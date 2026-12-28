@@ -12,8 +12,9 @@ enum HandEdits {
         let locks = VM4Baseline.changes(snapshot)
         if !locks.cues.isEmpty || !locks.text.isEmpty || !locks.starts.isEmpty || !locks.ends.isEmpty { return true }
         guard let first = report.firstOriginal else { return false }
+        let added = Set(report.additions?.effects ?? [])
         return snapshot.overlays.count > first.overlays.count || snapshot.drawings.count > first.drawings.count
-            || snapshot.videoEffects.count > first.videoEffects.count
+            || snapshot.videoEffects.filter { !added.contains($0.id) }.count > first.videoEffects.count
             || snapshot.narration.filter { !$0.isMusic }.count > first.narration.filter { !$0.isMusic }.count
     }
 

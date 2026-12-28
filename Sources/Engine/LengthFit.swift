@@ -246,7 +246,9 @@ enum LengthFit {
         for item in snapshot.titleCards { add(item.start, item.end, canLose: 0) }
         for item in snapshot.lowerThirds { add(item.start, item.end, canLose: shown(item.duration)) }
         for item in snapshot.drawings { add(item.start, item.end, canLose: shown(item.duration)) }
-        for item in snapshot.videoEffects { add(item.start, item.end, canLose: shown(item.duration)) }
+        // 作り方で付けた効果は、映像と一緒に短くなってよい
+        let added = Set(snapshot.autoEditReport?.additions?.effects ?? [])
+        for item in snapshot.videoEffects where !added.contains(item.id) { add(item.start, item.end, canLose: shown(item.duration)) }
         for marker in snapshot.markers where !marker.fromBGM { add(marker.time - 0.05, marker.time + 0.05, canLose: 0) }
         return result
     }

@@ -382,6 +382,8 @@ final class DesignSnapshotTests: XCTestCase {
         let snapshot = try videoSample()
         let chosen = TrendPick(style: .poko, title: "今日のおやつ")
         for (name, pick, type, height) in [("9-trends.png", TrendPick(), DynamicTypeSize.large, 700.0),
+                                           ("9-trends-skate.png", TrendPick(style: .skate), DynamicTypeSize.large, 700.0),
+                                           ("9-trends-snow.png", TrendPick(style: .snow), DynamicTypeSize.large, 700.0),
                                            ("9-trends-poko.png", chosen, DynamicTypeSize.large, 1000.0),
                                            ("9-trends-large.png", chosen, DynamicTypeSize.accessibility2, 1700.0)] {
             try render(name: name, wait: 1.5, size: CGSize(width: 393, height: height)) {
@@ -390,7 +392,7 @@ final class DesignSnapshotTests: XCTestCase {
                     .vmSkinRoot())
             }
         }
-        try render(name: "9-trends-cards.png", size: CGSize(width: 760, height: 640)) {
+        try render(name: "9-trends-cards.png", size: CGSize(width: 1000, height: 640)) {
             AnyView(TrendStylePicker(pick: .constant(TrendPick(style: .cafe)), captionWork: .align, restarts: true)
                 .padding(VM.Space.l)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)

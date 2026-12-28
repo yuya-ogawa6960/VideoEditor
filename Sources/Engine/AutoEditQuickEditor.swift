@@ -168,7 +168,9 @@ enum AutoEditQuickEditor {
         for item in snapshot.drawings {
             protect(item.start, item.end)
         }
-        for item in snapshot.videoEffects {
+        // 作り方で付けた効果は、映像と一緒に短くなってよい
+        let added = Set(snapshot.autoEditReport?.additions?.effects ?? [])
+        for item in snapshot.videoEffects where !added.contains(item.id) {
             protect(item.start, item.end)
         }
         for marker in snapshot.markers where !marker.fromBGM {
@@ -886,6 +888,8 @@ enum AutoEditQuickEditor {
             // となりの場面まで音を続けるのは、その場面だけのこと
             audio.audioLeadIn = 0
             audio.audioTailOut = 0
+            // 曲を小さくして聞かせるのは、始まりといちばんの技だけ
+            audio.leadsMusic = made.audio.leadsMusic
             if keepsVolume {
                 audio.gain = made.audio.gain
                 audio.volume = made.audio.volume

@@ -242,9 +242,9 @@ enum AutoEditor {
         var loudClips: Set<Int> = []
         if let sport {
             // 掛け声を、板の音と間違えないように、声の区間を先に調べる
-            if sport == .skate { try await HighlightAnalyzer.ensureVoiceRuns(snapshot: snapshot) { progress?(0.02 + 0.06 * $0) } }
+            if sport == .skate { try await HighlightAnalyzer.ensureVoiceRuns(snapshot: snapshot) { progress?(0.02 + 0.04 * $0) } }
             let found = try await BoardFootage.find(in: snapshot, sport: sport,
-                                                    excluded: Set(settings.planHints?.excludedClipIDs ?? [])) { progress?(0.08 + 0.57 * $0) }
+                                                    excluded: Set(settings.planHints?.excludedClipIDs ?? [])) { progress?(0.06 + 0.39 * $0) }
             if !boardPieces(found.sources, sport: sport, grid: nil, clips: snapshot.clips, settings: settings).isEmpty {
                 tricks = found.sources
                 loudClips = found.loud
@@ -254,8 +254,10 @@ enum AutoEditor {
 
         var segments: [HighlightSegment] = highlights ?? []
         if highlights == nil, settings.targetDuration > 0, tricks.isEmpty {
+            // 技が見つからなかったときは、続きから進める(進み具合が、はじめに戻らないように)
+            let begun = sport == nil ? 0.02 : 0.45
             segments = try await HighlightAnalyzer.analyze(snapshot: snapshot, settings: settings) { fraction in
-                progress?(0.02 + 0.63 * fraction)
+                progress?(begun + (0.65 - begun) * fraction)
             }
         }
         try Task.checkCancellation()
@@ -304,7 +306,8 @@ enum AutoEditor {
         if isBoard, let sport {
             // 技の着地とカットを、曲の拍の上に置く
             let grid = beatGrid(onsets: try await songBeats(covering: settings.targetDuration + 5))
-            pieces = boardPieces(tricks, sport: sport, grid: grid, clips: snapshot.clips, settings: settings)
+            pieces = boardPieces(tricks, sport: sport, grid: grid, clips: snapshot.clips, settings: settings,
+                                 keeping: (settings.planHints?.keeps ?? []) + (settings.planHints?.shots ?? []))
         } else if talk.pieces.isEmpty {
             pieces = plan(clips: snapshot.clips, settings: settings, highlights: segments, guardSpeech: guardSpeech, shape: shape)
         } else {
@@ -473,18 +476,26 @@ enum AutoEditor {
             let delta = range.start - cue.start
             moved.start = range.start
             moved.end = range.end
+            let isWhole = abs(moved.duration - cue.duration) < 0.02
             var words: [SubtitleWord] = []
             for word in cue.words {
                 var shifted = word
-                shifted.start += delta
-                shifted.end += delta
+                if isWhole {
+                    shifted.start += delta
+                    shifted.end += delta
+                } else {
+                    // 途中が切れているときは、言葉ごとに、残った所の時刻にする
+                    guard let from = mapper.map(word.start), let to = mapper.map(max(word.start, word.end - 0.001)), to > from else { continue }
+                    shifted.start = from
+                    shifted.end = to
+                }
                 if shifted.start >= range.start - 0.05 && shifted.end <= range.end + 0.05 {
                     words.append(shifted)
                 }
             }
             moved.words = words
             // 全部残っていれば、言葉の時刻は合ったまま(このあとの直しで、切った言葉だけを外せる)
-            moved.cutTimed = cue.cutTimed && words.count == cue.words.count && abs(moved.duration - cue.duration) < 0.02
+            moved.cutTimed = cue.cutTimed && words.count == cue.words.count && isWhole
             subtitles.append(moved)
         }
         var markers: [TimelineMarker] = []
@@ -567,15 +578,20 @@ enum AutoEditor {
                 continue
             }
             // 長さも移す(章の全長のテキストが、縮んだ章の次の章へはみ出さないように)
-            guard let time = mapper.map(item.start),
-                  let end = mapper.mapEnd(start: item.start, end: item.end),
-                  end - time >= 0.2 else { continue }
+            guard let spot = mapper.place(start: item.start, end: item.end) else { continue }
+            let (time, end) = (spot.start, spot.end)
+            // 始まりが切られて、ほんの少しだけ残った文字は、出さない(一瞬だけ光って見える)
+            let isCutAtStart = spot.oldStart > item.start + 0.05
+            guard end - time >= (isCutAtStart ? min(0.8, item.duration / 2) : 0.2) else { continue }
             var moved = item
             moved.start = time
             moved.duration = end - time
             // キーフレーム(部品の先頭からの秒)も同じように写し、切られた所のキーは外す
             // (写さないと、追尾の顔モザイクやステッカーがカットのたびに顔から遅れていき、顔が映っていた)
-            if !item.keyframes.isEmpty {
+            if !item.keyframes.isEmpty, isCutAtStart {
+                // 始まりが切られた: その時点の位置・大きさから始める
+                moved.keyframes = KeyframeInterpolator.shifted(item.keyframes, removingHead: spot.oldStart - item.start)
+            } else if !item.keyframes.isEmpty {
                 let mappedKeys: [Keyframe] = item.keyframes.compactMap { key in
                     guard let t = mapper.map(item.start + key.time), t >= time - 0.0005, t <= end + 0.0005 else { return nil }
                     var k = key
@@ -595,9 +611,11 @@ enum AutoEditor {
         }
         var videoEffects: [VideoEffectClip] = []
         for item in snapshot.videoEffects {
-            guard let time = mapper.map(item.start) else { continue }
+            guard let spot = mapper.place(start: item.start, end: item.start + item.duration),
+                  spot.end - spot.start >= min(0.2, item.duration / 2) else { continue }
             var moved = item
-            moved.start = time
+            moved.start = spot.start
+            moved.duration = min(item.duration, spot.end - spot.start)
             videoEffects.append(moved)
         }
 
@@ -850,9 +868,37 @@ enum AutoEditor {
 
     // MARK: - スケボー・スノボ(技を、始まりから終わりまで見せる)
 
-    /// 見つけた技と場面を、頼まれた長さと曲の拍に合わせて並べる。技が 1 つも無ければ空
+    /// 必ず残す場面 wanted をあとで足しても、頼まれた長さになるように、その分だけほかを短く並べる
     private static func boardPieces(_ sources: [SkatePlan.Source], sport: BoardSport, grid: BeatGridLine?, clips: [Clip],
-                                    settings: AutoEditSettings) -> [Piece] {
+                                    settings: AutoEditSettings, keeping wanted: [AutoEditShotHint]) -> [Piece] {
+        let goal = settings.targetDuration
+        let isExact = !settings.automaticLength && settings.most == nil
+        var pieces = boardPieces(sources, sport: sport, grid: grid, clips: clips, settings: settings)
+        guard !wanted.isEmpty, !pieces.isEmpty else { return pieces }
+        /// wanted も入れた長さの、頼まれた長さからのずれ
+        func gap(_ pieces: [Piece]) -> Double {
+            var whole = pieces
+            _ = addKeeps(wanted, to: &whole, clips: clips)
+            return whole.reduce(0) { $0 + $1.outputDuration } - goal
+        }
+        var result = pieces
+        var left = gap(pieces)
+        var length = goal
+        for _ in 0..<5 {
+            guard left > (isExact ? 0.05 : 0.3) || (isExact && left < -0.05) else { break }
+            length -= gap(pieces)
+            guard length >= min(goal, 4), length <= goal + 0.05 else { break }
+            pieces = boardPieces(sources, sport: sport, grid: grid, clips: clips, settings: settings, length: length)
+            guard !pieces.isEmpty else { break }
+            let now = gap(pieces)
+            if abs(now) < abs(left) { (result, left) = (pieces, now) }
+        }
+        return result
+    }
+
+    /// 見つけた技と場面を、頼まれた長さと曲の拍に合わせて並べる。技が 1 つも無ければ空。length: 頼まれた長さと違う長さで並べるとき
+    private static func boardPieces(_ sources: [SkatePlan.Source], sport: BoardSport, grid: BeatGridLine?, clips: [Clip],
+                                    settings: AutoEditSettings, length: Double? = nil) -> [Piece] {
         let hints = settings.planHints
         var ordered = sources
         if let order = hints?.clipOrder, !order.isEmpty {
@@ -868,7 +914,7 @@ enum AutoEditor {
         }
         // 雪の上では、飛ぶ前の滑りと、着地のあとの滑りも長めに見せる
         if sport == .snow { tempo *= 1.2 }
-        let wish = SkatePlan.Wish(length: settings.targetDuration, isExact: !settings.automaticLength && settings.most == nil, tempo: tempo,
+        let wish = SkatePlan.Wish(length: length ?? settings.targetDuration, isExact: !settings.automaticLength && settings.most == nil, tempo: tempo,
                                   period: grid?.period ?? 0.5, origin: grid?.origin ?? 0, likesSlow: sport == .snow,
                                   bestClip: number(hints?.endingClipID), openingClip: number(hints?.openingClipID))
         return SkatePlan.shots(from: ordered, wish: wish).map { shot in
@@ -2650,7 +2696,9 @@ enum AutoEditor {
             let mappedStart = map(start)
             let mappedEnd = map(max(start, end - 0.001))
             if let s = mappedStart, let e = mappedEnd, e > s + 0.05 {
-                return (s, e)
+                // 始まりと終わりの間に、ほかの場面が入っていなければ、そのまま(入っていたら、下で片側だけにする)
+                let kept = fragments(from: start, to: end).reduce(0) { $0 + ($1.newEnd - $1.newStart) }
+                if e - s <= kept + 0.1 { return (s, e) }
             }
             if let s = mappedStart, let located = locate(start),
                let found = pieceContaining(source: located.source, clipIndex: located.index) {
@@ -2669,24 +2717,19 @@ enum AutoEditor {
             return nil
         }
 
-        /// 区間の終わりの移し替え。終わりの瞬間が切られていたら、start〜end の中で残っている
-        /// 区間のうち、できあがりでいちばん後ろにある区間の終わりに合わせる
-        /// (mapRange は最初の区間の終わりで止まる。見どころから始める並べ方では pieces は元の順とは限らない)
-        func mapEnd(start: Double, end: Double) -> Double? {
-            if let mapped = map(max(start, end - 0.001)) { return mapped }
-            var last: Double? = nil
-            for piece in pieces where piece.clipIndex < originals.count {
-                let clip = originals[piece.clipIndex]
-                let origin = originalStarts[piece.clipIndex]
-                let shown = clip.shownOutputRange(from: piece.start, to: piece.end)
-                let pieceStart = origin + shown.start
-                let pieceEnd = origin + shown.end
-                if pieceStart < end && pieceEnd > start {
-                    let placedEnd = piece.timelineStart + piece.outputDuration
-                    last = max(last ?? placedEnd, placedEnd)
+        /// 区間 [start, end] の文字や効果を出す所。残った所が、ほかの場面をはさんで分かれたら、いちばん長く続く所だけにする
+        /// (前は、始まりが切られると丸ごと消え、並べ替えたときは、間に入ったほかの場面の上まで出ていた)。
+        /// oldStart: その中でいちばん早い、元の時刻
+        func place(start: Double, end: Double) -> (start: Double, end: Double, oldStart: Double)? {
+            var runs: [(start: Double, end: Double, oldStart: Double)] = []
+            for part in fragments(from: start, to: end).sorted(by: { $0.newStart < $1.newStart }) {
+                if let last = runs.last, part.newStart <= last.end + 0.05 {
+                    runs[runs.count - 1] = (last.start, max(last.end, part.newEnd), min(last.oldStart, part.oldStart))
+                } else {
+                    runs.append((part.newStart, part.newEnd, part.oldStart))
                 }
             }
-            return last
+            return runs.max { $0.end - $0.start < $1.end - $1.start }
         }
     }
 }

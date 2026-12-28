@@ -1072,6 +1072,48 @@ final class AutoEditReportTests: XCTestCase {
         XCTAssertEqual(ScenePlacement.insertionIndex([], clip: 1, start: 5), 0)
         // 頭に出した見どころ(clip 1 の 40 秒)は目印にしない
         XCTAssertEqual(ScenePlacement.insertionIndex([item(1, 40), item(0, 0), item(1, 10), item(2, 0)], clip: 1, start: 45), 3)
+        // 終わりの「いちばんの技」とそのスロー(clip 0 の 20〜24 秒)より後ろには入れない
+        func part(_ clip: Int, _ start: Double, _ end: Double) -> ScenePlacement.Item { .init(clip: clip, start: start, end: end) }
+        let skate = [part(0, 30, 31), part(0, 2, 6), part(0, 10, 13), part(1, 0, 4), part(0, 20, 24), part(0, 21, 23)]
+        XCTAssertEqual(ScenePlacement.finale(skate), 4)
+        XCTAssertEqual(ScenePlacement.insertionIndex(skate, clip: 0, start: 26), 3)
+        XCTAssertEqual(ScenePlacement.insertionIndex(skate, clip: 1, start: 8), 4)
+        XCTAssertEqual(ScenePlacement.insertionIndex(skate, clip: 0, start: 24), 5, "いちばんの技の続きは、そのすぐ後ろ")
+        XCTAssertEqual(ScenePlacement.insertionIndex(skate + [part(1, 9, 11)], clip: 0, start: 26), 3)
+        XCTAssertNil(ScenePlacement.finale([part(0, 0, 4), part(0, 4, 8), part(0, 9, 12)]))
+    }
+
+    /// 並べ替えても、字幕と文字は、付けた場面に付いていく。間に入ったほかの場面の上には出ない・始まりを切られても消えない
+    func testCaptionsAndTextsStayWithTheirScenes() async throws {
+        let urls = try await FootageLibrary.shared.shortSet()
+        let input = try await AutoEditHarness.loadInput(urls: urls, bgmURL: nil)
+        var before = input.snapshot
+        before.clips = [before.clips[0]]
+        let clip = before.clips[0]
+        let origin = clip.startTime
+        XCTAssertGreaterThan(clip.trimmedDuration, 9)
+        // 1〜4 秒 → 7〜8 秒 → 5〜6 秒の順に並べる
+        func shot(_ from: Double, _ to: Double) -> AutoEditShotHint { AutoEditShotHint(clipID: clip.id, start: origin + from, end: origin + to) }
+        before.subtitles = [cue(1.5, 3, "一つの場面"), cue(3.4, 5.8, "二つにまたがる"), cue(7.2, 7.8, "別の場面")]
+        before.textClips = [TextClip(text: "始まりが切れる", start: 0.2, duration: 2), TextClip(text: "またがる", start: 2, duration: 3.9),
+                            TextClip(text: "全部", start: 0, duration: CompositionBuilder.totalDuration(for: before))]
+        var settings = AutoEditSettings()
+        settings.useBGMBeats = false
+        settings.addTransitions = false
+        settings.targetDuration = 5
+        settings.planHints = AutoEditPlanHints(shots: [shot(1, 4), shot(7, 8), shot(5, 6)], exclusiveShots: true)
+        let made = try await AutoEditor.build(snapshot: before, settings: settings, highlights: [], progress: nil)
+        let places = CompositionBuilder.timelineLayout(for: made)
+        let middle = try XCTUnwrap(made.clips.firstIndex { $0.startTime > origin + 6.5 })
+        let first = try XCTUnwrap(made.clips.firstIndex { $0.startTime < origin + 1.6 })
+        func text(_ name: String) throws -> TextClip { try XCTUnwrap(made.textClips.first { $0.text == name }, name) }
+        let across = try XCTUnwrap(made.subtitles.first { $0.text == "二つにまたがる" })
+        XCTAssertLessThanOrEqual(across.end, places[middle].start + 0.05, "字幕が、間のほかの場面の上まで出ている")
+        XCTAssertEqual(try text("始まりが切れる").start, places[first].start, accuracy: 0.05)
+        XCTAssertGreaterThan(try text("始まりが切れる").duration, 0.9)
+        XCTAssertLessThanOrEqual(try text("またがる").end, places[middle].start + 0.05)
+        XCTAssertEqual(try text("全部").start, 0, accuracy: 0.05)
+        XCTAssertEqual(try text("全部").end, CompositionBuilder.totalDuration(for: made), accuracy: 0.1)
     }
 
     func testReversedClipKeepsShownPictureAndMosaic() throws {
