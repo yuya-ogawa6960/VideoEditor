@@ -207,6 +207,10 @@ enum AutoEditor {
         /// 話のクリップで、音のない間だけを切った切れ端(TalkPlanner)。このあとの手直し
         /// (曲の拍・長さ合わせ・短いカットの手直し・話の端まで広げる)では動かさない
         var locked: Bool = false
+        /// スローで見せる所で、クリップの速さに掛ける速さ(speed には、もう入っている)
+        var slow: Double = 1
+        /// 技を並べた作品(スケボー・スノボ)での役割
+        var role: SkatePlan.Role? = nil
 
         var outputDuration: Double { max(0, end - start) / max(speed, 0.01) }
     }
@@ -221,16 +225,31 @@ enum AutoEditor {
     /// readSpoken: 話のクリップを受け取り、言い直し・言いよどみの所(クリップの ID → 元素材の秒)を返す(SpokenReader)。
     /// どの話を残すかを決める前に 1 回だけ呼ぶ。nil なら、音の間だけを見て作る。
     /// foundBeats: ビートに合わせるとき、曲のビートを読み取れたか(読めなければ、合わせずに作る)。
-    /// songStart: 曲が鳴り始める所(できあがりの秒。クリップ 1 つだけを作るときは、前から鳴っているので負になる)
+    /// songStart: 曲が鳴り始める所(できあがりの秒。クリップ 1 つだけを作るときは、前から鳴っているので負になる)。
+    /// foundBoard: 技を並べて作ったとき(スケボー・スノボ)、仕上げに渡すこと
     static func build(snapshot: ProjectSnapshot, settings: AutoEditSettings, highlights: [HighlightSegment]?,
                       readSpoken: (([Clip]) async throws -> [UUID: [SpokenTidy.Drop]])? = nil,
-                      foundBeats: ((Bool) -> Void)? = nil, songStart: Double = 0,
+                      foundBeats: ((Bool) -> Void)? = nil, songStart: Double = 0, foundBoard: ((BoardCut) -> Void)? = nil,
                       progress: ((Double) -> Void)?) async throws -> ProjectSnapshot {
         guard !snapshot.clips.isEmpty else { throw AutoEditorError.noClips }
         progress?(0.02)
+        // AI カットは、AI が選んだ所の外を映さない(長さに合わせて延ばさない。拍には、終わりを少し早めて合わせる)
+        let exclusive = settings.planHints?.exclusiveShots == true && settings.targetDuration > 0
+
+        // スケボー・スノボ: 見どころの点数ではなく、技の始まりから終わりまでを探す(見つからなければ、ふつうに選ぶ)
+        let sport = settings.targetDuration > 0 ? settings.planHints?.board : nil
+        var tricks: [SkatePlan.Source] = []
+        if let sport {
+            // 掛け声を、板の音と間違えないように、声の区間を先に調べる
+            if sport == .skate { try await HighlightAnalyzer.ensureVoiceRuns(snapshot: snapshot) { progress?(0.02 + 0.06 * $0) } }
+            let found = try await BoardFootage.find(in: snapshot, sport: sport,
+                                                    excluded: Set(settings.planHints?.excludedClipIDs ?? [])) { progress?(0.08 + 0.57 * $0) }
+            if !boardPieces(found.sources, sport: sport, grid: nil, clips: snapshot.clips, settings: settings).isEmpty { tricks = found.sources }
+        }
+        let isBoard = !tricks.isEmpty && !exclusive
 
         var segments: [HighlightSegment] = highlights ?? []
-        if highlights == nil, settings.targetDuration > 0 {
+        if highlights == nil, settings.targetDuration > 0, tricks.isEmpty {
             segments = try await HighlightAnalyzer.analyze(snapshot: snapshot, settings: settings) { fraction in
                 progress?(0.02 + 0.63 * fraction)
             }
@@ -248,7 +267,7 @@ enum AutoEditor {
         let shape = ShotShape(settings: settings)
         // 人が話しているクリップは、音のない間だけを切る(声の途中で切らない。TalkPlanner)。
         // ほかのクリップは、残りの長さの分を今までどおり見どころから選ぶ
-        let talking = talkClipIndexes(clips: snapshot.clips, settings: settings, guardSpeech: guardSpeech)
+        let talking = isBoard ? [] : talkClipIndexes(clips: snapshot.clips, settings: settings, guardSpeech: guardSpeech)
         // 話した言葉を読んで、言い直し・言いよどみの所を先に外しておく
         var drops: [UUID: [SpokenTidy.Drop]] = [:]
         if let readSpoken, !talking.isEmpty {
@@ -259,8 +278,30 @@ enum AutoEditor {
         }
         let talk = talkPlan(indexes: talking, clips: snapshot.clips, settings: settings, highlights: segments,
                             guardSpeech: guardSpeech, drops: drops)
+        /// 曲のビート(できあがりの秒)。合わせないとき・読めなければ空
+        func songBeats(covering seconds: Double) async throws -> [Double] {
+            guard settings.useBGMBeats, let bgmURL = snapshot.audio.bgmURL else { return [] }
+            var beats: [Double] = []
+            do {
+                // 使う長さ(できあがりの長さ + 少し)だけを読む(1 時間の曲を全部読むとメモリを使いすぎる)
+                beats = try await BeatDetector.detectBGMBeats(url: bgmURL, covering: seconds + 5 + max(0, -songStart),
+                                                              sourceStart: snapshot.audio.bgmSourceStart, sensitivity: 0.5)
+                if songStart != 0 { beats = beats.map { $0 + songStart }.filter { $0 >= 0 } }
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch {
+                beats = []
+            }
+            try Task.checkCancellation()
+            foundBeats?(!beats.isEmpty)
+            return beats
+        }
         var pieces: [Piece]
-        if talk.pieces.isEmpty {
+        if isBoard, let sport {
+            // 技の着地とカットを、曲の拍の上に置く
+            let grid = beatGrid(onsets: try await songBeats(covering: settings.targetDuration + 5))
+            pieces = boardPieces(tricks, sport: sport, grid: grid, clips: snapshot.clips, settings: settings)
+        } else if talk.pieces.isEmpty {
             pieces = plan(clips: snapshot.clips, settings: settings, highlights: segments, guardSpeech: guardSpeech, shape: shape)
         } else {
             let others = montagePlan(around: talk, clips: snapshot.clips, settings: settings, highlights: segments,
@@ -271,23 +312,8 @@ enum AutoEditor {
         let shots = shotNumbers(of: snapshot)
         var transitions = cutTransitions(pieces: pieces, shots: shots, settings: settings)
 
-        // AI カットは、AI が選んだ所の外を映さない(長さに合わせて延ばさない。拍には、終わりを少し早めて合わせる)
-        let exclusive = settings.planHints?.exclusiveShots == true && settings.targetDuration > 0
-        if settings.useBGMBeats, let bgmURL = snapshot.audio.bgmURL {
-            var beats: [Double] = []
-            do {
-                // 使う長さ(できあがりの長さ + 少し)だけを読む(1 時間の曲を全部読むとメモリを使いすぎる)
-                let covering = pieces.reduce(0) { $0 + $1.outputDuration } + 5 + max(0, -songStart)
-                beats = try await BeatDetector.detectBGMBeats(url: bgmURL, covering: covering,
-                                                              sourceStart: snapshot.audio.bgmSourceStart, sensitivity: 0.5)
-                if songStart != 0 { beats = beats.map { $0 + songStart }.filter { $0 >= 0 } }
-            } catch is CancellationError {
-                throw CancellationError()
-            } catch {
-                beats = []
-            }
-            try Task.checkCancellation()
-            foundBeats?(!beats.isEmpty)
+        if !isBoard {
+            let beats = try await songBeats(covering: pieces.reduce(0) { $0 + $1.outputDuration })
             if !beats.isEmpty {
                 // 長さを決めて作るときは、曲のテンポから拍の格子を作り、1 カットを拍の倍数(テンポで 2・4・8 拍など)にして
                 // カットを拍の上に置く。「全部使う」と、テンポが読めない曲は、前と同じく近い拍に寄せるだけ
@@ -302,30 +328,41 @@ enum AutoEditor {
                 }
             }
         }
-        // 頼まれた長さの ±10% に収める(つなぎの重なりも引いた長さで見る)
-        if settings.targetDuration > 0, !exclusive {
+        // 頼まれた長さの ±10% に収める(つなぎの重なりも引いた長さで見る)。技を並べたときは、もう合わせてある
+        if settings.targetDuration > 0, !exclusive, !isBoard {
             if fitToTarget(&pieces, transitions: transitions, target: settings.targetDuration, most: settings.most ?? .infinity,
                            shape: shape, guardSpeech: guardSpeech, clips: snapshot.clips) {
                 transitions = cutTransitions(pieces: pieces, shots: shots, settings: settings)
             }
         }
         // 1 秒未満のせわしないカットを残さない(話の切れ目に合わせて縮んだ所など)。延ばせなければ外す
-        if settings.targetDuration > 0, enforceMinimum(&pieces, clips: snapshot.clips, guardSpeech: guardSpeech, shape: shape) {
+        if settings.targetDuration > 0, !isBoard, enforceMinimum(&pieces, clips: snapshot.clips, guardSpeech: guardSpeech, shape: shape) {
             transitions = cutTransitions(pieces: pieces, shots: shots, settings: settings)
         }
         // 必ず残す場面は、ここまでの手直しで削れた分も含めて全部入れる(長さより優先)
-        if enforceKeeps(&pieces, keeps: settings.planHints?.keeps ?? [], clips: snapshot.clips, guardSpeech: guardSpeech) {
+        if isBoard {
+            let wanted = (settings.planHints?.keeps ?? []) + (settings.planHints?.shots ?? [])
+            if addKeeps(wanted, to: &pieces, clips: snapshot.clips) {
+                transitions = cutTransitions(pieces: pieces, shots: shots, settings: settings)
+            }
+        } else if enforceKeeps(&pieces, keeps: settings.planHints?.keeps ?? [], clips: snapshot.clips, guardSpeech: guardSpeech) {
             transitions = cutTransitions(pieces: pieces, shots: shots, settings: settings)
         }
         // 最後の確認: ここまでのどの手直しのあとでも、話の途中で切れている所・話の中にあいた短い穴を直す
         // (AI カット・ふつうのおまかせ編集のどちらも通る。長さより話を優先する)
-        if settings.targetDuration > 0, sealSpeech(&pieces, clips: snapshot.clips, guardSpeech: guardSpeech, shape: shape) {
+        if settings.targetDuration > 0, !isBoard, sealSpeech(&pieces, clips: snapshot.clips, guardSpeech: guardSpeech, shape: shape) {
             transitions = cutTransitions(pieces: pieces, shots: shots, settings: settings)
         }
+        if exclusive, !tricks.isEmpty { keepTricksWhole(&pieces, tricks) }
         progress?(0.85)
         layout(&pieces)
         let hasMusic = snapshot.audio.bgmURL != nil
         var anySpeechUnderMusic = false
+        // 会場の大きな音楽が入っている素材では、撮ったときの音を小さくする(付けた曲とぶつかって、聞きづらい)
+        if !tricks.isEmpty, hasMusic { await SoundKindFinder.learn(Set(pieces.map(\.clipIndex)).sorted().map { snapshot.clips[$0] }) }
+        func isLoud(_ clip: Clip) -> Bool { !tricks.isEmpty && hasMusic && clip.hasAudio && SoundKindFinder.kind(of: clip.url) == .music }
+        let loudLength = pieces.filter { isLoud(snapshot.clips[$0.clipIndex]) }.reduce(0) { $0 + $1.outputDuration }
+        let isLoudPlace = loudLength > 0.5 * pieces.reduce(0) { $0 + $1.outputDuration }
 
         // クリップ
         var newClips: [Clip] = []
@@ -345,20 +382,29 @@ enum AutoEditor {
             }
             clip.startTime = piece.start
             clip.endTime = piece.end
+            if piece.slow != 1 { clip.speed = piece.speed }
             clip.transition = (i == pieces.count - 1 || i >= transitions.count) ? ClipTransition() : transitions[i]
             if settings.applyLook {
                 applyClipLook(&clip, style: settings.style)
             }
+            /// 曲の下での、撮ったときの音の大きさ
+            let level = isLoud(original) ? 0.2 : settings.planHints?.ambientLevel ?? clipAudioUnderMusic(for: settings.style)
             // BGM があるときは、話していない切れ端の音(風・雑音・周りの音)を下げて曲を聞かせる。
             // 話している切れ端はそのまま(BGM の方を話の間だけ下げる。下の autoDucking)
-            if hasMusic, clip.hasAudio, !clip.isMuted {
+            if isBoard {
+                // 滑る音・弾く音・着地の音を聞かせる。冒頭といちばんの技では、曲の方を下げる
+                let role = piece.role
+                clip.audio.leadsMusic = sport == .skate && !isLoudPlace && clip.hasAudio && (role == .opening || role == .best)
+                if hasMusic, clip.hasAudio, !clip.isMuted {
+                    clip.audio.lower(to: role == .replay ? level * 0.5 : level)
+                }
+            } else if hasMusic, clip.hasAudio, !clip.isMuted {
                 // 人が話しているクリップでは、声と決めきれなかった音も話として数える(言葉かもしれない音を小さくしない)。
                 // 話のクリップとして切った切れ端(locked)は、言葉とその前後だけなので下げない
                 let share = max(guardSpeech.speechCoverage(start: piece.start, end: piece.end, clip: piece.clipIndex),
                                 guardSpeech.soundCoverage(start: piece.start, end: piece.end, clip: piece.clipIndex))
                 // 長い切れ端(「全部使う」など)は、少しでも話していれば下げない(話の所まで小さくなるため)
-                let quiet = !piece.locked && (piece.outputDuration > 12 ? share < 0.1 : share < 0.3)
-                let level = settings.planHints?.ambientLevel ?? clipAudioUnderMusic(for: settings.style)
+                let quiet = !piece.locked && (isLoud(original) || (piece.outputDuration > 12 ? share < 0.1 : share < 0.3))
                 if quiet {
                     clip.audio.lower(to: level)
                 } else {
@@ -377,6 +423,11 @@ enum AutoEditor {
             planned.append(TalkPlannedRange(url: newClips[i].url, start: piece.start, end: piece.end))
         }
         rememberTalkPlanned(planned)
+        if let sport, !tricks.isEmpty {
+            var cut = BoardCut(sport: sport, tries: BoardFootage.Found(sources: tricks).whole(in: snapshot.clips), isLoud: isLoudPlace)
+            for (clip, piece) in zip(newClips, pieces) { cut.roles[clip.id] = piece.role ?? role(of: piece, tricks) }
+            foundBoard?(cut)
+        }
 
         // 各切れ端の新しい開始を、再生と同じ並べ方(トランジションの重なりを引く。CompositionBuilder.timelineLayout と同じ)で決め直す。
         // layout(&pieces) は重なりを引かないので、字幕・テキスト・マーカーなどがつなぎ目ごとに重なりの分だけ遅れていた
@@ -555,6 +606,10 @@ enum AutoEditor {
         }
         // 話している間は BGM を下げる(話を優先するスタイル、または曲の下で話している切れ端があるとき)
         if (settings.preferSpeech && usesDucking(settings.style)) || anySpeechUnderMusic {
+            documentary.autoDucking = true
+            documentary.duckingLevel = 0.3
+        }
+        if newClips.contains(where: \.audio.leadsMusic) {
             documentary.autoDucking = true
             documentary.duckingLevel = 0.3
         }
@@ -784,6 +839,88 @@ enum AutoEditor {
         }
         if changed { pieces = merged(pieces, joinGap: 0.05) }
         return changed
+    }
+
+    // MARK: - スケボー・スノボ(技を、始まりから終わりまで見せる)
+
+    /// 見つけた技と場面を、頼まれた長さと曲の拍に合わせて並べる。技が 1 つも無ければ空
+    private static func boardPieces(_ sources: [SkatePlan.Source], sport: BoardSport, grid: BeatGridLine?, clips: [Clip],
+                                    settings: AutoEditSettings) -> [Piece] {
+        let hints = settings.planHints
+        var ordered = sources
+        if let order = hints?.clipOrder, !order.isEmpty {
+            func rank(_ index: Int) -> Int { order.firstIndex(of: clips[index].id) ?? order.count + index }
+            ordered.sort { rank($0.clip) < rank($1.clip) }
+        }
+        func number(_ id: UUID?) -> Int? { id.flatMap { id in clips.firstIndex { $0.id == id } } }
+        var tempo = 1.0
+        switch settings.pace {
+        case .fast: tempo = 0.75
+        case .normal: tempo = 1
+        case .slow: tempo = 1.35
+        }
+        // 雪の上では、飛ぶ前の滑りと、着地のあとの滑りも長めに見せる
+        if sport == .snow { tempo *= 1.2 }
+        let wish = SkatePlan.Wish(length: settings.targetDuration, isExact: !settings.automaticLength && settings.most == nil, tempo: tempo,
+                                  period: grid?.period ?? 0.5, origin: grid?.origin ?? 0, likesSlow: sport == .snow,
+                                  bestClip: number(hints?.endingClipID), openingClip: number(hints?.openingClipID))
+        return SkatePlan.shots(from: ordered, wish: wish).map { shot in
+            let speed = sources.first { $0.clip == shot.clip }?.speed ?? 1
+            return Piece(clipIndex: shot.clip, start: shot.start, end: shot.end, speed: speed * shot.slow, slow: shot.slow, role: shot.role)
+        }
+    }
+
+    /// 必ず残す場面のうち、まだ入っていない所を足す(enforceKeeps の、技を並べた作品用。スローの所とはつながない)。何か変えたら true
+    private static func addKeeps(_ keeps: [AutoEditShotHint], to pieces: inout [Piece], clips: [Clip]) -> Bool {
+        var changed = false
+        for keep in AutoEditScenes.merged(keeps) {
+            guard let index = clips.firstIndex(where: { $0.id == keep.clipID }) else { continue }
+            let from = max(clips[index].startTime, keep.start)
+            let to = min(clips[index].endTime, keep.end)
+            guard to - from > 0.05 else { continue }
+            let used = pieces.filter { $0.clipIndex == index && $0.role != .replay }.map { (start: $0.start, end: $0.end) }
+            for gap in EditorProject.subtracting(used, from: [(from, to)], minimumLength: 0.05) {
+                changed = true
+                if let i = pieces.firstIndex(where: { $0.clipIndex == index && $0.role != .replay && abs($0.end - gap.start) < 0.02 }) {
+                    pieces[i].end = gap.end
+                } else if let i = pieces.firstIndex(where: { $0.clipIndex == index && $0.role != .replay && abs($0.start - gap.end) < 0.02 }) {
+                    pieces[i].start = gap.start
+                } else {
+                    // 冒頭の場面のあと、いちばんの技の前の、撮った順の場所
+                    let place = pieces.firstIndex {
+                        $0.role == .best || ($0.role == .attempt && ($0.clipIndex > index || ($0.clipIndex == index && $0.start > gap.start)))
+                    }
+                    pieces.insert(Piece(clipIndex: index, start: gap.start, end: gap.end, speed: clips[index].speed, role: .attempt),
+                                  at: place ?? pieces.count)
+                }
+            }
+        }
+        return changed
+    }
+
+    /// AI の選んだ場面が、技の途中で始まる・終わるときは、技の全部が入るまで広げる(同じクリップのほかの場面とは重ねない)
+    private static func keepTricksWhole(_ pieces: inout [Piece], _ tricks: [SkatePlan.Source]) {
+        for i in pieces.indices {
+            guard let source = tricks.first(where: { $0.clip == pieces[i].clipIndex }) else { continue }
+            for item in source.tries where item.score >= 0.4 && pieces[i].end > item.pop && pieces[i].start < item.landing {
+                let piece = pieces[i]
+                var lower = source.start
+                var upper = source.end
+                for (k, other) in pieces.enumerated() where k != i && other.clipIndex == piece.clipIndex {
+                    if other.end <= piece.start + 0.001 { lower = max(lower, other.end) }
+                    if other.start >= piece.end - 0.001 { upper = min(upper, other.start) }
+                }
+                pieces[i].start = min(piece.start, max(lower, item.pop - 0.6))
+                pieces[i].end = max(piece.end, min(upper, item.landing + 0.9))
+            }
+        }
+    }
+
+    /// AI の選んだ場面の役割(技が入っているか、短い場面か)
+    private static func role(of piece: Piece, _ tricks: [SkatePlan.Source]) -> SkatePlan.Role {
+        let tries = tricks.first { $0.clip == piece.clipIndex }?.tries ?? []
+        let hasTrick = tries.contains { $0.pop < piece.end && $0.landing > piece.start }
+        return hasTrick || piece.outputDuration > 2.5 ? .attempt : .detail
     }
 
     // MARK: - 話のクリップ(音のない間だけを切る)

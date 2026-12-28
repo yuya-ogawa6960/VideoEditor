@@ -67,7 +67,8 @@ private struct TrendStyleOptions: View {
     var body: some View {
         VStack(alignment: .leading, spacing: VM.Space.l) {
             titleField
-            if captionWork != .hidden { captionSwitch }
+            // 滑る動画には、無い字幕は作らない(TrendPick.makesCaptions)
+            if captionWork == .align || (captionWork == .make && style.board == nil) { captionSwitch }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .vmCard()
@@ -186,6 +187,8 @@ struct TrendStylePreview: View {
             case .cafe: cafe
             case .poko: poko
             case .pets: pets
+            case .skate: skate
+            case .snow: snow
             }
         }
         .accessibilityHidden(true)
@@ -316,6 +319,72 @@ struct TrendStylePreview: View {
         }
     }
 
+    /// 夜の街の段差 + 太い白文字(昔のビデオのように、四すみが丸く暗い)
+    private var skate: some View {
+        ZStack {
+            LinearGradient(colors: [Color(red: 0.17, green: 0.20, blue: 0.30), Color(red: 0.52, green: 0.46, blue: 0.47)],
+                           startPoint: .top, endPoint: .bottom)
+            Circle()
+                .fill(Color(red: 1, green: 0.86, blue: 0.58))
+                .frame(width: 30, height: 30)
+                .blur(radius: 9)
+                .offset(x: 32, y: -16)
+            VStack(spacing: 0) {
+                Spacer()
+                Rectangle().fill(Color(red: 0.80, green: 0.77, blue: 0.74)).frame(height: 3)
+                Rectangle().fill(Color(red: 0.34, green: 0.33, blue: 0.36)).frame(height: 30)
+            }
+            Image(systemName: Self.symbol("figure.skateboarding", or: "skateboard.fill"))
+                .font(.system(size: 50))
+                .foregroundStyle(.white)
+                .offset(y: 14)
+            RadialGradient(colors: [.clear, .black.opacity(0.9)], center: .center, startRadius: 60, endRadius: 88)
+            VStack {
+                Text("ラスト1本")
+                    .font(.custom("DelaGothicOne-Regular", fixedSize: 16))
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+                    .padding(.horizontal, 8)
+                    .padding(.top, 20)
+                Spacer()
+            }
+        }
+    }
+
+    /// 青い空と雪の斜面 + すっきりした白い文字
+    private var snow: some View {
+        ZStack {
+            LinearGradient(colors: [Color(red: 0.10, green: 0.38, blue: 0.78), Color(red: 0.60, green: 0.81, blue: 0.97)],
+                           startPoint: .top, endPoint: .bottom)
+            TrendSnowHill(peak: 0.46, shoulder: 0.70)
+                .fill(Color(red: 0.80, green: 0.89, blue: 0.97))
+            TrendSnowHill(peak: 0.88, shoulder: 0.66)
+                .fill(.white)
+            Image(systemName: Self.symbol("figure.snowboarding", or: "snowboard.fill"))
+                .font(.system(size: 48))
+                .foregroundStyle(Color(red: 0.10, green: 0.18, blue: 0.34))
+                .offset(y: 6)
+            VStack {
+                Text("最高の1本")
+                    .font(.system(size: 12, weight: .semibold))
+                    .tracking(1.5)
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+                    .shadow(color: .black.opacity(0.4), radius: 1.5)
+                    .padding(.horizontal, 8)
+                    .padding(.top, 22)
+                Spacer()
+            }
+        }
+    }
+
+    /// この iOS に無い絵のときは、もう一つの絵にする
+    private static func symbol(_ name: String, or other: String) -> String {
+        UIImage(systemName: name) == nil ? other : name
+    }
+
     /// ふちの付いた文字(8 方向に影を置く)
     private func edged(_ text: LocalizedStringKey, font: String, size: CGFloat, fill: Color, edge: Color, width: CGFloat) -> some View {
         ZStack {
@@ -331,5 +400,22 @@ struct TrendStylePreview: View {
         .lineLimit(1)
         .minimumScaleFactor(0.6)
         .padding(.horizontal, 6)
+    }
+}
+
+/// カードの絵の、雪の斜面(左から右へ下る)。peak・shoulder: 左端と右端の高さ(上からの割合)
+private struct TrendSnowHill: Shape {
+    let peak: CGFloat
+    let shoulder: CGFloat
+
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        path.move(to: CGPoint(x: rect.minX, y: rect.minY + rect.height * peak))
+        path.addQuadCurve(to: CGPoint(x: rect.maxX, y: rect.minY + rect.height * shoulder),
+                          control: CGPoint(x: rect.midX, y: rect.minY + rect.height * (max(peak, shoulder) + 0.04)))
+        path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY))
+        path.addLine(to: CGPoint(x: rect.minX, y: rect.maxY))
+        path.closeSubpath()
+        return path
     }
 }

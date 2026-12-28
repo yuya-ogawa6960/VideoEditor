@@ -17,8 +17,10 @@ enum TrendFinisher {
     }
 
     /// colors: 色を変えてよいか(「スタイルに合った色味」を切っていたら false)。pickedMusic: いま、曲をアプリが選んで付けたか。
-    /// addsBed: 泡の音を足すか(できあがったあとの直しでは、いまの作品のままにする)
-    static func finish(_ input: ProjectSnapshot, pick: TrendPick, colors: Bool, pickedMusic: Bool, addsBed: Bool = true) -> Finished {
+    /// addsBed: 泡の音を足すか(できあがったあとの直しでは、いまの作品のままにする)。
+    /// board: スケボー・スノボで、技を並べて作ったときのこと。close: 人が大きく写っているクリップ(BoardFinisher.closeShots)
+    static func finish(_ input: ProjectSnapshot, pick: TrendPick, colors: Bool, pickedMusic: Bool, addsBed: Bool = true,
+                       board: BoardCut? = nil, close: Set<UUID> = []) -> Finished {
         guard let style = pick.style else { return Finished(snapshot: input) }
         var result = input
         var added = AutoEditReport.Additions(style: style.rawValue)
@@ -31,7 +33,11 @@ enum TrendFinisher {
                 result.clips[i].filter.adjustments = style.color
             }
         }
-        if pickedMusic, result.audio.bgmURL != nil { result.audio.bgmVolume = style.musicVolume }
+        if pickedMusic, result.audio.bgmURL != nil {
+            // 会場の音楽が入っている素材は、撮ったときの音を小さくしてあるので、曲は大きめにする
+            result.audio.bgmVolume = board?.isLoud == true ? max(0.8, style.musicVolume) : style.musicVolume
+        }
+        if let board { BoardFinisher.finish(&result, cut: board, close: close, added: &added) }
         // もう泡の音を流していれば(自分で決めた音量かもしれないので)、そのまま使う
         if addsBed, result.audio.bed == nil, let bed = style.bed {
             result.audio.bed = bed
@@ -106,8 +112,13 @@ enum TrendFinisher {
         }
         let last = TrendStyle(stored: added.style)
         if added.bed == true, next?.bed == nil || result.audio.bed == last?.bed { result.audio.bed = nil }
+        if let effects = added.effects { result.videoEffects.removeAll { effects.contains($0.id) } }
+        if let grain = added.grain, result.documentary.filmGrain == grain { result.documentary.filmGrain = 0 }
+        if let vignette = added.vignette, result.documentary.vignette == vignette { result.documentary.vignette = 0 }
         for i in result.clips.indices {
             result.clips[i].audio.undoLowering()
+            result.clips[i].audio.leadsMusic = false
+            if added.cleaned == true, result.clips[i].audio.effects.cleanup == BoardFinisher.wind { result.clips[i].audio.effects.clean(nil) }
             guard let color = last?.color, result.clips[i].filter.adjustments == color else { continue }
             var plain = result.clips[i].filter
             plain.adjustments = ColorAdjustments()

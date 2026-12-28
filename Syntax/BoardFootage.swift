@@ -1,0 +1,169 @@
+import AVFoundation
+import Foundation
+
+// =====================================================================
+// BoardFootage.swift — スケボー・スノボの動画を調べて、挑戦(技)と、滑っている場面を集める
+//
+// 絵は 1 秒に 12 コマ、音は 16 kHz で、素材ごとに 1 回だけ読む。端末の中だけで調べ、どこにも送らない。
+// 見つける計算は SkateSound(音)と SkateEyes(絵)、並べ方は SkatePlan、できあがりの効果は BoardFinisher。
+// =====================================================================
+
+/// 板に乗って滑る動画の種類
+enum BoardSport: String, Equatable {
+    case skate, snow
+}
+
+enum BoardFootage {
+    struct Found {
+        /// クリップごとの挑戦と場面(時刻は元素材の秒)
+        var sources: [SkatePlan.Source] = []
+
+        var hasTries: Bool { sources.contains { !$0.tries.isEmpty } }
+
+        /// 技の少し前から、着地の少しあとまで。できあがりの長さを詰めるときも、ここは切らない
+        func whole(in clips: [Clip]) -> [AutoEditShotHint] {
+            sources.filter { clips.indices.contains($0.clip) }.flatMap { source in
+                source.tries.map {
+                    AutoEditShotHint(clipID: clips[source.clip].id, start: max(source.start, $0.pop - 0.4),
+                                     end: min(source.end, $0.landing + 0.6))
+                }
+            }
+        }
+    }
+
+    /// 作品の素材を全部調べる。投げるのは、途中で止めたときの CancellationError だけ
+    static func find(in snapshot: ProjectSnapshot, sport: BoardSport, excluded: Set<UUID> = [],
+                     progress: ((Double) -> Void)? = nil) async throws -> Found {
+        let used = snapshot.clips.enumerated().filter { !excluded.contains($0.element.id) && $0.element.trimmedDuration > 0.05 }
+        let movies = used.filter { !$0.element.isStill }
+        let total = max(0.1, movies.reduce(0) { $0 + $1.element.trimmedDuration })
+        var seen: [Int: Entry] = [:]
+        var done = 0.0
+        for (index, clip) in movies {
+            let share = clip.trimmedDuration / total
+            let before = done
+            // 雪の上では、風と板の擦れる音ばかりで、音から技は分からない
+            seen[index] = try await entry(for: clip, listens: sport == .skate) { progress?(min(1, before + share * $0)) }
+            done += share
+            progress?(min(1, done))
+        }
+        let reference = SkateEyes.reference(of: movies.map { seen[$0.offset]?.looks ?? [] })
+        var found = Found()
+        for (index, clip) in used {
+            if clip.isStill {
+                // 写真は、短い場面として使う
+                let end = min(clip.endTime, clip.startTime + 3)
+                found.sources.append(SkatePlan.Source(clip: index, start: clip.startTime, end: end, speed: clip.speed,
+                                                      scenes: [SkatePlan.Scene(start: clip.startTime, end: end, score: 0.5)], canSlow: false))
+            } else if let entry = seen[index] {
+                found.sources.append(source(index, clip, entry, reference: reference))
+            }
+        }
+        return found
+    }
+
+    private static func source(_ index: Int, _ clip: Clip, _ entry: Entry, reference: SkateEyes.Reference) -> SkatePlan.Source {
+        let origin = clip.startTime
+        var sounds: [SkateSound.Try] = []
+        if let levels = entry.levels {
+            let voices = HighlightAnalyzer.voiceRuns(for: clip.id).compactMap { run -> ClosedRange<Double>? in
+                let from = max(0, run.lowerBound - origin)
+                let to = min(clip.endTime, run.upperBound) - origin
+                return to > from ? from...to : nil
+            }
+            sounds = SkateSound.tries(in: levels, voices: voices)
+        }
+        let all = SkateFinder.find(looks: entry.looks, reference: reference, sounds: sounds)
+        let tries = all.tries.map { item -> SkateSound.Try in
+            var moved = item
+            moved.pop += origin
+            moved.landing += origin
+            moved.lastPop = item.lastPop.map { $0 + origin }
+            moved.seenFrom = item.seenFrom.map { $0 + origin }
+            moved.seenTo = item.seenTo.map { $0 + origin }
+            return moved
+        }
+        let scenes = all.scenes.map { SkatePlan.Scene(start: $0.start + origin, end: $0.end + origin, score: $0.score) }
+        return SkatePlan.Source(clip: index, start: clip.startTime, end: clip.endTime, speed: clip.speed, tries: tries, scenes: scenes,
+                                canSlow: !clip.isReversed && !clip.speedCurve.enabled && clip.multicam.angles.isEmpty,
+                                frameRate: entry.frameRate)
+    }
+
+    // MARK: - 素材を読む
+
+    /// 素材 1 つの、lower〜upper(元素材の秒)を調べた結果
+    private struct Entry {
+        let url: URL
+        let lower: Double
+        let upper: Double
+        var looks: [SkateEyes.Look] = []
+        var levels: SkateSound.Levels? = nil
+        var frameRate = 30.0
+
+        func covers(_ clip: Clip) -> Bool {
+            url == clip.url && lower <= clip.startTime + 0.02 && upper >= clip.endTime - 0.02
+        }
+
+        /// クリップで使っている範囲だけ
+        func part(_ clip: Clip) -> Entry {
+            func cut<T>(_ values: [T], _ step: Double) -> [T] {
+                let first = max(0, Int(((clip.startTime - lower) / step).rounded()))
+                return Array(values.dropFirst(first).prefix(max(1, Int(((clip.endTime - clip.startTime) / step).rounded(.up)))))
+            }
+            var result = Entry(url: url, lower: clip.startTime, upper: clip.endTime)
+            result.looks = cut(looks, 1 / SkateEyes.fps)
+            result.levels = levels.map { SkateSound.Levels(sharp: cut($0.sharp, SkateSound.step), full: cut($0.full, SkateSound.step)) }
+            result.frameRate = frameRate
+            return result
+        }
+    }
+
+    private static let lock = NSLock()
+    /// 調べ終わった素材。作り直すたびに、同じ動画を読み直さない
+    private static var known: [Entry] = []
+
+    private static func entry(for clip: Clip, listens: Bool, progress: @escaping (Double) -> Void) async throws -> Entry {
+        let stored = lock.withLock { known.first { $0.covers(clip) } }
+        var entry = stored ?? Entry(url: clip.url, lower: clip.startTime, upper: clip.endTime)
+        let (lower, upper) = (entry.lower, entry.upper)
+        if stored == nil {
+            let meter = SkateEyes.Meter(seconds: upper - lower)
+            do {
+                try await AnalysisFrameReader.readFrames(url: clip.url, start: lower, end: upper, fps: SkateEyes.fps,
+                                                         maxDimension: 320) { buffer, time in
+                    if let frame = ShotQuality.measure(buffer) {
+                        meter.add(grid: frame.grid, width: frame.gridWidth, height: frame.gridHeight, sharp: frame.sharpness, at: time - lower)
+                    }
+                    progress(0.95 * min(1, max(0, (time - lower) / max(0.1, upper - lower))))
+                    return true
+                }
+            } catch {
+                // 絵を読めない素材は、音だけで決める
+                try Task.checkCancellation()
+                if error is CancellationError { throw error }
+            }
+            entry.looks = meter.looks
+            entry.frameRate = await FlowSlowRenderer.sourceFrameRate(of: clip.url)
+        }
+        if listens, clip.hasAudio, entry.levels == nil {
+            var meter = SkateSound.Meter()
+            do {
+                _ = try await AudioAnalysisPCMReader.stream(url: clip.url, sampleRate: SkateSound.sampleRate, start: lower, end: upper) {
+                    meter.add($0)
+                }
+            } catch {
+                try Task.checkCancellation()
+                if error is CancellationError { throw error }
+            }
+            entry.levels = meter.levels
+        }
+        try Task.checkCancellation()
+        let ready = entry
+        lock.withLock {
+            known.removeAll { $0.url == ready.url && $0.lower >= ready.lower - 0.001 && $0.upper <= ready.upper + 0.001 }
+            known.append(ready)
+            if known.count > 200 { known.removeFirst(known.count - 200) }
+        }
+        return entry.part(clip)
+    }
+}

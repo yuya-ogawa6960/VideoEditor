@@ -158,6 +158,10 @@ struct AutoEditPlanHints: Equatable {
     var ambientLevel: Float? = nil
     /// 優先して選ぶ、映っているもの(HighlightAnalyzer の点数に足す)
     var subject: AutoEditSubject? = nil
+    /// 板に乗って滑る動画として、技の始まりから終わりまでを探して並べる(BoardFootage・SkatePlan)。見つからなければ、ふつうに選ぶ
+    var board: BoardSport? = nil
+    /// 先に選ぶ曲(BGMTrack の id)
+    var songs: [String] = []
 
     init(shots: [AutoEditShotHint] = [], clipOrder: [UUID] = [], openingClipID: UUID? = nil,
          endingClipID: UUID? = nil, excludedClipIDs: [UUID] = [], musicMood: String? = nil,
