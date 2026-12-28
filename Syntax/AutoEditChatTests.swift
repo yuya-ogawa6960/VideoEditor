@@ -615,6 +615,9 @@ final class AutoEditChatTests: XCTestCase {
         XCTAssertNil(length("最後の場面を半分にして"))
         XCTAssertNil(length("無言を半分にして"))
         XCTAssertEqual(length("時間を半分にして"), 50)
+        XCTAssertEqual(length("このクリップを半分にして"), 50)
+        XCTAssertEqual(length("今のクリップを半分に"), 50)
+        XCTAssertNil(length("クリップを半分にして"))
         XCTAssertNil(length("半分に分けて"))
         // 最初の頼みでは、おまかせの長さ(60 秒)から決める。「半分に」は素材の半分
         func first(_ text: String) -> Double? { AutoEditTalk.firstLength(text, automatic: 60, footage: 300) }
@@ -899,6 +902,106 @@ final class AutoEditChatTests: XCTestCase {
             XCTAssertNil(AutoEditTalk.followUpLength(wish, current: 100, footage: 300), wish)
         }
         XCTAssertEqual(AutoEditTalk.followUpLength("make the video 5 seconds shorter", current: 100, footage: 300), 95)
+    }
+
+    /// 10 秒より長い無言も、動画の長さではない(「無言が30秒くらい続くので切って」で、30 秒の動画にしない)
+    func testALongPauseIsNotTheLengthOfTheVideo() {
+        let pauses = phrases("""
+            途中で無言が20秒くらい続くのでカットして
+            途中で無言が20秒くらい続くところがあるのでカットして
+            無言が20秒くらい続く所を切って
+            無言が15秒続く所を切って
+            無音が30秒くらい続くから切って
+            沈黙が20秒ある所をカット
+            間が15秒くらい空いてる所を切って
+            間が20秒空いてるので詰めて
+            無言が1分ある所を切って
+            無言が1分くらい続くので切って
+            無言が10秒くらい続く所を切って
+            最後に無言が20秒あるので切って
+            there's a pause of 15 seconds, cut it
+            cut the pause of 20 seconds
+            the silence is 30 seconds long, cut it
+            there is a gap of 20 seconds in the middle, remove it
+            hay una pausa de 15 segundos, quítala
+            quita la pausa de 20 segundos
+            hay un silencio de 30 segundos en medio, córtalo
+            hay un silencio de 20 segundos al final, córtalo
+            tem um silêncio de 20 segundos no final, corte
+            tire a pausa de 20 segundos
+            corte o silêncio de 15 segundos
+            無言を30秒カットして
+            無言は2秒以内に
+            30秒くらい無言が続く所を切って
+            30秒くらい無言の所があるので切って
+            20秒の無言を切って
+            20秒くらいの無言がある所を切って
+            20秒くらい間が空いてる所を切って
+            無言が30秒も続くので切って
+            会議の動画。途中で無言が30秒くらい続くのでカットして
+            話してない所が20秒くらいあるので切って
+            話してない時間が20秒くらいあるので切って
+            黙ってる時間が30秒くらいあるのでカットして
+            静かな所が20秒続くので切って
+            無言が20秒続くから飛ばして
+            無言が長くて20秒くらいあるので切って
+            無言の所が20秒続くので切って
+            無音が15秒くらい入ってるので消して
+            間が12秒空いてる
+            無言が30秒以上続く所を切って
+            無言は20秒以内に
+            無言は15秒までにして
+            間は15秒以内で
+            無言を15秒以内にして
+            keep pauses under 15 seconds
+            pauses should be under 20 seconds
+            no silences longer than 15 seconds
+            cut pauses longer than 20 seconds
+            cut pauses over 15 seconds
+            silences over 20 seconds should go
+            corta las pausas de más de 15 segundos
+            corta los silencios de más de 20 segundos
+            corte as pausas de mais de 15 segundos
+            there is a 20 second silence at the end, cut it
+            cut the 20 second pause at the end
+            sin silencios de más de 2 segundos
+            """)
+        for wish in pauses {
+            XCTAssertNil(AutoEditOrder.parseDuration(wish), wish)
+            XCTAssertNil(AutoEditTalk.followUpLength(wish, current: 100, footage: 300), wish)
+        }
+        let videos: [(String, Double)] = [
+            ("無言を切って30秒に", 30),
+            ("無言をカットして30秒に", 30),
+            ("cut the silences to 30 seconds", 30),
+            ("cut the pauses to 1 minute", 60),
+            ("quita los silencios a 30 segundos", 30),
+            ("sin pausas en 30 segundos", 30),
+            ("sem pausas em 30 segundos", 30),
+            ("un video sin silencios de 30 segundos", 30),
+            ("un video sin pausas de 1 minuto", 60),
+            ("um vídeo sem silêncios de 30 segundos", 30),
+            ("無言を詰めて1分に", 60),
+            ("間を詰めて30秒に", 30),
+            ("間を詰めて30秒くらいに", 30),
+            ("無言が多いので30秒にカットして", 30),
+            ("無言がある所を切って30秒に", 30),
+            ("無言が続く所を切って1分にして", 60),
+            ("会話の間を切って30秒で", 30),
+            ("間の悪い所を切って1分で", 60),
+            ("仲間が30秒くらい滑ってる動画を1分に", 60),
+            ("30秒で無言は切って", 30),
+            ("30秒、無言はカット", 30),
+            ("30 seconds, no pauses", 30),
+            ("30 seconds without pauses", 30),
+            ("a 30 second video without silences", 30),
+            ("make a 30-second pause-free video", 30),
+            ("1分で、間が空いてる所は切って", 60),
+            ("無言をなくして1分に", 60),
+            ("3秒以上の無言を切って1分に", 60),
+            ("no pauses longer than 2 seconds, 30 seconds", 30),
+        ]
+        for (wish, seconds) in videos { XCTAssertEqual(AutoEditOrder.parseDuration(wish), seconds, wish) }
     }
 
     /// 「3日間を1分で」「夏の間を1分で」の「間」は、無言の間のことではない(前は、長さを読まなかった)
@@ -1253,6 +1356,147 @@ final class AutoEditChatTests: XCTestCase {
     /// ほかのことの動画だと言っていて、板はその一部のとき(「誕生日の動画。プレゼントはスケボー」)と、
     /// いつ・だれと滑ったかを言っているだけのとき(「冬休み、家族でスノボ」)
     func testAMovieAboutSomethingElseIsNotABoardMovie() {
+        // 話の動画・ほかの日の動画に、スケボーの言葉が少し出てくるだけ
+        let mentions = phrases("""
+            スケボーの解説動画の無言をカットして
+            スケボーの解説動画をカット編集して
+            スケボーの解説動画を切り抜いて
+            スケボー解説の無音をカットして
+            スケボーの話の無音をカットして
+            スケボーの話を30秒に切り抜いて
+            スケボー選手のインタビューを1分に切り抜いて
+            スケボー選手のインタビュー動画の無言を切って
+            スケボーの説明のいらない所を切って
+            スケボーの始め方を説明してる動画の間を切って
+            スケボーについて話してる動画を切り抜いて
+            スノボの解説動画の無言をカット
+            スノボの解説をカット編集して
+            スケボー選手のインタビュー。無言を切って
+            Cut my interview with a skateboarder to 1 minute
+            Cut the interview with the skateboarder to 60 seconds
+            Cut my talk about skateboarding to 1 minute
+            corte a entrevista de skate
+            スケボーの話をカットして
+            スノボのトーク動画、話が長い所を短く
+            スケボーの作り方を解説。いらない所は切って
+            夏休みの動画。スケボーの動画を最後に
+            夏休みの動画。スケボーの動画も入れて
+            夏休みの動画。スケボーの動画を入れて
+            夏休みの思い出。最後にスケボーを少し
+            夏の思い出。スケボーも入れて
+            家族の動画。最後にスケボー
+            家族の動画。スケボーの動画も最後に
+            冬休みの動画。スノボは少しだけ
+            冬の思い出動画。スノボも少し
+            正月の動画。スノボの動画を最初に
+            1年の思い出。スケボーは最後に少し
+            子どもの成長。スケボーも入れて
+            夏休み。スケボーの動画を最後に
+            夏休み。スケボーの動画も入れて
+            My summer. Add some skateboarding at the end
+            Summer video. Include a bit of skateboarding
+            Family video. Add my skateboard clip at the end
+            My year. Some snowboarding in the middle
+            Christmas video. Add some snowboarding
+            our summer video with some snowboarding
+            vídeo de las vacaciones. Añade algo de skate
+            vídeo das férias. Inclua um pouco de snowboard
+            結婚式、二人はスノボで出会いました
+            結婚式の動画。二人はスノボで出会いました
+            誕生日の動画。プレゼントはスケボー
+            誕生日会の動画。スケボーをもらった
+            息子の誕生日。プレゼントはスケボー
+            運動会の動画。スケボーの場面も入れて
+            卒業式の動画。スケボーもちょっと
+            Birthday video. He got a skateboard
+            My son's birthday. He got a new skateboard
+            Wedding video. We met snowboarding
+            Birthday party. New skateboard
+            vídeo do aniversário. Ganhou um skate
+            クリスマス。プレゼントのスケボーを開ける
+            娘の誕生日の動画。スケボーに乗ってる
+            弟の卒業ムービー。スケボーで転んだ所も入れて
+            Christmas morning. She opens her new snowboard
+            unboxing de zapatillas de skate
+            tienda de skate
+            corta la charla de skate
+            スケボーの開封動画
+            スノボの板の手入れ
+            skate shoes unboxing on my skateboard channel
+            """)
+        for text in mentions { XCTAssertNil(AutoEditOrder.board(in: text, isChange: false), text) }
+        // スケボー・スノボの動画に、ほかのことも書いてある
+        let boards = phrases("""
+            スケボーの動画。話してる所は切って
+            スケボーの動画。話している所はカットして
+            スケボーの動画。しゃべってる所はいらない
+            スケボーの動画。喋ってるとこは消して
+            スケボーの動画。話は切って
+            スケボーの動画。話はいらない
+            スケボーの動画、トークなしで
+            スケボーの動画。おしゃべりはカット
+            スケボーの動画。会話は消して
+            スケボーの動画。話し声は消して
+            スノボの動画。話してる部分は全部カットして
+            スノボの動画、話し声なしで
+            スケボーの動画。インタビューは切って
+            スケボーの動画。説明の所は切って
+            スケボーの動画。友達の話はカットして
+            スケボーの動画。話してる時間はカットして
+            スケボーの動画。友達としゃべってる所は全部切って
+            Skateboard video, no talking
+            Skateboard video. Cut the talking
+            Snowboard video without the talking parts
+            Skateboard video, cut out all the talking please
+            Skateboard video. Remove the talking
+            video de skate sin hablar
+            vídeo de skate sem falar
+            スケボーの動画に曲を入れて。夏休みに撮った
+            スケボーの動画に曲を入れて、夏の思い出
+            スケボーの動画に字幕を入れて。夏休みの思い出
+            スケボーの動画に字幕を入れて。キャンプで撮った
+            スノボの動画に曲を入れて。正月に撮った
+            スノボの動画を少し明るくして。冬休みに撮った
+            スノボの動画を少し短めに。冬休みの思い出
+            スノボの動画の最後に文字を入れて。正月に行った
+            スケボーの技を少しスローに。夏の思い出
+            スケボーの技は最後にいちばんいいのを。夏休み
+            最後にスケボーの大技。夏の思い出
+            スケボーと仲間たち。夏の思い出
+            最初は転んでばかりのスケボー、1年で上達
+            夏休みの動画。友達とスケボー
+            冬の思い出。スノボに曲を付けて
+            Add music to my snowboard video, winter 2026
+            Add music to my skateboard video. Summer holidays
+            Add captions to my skateboard video. My first year
+            Some snowboarding, winter 2026
+            end with my best skateboarding trick. summer 2026
+            un poco de snowboard, vacaciones 2026
+            My new snowboard, first day out. Winter 2026
+            誕生日、友達とスケボー
+            誕生日に、息子とスケボー
+            20歳の誕生日。スケボーで初めてオーリー
+            スケボーの練習。息子の誕生日に撮った
+            スケボーの技まとめ。誕生日に撮った
+            卒業記念。みんなでスノボ
+            高校卒業。友達とスノボ
+            結婚記念日。夫婦でスノボ
+            誕生日に友達とスケボーした
+            My birthday, skateboarding with friends
+            Birthday session, skateboarding with the boys
+            Skateboarding with my friends, party music
+            Snowboarding. Party music
+            Skateboarding on my birthday
+            aniversário, snowboard com os amigos
+            wedding anniversary, snowboarding with my wife
+            スケボーの動画。誕生日の記念に
+            vídeo de skate sem conversa
+            video de skate sin charlas
+            スケボーの動画。会話の所はカットで
+            夏休みに撮ったスケボーの動画。最後に文字を入れて
+            スノボの動画を最後に暗くして。正月に撮った
+            """)
+        for text in boards { XCTAssertNotNil(AutoEditOrder.board(in: text, isChange: false), text) }
         let others = phrases("""
             夏休みの動画。スケボーを少し入れて
             家族の動画。スケボーしてる息子も入れて

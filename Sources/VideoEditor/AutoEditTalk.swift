@@ -272,9 +272,9 @@ struct AutoEditTalk: Equatable {
         return abs(length - current) > 0.9 && (length > current) == change.addsFootage ? length : nil
     }
 
-    /// 「半分にして」「半分くらいの長さに」(「前半分」「音を半分に」「最後の場面を半分に」「半分に分けて」は別)
+    /// 「半分にして」「このクリップを半分に」(「前半分」「音を半分に」「最後の場面を半分に」「半分に分けて」は別)
     private static func wantsHalf(_ order: String) -> Bool {
-        let others = "画面|映像|音量|音|曲|声|音楽|bgm|明るさ|速さ|大きさ|サイズ|場面|シーン|所|ところ|とこ|部分|クリップ|カット|冒頭|前半|後半"
+        let others = "画面|映像|音量|音|曲|声|音楽|bgm|明るさ|速さ|大きさ|サイズ|場面|シーン|所|ところ|とこ|部分|(?<!この|その|今の|いまの)クリップ|カット|冒頭|前半|後半"
             + "|字幕|テロップ|タイトル|文字|写真|無言|無音|沈黙|エフェクト|効果|(?<![時人期瞬])間"
         let pattern = #"(?<![前後左右上下])(?<!("# + others + #")[をのがは])半分(くらい|ぐらい|ほど)?(の長さ)?(に(?!分|割|切)|まで|で|$)"#
             + #"|\bhalf (as long|the length)\b|\bin half\b|\ba la mitad\b|\b(pela|na) metade\b"#

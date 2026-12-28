@@ -346,6 +346,28 @@ final class AutoEditChatFlowTests: XCTestCase {
         checkLinesAreShort(talk)
     }
 
+    /// 「もう少し長く」だけを選んでもらっている間に「元に戻して」と頼まれたら、その頼みは入力欄に戻す(前は、黙って消えた)
+    @MainActor
+    func testAWaitingLongerComesBackAfterUndo() throws {
+        forgetDraft()
+        AICutEditor.isClosedForTest = true
+        defer { AICutEditor.isClosedForTest = false }
+        let place = AIPlace()
+        defer { place.leave() }
+        let talk = try Talk(sample(), id: place.id)
+        defer { talk.close() }
+        talk.send("BGMなしで15秒に")
+        talk.send("7秒にして")
+        XCTAssertEqual(talk.stage, .result)
+        talk.project.textClips.append(TextClip(text: "手で足した文字", start: 1))
+        for _ in 0..<6 where talk.stage == .result { talk.act(.quick(.longer)) }
+        XCTAssertEqual(talk.stage, .offer)
+        talk.send("元に戻して")
+        XCTAssertEqual(talk.stage, .result, "\(talk.answers)")
+        XCTAssertEqual(talk.probe.text, AutoEditTalk.QuickChange.longer.label)
+        checkLinesAreShort(talk)
+    }
+
     /// サインインしていない人にも、AI で作れることと使うポイントを見せて、押したときにサインインをすすめる。無料ではすぐ作れる
     @MainActor
     func testSomeoneNotSignedInSeesThePriceAndCanStillMakeItFree() throws {
@@ -515,6 +537,8 @@ final class AutoEditChatFlowTests: XCTestCase {
         defer { talk.close() }
         func most() -> Double? { talk.project.autoEditReport?.recipe?.settings.most }
         let open = "弟の笑っている所だけ使って"
+        /// 会話では、短い名前で言う
+        let name = "弟の笑っている所"
         talk.send("BGMなしで20秒に")
         XCTAssertEqual(talk.stage, .result)
         let first = talk.seconds
@@ -524,7 +548,7 @@ final class AutoEditChatFlowTests: XCTestCase {
         XCTAssertEqual(talk.stage, .offer, "\(talk.answers)")
         talk.send("3秒短くして")
         XCTAssertEqual(talk.stage, .offer, "\(talk.answers)")
-        XCTAssertTrue(talk.answers.joined().contains(open), "\(talk.answers)")
+        XCTAssertTrue(talk.answers.joined().contains(name), "\(talk.answers)")
         talk.act(.makeFree)
         XCTAssertEqual(talk.stage, .result, "\(talk.answers)")
         XCTAssertEqual(talk.seconds, 12, accuracy: 0.6)
@@ -549,13 +573,86 @@ final class AutoEditChatFlowTests: XCTestCase {
         XCTAssertEqual(talk.stage, .offer)
         talk.send("")
         XCTAssertEqual(talk.stage, .offer, "\(talk.answers)")
-        XCTAssertTrue(talk.answers.joined().contains(open), "\(talk.answers)")
+        XCTAssertTrue(talk.answers.joined().contains(name), "\(talk.answers)")
         talk.act(.makeWithAI)
         XCTAssertEqual(talk.stage, .result, "\(talk.answers)")
         XCTAssertEqual(sent.count, 1)
         XCTAssertTrue((sent.first?["order"] as? String)?.contains(open) == true, "\(String(describing: sent.first?["order"]))")
         XCTAssertEqual(sent.first?["seconds"] as? Double, 13)
         XCTAssertTrue(talk.project.autoEditReport?.recipe?.order.contains(open) == true)
+        checkLinesAreShort(talk)
+    }
+
+    /// もう頼まれた長さの動画は、作り直さない(前は、作り直して、かえって短くなることがあった)。
+    /// 1 秒だけ長くするときも、切った場面を戻す
+    @MainActor
+    func testTheAskedLengthIsAlreadyThere() throws {
+        forgetDraft()
+        AICutEditor.isClosedForTest = true
+        defer { AICutEditor.isClosedForTest = false }
+        let place = AIPlace()
+        defer { place.leave() }
+        let talk = try Talk(sample(), id: place.id)
+        defer { talk.close() }
+        let already = String(localized: "もう、その長さになっています。")
+        talk.send("BGMなしで15秒に")
+        let length = Int(talk.seconds.rounded(.down)) - 1
+        talk.send("\(length)秒にして")
+        XCTAssertEqual(talk.stage, .result, "\(talk.answers)")
+        XCTAssertEqual(talk.seconds, Double(length), accuracy: 0.3, "\(talk.answers)")
+        let present = talk.project.snapshot()
+        talk.send("\(length)秒にして")
+        XCTAssertEqual(talk.stage, .result)
+        XCTAssertEqual(talk.answers, [already])
+        XCTAssertEqual(talk.project.snapshot(), present)
+        // ほかの直しと一緒でも、動画は切り直さない
+        talk.send("もっと明るくして、\(length)秒にして")
+        XCTAssertEqual(talk.answers.last, already, "\(talk.answers)")
+        XCTAssertEqual(talk.project.clips.map(\.startTime), present.clips.map(\.startTime))
+        talk.send("\(length + 1)秒にして")
+        XCTAssertEqual(talk.stage, .result)
+        XCTAssertEqual(talk.answers, [AutoEditChat.done(.longer)])
+        XCTAssertEqual(talk.seconds, Double(length + 1), accuracy: 0.4)
+        checkLinesAreShort(talk)
+    }
+
+    /// 選んでもらっている間に「こだわり設定」で選んだ長さが、書いた長さより先。✗ で、書いた長さに戻る
+    @MainActor
+    func testALengthPickedWhileAWishWaits() throws {
+        forgetDraft()
+        let place = AIPlace()
+        defer { place.leave() }
+        AICutEditor.testServer = AICutEditor.FakeServer(points: 500) { _ in throw AICutError.connectionLost }
+        let talk = try Talk(sample(), id: place.id)
+        defer { talk.close() }
+        func pick(_ seconds: Double) {
+            talk.probe.length = seconds
+            talk.wait()
+            XCTAssertEqual(talk.stage, .offer, "\(talk.answers)")
+        }
+        // 新しく作る頼み
+        talk.send("1分で、弟の技だけ使って")
+        XCTAssertEqual(talk.stage, .offer, "\(talk.answers)")
+        pick(18)
+        XCTAssertEqual(talk.probe.settings.targetDuration, 18)
+        talk.act(.removePick(.length))
+        XCTAssertEqual(talk.probe.settings.targetDuration, 60)
+        pick(18)
+        talk.act(.makeFree)
+        XCTAssertEqual(talk.stage, .result, "\(talk.answers)")
+        XCTAssertEqual(talk.seconds, 18, accuracy: 2)
+        // 1 分に届かなかったとは言わない
+        let short = try XCTUnwrap(AutoEditChat.shortfall(asked: 60, actual: talk.seconds))
+        XCTAssertFalse(talk.answers.contains(short), "\(talk.answers)")
+
+        // できあがりへの直し: いまの長さをもう一度選んでも、書いた長さではなく、選んだ長さにする
+        let before = talk.seconds
+        talk.send("25秒にして、弟の技だけ使って")
+        XCTAssertEqual(talk.stage, .offer, "\(talk.answers)")
+        pick(talk.probe.settings.targetDuration)
+        talk.act(.makeFree)
+        XCTAssertEqual(talk.stage, .result, "\(talk.answers)")
+        XCTAssertEqual(talk.seconds, before, accuracy: 2, "\(talk.answers)")
         checkLinesAreShort(talk)
     }
 

@@ -788,23 +788,55 @@ struct AutoEditSheetView: View {
     /// 「こだわり設定」を閉じたとき。previous: 開いたときの設定
     private func leaveDetails(from previous: AutoEditSettings) {
         preserveManualChanges(from: previous, to: settings)
-        if previous.withLength(of: settings) != previous { takePickedLength() }
+        takePickedLength(from: previous)
         if chat.stage == .offer { refreshOffer() }
         if showsMade, chat.stage == .result { refreshResult() }
     }
 
-    /// 直しを選んでもらっている間に、自分で選んだ長さを、その直しに使う。選ぶのをやめたら、文で頼まれた長さに戻す
-    /// (前は、選んだ長さの札が出ているのに、いまの長さのまま作っていた)
-    private func takePickedLength() {
-        guard isPending, round.isChange, !round.isRedo else { return }
-        if lengthPickedByHand {
-            if round.typed == nil { round.typed = round.asked }
-            let length = settings.targetDuration
-            round.asked = AutoEditTalk.AskedLength(length: length, stated: length > 0 ? length : nil)
-        } else if let typed = round.typed {
-            round.typed = nil
-            round.asked = typed
+    /// 選んでもらっている間に、自分で選んだ長さを、その頼みに使う(前は、選んだ長さの札が出ているのに、いまの長さのまま作っていた)。
+    /// previous: 選ぶ前の設定
+    private func takePickedLength(from previous: AutoEditSettings) {
+        guard isPending, !round.isRedo else { return }
+        guard lengthPickedByHand else {
+            if round.isChange {
+                returnToTypedLength()
+            } else if previous.withLength(of: settings) != previous {
+                // 「おまかせ」の長さを選び直した
+                round.typed = nil
+                round.stated = nil
+            }
+            return
         }
+        let length = settings.targetDuration
+        let picked = AutoEditTalk.AskedLength(length: length, stated: length > 0 ? length : nil)
+        if round.isChange {
+            if round.typed == nil { round.typed = round.asked }
+            round.asked = picked
+        } else {
+            // 新しく作るときの長さは、設定に入っている
+            if round.typed == nil {
+                round.typed = AutoEditTalk.AskedLength(length: previous.automaticLength ? nil : previous.targetDuration,
+                                                       stated: round.stated, most: previous.most)
+            }
+            round.stated = picked.stated
+        }
+    }
+
+    /// 自分で長さを選ぶのをやめたら、文で頼まれた長さに戻す
+    private func returnToTypedLength() {
+        guard isPending, let typed = round.typed else { return }
+        round.typed = nil
+        guard !round.isChange else {
+            round.asked = typed
+            return
+        }
+        round.stated = typed.stated
+        if let length = typed.length {
+            settings.targetDuration = length
+            settings.automaticLength = false
+            lengthIsExplicit = true
+        }
+        if let most = typed.most { settings.limit(to: most) }
     }
 
     /// 自分で選んだ長さを、選ぶ前に戻す
@@ -838,7 +870,7 @@ struct AutoEditSheetView: View {
             keeps = used.keeps
         case .length:
             unpickLength()
-            takePickedLength()
+            returnToTypedLength()
         case .settings:
             let plain = manualChanges.reversed().reduce(settings) { $0.takingChanges(from: $1.current, to: $1.previous) }.withLength(of: settings)
             settings = plain
@@ -1246,7 +1278,14 @@ struct AutoEditSheetView: View {
             }
             if settings.automaticLength { settings.targetDuration = automaticTarget }
             var found = AutoEditOrder.Reading()
-            if lengthPickedByHand { round.stated = settings.targetDuration }
+            if lengthPickedByHand {
+                round.stated = settings.targetDuration
+                // 選んだ長さをやめたら、文で頼まれた長さにする
+                let made = showsMade ? CompositionBuilder.playbackDuration(for: project.snapshot()) : nil
+                round.typed = AutoEditTalk.askedLength(in: round.wish, current: automaticTarget, footage: sourceTotal) { line in
+                    AutoEditTalk.firstLength(line, automatic: automaticTarget, footage: sourceTotal, made: made)
+                }
+            }
             if let preset {
                 preset(&settings)
                 lengthIsExplicit = !settings.automaticLength
@@ -1314,7 +1353,8 @@ struct AutoEditSheetView: View {
             settings = settings.withLength(of: used.settings)
             // 「20秒で」と頼まれた動画は、作り方を替えても、ちょうど 20 秒にする
             let length = settings.targetDuration
-            round.stated = used.settings.most == nil && length == length.rounded() ? length : nil
+            let isExact = used.settings.most == nil && length == length.rounded()
+            round.stated = isExact && length <= (most ?? .infinity) + 0.04 ? length : nil
         } else if fits {
             settings.automaticLength = true
             settings.targetDuration = automaticTarget
@@ -2435,11 +2475,20 @@ struct AutoEditSheetView: View {
             buildClip(onlyClipID)
             return
         }
+        let present = CompositionBuilder.playbackDuration(for: project.snapshot())
+        let isMet = round.isChange && !round.startsOver && round.length.map { hasLength($0, at: present) } == true
+        if isMet, round.quick == nil, !wantsMore {
+            // 作り直すと、かえって短くなることがある
+            chat.say(String(localized: "もう、その長さになっています。"))
+            let most = round.most
+            forgetWish()
+            if let most { remember(most: most) }
+            return
+        }
         if round.isChange, rearrangesTricks { round.startsOver = true }
         if round.isChange, !round.startsOver, let length = round.length {
             // 長くするときは、切った場面を戻す(いまの動画から作り直しても、長くはならない)
-            let present = CompositionBuilder.playbackDuration(for: project.snapshot())
-            if length <= 0 || length > present + 1 {
+            if !isMet, length <= 0 || length > present + 0.3 {
                 let reach = project.autoEditReport?.original.first.map { CompositionBuilder.playbackDuration(for: $0) } ?? present
                 let whole = first.map { CompositionBuilder.playbackDuration(for: $0) } ?? reach
                 // 「全部使って」は、前に切ってもらった所も使う(その場では戻さない所なので、元の動画から作り直す)
@@ -2460,6 +2509,13 @@ struct AutoEditSheetView: View {
         } else {
             startBuild(makeJob(ai: false))
         }
+    }
+
+    /// 動画がもう、頼まれた長さか。「5秒短くして」は、選んでもらっている間に、それより短くなっていてもよい
+    private func hasLength(_ length: Double, at present: Double) -> Bool {
+        guard length > 0, length >= present - 0.02 else { return false }
+        let wantsLonger = round.waiting?.change.addsFootage == true || AutoEditTalk.wantsLonger(round.wish)
+        return length <= present + 0.3 || round.stated == nil && !wantsLonger
     }
 
     /// 長さのほかにも、作り直して変えることがあるか

@@ -414,6 +414,13 @@ final class SkateEyesTests: XCTestCase {
         // それより小さな揺れだけなら、何も見つからない
         let still = SkateSample.looks(seconds: 44, near: [(6, 1.0, 0.005), (18, 0.9, 0.004)], base: 0.001)
         XCTAssertTrue(SkateFinder.find(looks: still, reference: SkateEyes.reference(of: [still]), sounds: []).tries.isEmpty)
+        // 話している人の身ぶりは、遠くで滑っている人ではない
+        let talk = SkateSample.looks(seconds: 44, near: [(6, 1.0, 0.014), (18, 0.9, 0.012)], base: 0.001)
+        XCTAssertFalse(SkateFinder.find(looks: talk, reference: SkateEyes.reference(of: [talk]), sounds: []).tries.isEmpty)
+        XCTAssertTrue(SkateFinder.find(looks: talk, reference: SkateEyes.reference(of: [talk], isTalk: true), sounds: []).tries.isEmpty)
+        // 近くで滑っていれば、話している動画でも見つける
+        let near = SkateSample.looks(seconds: 44, near: [(6, 1.0, 0.2), (18, 0.9, 0.2)])
+        XCTAssertEqual(SkateFinder.find(looks: near, reference: SkateEyes.reference(of: [near], isTalk: true), sounds: []).tries.count, 2)
     }
 
     func testWaitingAloneGivesNothing() {
@@ -573,6 +580,26 @@ final class SkateEyesTests: XCTestCase {
         XCTAssertLessThan(parts[1].start - parts[0].end, 0.45)
         XCTAssertEqual(SkateFinder.find(looks: close, reference: both, sounds: [sound]).tries.map(\.isRough), [false, true])
         XCTAssertEqual(SkateFinder.find(looks: close, reference: both, sounds: []).tries.count, 3, "音が分からなければ、どちらも残す")
+    }
+
+    /// ほかの技の音がはっきり聞こえるのに、何も聞こえない弱い動き(離れた所でカメラを戻しただけ など)は、技にしない
+    func testSilentWeakMovementIsNotATrickWhenOthersAreHeard() {
+        let looks = SkateSample.looks(seconds: 40, near: [(8, 1.0, 0.2), (20, 1.0, 0.2), (32, 1.0, 0.1)])
+        let reference = SkateEyes.reference(of: [looks])
+        let passes = SkateEyes.passes(in: looks, reference: reference)
+        XCTAssertEqual(passes.count, 3, "\(passes)")
+        XCTAssertGreaterThan(passes[2].score, SkateFinder.clearEnough)
+        XCTAssertLessThan(passes[2].score, SkateFinder.clearAlone)
+        let sounds = [SkateSound.Try(pop: 7.8, landing: 8.3, score: 0.6, made: 0.9), SkateSound.Try(pop: 19.8, landing: 20.3, score: 0.6, made: 0.9)]
+        func count(_ looks: [SkateEyes.Look], _ sounds: [SkateSound.Try]) -> Int {
+            SkateFinder.find(looks: looks, reference: SkateEyes.reference(of: [looks]), sounds: sounds).tries.count
+        }
+        XCTAssertEqual(count(looks, sounds), 2)
+        // 音の聞こえにくい素材では、弱い動きも残す
+        XCTAssertEqual(count(looks, [sounds[0]]), 3)
+        XCTAssertEqual(count(looks, []), 3)
+        // はっきりした動きは、音が無くても残す
+        XCTAssertEqual(count(SkateSample.looks(seconds: 40, near: [(8, 1.0, 0.2), (20, 1.0, 0.2), (32, 1.0, 0.2)]), sounds), 3)
     }
 
     /// 弱い音(会場の曲の太鼓・足音かもしれない)は、滑っている人が見えているときだけ、技にする

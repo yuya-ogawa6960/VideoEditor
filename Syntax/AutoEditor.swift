@@ -241,8 +241,8 @@ enum AutoEditor {
         var tricks: [SkatePlan.Source] = []
         var loudClips: Set<Int> = []
         if let sport {
-            // 掛け声を、板の音と間違えないように、声の区間を先に調べる
-            if sport == .skate { try await HighlightAnalyzer.ensureVoiceRuns(snapshot: snapshot) { progress?(0.02 + 0.04 * $0) } }
+            // 掛け声を板の音と、話しながらの身ぶりを滑っている人と間違えないように、声の区間を先に調べる
+            try await HighlightAnalyzer.ensureVoiceRuns(snapshot: snapshot) { progress?(0.02 + 0.04 * $0) }
             let found = try await BoardFootage.find(in: snapshot, sport: sport,
                                                     excluded: Set(settings.planHints?.excludedClipIDs ?? [])) { progress?(0.06 + 0.39 * $0) }
             if !boardPieces(found.sources, sport: sport, grid: nil, clips: snapshot.clips, settings: settings).isEmpty {
@@ -887,7 +887,7 @@ enum AutoEditor {
     private static func boardPieces(_ sources: [SkatePlan.Source], sport: BoardSport, grid: BeatGridLine?, clips: [Clip],
                                     settings: AutoEditSettings, keeping wanted: [AutoEditShotHint]) -> [Piece] {
         let goal = settings.targetDuration
-        let isExact = !settings.automaticLength && settings.most == nil
+        let isExact = settings.asksExactLength
         let first = boardPieces(sources, sport: sport, grid: grid, clips: clips, settings: settings)
         guard !wanted.isEmpty, !first.isEmpty else { return first }
         /// wanted も入れた長さの、頼まれた長さからのずれ
@@ -958,7 +958,7 @@ enum AutoEditor {
         }
         // 雪の上では、飛ぶ前の滑りと、着地のあとの滑りも長めに見せる
         if sport == .snow { tempo *= 1.2 }
-        let wish = SkatePlan.Wish(length: length ?? settings.targetDuration, isExact: !settings.automaticLength && settings.most == nil, tempo: tempo,
+        let wish = SkatePlan.Wish(length: length ?? settings.targetDuration, isExact: settings.asksExactLength, tempo: tempo,
                                   period: grid?.period ?? 0.5, origin: grid?.origin ?? 0, likesSlow: sport == .snow,
                                   bestClip: number(hints?.endingClipID), openingClip: number(hints?.openingClipID))
         return SkatePlan.shots(from: ordered, wish: wish).map { shot in

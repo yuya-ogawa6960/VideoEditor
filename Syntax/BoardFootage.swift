@@ -58,7 +58,8 @@ enum BoardFootage {
             done += share
             tell(done)
         }
-        let reference = SkateEyes.reference(of: movies.map { seen[$0.offset]?.looks ?? [] })
+        let spoken = movies.reduce(0) { $0 + spokenTime(in: $1.element) }
+        let reference = SkateEyes.reference(of: movies.map { seen[$0.offset]?.looks ?? [] }, isTalk: spoken > 0.6 * total)
         var found = Found()
         for (index, clip) in used {
             if clip.isStill {
@@ -73,6 +74,13 @@ enum BoardFootage {
         let heard = movies.compactMap { item in seen[item.offset]?.levels.map { (clip: item.offset, levels: $0) } }
         for (item, isLoud) in zip(heard, SkateSound.loudMusic(in: heard.map { $0.levels })) where isLoud { found.loud.insert(item.clip) }
         return found
+    }
+
+    /// クリップで使っている範囲のうち、人が話している長さ(声を調べていなければ 0)
+    private static func spokenTime(in clip: Clip) -> Double {
+        HighlightAnalyzer.voiceRuns(for: clip.id).reduce(0) { sum, run in
+            sum + max(0, min(clip.endTime, run.upperBound) - max(clip.startTime, run.lowerBound))
+        }
     }
 
     private static func source(_ index: Int, _ clip: Clip, _ entry: Entry, reference: SkateEyes.Reference) -> SkatePlan.Source {
