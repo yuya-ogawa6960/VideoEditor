@@ -412,7 +412,8 @@ enum SkatePlan {
             // 人がまだいない・もういない所は、のばして見せない
             let head = max(0.15, seen.before - seen.trick + min(0.35, seen.lead))
             let tail = max(0.3, seen.after + min(0.3, seen.tail))
-            return (min(wide.beforePop, head), min(wide.beforeLanding, seen.trick + head), min(wide.after, tail))
+            // 絵で見つけた着地は、本当の終わりより少し早い
+            return (min(wide.beforePop, head), min(wide.beforeLanding, seen.trick + head), min(max(wide.after, 0.7), tail))
         }
 
         /// 滑っている人が見えている長さ(できあがりの秒。着地の前と後ろ)。lead・tail: その外側で、はっきり写っている長さ
@@ -535,11 +536,11 @@ enum SkatePlan {
             }
             let landing = cursor + before
             var after = beat(atOrAfter: landing + needs.after + more * 0.5) - landing
-            if let seen, after > seen.after + min(0.3, seen.tail + 0.1), beat(near: landing + needs.after + more * 0.5) - landing >= 0.3 {
+            if let seen, after > seen.after + min(0.3, seen.tail + 0.1), beat(near: landing + needs.after + more * 0.5) - landing >= 0.6 {
                 after = beat(near: landing + needs.after + more * 0.5) - landing
             }
             if after > space {
-                if let earlier = beat(atOrBefore: landing + space), earlier - landing >= min(0.4, needs.after) {
+                if let earlier = beat(atOrBefore: landing + space), earlier - landing >= min(seen == nil ? 0.4 : 0.6, needs.after) {
                     after = earlier - landing
                 } else {
                     after = space
