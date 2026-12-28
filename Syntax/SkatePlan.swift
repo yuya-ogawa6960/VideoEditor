@@ -256,7 +256,7 @@ enum SkatePlan {
                 let item = unit.item
                 let air = item.landing - (item.lastPop ?? item.pop)
                 var value = item.made * 2 + item.score
-                value += item.seenFrom == nil ? 0.5 * min(1, max(0, (air - 0.2) / 0.5)) : 0.2
+                value += item.isRough ? 0.2 : 0.5 * min(1, max(0, (air - 0.2) / 0.5))
                 if item.isLast { value += 0.15 }
                 if item.lastPop != nil { value += 0.4 }
                 if units.count > 1 { value += 0.25 * Double(unit.order) / Double(units.count - 1) }
@@ -572,11 +572,11 @@ enum SkatePlan {
             let pop = item.lastPop ?? item.pop
             var start = max(unit.lower, pop - 0.35 * source.speed)
             var end = item.landing + 0.35 * source.speed
-            if item.seenFrom != nil, end - start > 1.5 * source.speed {
-                // 絵から見つけた技は、始まりと終わりがおおよそなので、まん中の 1.5 秒ほどだけにする
+            if item.isRough {
+                // 弾く所と着地がおおよそなので、広めに。本当の着地は、動きのまん中よりずっとあとのことが多い
                 let middle = (pop + item.landing) / 2
-                start = max(unit.lower, middle - 0.75 * source.speed)
-                end = min(unit.upper, middle + 0.75 * source.speed)
+                start = max(unit.lower, middle - 0.7 * source.speed)
+                end = min(unit.upper, middle + 1.2 * source.speed)
             }
             let least = max(0.1, (end - start) / rate)
             let most = max(0.1, (unit.upper - start) / rate)
