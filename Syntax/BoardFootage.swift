@@ -76,9 +76,11 @@ enum BoardFootage {
         return found
     }
 
-    /// クリップで使っている範囲のうち、人が話している長さ(声を調べていなければ 0)
+    /// クリップで使っている範囲のうち、人がはっきり話している長さ(声を調べていなければ 0)。
+    /// voiceRuns は、話のあとの物音まで入るので、友だちの声が時々入るだけの練習まで「話の動画」になってしまう
     private static func spokenTime(in clip: Clip) -> Double {
-        HighlightAnalyzer.voiceRuns(for: clip.id).reduce(0) { sum, run in
+        let runs = HighlightAnalyzer.talkingRuns(for: clip.id) ?? HighlightAnalyzer.voiceRuns(for: clip.id)
+        return runs.reduce(0) { sum, run in
             sum + max(0, min(clip.endTime, run.upperBound) - max(clip.startTime, run.lowerBound))
         }
     }

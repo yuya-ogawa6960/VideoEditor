@@ -312,11 +312,11 @@ struct AutoEditTalk: Equatable {
     /// 「10秒短く」「10秒切って」「10秒長い」「cut 10 seconds」
     private static let lessWords = #"(秒|分|半)間?\s*(だけ|ほど|くらい|ぐらい|程度)?\s*(もっと|さらに)?(短(?!い|すぎ|過ぎ|か)|長(い|すぎ|過ぎ)|縮|切(?!り替)|カット|削|減ら|詰め|オーバー(?!しない|しても|しちゃ)|超過|はみ出)"#
         + #"|\d\s*\#(units)\s+(shorter|less|menos|más cort[oa]|mais curt[oa])\b"#
-        + #"|\b(cut|trim|remove|shave|quita|recorta|corta|tira|tire|corte)\s+((off|out|about|another|unos|uns)\s+)*[\d.]+\s*\#(units)(\s+(off|más|mais))?\s*$"#
+        + #"|\b(cut|trim|remove|shave|quita|recorta|corta|tira|tire|corte)\s+((off|out|about|another|unos|uns|at least|al menos|pelo menos)\s+)*[\d.]+\s*\#(units)(\s+(off|más|mais))?\s*$"#
     /// 「10秒長く」「10秒足して」「10秒短い」「add 10 seconds」
     private static let moreWords = #"(もう|あと)\s*[\d.]+\s*(秒|分|分半)\s*(だけ|ほど|くらい|ぐらい)?\s*(ほし|欲し|追加|プラス)|"# + #"(秒|分|半)間?\s*(だけ|ほど|くらい|ぐらい|程度)?\s*(もっと|さらに)?(長(?!い|すぎ|過ぎ|か)|短(い|すぎ|過ぎ)|伸ば|延ば|のば|足|増や|戻)"#
         + #"|\d\s*\#(units)\s+(longer|more|más|mais)\b(?! (cort|curt))"#
-        + #"|\b(add|añade|agrega|adicione|acrescente)\s+((about|another|unos|uns)\s+)*[\d.]+\s*\#(units)\s*$"#
+        + #"|\b(add|añade|agrega|adicione|acrescente)\s+((about|another|unos|uns|at least|al menos|pelo menos)\s+)*[\d.]+\s*\#(units)\s*$"#
 
     /// 「10秒短く」(-10)「20秒長くして」(+20)のような、いまの長さからの変え方。「1分くらいに短く」は、その長さにすることなので nil
     static func changesLength(by order: String) -> Double? {
@@ -327,8 +327,8 @@ struct AutoEditTalk: Equatable {
     }
 
     /// できあがりの長さとして書いてあるか(「1 分 10 秒の所を切って」のような場所の秒は、長さとして読まない)
-    private static let wholeLength = #"(秒|分|半)\s*(くらい|ぐらい|ほど|程度|前後|ちょうど|ちょっと|ちょい|弱|強|あたり|辺り|ぴったり|以上|以内|以下|未満|マックス|max|間(?=の(動画|映像|ビデオ|ムービー|ショート|リール|長さ|尺)|[がにでは]|くらい|ぐらい|ほど|$))*\s*(に|で(?!切り?替)|まで|が(いい|良い|よい|理想|ベスト)|の?(動画|映像|ビデオ|ムービー|ショート|リール|vlog|バージョン|版|長さ|尺)|の(ループ|縦|横|縦長|[^\s、。0-9]{1,8}(い|な))の?(動画|映像|ムービー|ビデオ|ショート|リール|vlog)|を(超え|越え|こえ)|(は|も)?(超え|越え|こえ|オーバーし)(ない|ず)|を?オーバーし|だけ(残し|使っ)|は?(ほし|欲し|必要)|(は|を)?(超え|越え|こえ)(たい|てほし|て欲し)|[がを](上限|限度|限界)|希望|です|お願い|ね|よ|$|[\n、。])"#
-        + #"|\b(to|into|in|under|within|about|around|and|be|it|lasts?|than|que|most|max|maximum|máximo|a|para|em|en|con|com|de|dure|hasta|até|unos|uns)\s+\d"#
+    private static let wholeLength = #"(秒|分|半)\s*(くらい|ぐらい|ほど|程度|前後|ちょうど|ちょっと|ちょい|弱|強|あたり|辺り|ぴったり|以上|以内|以下|未満|マックス|max|間(?=の(動画|映像|ビデオ|ムービー|ショート|リール|長さ|尺)|[がにでは]|くらい|ぐらい|ほど|$))*\s*(に|で(?!切り?替)|まで|が(ちょうど|一番|いちばん)?(いい|良い|よい|理想|ベスト)|の?(動画|映像|ビデオ|ムービー|ショート|リール|vlog|バージョン|版|長さ|尺)|の(ループ|縦|横|縦長|[^\s、。0-9]{1,8}(い|な))の?(動画|映像|ムービー|ビデオ|ショート|リール|vlog)|を(超え|越え|こえ)|(は|も)?(超え|越え|こえ|オーバーし)(ない|ず)|を?オーバーし|だけ(残し|使っ)|は?(ほし|欲し|必要)|(は|を)?(超え|越え|こえ)(たい|てほし|て欲し)|[がを](上限|限度|限界)|希望|です|お願い|ね|よ|$|[\n、。])"#
+        + #"|\b(to|into|in|under|within|about|around|and|or|be|it|lasts?|than|que|least|most|max|maximum|máximo|menos|a|para|em|en|con|com|de|dure|hasta|até|unos|uns|entre|between|y|e|o|ou)\s+\d"#
         // 「make this clip 15 seconds」「I want 30 seconds」
         + #"|\bmake (this|the|my)( (whole|entire|full))?( (video|movie|clip|reel|film|thing|edit))?\s+\d|^(i )?(want|need|quiero|quero|necesito|preciso)( only| just| s[oó]lo| só)?\s+\d"#
         + #"|(^|[\n,.])\s*\d+(\.\d+)?\s*\#(units)(\s+(please|por favor|max|maximum|long|total|is fine|tops|at most|or (less|under|shorter)|[ou] menos|(como |no )?m[áa]ximo))*\s*($|[\n,.!])"#
@@ -507,6 +507,9 @@ struct AutoEditTalk: Equatable {
         let named: String = "\(span)より(も)?(長|短)(い(\(gap)|\(place))\(then)|く(続|つづ|映|写|話|しゃべ|黙))|(長|短)(い|めの|(すぎ|過ぎ)る)(\(gap)|\(place))\(then)"
         // 「最後の場面をもう少し長く」「字幕を長く」「1場面は3秒より短く」
         let wished: String = "(\(gap)|\(place)|\(other))\(measure)(を|は|が|も|だけ)\(bit)(\(span)(より(も)?)?)?(短|長)(く|め|い|すぎ|過ぎ)\(why)|(カット|1枚)(を|は|が|も)?\(span)(より(も)?)?(短|長)(く|め)"
+        // 「字幕が読めないから長くして」「写真が早くて見えないから長くして」
+        let reasoned: String = "(字幕|テロップ|タイトル|題名|文字|写真|画像|曲|音楽|bgm|トランジション|リプレイ|着地|技)(が|は|も)[^、。\\n]{0,10}?(読め|読みづら|読みにく|見え(ない|なく)|見づら|見にく|見れ|早|速|短|一瞬|消え|終わ|間に合わ)"
+            + "[^、。\\n]{0,6}?(から|ので|んで|ため)、?\(bit)(短|長)(く|め)"
         let part: String = "pauses?|silences?|gaps?|breaks?|scenes?|parts?|shots?|bits|sections?|captions?|subtitles?|titles?|intro|outro|ending|opening|transitions?|songs?|music"
             + "|landings?|tricks?|jumps?|falls?|fails?|run-?ups?|replays?"
             + "|pausas?|silencios?|sil[eê]ncios?|escenas?|cenas?|partes?|introducci[oó]n|introdução|t[ií]tulos?|subt[ií]tulos?|legendas?|m[úu]sica"
@@ -514,7 +517,7 @@ struct AutoEditTalk: Equatable {
         // 「make the pauses 1 second shorter」「silences longer than 2 seconds」「haz las pausas más cortas」「cut the longest pause」
         let latin: String = #"\b(\#(part))( (\#(link)))* (shorter|longer|tighter|m[aá]s (cort|larg)[oa]s?|mais (curt|long)[oa]s?)\b"#
             + #"( (than|que|do que|de) (an?|half a|one|two|three|un|una|um|uma|\d+(\.\d+)?))?|\b(longer|longest|shorter|shortest) (\#(part))\b"#
-        return [refusal, named, wished, latin]
+        return [refusal, named, wished, reasoned, latin]
     }()
 
     /// 直しの文から、新しい長さ(秒。0 = 全部使う)を決める。長さのことを言っていなければ nil

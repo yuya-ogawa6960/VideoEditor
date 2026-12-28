@@ -400,7 +400,8 @@ enum AutoEditOrder {
         } else if contains(packed, ["BGMつけ", "BGMを付け", "BGMをつけ", "BGM付け", "BGM入れ", "BGMを入れ", "BGMをいれ",
                                   "音楽をつけ", "音楽を付け", "音楽つけ", "音楽付け", "音楽を入れ", "音楽入れ", "音楽をいれ",
                                   "曲を入れ", "曲をいれ", "曲をつけ", "曲を付け", "曲付け", "addmusic", "withmusic",
-                                  "addbgm", "conmúsica", "commúsica"]) || found(packed, #"(bgm|音楽|曲)(は|も)?(あり|有り)(?!が)"#) {
+                                  "addbgm", "conmúsica", "commúsica"])
+                    || found(packed, #"(bgm|音楽|曲)((は|も)?(あり|有り)(?!が)|(を|も|は|が)?((入れ|いれ)(?!替|換|かえ)|つけ|付け|足し|足す|加え|追加|ほし|欲し)(?!な|ず))"#) {
             s.wantsMusic = true
             t.music = true
         }
@@ -976,28 +977,39 @@ extension AutoEditOrder {
     /// onBoard: 作り方「スケボー」「スノボ」で作るか(技を探してつなぐことは、頼まれなくてもする)。leftBoard: その作り方を外したところか
     static func reading(_ raw: String, isChange: Bool = false, inClip: Bool = false, onBoard: Bool = false, leftBoard: Bool = false) -> Reading {
         var result = Reading()
-        for whole in parts(raw) {
+        let all = parts(raw)
+        for whole in all {
             var part = whole
             // 「AIで作って」「AIで笑っている所を多めに」
             if let range = part.range(of: aiWords, options: [.regularExpression, .caseInsensitive]) {
                 result.wantsAI = true
                 part = part.replacingCharacters(in: range, with: "").trimmingCharacters(in: .whitespaces)
             }
-            guard !part.isEmpty else { continue }
-            var wish = withoutTitle(part)
-            var text = wish.lowercased()
-            let keepsPlace = found(text, #"残|多め|中心|\b(keep|more|mostly)\b"#)
+            guard !part.isEmpty, !isNumbered(part) else { continue }
+            let said = withoutTitle(part)
             var settings = AutoEditSettings()
             var touched = Touched()
             applyKeywords(part, to: &settings, touched: &touched)
             // 直しで、長さとして使えない秒(「5秒の無音を入れて」)を、分かったことにしない
-            if isChange, touched.duration, AutoEditTalk.followUpLength(wish, current: 60, footage: 600) == nil { touched.duration = false }
+            if isChange, touched.duration, AutoEditTalk.followUpLength(said, current: 60, footage: 600) == nil { touched.duration = false }
+            // 「長いから、30秒にして」「長くて退屈だから最後の5秒を切って」: わけの所は、頼みではない
+            let asked = AutoEditChat.withoutReason(part)
+            if !asked.isEmpty {
+                part = asked
+            } else if all.count > 1, touched == Touched() {
+                continue
+            }
+            var wish = withoutTitle(part)
+            var text = wish.lowercased()
+            let keepsPlace = found(text, #"残|多め|中心|\b(keep|more|mostly)\b"#)
             // 「スケボー風にしないで」「スケボーじゃなくて普通にして」: 作り方は、画面の方で外してある。
             // 旅行の動画などの「スノボの動画はなしで」は、場面のことなので、下で読む
             if !inClip, leavesBoard(part), onBoard || leftBoard || refusesBoardStyle(part) { continue }
             if isForPart(part) {
                 // 「後半はテンポよく」は、場面を選び直せばできる(AI)。字幕・曲・音は、編集画面で
-                if inClip || !isPaceOfPart(part) { result.unsupported.append(shortName(part)) } else { result.others.append(shortName(part)) }
+                // 「着地をゆっくり」は、スローのこと。作り方「スケボー」「スノボ」では、いちばんの技をスローでも見せる
+                let isEditor = inClip || !isPaceOfPart(part) || found(text, slowTrick)
+                if isEditor { result.unsupported.append(shortName(part)) } else { result.others.append(shortName(part)) }
                 continue
             }
             if let refusal = refusal(in: part) {
@@ -1067,13 +1079,19 @@ extension AutoEditOrder {
                 result.unsupported.append(shortName(part))
             } else if touched != Touched() || found(text, knownPlaces) || isGeneric(wish) || isDescription(wish) || isTopic(wish)
                         || AutoEditTalk.Purpose.inferred(from: wish) != nil
-                        || AutoEditTalk.followUpLength(wish, current: 60, footage: 600) != nil {
+                        || AutoEditTalk.followUpLength(said, current: 60, footage: 600) != nil {
                 continue
             } else {
                 result.others.append(shortName(part))
             }
         }
         return result
+    }
+
+    /// 「パート2」「第3回」「2日目」「summer 2026」: 何本目か・いつのものかを言っているだけの所
+    private static func isNumbered(_ part: String) -> Bool {
+        found(AutoEditChat.plain(part), #"^(パート|その|第|part|parte|vol\.?|volume|episode|ep\.?|epis[oó]dio|day|d[ií]a|chapter|cap[ií]tulo|#)\s*([0-9]{1,3}|[一二三四五六七八九十]{1,3})(回|話|弾|章|日目|編|部)?$"#
+            + #"|^[0-9]{1,3}(日目|回目|本目|話目)$|^[a-zà-ÿ][a-zà-ÿ' ]{1,22} (19|20)[0-9]{2}$"#)
     }
 
     /// 「〜しないで」を読む。言葉だけを拾って、反対のことをしない
@@ -1772,7 +1790,7 @@ extension AutoEditOrder {
         + #"|正方形|(縦|横)(向き|長)|(縦|横)に(して|する|変)|鮮やかに|白黒|モノクロ|セピア|レトロ|ビンテージ|ヴィンテージ|フィルターを|暖色|寒色|(赤|青|黄色|緑|ピンク|紫|オレンジ)(っぽ|色に)"#
         + #"|色を(変え(?!ない)|変更|替え|つけ|付け)|(色|色味)(を|は|が)?(もっと|もう少し|少し|ちょっと)?(鮮やか|濃|薄|明る|暗)"#
         + #"|(音|音楽|曲|bgm|声)(の音)?(を|は|が)?(もっと|もう少し|少し|ちょっと)?(大き|小さ|下げ|上げ|うるさ)|文字を|テキストを|スタンプ|ステッカー|絵文字|サムネ|表紙|カバー(画像|写真|を作)"#
-        + #"|(字幕|テロップ|キャプション)[^、。]*(直|修正|間違|ずれ|ズレ|変え|変更|大き|小さ|色|位置|見にく|見づら|読みにく|多|かわい|可愛|おしゃれ|オシャレ|かっこ|カッコ|目立|派手|デザイン|倍|(上|下|左|右|真ん中|中央)(に|へ))"#
+        + #"|(字幕|テロップ|キャプション)[^、。]*(直|修正|間違|ずれ|ズレ|変え|変更|大き|小さ|色|位置|見にく|見づら|読みにく|多|かわい|可愛|おしゃれ|オシャレ|かっこ|カッコ|目立|派手|デザイン|倍|(上|下|左|右|真ん中|中央)(に|へ))|(字幕|テロップ|キャプション)(の数)?(を|は|が|も)?(もっと|もう少し|少し|ちょっと)?(減ら|増や)"#
         + #"|(英語|中国語|韓国語|スペイン語|ポルトガル語)(の)?(字幕|テロップ)"#
         + #"|\b(mosaic|blur|slow motion|slow-mo|fast forward|reverse|volume|voice-?over|narration|translate|sound effects?|split screen|green screen|background|fade|rotate|flip|logo|watermark|font)\b"#
         + #"|\b(mosaico|desenfo\w+|desfo\w+|cámara lenta|câmera lenta|volumen|voz en off|narración|narração|traduc\w+|traduz\w*|efectos? de sonido|efeitos? sonoros?|pantalla dividida|tela dividida|fondo|fundo)\b"#
@@ -1805,9 +1823,14 @@ extension AutoEditOrder {
     /// 「後半はテンポよく」「最初の10秒だけゆっくり」。全部のテンポを変えない(「1分から3分くらいでテンポよく」は、長さとテンポ)
     private static func isPaceOfPart(_ part: String) -> Bool {
         let text = withoutTitle(part).lowercased()
+        // 「技をゆっくり見せて30秒にして」は、長さも読む
+        if found(text, slowTrick), !found(text, #"[0-9]\s*(秒|分)"#) { return true }
         return found(text, pacePlace) && found(text, #"テンポ|サクサク|さくさく|ゆっくり|じっくり|\b(faster|slower|snappier|pace|slow down|speed up|más (rápid[oa]|lent[oa])|mais (rápid[oa]|lent[oa]))\b"#)
             && !found(text, captionWords + "|" + songWords)
     }
+    /// 「着地をゆっくり見せて」「技をもっとゆっくり」
+    private static let slowTrick = #"(技|着地|ジャンプ|トリック|オーリー|フリップ|グラブ|スピン|リプレイ|(転|こ)(ん|け|ぶ)[^、。]{0,4}(所|ところ|とこ|シーン|場面)|決まった(所|ところ|とこ|シーン|場面|瞬間))"#
+        + #"(の(所|ところ|とこ|シーン|場面|瞬間))?(を|は|だけ|も|で)*(もっと|もう少し|もうちょっと|ちょっと|少し)?(ゆっくり|じっくり)"#
     private static let pacePlace = #"(前半|後半)(の|は|だけ|から|も)"#
         + #"|((最初|冒頭|はじめ|初め|始め|最後|ラスト|終わり)の?\s*([0-9]+分)?([0-9]+秒|[0-9]+分)|([0-9]+分([0-9]+秒)?|[0-9]+秒)\s*(以降|以後|から(後|最後)))(は|だけ|から)"#
         + #"|\b(first|second|last|primera|segunda|última|primeira) (half|mitad|metade)\b"#
@@ -1951,7 +1974,7 @@ extension AutoEditOrder {
         "楽しい", "楽しく", "面白い", "面白く", "おもしろい", "おもしろく", "きれい", "キレイ", "綺麗", "すてき", "素敵", "最高", "センス", "プロ", "今どき", "今っぽく",
         "流行り", "流行", "バズる", "バズり", "シンプル", "自然", "普通", "ふつう", "適当", "自由", "自動", "短く", "短め", "長く", "長め",
         "お願いします", "お願い", "おねがい", "お願いね", "ください", "下さい", "ほしいです", "ほしい", "欲しい", "見どころ", "見所", "いいところ", "いい所", "良いところ", "良い所",
-        "ハイライト", "ベスト", "まとめて", "まとめ", "つなげて", "つないで", "仕上げて", "仕上げ", "編集", "カット", "動画", "映像", "ムービー", "ビデオ", "作品", "クリップ", "素材",
+        "ハイライト", "ベスト", "まとめて", "まとめ", "つなげて", "つないで", "繋げて", "繋いで", "組み立てて", "組み立て", "1本に", "一本に", "1本の", "一本の", "仕上げて", "仕上げ", "編集", "カット", "動画", "映像", "ムービー", "ビデオ", "作品", "クリップ", "素材",
         "インスタ", "youtube", "ユーチューブ", "sns", "投稿", "上げる", "あげる", "載せる", "のせる", "上げたい", "あげたい", "載せたい", "のせたい", "したい", "アップする", "アップ", "撮った", "とった", "撮影した", "昨日", "今日", "先週", "この前",
         "笑える", "全体的", "全体", "全部", "もう少し", "もっと", "少し", "ちょっと", "とにかく", "なんか", "それっぽく", "っぽく",
         "違う", "ちがう", "いまいち", "イマイチ", "微妙", "だめ", "ダメ", "つまらない",

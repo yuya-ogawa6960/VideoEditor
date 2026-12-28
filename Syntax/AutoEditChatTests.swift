@@ -420,7 +420,8 @@ final class AutoEditChatTests: XCTestCase {
             for wish in wishes { XCTAssertEqual(AutoEditChat.actions(in: wish), [action], wish) }
         }
         // ほめているとき・切り方の頼みではないとき
-        for wish in ["テンポが速くていい感じ", "10秒に1回切り替えて"] { XCTAssertNil(AutoEditChat.actions(in: wish), wish) }
+        XCTAssertNil(AutoEditChat.actions(in: "10秒に1回切り替えて"))
+        XCTAssertEqual(AutoEditChat.actions(in: "テンポが速くていい感じ"), [.thanks])
     }
 
     /// 動画の中の一点や、一部だけの頼み。長さや、動画全体の字幕・曲の頼みとして読まない
@@ -1356,6 +1357,7 @@ final class AutoEditChatTests: XCTestCase {
             ("extend it from 30 seconds to 1 minute", 60),
             ("30秒間がいい", 30),
             ("1分間くらいで", 60),
+            ("1分がちょうどいい", 60),
             ("30秒くらいの静かな動画にして", 30),
             ("30秒で1カット", 30),
             ("ダイジェストは8秒で", 8),
@@ -1388,6 +1390,7 @@ final class AutoEditChatTests: XCTestCase {
             ("半分くらい短く", 50),
             ("半分カットして", 50),
             ("10秒間短くして", 90),
+            ("cut at least 5 seconds", 95),
             ("10秒間伸ばして", 110),
             ("10秒間切って", 90),
         ]
@@ -1405,6 +1408,7 @@ final class AutoEditChatTests: XCTestCase {
             ("1分以上にして", 100, 100, 60), ("1分以上にして", 40, 65, 60), ("最低1分はほしい", 80, 80, 60),
             ("30秒から1分くらい", 45, 45, 30), ("30秒から1分くらい", 100, 55, 30), ("30秒から1分くらい", 20, 55, 30),
             ("1〜2分で", 100, 100, 60), ("1〜2分で", 30, 110, 60),
+            ("make it at least 1 minute", 40, 65, 60), ("entre 30 y 60 segundos", 100, 55, 30), ("al menos 1 minuto", 80, 80, 60),
         ]
         for (wish, current, length, stated) in ranges {
             XCTAssertEqual(AutoEditTalk.followUpLength(wish, current: current, footage: 300), length, "\(wish) \(current)")
@@ -1442,7 +1446,7 @@ final class AutoEditChatTests: XCTestCase {
             ("too long, make it 30 seconds", 30), ("too long, cut 10 seconds", 90), ("it's too short, make it a minute", 60), ("it's too long so cut it to 30 seconds", 30),
             ("es muy largo, déjalo en 30 segundos", 30),
             // 直し方を言わないときは、長さを直す
-            ("長くて退屈だから見やすくして", 70), ("長すぎるから切って", 70), ("話が長くて退屈だから切って", 70), ("話が長いから短くして", 70),
+            ("長くて退屈だから見やすくして", 70), ("話が長くて退屈だから切って", 70), ("話が長いから短くして", 70),
         ]
         for (wish, seconds) in lengths {
             let split = AutoEditChat.split(wish)
@@ -1476,13 +1480,21 @@ final class AutoEditChatTests: XCTestCase {
         }
         let table: [(Action, [String])] = [
             (.quick(.shorter), ["長くて退屈", "長くて飽きる", "長くて退屈だから短くして", "長くて退屈だから直して", "長くて退屈だから、直して", "飽きるから短くして", "見てもらえないから短くして",
-                                "だるいから短く", "長い。もっと短く", "長い。直して", "長すぎる。何とかして", "長くて間に合わない",
+                                "だるいから短く", "長すぎるから切って", "長いから直して", "長いから切って", "it's too long so fix it", "長い。もっと短く", "長い。直して", "長すぎる。何とかして", "長くて間に合わない",
                                 "too long, fix it", "too long and boring", "es muy largo, acórtalo", "é muito longo e chato"]),
-            (.quick(.longer), ["短くて物足りない", "短くて物足りないから長くして", "短くて物足りないので、もう少し長くして", "短い。もう少し長く", "動画が短くて物足りない"]),
+            (.quick(.longer), ["短くて物足りない", "短くて物足りないから長くして", "短くて物足りないので、もう少し長くして", "短い。もう少し長く", "短いから直して", "動画が短くて物足りない"]),
             (.quick(.faster), ["退屈だからテンポよくして", "眠くなるから速くして", "テンポが悪くて眠くなる", "長いのでテンポよくして", "テンポが悪い。直して", "遅い。もっとテンポよく", "too slow, make it faster",
-                               "場面が長くて飽きる", "場面が長すぎる", "ひとつの場面が長い", "ひとつひとつのカットが長い", "ワンシーンを短めに", "一つ一つの場面は短く", "切り替えを増やして", "está muito lento"]),
-            (.quick(.slower), ["速すぎる。もう少しゆっくり", "テンポが速くて疲れるから、ゆっくりにして", "切り替えが多すぎるから減らして", "カットが多い。減らして", "展開が早いから、もっとゆっくりにして"]),
-            (.thanks, ["短くてわかりやすい", "短くて助かる", "長くて感動した", "長くて見応えがある"]),
+                               "場面が長くて飽きる", "場面が長すぎる", "ひとつの場面が長い", "ひとつひとつのカットが長い", "ワンシーンを短めに", "一つ一つの場面は短く", "切り替えを増やして", "está muito lento",
+                               "テンポが遅いから直して", "too boring, make it faster", "it’s too long so make it faster"]),
+            (.quick(.slower), ["速すぎる。もう少しゆっくり", "テンポが速くて疲れるから、ゆっくりにして", "切り替えが多すぎるから減らして", "カットが多い。減らして", "展開が早いから、もっとゆっくりにして",
+                               "テンポが速いから直して", "切り替えが多いから切り替えを減らして", "カットが多くて疲れるからカットを減らして"]),
+            (.thanks, ["短くてわかりやすい", "短くて助かる", "長くて感動した", "長くて見応えがある", "感動した", "めっちゃ感動した", "楽しかった"]),
+            // わけのあとの、ほかの頼みも、その場でする(前は、AI に頼むことにしていた)
+            (.cut(.last(5)), ["長くて退屈だから最後の5秒を切って", "長いから最後の5秒を切って", "長いから、最後の5秒を切って", "it's too long so cut the last 5 seconds"]),
+            (.cut(.first(3)), ["出だしの3秒をカット", "長いから出だしの3秒を切って"]),
+            (.song(nil), ["曲が暗いから変えて", "曲が静かなので変えて", "BGMが合わないから別のにして", "遅いから曲を変えて", "テンポが悪いから曲を変えて", "長くて退屈だから曲を入れて",
+                          "短くて物足りないから曲を足して", "曲もつけて"]),
+            (.captions, ["長くて退屈だから字幕を入れて"]),
         ]
         for (action, wishes) in table {
             for wish in wishes { XCTAssertEqual(AutoEditChat.actions(in: wish), [action], wish) }
@@ -1508,6 +1520,40 @@ final class AutoEditChatTests: XCTestCase {
         for wish in ["もっと短く。テンポよく", "もっと短く、テンポよく", "短くしてテンポも上げて"] {
             XCTAssertEqual(AutoEditChat.actions(in: wish), [.quick(.shorter), .quick(.faster)], wish)
         }
+        // わけの所を、読み取れない頼みとして数えない(前は、「「長いから」は、AIなら…」と、料金を見せていた)
+        let clear = phrases("""
+            長いから、30秒にして
+            長くて退屈だから、30秒にして
+            テンポが悪いから、30秒にして
+            長い。30秒にして
+            長い。直して
+            too long, make it 30 seconds
+            it's too long, make it 30 seconds
+            es muy largo, déjalo en 30 segundos
+            é muito longo, deixe em 30 segundos
+            パート2、30秒で
+            part 2, 30 seconds
+            summer 2026, 30 seconds
+            長いから見やすくして
+            """)
+        for wish in clear {
+            for isChange in [true, false] where wish != "長い。直して" || isChange {
+                let reading = AutoEditOrder.reading(AutoEditChat.split(wish).rest, isChange: isChange)
+                XCTAssertEqual(reading.unread + reading.unsupported + reading.unclear, [], "\(wish) \(isChange)")
+            }
+        }
+        XCTAssertEqual(AutoEditOrder.reading("長いから、弟の所だけ使って", isChange: true).unread, ["弟の所"])
+        XCTAssertEqual(AutoEditOrder.reading("長くて送れないから圧縮して", isChange: true).unread, ["圧縮して"])
+        // 会話ではできないこと。動画ぜんぶのテンポを変えたり、字幕を付けたりしない
+        for wish in ["着地をゆっくり見せて", "技をもっとゆっくり", "転んだ所をゆっくり", "長すぎるから字幕を減らして", "テロップを増やして", "字幕が読めないから長くして"] {
+            let split = AutoEditChat.split(wish)
+            XCTAssertEqual(split.actions, [], wish)
+            let reading = AutoEditOrder.reading(split.rest, isChange: true)
+            XCTAssertEqual(reading.unsupported.count, 1, wish)
+            XCTAssertFalse(reading.changesSettings, wish)
+            XCTAssertNil(AutoEditTalk.followUpLength(wish, current: 100, footage: 300), wish)
+        }
+        XCTAssertEqual(AutoEditTalk.followUpLength("技をゆっくり見せて30秒にして", current: 100, footage: 300), 30)
     }
 
     /// 「2秒より長い無言は切って」「長すぎる間を詰めて」は、作り直さずに、間を詰める
