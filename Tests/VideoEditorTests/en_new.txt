@@ -68,3 +68,109 @@ corta todo después de 1 minuto
 corte do início até 0:30
 no music in the second half
 captions after 1 minute
+remove the longer pauses
+cut the longest silence
+drop pauses that are longer than two seconds
+trim gaps longer than half a second
+trim gaps longer than 1.5 seconds
+cut any silence that lasts longer than 2 seconds
+remove pauses lasting more than 2 seconds
+keep pauses shorter than 1 second
+make the pauses shorter than 1 second
+make the pauses 1 second shorter
+the pauses should be shorter
+cut silences that last 15 seconds
+cut pauses longer than 20 seconds
+no silences longer than 15 seconds
+make the last scene longer
+make the captions shorter
+make the intro shorter
+make it longer than 30 seconds
+make it shorter than 30 seconds
+make it a bit longer
+a little shorter please
+make a shorter version
+make the video shorter but keep the longer scenes
+a video without pauses that lasts 30 seconds
+cut the pauses and make it last 30 seconds
+cut the pauses and make it shorter
+cut the long pauses and make it 1 minute
+cut the silences to 30 seconds
+quita los silencios más largos que 2 segundos
+elimina las pausas más largas que 3 segundos
+corta los silencios de más de 2 segundos
+quita las pausas más cortas que un segundo
+quita los silencios que duran más de 2 segundos
+quita las pausas largas
+haz las escenas más largas
+haz la introducción más corta
+haz el video más corto que 30 segundos
+haz un video sin pausas que dure 30 segundos
+deja el video más corto
+hazlo más largo
+una versión más corta
+corta as pausas mais longas que 2 segundos
+tira os silêncios mais longos que 3 segundos
+remove as pausas maiores que 2 segundos
+remova silêncios que duram mais de 2 segundos
+deixe o vídeo mais curto que 1 minuto
+deixa mais longo
+um vídeo sem pausas que dure 30 segundos
+the title should be 3 seconds
+show the title for 5 seconds
+show each photo for 3 seconds
+each photo 3 seconds
+3 seconds per photo
+3 seconds for each photo
+photos should be 4 seconds
+make the intro 5 seconds
+make the intro 5 seconds long
+keep the opening under 5 seconds
+make every clip 3 seconds
+captions should stay for 2 seconds
+make the first scene 10 seconds
+a 1 second transition
+make it 30 seconds with a 5 second intro
+30 seconds, 3 seconds per photo
+make the photos into a 30 second video
+turn the photos into 1 minute
+make a 30 second intro video
+make it 15 seconds with captions
+add a title and make it 30 seconds
+make this clip 15 seconds
+make a 10 second reel
+make it 10 seconds
+el título de 3 segundos
+que el título dure 3 segundos
+cada foto 3 segundos
+3 segundos por foto
+la introducción de 5 segundos
+un video de 30 segundos con las fotos
+hazlo de 30 segundos con título
+o título com 3 segundos
+cada foto por 3 segundos
+3 segundos para cada foto
+um vídeo de 30 segundos com as fotos
+deixe com 30 segundos e legendas
+make this 20 seconds
+make the video 45 seconds
+I want 30 seconds
+quiero 30 segundos
+add 20 seconds of silence
+no 15 seconds of silence please
+cut the long pauses
+remove pauses longer than 2 seconds
+cut silences over 2 seconds
+trim the gaps
+remove all the silences
+cut the silences
+shorten the pauses
+remove silences of 3 seconds or more
+quita los silencios largos
+quita los silencios de más de 2 segundos
+quita los silencios
+remova os silêncios
+cut the video
+remove the music
+trim the ending
+quita la música

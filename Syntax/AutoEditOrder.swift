@@ -531,7 +531,7 @@ enum AutoEditOrder {
             + "|\(latinGap)( (of|de|are|is|be|should|must|can|\(latinThan)))+$"
         /// 「20秒くらいの無言」「2秒より長い間を」「the 20 second pause」
         let gapNext: String = "^\(around)\(than)?(の|も)?(続く|続いた|続いてる|ある|あいた|空く|空いた)?(無言|無音|沈黙|間が|話して(い)?ない|しゃべって(い)?ない|黙って|静かな)"
-            + #"|^\#(around)\#(than)(の)?間(を|は|も|の(所|ところ|とこ))|^(long )?(pauses?|silences?|gaps?)\b(?!-)"#
+            + #"|^\#(around)\#(than)(の)?間(を|は|も|の(所|ところ|とこ))|^ ?(long |of )?(pauses?|silences?|gaps?)\b(?!-)"#
         /// 「1秒以下の場面」「5秒より長いカット」
         let partNext: String = "^\(around)\(than)(の)?(場面|シーン|カット|クリップ|ショット|写真|所|ところ|とこ|部分)(を|は|が|も|だけ|しか|とか|なし|無し|[、。]|$)"
         let gapOwnAfter: String = #"^(くらい|ぐらい|ほど|近く)?(も|が)?(ある|あっ|あり|続|つづ|空[いくけ]|あい|入っ|入る|カット|切|消|削|詰|以内|以下|未満|まで|long\b)"#
@@ -625,6 +625,9 @@ enum AutoEditOrder {
             if found(after, #"^or (less|under|shorter)\b"#), !found(before, #"(^|[,.!?]|\b(it|this|be|last|to|in|into|under|video|movie|clip|reel|short))$"#) { return nil }
             // 「1カット3秒以内で」「場面は3秒くらいで」は、1 つの場面の長さ
             if found(before, #"((1|一|ワン|ひと|各|どの|それぞれの)(カット|場面|シーン|クリップ|ショット)(は|を|が|も|につき|あたり|の長さ(は|を)?)?|(?<!この|その|今の|いまの)(カット|場面|シーン|クリップ|ショット)(は|の長さ(は|を)))(全部|だいたい|なるべく|約)?$"#) { return nil }
+            // 「タイトルは3秒で」「写真1枚3秒で」「最後の場面を5秒に」は、その所の長さ(前は、5 秒の動画になった)
+            if found(before, ownPart) || found(after, perPart) { return nil }
+            if length(of: match) <= 10, found(after, shortItem) || (found(before, shortPart) && !found(after, gathered)) { return nil }
             // 「無言は2秒以内に」「keep pauses under 2 seconds」は、間の長さ(前は、5 秒の動画になった)。
             // 10 秒より長ければ、「長い間を1分に」「cut the silences to 30 seconds」のように、動画の長さのことが多い
             if found(after, gapNext) || found(after, partNext) { return nil }
@@ -661,6 +664,28 @@ enum AutoEditOrder {
         + #"|\b(start|beginning|inicio|principio|comienzo|início|começo) (to|until|till|through|up to|hasta|até|al?)$|\b(después|despues|depois|antes|a partir) (de|do|dos)$"#
 
     /// できあがりの長さに付くことば(「3分に」「30秒くらいがいい」「全体は45秒」「into 3 minutes」)
+    /// 動画の中の、決まった所に付くことば(「タイトルは(3秒)」「1枚(3秒)」「each photo for (3 seconds)」)
+    private static let ownPart: String = {
+        let place = "(最初|最後|冒頭|はじめ|初め|始め|ラスト|次|1つ|ひとつ|一つ|[1-9一二三四五][つ番]目)の?(場面|シーン|カット|クリップ|ショット|所|ところ|とこ|部分|写真)"
+        let item = "タイトル|題名|字幕|テロップ|文字|テキスト|キャプション|ロゴ|スタンプ|ステッカー|曲|音楽|bgm|効果音|ナレーション|トランジション|切り?替え|フェード(イン|アウト)?|スロー(モーション)?"
+        let end = "オープニング|エンディング|イントロ|アウトロ|出だし|つかみ|前半|後半"
+        let english = "titles?|captions?|subtitles?|intro|outro|opening|ending|transitions?|logo|slow ?mo(tion)?|(each|every|per|first|second|third|last|final|next) (photo|picture|image|slide|clip|scene|shot)"
+        let latin = "t[ií]tulos?|introducci[oó]n|introdução|abertura|transici[oó]n(es)?|transiç(ão|ões)|cada (foto|imagen|imagem|clipe?|escena|cena|toma)"
+        let when = "((最初|最後|頭|冒頭|途中|真ん中)(に|で|の))?"
+        return "(\(item)|\(end)|\(place))(の(長さ|表示(時間)?|時間))?(を|は|が|も|だけ)\(when)\(each)$|(1|一)枚(を|は|が|も|につき|あたり|ごとに?)?$"
+            + #"|\b(\#(english))( (card|scene|shot|text))?( (should|must|to|be|is|are|for|last|at|about|around|only|just|stay|under|within|below|max|up to|(no )?(less|more|longer|shorter) than))*$"#
+            + #"|\b(\#(latin))( (debe|deben|que|dur[ae][nm]?|durar|sea|sean|ser|seja|por|durante|a|unos|uns|em|en))*$"#
+    }()
+    /// 10 秒までなら、その所の長さ(「写真は(3秒)」「場面を(5秒)」。「写真を30秒に」は、動画の長さ)
+    private static let shortPart = "(?<!この|その|今の|いまの)((場面|シーン|カット|ショット)(を|が|も)|(写真|画像|スライド|静止画|最初|最後|冒頭|ラスト|締め|終わり|タイトル|オープニング|エンディング|イントロ)(を|は|が|も)?)\(each)$"
+        + #"|\b(photos|pictures|images|slides|fotos|im[aá]genes|imagens)( (should|must|to|be|are|for|last|at|about|around|duren|durem|por|durante|a))*$"#
+        + #"|\b(t[ií]tulo|introducci[oó]n|introdução|abertura|transici[oó]n|transição) (de|con|com)$"#
+    private static let each = "(全部|それぞれ|だいたい|大体|なるべく|約|(1|一)枚(ずつ|につき|あたり|ごとに?)?)?"
+    private static let perPart = #"^((に|で)(1|一)(枚|場面|カット|シーン)|(per|each|for each|for every|every|por|cada|para cada|em cada) (photo|picture|image|slide|clip|scene|shot|foto|imagen|imagem|clipe|escena|cena|toma)\b)"#
+    /// 「a (5 second) intro」(「a 5 second intro video」は、動画の長さ)
+    private static let shortItem = #"^[ -]?(long )?(titles?|captions?|subtitles?|intro|outro|opening|ending|transitions?|logo|fades?( ?(in|out))?)\b(?! (video|movie|film|reel|clip|short))"#
+    private static let gathered = "^(くらい|ぐらい|ほど)?((に|で)(まとめ|つな|編集|仕上|縮め|収め|切り?詰め)|の(動画|映像|ムービー|ビデオ|ショート|リール|vlog|スライドショー))"
+
     private static let underAfter = #"^未満\s*(に|で(?!切り?替)|が(いい|良い|よい)|の(動画|映像|ムービー|ビデオ|ショート|リール|vlog|長さ|尺)|[、。,.!?\s]|$)"#
     private static let wantedAfter = #"^(くらい|ぐらい|ほど|程度|ちょうど)?(に(?!1回)|で|まで|以内|以下|未満|が(いい|良い|よい)|の(長さ|尺|ショート|リール|vlog))"#
     private static let wantedBefore = #"(全体(は|を|で|の長さは)?|合計(で)?|トータル(で)?)$|\b(to|into|in|under|within|be|last|lasts|total|en|em|para|hasta|até|dure)$"#

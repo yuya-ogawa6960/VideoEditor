@@ -323,6 +323,8 @@ struct AutoEditTalk: Equatable {
     /// できあがりの長さとして書いてあるか(「1 分 10 秒の所を切って」のような場所の秒は、長さとして読まない)
     private static let wholeLength = #"(秒|分|半)\s*(くらい|ぐらい|ほど|程度|前後|ちょうど|ぴったり|以内|以下|未満|マックス|max|間(?=の(動画|映像|ビデオ|ムービー|ショート|リール|長さ|尺)))*\s*(に|で(?!切り?替)|まで|が(いい|良い|よい|理想|ベスト)|の?(動画|映像|ビデオ|ムービー|ショート|リール|vlog|バージョン|版|長さ|尺)|を(超え|越え|こえ)|(は|も)?(超え|越え|こえ|オーバーし)(ない|ず)|を?オーバーし|[がを](上限|限度|限界)|希望|です|お願い|ね|よ|$|[\n、。])"#
         + #"|\b(to|into|in|under|within|about|around|and|be|it|lasts?|than|que|most|max|maximum|máximo|a|para|em|en|con|com|de|dure|hasta|até|unos|uns)\s+\d"#
+        // 「make this clip 15 seconds」「I want 30 seconds」
+        + #"|\bmake (this|the|my)( (whole|entire|full))?( (video|movie|clip|reel|film|thing|edit))?\s+\d|^(i )?(want|need|quiero|quero|necesito|preciso)( only| just| s[oó]lo| só)?\s+\d"#
         + #"|(^|[\n,.])\s*\d+(\.\d+)?\s*\#(units)(\s+(please|por favor|max|maximum|long|total|is fine|tops|at most|or (less|under|shorter)|[ou] menos|(como |no )?m[áa]ximo))*\s*($|[\n,.!])"#
 
     /// 数字で書いてある、できあがりの長さ(秒)。「短めに」のように数字で言っていないもの・「1分以内」のように短くてもよいものは nil
@@ -455,7 +457,8 @@ struct AutoEditTalk: Equatable {
     private static let partLengths: [String] = {
         let gap: String = "(?<![時人期瞬])間|無言(の時間)?|無音(の時間)?|沈黙(の時間)?"
         let place: String = "場面|所|ところ|とこ|シーン|部分"
-        let other: String = "クリップ|冒頭|最初|最後|前半|後半|の方|のほう|の辺り?|のあたり|始まり|終わり|字幕|テロップ|タイトル|題名|文字|写真|曲|音楽|bgm|トランジション"
+        let other: String = "クリップ|冒頭|最初|最後|前半|後半|の方|のほう|の辺り?|のあたり|始まり|終わり|締め|オープニング|エンディング|イントロ|アウトロ|出だし"
+            + "|字幕|テロップ|タイトル|題名|文字|写真|画像|曲|音楽|bgm|トランジション|スロー(モーション)?"
         let bit: String = "(もっと|もう少し|もうちょっと|もうちょい|もう|少し|ちょっと|さらに|あと)?"
         let span: String = #"\d+(\.\d+)?秒(くらい|ぐらい|ほど|近く)?"#
         /// 「(5秒より長い場面)は短くして」「(間が長すぎる)ので短くして」
@@ -466,7 +469,7 @@ struct AutoEditTalk: Equatable {
         // 「2秒より長い無言」「2秒より長く続く」「長すぎる間を詰めて」
         let named: String = "\(span)より(も)?(長|短)(い(\(gap)|\(place))\(then)|く(続|つづ|映|写|話|しゃべ|黙))|(長|短)(い|めの|(すぎ|過ぎ)る)(\(gap)|\(place))\(then)"
         // 「最後の場面をもう少し長く」「字幕を長く」「1場面は3秒より短く」
-        let wished: String = "(\(gap)|\(place)|\(other))(を|は|が|も)\(bit)(\(span)(より(も)?)?)?(短|長)(く|め|い|すぎ|過ぎ)\(why)"
+        let wished: String = "(\(gap)|\(place)|\(other))(を|は|が|も)\(bit)(\(span)(より(も)?)?)?(短|長)(く|め|い|すぎ|過ぎ)\(why)|(カット|1枚)(を|は|が|も)?\(span)(より(も)?)?(短|長)(く|め)"
         let part: String = "pauses?|silences?|gaps?|breaks?|scenes?|parts?|shots?|bits|sections?|captions?|subtitles?|titles?|intro|outro|ending|opening|transitions?|songs?|music"
             + "|pausas?|silencios?|sil[eê]ncios?|escenas?|cenas?|partes?|introducci[oó]n|introdução|t[ií]tulos?|subt[ií]tulos?|legendas?|m[úu]sica"
         let link: String = #"that|which|are|is|be|should|must|could|need to|last|lasts|lasting|a bit|a little|much|even|\d+(\.\d+)? ?(s|secs?|seconds?|segundos?)|un poco|um pouco|mucho|muito"#

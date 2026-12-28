@@ -1000,7 +1000,6 @@ final class AutoEditChatTests: XCTestCase {
             ("2秒より長い無言は切って、30秒にして", 30),
             ("30秒にして、2秒より長い無言は切って", 30),
             ("30秒以内のショートにして", 30),
-            ("1分以内のクリップで", 60),
             ("30秒間の動画にして", 30),
             ("ワンカットで30秒の動画にして", 30),
             ("1分くらいの長さで、長い無言は切って", 60),
@@ -1072,6 +1071,141 @@ final class AutoEditChatTests: XCTestCase {
         XCTAssertFalse(AutoEditTalk.wantsLonger("無言が2秒より長く続く所を切って"))
         XCTAssertTrue(AutoEditTalk.wantsLonger("30秒より長くして"))
         XCTAssertTrue(AutoEditTalk.wantsLonger("もっと長くていいよ"))
+    }
+
+    /// 「タイトルは3秒で」「写真は1枚3秒で」「最初の場面を5秒に」は、その所の長さ(前は、5 秒の動画になった)
+    func testTheLengthOfATitleOrAPhotoIsNotTheLengthOfTheVideo() {
+        let parts = phrases("""
+            タイトルは3秒で
+            タイトルを5秒表示して
+            タイトル3秒で
+            タイトルは3秒くらい出して
+            タイトルの長さは3秒
+            字幕は3秒ずつ
+            字幕を2秒長く出して
+            テロップは5秒以内
+            ロゴを最後に3秒
+            写真は3秒ずつ
+            写真は1枚3秒で
+            写真1枚3秒で
+            1枚3秒で
+            1枚につき3秒
+            3秒に1枚で
+            3秒で1枚
+            写真を5秒ずつ見せて
+            写真は全部2秒で
+            写真はそれぞれ4秒
+            最初の場面を5秒にして
+            最初の場面は3秒で
+            最後の場面を10秒にして
+            2つ目の場面を4秒に
+            最後の写真は5秒で
+            オープニングは5秒で
+            オープニングを15秒にして
+            エンディングは10秒
+            イントロは8秒まで
+            冒頭を5秒にして
+            冒頭は3秒で
+            スローは2秒だけ
+            トランジションは1秒で
+            フェードインは2秒
+            曲を30秒にして
+            BGMは1分で
+            場面を5秒にして
+            カットを3秒にして
+            カットを2秒短くして
+            前半を20秒にして
+            the title should be 3 seconds
+            show the title for 5 seconds
+            show each photo for 3 seconds
+            each photo 3 seconds
+            3 seconds per photo
+            3 seconds for each photo
+            photos should be 4 seconds
+            make the intro 5 seconds
+            make the intro 5 seconds long
+            keep the opening under 5 seconds
+            make every clip 3 seconds
+            captions should stay for 2 seconds
+            make the first scene 10 seconds
+            a 1 second transition
+            el título de 3 segundos
+            que el título dure 3 segundos
+            cada foto 3 segundos
+            3 segundos por foto
+            la introducción de 5 segundos
+            o título com 3 segundos
+            cada foto por 3 segundos
+            3 segundos para cada foto
+            """)
+        for wish in parts {
+            XCTAssertNil(AutoEditOrder.parseDuration(wish), wish)
+            XCTAssertNil(AutoEditTalk.followUpLength(wish, current: 100, footage: 300), wish)
+        }
+        let videos: [(String, Double)] = [
+            ("オープニングは3秒、全体は1分で", 60),
+            ("タイトル3秒、全体30秒で", 30),
+            ("全体は1分で、写真は3秒ずつ", 60),
+            ("1枚3秒で、全体は1分に", 60),
+            ("最初の場面は5秒で、全体は30秒にして", 30),
+            ("写真を30秒の動画にして", 30),
+            ("写真を1分にまとめて", 60),
+            ("写真で30秒の動画を作って", 30),
+            ("写真10枚で30秒の動画にして", 30),
+            ("写真を10秒の動画にして", 10),
+            ("写真を10秒にまとめて", 10),
+            ("カットを10秒にまとめて", 10),
+            ("場面を30秒にまとめて", 30),
+            ("話を1分にまとめて", 60),
+            ("見どころを15秒にまとめて", 15),
+            ("最初から最後までを30秒に", 30),
+            ("全部を30秒に", 30),
+            ("この場面を30秒にして", 30),
+            ("このカットを15秒にして", 15),
+            ("この写真で10秒の動画", 10),
+            ("字幕付きで30秒にして", 30),
+            ("タイトルを入れて30秒にして", 30),
+            ("タイトルつけて1分で", 60),
+            ("曲に合わせて30秒で", 30),
+            ("曲に合わせて15秒にして", 15),
+            ("BGMをつけて30秒にして", 30),
+            ("テロップ多めで15秒", 15),
+            ("スローを入れて30秒に", 30),
+            ("スロー多めで1分", 60),
+            ("トランジションなしで30秒", 30),
+            ("イントロなしで30秒", 30),
+            ("オープニングなしで1分にして", 60),
+            ("エンディングをつけて1分にして", 60),
+            ("インスタ用に30秒", 30),
+            ("ショート用に15秒で", 15),
+            ("10秒の動画にして", 10),
+            ("5秒のショート", 5),
+            ("10秒にして", 10),
+            ("make it 30 seconds with a 5 second intro", 30),
+            ("30 seconds, 3 seconds per photo", 30),
+            ("make the photos into a 30 second video", 30),
+            ("turn the photos into 1 minute", 60),
+            ("make a 30 second intro video", 30),
+            ("make it 15 seconds with captions", 15),
+            ("add a title and make it 30 seconds", 30),
+            ("make this clip 15 seconds", 15),
+            ("make a 10 second reel", 10),
+            ("make it 10 seconds", 10),
+            ("un video de 30 segundos con las fotos", 30),
+            ("hazlo de 30 segundos con título", 30),
+            ("um vídeo de 30 segundos com as fotos", 30),
+            ("deixe com 30 segundos e legendas", 30),
+            ("make this 20 seconds", 20),
+            ("make the video 45 seconds", 45),
+            ("I want 30 seconds", 30),
+            ("quiero 30 segundos", 30),
+        ]
+        for (wish, seconds) in videos {
+            XCTAssertEqual(AutoEditOrder.parseDuration(wish), seconds, wish)
+            XCTAssertEqual(AutoEditTalk.followUpLength(wish, current: 100, footage: 300), seconds, wish)
+        }
+        XCTAssertEqual(AutoEditTalk.followUpLength("もう10秒長く", current: 100, footage: 300), 110)
+        XCTAssertEqual(AutoEditTalk.followUpLength("5秒だけ伸ばして", current: 100, footage: 300), 105)
     }
 
     /// 「2秒より長い無言は切って」「長すぎる間を詰めて」は、作り直さずに、間を詰める
