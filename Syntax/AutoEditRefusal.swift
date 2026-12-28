@@ -134,11 +134,15 @@ extension AutoEditOrder {
 
     private static let latinLeaveWords = latinNot + "(?:\(latinCuts)|\(latinChanges))" + #"\b"#
         + #"|\b(?:keep|leave|conserva|mantén|deja|mantenha|deixe)\s+(?:(?:the|my|all|el|la|los|las|o|a|os|as|mi|meu|minha)\s+){0,2}"# + latinThings
+        + "|" + latinAsItIs
     private static let latinWithoutWords = latinNot
         + #"(?:add|adds|adding|use|uses|using|usar|usen|usem|put|putting|includ\w*|insert\w*|show|showing|play|playing|añad\w*|agreg\w*|pon(?:gas|ga|gan|er|ha|has|ham)|metas|inclu\w*|muestr\w*|adicion\w*|coloqu\w*|coloc\w*|mostr\w*)\b"#
         + #"|\b(?:don't|dont|do not) (?:want|need)\b(?! to| you)|\bno (?:quiero|necesito)\b(?! que)|\bnão (?:quero|preciso)\b(?! que)"#
+    /// 「keep it as it is」「leave it alone」「déjalo así」「deixa assim」
+    private static let latinAsItIs: String = #"\b(?:keep|leave)\s+(?:it|this|everything|the video)\s+(?:exactly\s+)?(?:as\s+(?:it\s+)?is|like\s+(?:this|that)|alone|the\s+same|unchanged)\b"#
+        + #"|\bd[ée]j[ae]l[oa]\s+(?:así|como\s+está|igual)\b|\bdeix[ae]\s+(?:assim|como\s+está|igual)\b"#
     private static let latinWholeWords = "(?:" + latinNot + "(?:\(latinCuts)" + #"|make (?:it|this|the video) (?:any )?shorter)(?: (?:it|this|anything|any of it|the video|nada|el video|el vídeo|o vídeo))?"#
-        + "|" + latinNot + #"(?:chang\w*|cambi\w*|mud\w*|alter\w*) (?:the length|la duración|a duração))(?: please| por favor)?$"#
+        + "|" + latinNot + #"(?:chang\w*|cambi\w*|mud\w*|alter\w*) (?:the length|la duración|a duração)|"# + latinAsItIs + #")(?: please| por favor)?$"#
 
     /// 作り方に関わるもの(「don't remove the captions」)
     private static let latinThings = #"(?:captions?|subtitles?|titles?|text|music|songs?|soundtrack|sound|audio|voices?|colou?rs?|look|filters?|order|length|duration|transitions?|pace|speed|size|format|background|volume"#

@@ -1628,22 +1628,26 @@ final class AutoEditChatTests: XCTestCase {
         let tables: [(AutoEditChat.Action, [String])] = [
             (.quick(.shorter), ["この動画は長い", "この動画は時間が長い", "この動画長くない？", "ちょっと長くない?", "長くないですか？", "説明が長い", "解説が長くて眠い", "長いし退屈", "見どころだけにして", "面白い所だけ使って",
                                 "いい所だけ残して", "もう少し短くしたい", "短くしたけど、まだ長い", "いいけど長い", "いい感じだけど長い", "いい感じ。でも長い", "曲はいいけど、長い", "テンポはいいけど長い",
+                                "もう少し短いといいな", "もう少し短かったら嬉しい", "長くないほうがいい", "i like it but it's too long", "it's good but a bit long", "me gusta pero es muy largo",
                                 "it's a bit long", "a bit long", "it's long", "es un poco largo", "está um pouco longo"]),
             (.quick(.longer), ["この動画は短い", "短くない？", "it's a bit short"]),
-            (.quick(.faster), ["テンポいまいち", "テンポだけ上げて", "全体的にいいけどテンポが悪い", "見てて眠くなる", "退屈。眠くなる", "it's boring", "it's a bit slow"]),
-            (.quick(.slower), ["ちょっと早くない？", "テンポだけ下げて", "テンポをもう少し落として", "it's a bit fast"]),
-            (.touch(.brighter), ["暗いから明るくして", "暗いから、明るくして", "暗くない？", "暗くて見えない", "暗くて顔がよく見えない", "画面が暗いので直して", "画面が見づらいから明るくして", "曲を変えたけど、まだ暗い",
+            (.quick(.faster), ["テンポいまいち", "テンポだけ上げて", "全体的にいいけどテンポが悪い", "見てて眠くなる", "退屈。眠くなる", "退屈じゃない？", "もう少しテンポがほしい", "テンポがもう少し速いといいな", "it's boring", "it's a bit slow"]),
+            (.quick(.slower), ["ちょっと早くない？", "テンポだけ下げて", "テンポを落として", "テンポをもう少し落として", "疲れるから、テンポを落として", "it's a bit fast"]),
+            (.touch(.brighter), ["この動画は暗い", "夜だから明るくして", "もう少し明るいと嬉しい", "暗いから明るくして", "暗いから、明るくして", "暗くない？", "暗くて見えない", "暗くて顔がよく見えない", "画面が暗いので直して", "画面が見づらいから明るくして", "曲を変えたけど、まだ暗い",
                                  "いい感じだけど暗い", "it's too dark to see", "the video is dark", "está muy oscuro", "o vídeo está um pouco escuro"]),
             (.touch(.darker), ["明るすぎて見えない", "まぶしいから暗くして"]),
             (.touch(.quieterMusic), ["曲がうるさいから小さくして", "曲がうるさいから、小さくして", "曲がうるさい。小さくして", "曲が大きいので下げて", "曲がうるさくて声が聞こえない", "音楽が大きすぎて話が聞き取れない",
                                      "字幕があるから、曲は小さくして", "the music is a bit loud", "la música está muy alta"]),
-            (.touch(.louderVoice), ["声が小さくて聞こえない", "声が小さいから大きくして"]),
+            (.touch(.louderVoice), ["声が小さくて聞こえない", "声が小さいから大きくして", "声がもう少し大きいといいな", "何を言ってるか分からない", "聞こえない", "i can't hear him"]),
             (.touch(.louder), ["音が小さいから大きくして", "音が小さすぎて聞こえない", "音小さくない？"]),
             (.touch(.quieter), ["うるさいから下げて", "うるさくない？"]),
-            (.song(nil), ["曲が合わないから、変えて", "曲が暗いので、変えて", "曲が静かだから、変えて", "曲がうるさいから変えて"]),
+            (.touch(.mute), ["音がうるさいから消して"]),
+            (.noSong, ["曲がうるさいから消して", "曲が邪魔だから、消して"]),
+            (.song(nil), ["暗いから曲を変えて", "暗いから、曲を変えて", "曲も合わない", "keep it as it is but change the music", "曲が合わないから、変えて", "曲が暗いので、変えて", "曲が静かだから、変えて", "曲がうるさいから変えて"]),
             (.noCaptions, ["曲があるから、字幕はいらない", "曲はいいけど字幕はいらない"]),
-            (.undo, ["長すぎる。元に戻して"]),
-            (.thanks, ["ちょっと長いけど大丈夫", "短いけど面白い", "長いけどいいね"]),
+            (.undo, ["長すぎる。元に戻して", "元に戻したい"]),
+            (.export, ["これでいいから書き出して", "これで十分", "これで大丈夫です"]),
+            (.thanks, ["ちょっと長いけど大丈夫", "短いけど面白い", "長いけどいいね", "楽しいし、いい感じ", "暗いけどいい感じ", "この動画はすごくいい"]),
         ]
         for (action, wishes) in tables {
             for wish in wishes { XCTAssertEqual(AutoEditChat.actions(in: wish), [action], wish) }
@@ -1651,6 +1655,7 @@ final class AutoEditChatTests: XCTestCase {
         // 2 つとも直す
         let pairs: [(String, [AutoEditChat.Action])] = [
             ("長いし、暗い", [.quick(.shorter), .touch(.brighter)]), ("長いし、テンポも悪い", [.quick(.shorter), .quick(.faster)]), ("長いしテンポも悪い", [.quick(.shorter), .quick(.faster)]),
+            ("字幕を入れてから明るくして", [.captions, .touch(.brighter)]), ("短いし、曲も合わない", [.quick(.longer), .song(nil)]),
             ("長くない？曲も変えて", [.quick(.shorter), .song(nil)]), ("暗いし、音も小さい", [.touch(.brighter), .touch(.louder)]),
         ]
         for (wish, actions) in pairs { XCTAssertEqual(AutoEditChat.actions(in: wish), actions, wish) }
@@ -1661,6 +1666,7 @@ final class AutoEditChatTests: XCTestCase {
         let wishes: [(String, [AutoEditChat.Action])] = [
             ("このままBGMだけ変えて", [.song(nil)]), ("今のままで曲だけ変えて", [.song(nil)]), ("このままの長さで曲を変えて", [.song(nil)]), ("このままで字幕を入れて", [.captions]),
             ("そのままでいいから字幕だけ足して", [.captions]), ("このままでもう少し短くして", [.quick(.shorter)]), ("テンポよくしたいけど、短くはしないで", [.quick(.faster)]),
+            ("it's a bit long but keep it as it is", []), ("leave it as is, just add captions", [.captions]), ("長い。このままでいい", []),
             ("曲が合わないけど、このままでいい", []), ("曲が合わないけどこのままでいい", []), ("切るのはやめて", []), ("カットするのは嫌", []), ("このままでいい", []), ("短くはしないで", []),
         ]
         for (wish, actions) in wishes {
@@ -1681,7 +1687,7 @@ final class AutoEditChatTests: XCTestCase {
         for (wish, name) in [("弟は残して", "弟"), ("でも弟は残して", "弟"), ("弟だけ残して", "弟"), ("犬は残して", "犬"), ("妹は消して", "妹")] {
             XCTAssertEqual(AutoEditOrder.reading(wish, isChange: true).scenes, [name], wish)
         }
-        for wish in ["後半が退屈だから短くして", "前置きが長いから切って", "何もしゃべってない時間が長いからカットして", "字幕が読めないから、長くして", "写真が早くて見えないから、長くして", "そんなに長くない"] {
+        for wish in ["後半が退屈だから短くして", "前置きが長いから切って", "何もしゃべってない時間が長いからカットして", "字幕が読めないから、長くして", "写真が早くて見えないから、長くして", "そんなに長くない", "長く回してる所だけ使って", "長くしゃべってる場面を切って"] {
             XCTAssertNil(AutoEditTalk.followUpLength(wish, current: 60, footage: 300), wish)
         }
         XCTAssertFalse(AutoEditOrder.reading("前置きが長いから切って", isChange: true).unclear.isEmpty)

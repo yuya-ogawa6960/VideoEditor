@@ -1260,7 +1260,7 @@ extension AutoEditOrder {
         parts.append(current)
         parts = parts.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.flatMap(splitAfterVerbs).map {
             // 「でも弟は残して」
-            $0.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: #"^(でも|ただし|だけど|けれど|けど)(?=[^\s]{2})"#, with: "", options: .regularExpression)
+            $0.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: #"^(でも|ただし|だけど|けれど|けど)(?=[^\s]{2})|^(but|pero|mas|although) (?=\S+ \S)"#, with: "", options: [.regularExpression, .caseInsensitive])
         }
         parts = parts.filter { !$0.isEmpty && !AutoEditChat.saysNothing($0) }
         let joined = withReasons(parts)
@@ -1304,7 +1304,7 @@ extension AutoEditOrder {
         guard !part.contains(where: { "「『“\"([".contains($0) }) else { return [part] }
         if isLatin(part) {
             // 「don't remove the captions but make it shorter」
-            guard refusal(in: part) != nil || found(part, #"\b(too|muy|demasiado|muito) [a-zà-ÿ]+ (and|y|e) "#) else { return [part] }
+            guard refusal(in: part) != nil || found(part, #"\b(too|muy|demasiado|muito) [a-zà-ÿ]+ (and|y|e) "#) || found(part, latinPraise) else { return [part] }
             return part.replacingOccurrences(of: latinJoint, with: "\n", options: [.regularExpression, .caseInsensitive]).components(separatedBy: "\n")
         }
         // 「このまま曲だけ変えて」「長いけど全部見せて」「曲はいいけどテンポが悪い」
@@ -1330,10 +1330,21 @@ extension AutoEditOrder {
         regex?.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) != nil
     }
 
+    /// 「i like it but it's too long」「me gusta pero es muy largo」
+    private static let latinPraise = #"^((i|we) (really )?(like|love) (it|this)|(it|this|that)( i|.?)s (really |pretty |very |so )?(good|nice|great|ok|okay|fine|cool|perfect)|(it |this )?looks (good|great|nice)|good|nice|great|perfect"#
+        + #"|me (gusta|encanta)( mucho)?|est[áa] (muy |muito )?(bien|bom|genial)|es genial|gostei( muito)?|adorei|ficou (muito )?(bom|legal))[^,.]{0,12}? (but|pero|mas) "#
+
     /// 「このまま(曲だけ変えて)」「今のままでいいから(字幕だけ足して)」
     private static let asItIs: String = "^(?:この|その|今の|いまの|元の)まま(?:の(?:長さ|尺|感じ|テンポ|雰囲気))?(?:で)?(?:いい|良い|よい|ok|大丈夫)?(?:なの?|です|だ)?(?:から|ので|けど)?"
         + "(?=(?:bgm|曲|音楽|字幕|テロップ|タイトル|題名|文字|色|画面|テンポ)(?:だけ|を|は|も|に|の)|もっと|もう少し|もうちょっと|(?:明るく|暗く|短く|長く|縦に|横に)(?:し|な)"
         + "|(?:音|声)(?:だけ)?(?:を|は|も)?(?:もっと|もう少し|少し)?(?:大きく|小さく|下げ|上げ|消し|きれいに|綺麗に))"
+        // 「これでいいから(書き出して)」
+        + "|^これで(?:いい|良い|よい|ok|大丈夫|十分|完璧|問題ない)(?:です)?(?:から|ので)(?=[^\\s、。]{2})"
+        // 「暗いから(曲を変えて)」「画面が暗いので(縦にして)」
+        + "|^(?:暗い|明るすぎる|うるさい|うるさすぎる|小さい|大きい|合わない|見づらい|見にくい|聞こえない|聞きづらい|聞き取れない|寂しい|物足りない|眩しい|まぶしい)(?:から|ので|んで)(?=[^、。]{1,8}(?:を|だけ|は))"
+        + "|^(?:この|今の)?(?:\(things))(?:が|は|も)[^、。を]{1,10}(?:(?<=[いただるんうくす])から|ので|(?<=[いなるた])んで)(?=[^、。]{1,8}(?:を|だけ))"
+        // 「字幕を入れてから(明るくして)」
+        + "|^(?:[^、。]{1,10}(?:を|も|は|だけ)(?:入れ|いれ|付け|つけ|消し|変え|かえ|替え|切っ|外し|詰め|下げ|上げ|大きくし|小さくし)|[^、。]{0,10}(?:短|長|明る|暗|大き|小さ)くし)てから(?=[^\\s、。]{2})"
 
     /// 「長いけど(全部見せて)」「曲はいいけど(テンポが悪い)」「短くしたいけど(弟は残して)」。「転んだけど笑ってる所」のような、場面のことは分けない
     private static let butJoint: String = {
@@ -1996,7 +2007,7 @@ extension AutoEditOrder {
         }
         guard let range = part.range(of: #"(を|は|だけ(は|を)?)(全部|すべて|必ず|絶対(に)?|絶対)?(切|カット|消|削|抜|除|省|残)"#, options: .regularExpression) else { return nil }
         let target = String(part[..<range.lowerBound])
-        if part[range].hasPrefix("だけ"), found(target, "[0-9]|" + methodWords) { return nil }
+        if part[range].hasPrefix("だけ"), found(target, "[0-9]|" + methodWords) || found(target, knownPlaces) { return nil }
         // 「弟は残して」「犬を切って」の 1 文字は、助詞ではない
         return isGeneric(target) && !found(target, "^(?![他次前後今何頭端])[一-龥]$") ? nil : shortName(target)
     }
