@@ -807,14 +807,22 @@ struct AutoEditSheetView: View {
         }
     }
 
+    /// 自分で選んだ長さを、選ぶ前に戻す
+    private func unpickLength() {
+        let before = settings
+        settings.automaticLength = used.settings.automaticLength
+        settings.targetDuration = settings.automaticLength ? automaticTarget : used.settings.targetDuration
+        settings.limit(to: used.settings.most)
+        lengthIsExplicit = !settings.automaticLength
+        lengthPickedByHand = false
+        preserveManualChanges(from: before, to: settings)
+    }
+
     /// 選んだ長さより、あとに書いた長さにする
     private func dropPickedLength() {
         guard lengthPickedByHand else { return }
-        settings = settings.withLength(of: used.settings)
-        if settings.automaticLength { settings.targetDuration = automaticTarget }
-        lengthIsExplicit = !settings.automaticLength
-        lengthPickedByHand = false
         round.typed = nil
+        unpickLength()
     }
 
     /// 選んだものを、選ぶ前に戻す
@@ -829,12 +837,7 @@ struct AutoEditSheetView: View {
         case .keeps:
             keeps = used.keeps
         case .length:
-            settings.automaticLength = used.settings.automaticLength
-            settings.targetDuration = settings.automaticLength ? automaticTarget : used.settings.targetDuration
-            settings.limit(to: used.settings.most)
-            lengthIsExplicit = !settings.automaticLength
-            lengthPickedByHand = false
-            preserveManualChanges(from: before, to: settings)
+            unpickLength()
             takePickedLength()
         case .settings:
             let plain = manualChanges.reversed().reduce(settings) { $0.takingChanges(from: $1.current, to: $1.previous) }.withLength(of: settings)
@@ -1289,7 +1292,10 @@ struct AutoEditSheetView: View {
                         lengthIsExplicit = true
                     }
                 }
-                if let made { takeUsedLength(made: made, wantsLonger: ([open?.wish ?? ""] + wishes).contains(where: AutoEditTalk.wantsLonger)) }
+                if let made {
+                    let wantsLonger = wishes.contains(where: AutoEditTalk.wantsLonger) || AutoEditTalk.wantsLonger(open?.wish ?? "")
+                    takeUsedLength(made: made, wantsLonger: wantsLonger)
+                }
             }
             guard !Task.isCancelled else { return }
             decide(found)
@@ -1300,7 +1306,8 @@ struct AutoEditSheetView: View {
     /// 「スケボー風にして、30秒以内で」のように上限だけを言われて、もう収まっているときも、長くはしない(前は、30 秒近くまで長くしていた)
     private func takeUsedLength(made: Double, wantsLonger: Bool) {
         let asked = AutoEditTalk.AskedLength(length: settings.targetDuration, stated: round.stated, most: settings.most)
-        let fits = !settings.automaticLength && !lengthPickedByHand && asked.isLimitOnly && made <= (asked.most ?? 0) + 0.04 && !wantsLonger
+        let isLimit = !settings.automaticLength && !lengthPickedByHand && asked.isLimitOnly
+        let fits = isLimit && !wantsLonger && made <= (asked.most ?? 0) + 0.04
         guard settings.automaticLength || fits else { return }
         let most = settings.most ?? used.settings.most
         if !used.settings.automaticLength, used.settings.targetDuration > 0 {
@@ -1380,10 +1387,11 @@ struct AutoEditSheetView: View {
         let most = said.most.map { max(5, $0) }
         // 「2分以内にして」で、もう 2 分より短い: 長くはしない(前は、2 分まで長くしていた)。これから作り直すときの上限にする。
         // 先に「40秒にして」と、いまより長く頼まれていたら、その上限まで
-        let isLimit = said == before ? before.length == nil || before.isLimitOnly : said.isLimitOnly
+        let isLimit = said == before ? (before.length == nil || before.isLimitOnly) : said.isLimitOnly
         let asksMore = !before.isLimitOnly && before.length.map { $0 <= 0 || $0 > current + 0.04 } == true
-        let fits = isLimit && !asksMore && most.map { current <= $0 + 0.04 } == true && !AutoEditTalk.wantsLonger(wish)
-            && !AutoEditTalk.wantsLonger(earlier?.wish ?? "")
+        let wantsLonger = asksMore || AutoEditTalk.wantsLonger(wish) || AutoEditTalk.wantsLonger(earlier?.wish ?? "")
+        let isWithin = most.map { current <= $0 + 0.04 } == true
+        let fits = isLimit && isWithin && !wantsLonger
         if open == nil, fits, let most, remake == nil, !isPending, picks.isEmpty,
            AutoEditOrder.parts(wish).allSatisfy(AutoEditOrder.onlyLength) {
             dropPending()
@@ -1413,9 +1421,9 @@ struct AutoEditSheetView: View {
             if asked != nil { dropPickedLength() }
         } else {
             let picked = lengthPickedByHand ? min(settings.targetDuration, most ?? .infinity) : nil
+            let typed = length == nil && picked != nil ? AutoEditTalk.AskedLength(most: most) : open?.typed
             startChange(Round(wish: whole, isChange: true, startsOver: remake?.startsOver ?? false, length: length ?? picked,
-                              stated: length == nil ? picked : stated, most: most, remake: remake,
-                              typed: length == nil && picked != nil ? AutoEditTalk.AskedLength(most: most) : nil))
+                              stated: length == nil ? picked : stated, most: most, remake: remake, typed: typed))
             if asked != nil { dropPickedLength() }
             if whole.isEmpty { round.quick = remake?.change }
             if remake?.change == .faster { settings.pace = .fast }
@@ -3264,8 +3272,9 @@ struct AutoEditSheetView: View {
         if var point = beforeWish {
             point.settings = point.settings.takingChanges(from: previous, to: current)
             if previous.targetDuration != current.targetDuration || previous.automaticLength != current.automaticLength {
-                point.lengthIsExplicit = !current.automaticLength
-                point.lengthPickedByHand = !current.automaticLength
+                // 札を消したあとに「キャンセル」しても、消した札は出さない
+                point.lengthIsExplicit = lengthIsExplicit
+                point.lengthPickedByHand = lengthPickedByHand
             }
             beforeWish = point
         }

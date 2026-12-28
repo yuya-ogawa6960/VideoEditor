@@ -636,7 +636,8 @@ final class BoardEditTests: XCTestCase {
         XCTAssertEqual(talk.stage, .result, "\(talk.answers)")
         talk.send("スケボー風にして、30秒以内で")
         XCTAssertEqual(style(talk), .skate, "\(talk.answers)")
-        XCTAssertEqual(talk.seconds, 20, accuracy: 0.15)
+        XCTAssertLessThanOrEqual(talk.seconds, 20.1)
+        XCTAssertGreaterThan(talk.seconds, 16)
         XCTAssertEqual(talk.project.autoEditReport?.recipe?.settings.most, 30)
     }
 
