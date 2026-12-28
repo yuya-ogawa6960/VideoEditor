@@ -1164,26 +1164,36 @@ extension AutoEditOrder {
         let like = "(っぽい|風の|風な|みたいな|らしい|系の|用の|の|な)?"
         let make = "作|つく|仕上|お願|おね|やっ|頼|たの|編集|まとめ"
         let end = #"(?=$|[\s、。,.!?])"#
-        let english = #"( video| edit| clip| movie| montage| style| look)?"#
-        return found(text, name + #"(系|用)?(っぽく|らしく|風に|風で|ふうに)(?!字幕|文字|テロップ|タイトル|曲|音|色|bgm)"#)
-            || found(text, name + "風" + end)
-            || found(text, name + like + kind + "?みたいに(" + end + "|し|変|か[えわ]|な|" + make + ")")
-            || found(text, name + like + kind + "(に(" + end + "|し[てたよなま]|変|か[えわ]|な[るれっ]|直|" + make + ")|で(" + make + ")"
-                     + "|を(し[てた]|作|つく|お願|おね)|が(いい|良い|よい|ほしい|欲しい))")
-            || found(text, name + "(に(し[てた]|変え|かえ|切り?替え)|で(" + make + "))")
-            || found(text, #"^\s*"# + name + like + kind + #"?(で|に|を|がいい)?(お願い(します)?)?[\s、。,.!?]*$"#)
-            || found(text, #"(?<![a-z])(make|turn|change|switch|convert|redo|remake|re-?edit|edit|do) (it|this|that|everything|the (whole |entire )?(video|movie|clip|edit|style))"#
-                     + #"( all)?( again| over)?( look)?( more)?( like| into| in| to| as)?( a| an| the) "# + name)
-            || found(text, #"(?<![a-z])(make|turn|change|switch|convert|redo|remake|re-?edit|edit|do) (it|this|that|everything|the (whole |entire )?(video|movie|clip|edit|style))"#
-                     + #"( all)?( again| over)?( look)?( more)? (like|into|in|to|as) "# + name)
-            || found(text, #"(?<![a-z])(make|create|do|want|give me)( me)? (a|an) "# + name + english + #"( please)?[\s,.!?]*$"#)
-            || found(text, #"^\s*((more )?like )?(a |an |the )?"# + name + english + #"( please)?[\s,.!?]*$"#)
-            || found(text, "(?<!the )(?<!my )(?<!this )" + name + #"([ -]?(like|ish)|[ -](style|version|mode))(?![a-z])"#)
-            || found(text, #"(?<![a-z])(estilo|tipo) (de )?(skate|"# + name + ")")
-            || found(text, #"(?<![a-z])(hazlo|convi[eé]rtelo|c[aá]mbialo|ed[ií]talo|transf[oó]rmalo|haz que sea|(faz|fa[cç]a|deixe?|transforme?|edite?|mude?) (ele|isso))"#
-                     + #"( m[aá]s| mais)?( como| en| em| a| al| para)?( un| una| um| uma| el| o)?( v[ií]deo| clip| edit| estilo)?( de| do)? (skate|"# + name + ")")
-            || found(text, #"(?<![a-z])(haz|hazme|crea|quiero|faz|fa[cç]a|cria|crie|quero)( un| una| um| uma) (v[ií]deo|clip|edit|edici[oó]n|edi[cç][aã]o) (de |do |tipo |estilo )?(skate|"#
-                     + name + #")( por favor)?[\s,.!?]*$"#)
+        let thing = name + like + kind
+        var patterns: [String] = []
+        // 日本語
+        patterns.append(name + #"(系|用)?(っぽく|らしく|風に|風で|ふうに)(?!字幕|文字|テロップ|タイトル|曲|音|色|bgm)"#)
+        patterns.append(name + "風" + end)
+        patterns.append(thing + "?みたいに(" + end + "|し|変|か[えわ]|な|" + make + ")")
+        patterns.append(thing + "に(" + end + "|し[てたよなま]|変|か[えわ]|な[るれっ]|直|" + make + ")")
+        patterns.append(thing + "(で(" + make + ")|を(し[てた]|作|つく|お願|おね)|が(いい|良い|よい|ほしい|欲しい))")
+        patterns.append(name + "(に(し[てた]|変え|かえ|切り?替え)|で(" + make + "))")
+        patterns.append(#"^\s*"# + thing + #"?(で|に|を|がいい)?(お願い(します)?)?[\s、。,.!?]*$"#)
+        // 英語
+        let change = "(?<![a-z])(make|turn|change|switch|convert|redo|remake|re-?edit|edit|do) "
+        let whole = "(it|this|that|everything|the (whole |entire )?(video|movie|clip|edit|style))"
+        let again = "( all)?( again| over)?( look)?( more)?"
+        let noun = "( video| edit| clip| movie| montage| style| look)?"
+        let close = #"( please)?[\s,.!?]*$"#
+        patterns.append(change + whole + again + "( like| into| in| to| as)?( a| an| the) " + name)
+        patterns.append(change + whole + again + " (like|into|in|to|as) " + name)
+        patterns.append("(?<![a-z])(make|create|do|want|give me)( me)? (a|an) " + name + noun + close)
+        patterns.append(#"^\s*((more )?like )?(a |an |the )?"# + name + noun + close)
+        patterns.append("(?<!the )(?<!my )(?<!this )" + name + "([ -]?(like|ish)|[ -](style|version|mode))(?![a-z])")
+        // スペイン語・ポルトガル語
+        let skate = "(skate|" + name + ")"
+        let hazlo = "(hazlo|convi[eé]rtelo|c[aá]mbialo|ed[ií]talo|transf[oó]rmalo|haz que sea|(faz|fa[cç]a|deixe?|transforme?|edite?|mude?) (ele|isso))"
+        let como = "( m[aá]s| mais)?( como| en| em| a| al| para)?( un| una| um| uma| el| o)?"
+        let haz = "(haz|hazme|crea|quiero|faz|fa[cç]a|cria|crie|quero)( un| una| um| uma) "
+        patterns.append("(?<![a-z])(estilo|tipo) (de )?" + skate)
+        patterns.append("(?<![a-z])" + hazlo + como + "( v[ií]deo| clip| edit| estilo)?( de| do)? " + skate)
+        patterns.append("(?<![a-z])" + haz + "(v[ií]deo|clip|edit|edici[oó]n|edi[cç][aã]o) (de |do |tipo |estilo )?" + skate + #"( por favor)?[\s,.!?]*$"#)
+        return patterns.contains { found(text, $0) }
     }
 
     /// 作り方「スケボー」「スノボ」が、頼まれなくてもすることだけの文か(「技をつないで」「失敗も入れて」「もっとスケボーっぽく」)。

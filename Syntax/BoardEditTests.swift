@@ -425,6 +425,25 @@ final class BoardEditTests: XCTestCase {
         check(talk.project.snapshot(), [BoardSample.park, .street], "skate-slower")
     }
 
+    /// 読めなかった素材を、調べ終わったことにしない(次に作るとき、また読む)
+    @MainActor
+    func testAFileThatCouldNotBeReadIsReadAgain() throws {
+        let whole = try input([BoardSample.park], hasSong: false)
+        let clip = whole.clips[0]
+        let copy = FileManager.default.temporaryDirectory.appendingPathComponent("BoardEdit/broken.mov")
+        let data = try Data(contentsOf: clip.url)
+        try data.prefix(data.count / 2).write(to: copy)
+        var broken = whole
+        broken.clips = [Clip(url: copy, duration: clip.duration, naturalSize: clip.naturalSize, preferredTransform: clip.preferredTransform,
+                             hasAudio: true, thumbnail: nil, name: "broken")]
+        let asked = broken
+        let before = try AutoEditChatFlowTests.waitFor { try await BoardFootage.find(in: asked, sport: .skate) }
+        XCTAssertFalse(before.hasTries)
+        try data.write(to: copy)
+        let after = try AutoEditChatFlowTests.waitFor { try await BoardFootage.find(in: asked, sport: .skate) }
+        XCTAssertTrue(after.hasTries)
+    }
+
     private final class Seen {
         var values: [Double] = []
     }

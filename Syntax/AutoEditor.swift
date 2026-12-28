@@ -578,14 +578,17 @@ enum AutoEditor {
                 continue
             }
             // 長さも移す(章の全長のテキストが、縮んだ章の次の章へはみ出さないように)
-            guard let spot = mapper.place(start: item.start, end: item.end), spot.end - spot.start >= 0.2 else { continue }
+            guard let spot = mapper.place(start: item.start, end: item.end) else { continue }
             let (time, end) = (spot.start, spot.end)
+            // 始まりが切られて、ほんの少しだけ残った文字は、出さない(一瞬だけ光って見える)
+            let isCutAtStart = spot.oldStart > item.start + 0.05
+            guard end - time >= (isCutAtStart ? min(0.8, item.duration / 2) : 0.2) else { continue }
             var moved = item
             moved.start = time
             moved.duration = end - time
             // キーフレーム(部品の先頭からの秒)も同じように写し、切られた所のキーは外す
             // (写さないと、追尾の顔モザイクやステッカーがカットのたびに顔から遅れていき、顔が映っていた)
-            if !item.keyframes.isEmpty, spot.oldStart > item.start + 0.05 {
+            if !item.keyframes.isEmpty, isCutAtStart {
                 // 始まりが切られた: その時点の位置・大きさから始める
                 moved.keyframes = KeyframeInterpolator.shifted(item.keyframes, removingHead: spot.oldStart - item.start)
             } else if !item.keyframes.isEmpty {
