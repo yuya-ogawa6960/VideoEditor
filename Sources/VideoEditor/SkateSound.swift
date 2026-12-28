@@ -90,6 +90,8 @@ enum SkateSound {
         var clearAfter = 0.8
         /// その素材で、最後の挑戦か
         var isLast = false
+        /// 弾く所と着地が、おおよそか(絵の動きだけから見つけた技)
+        var isRough = false
 
         var isMade: Bool { made >= 0.65 }
         var isMissed: Bool { made <= 0.35 }

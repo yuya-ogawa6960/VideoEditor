@@ -519,7 +519,7 @@ enum SkateFinder {
                 let inset = min(0.25, 0.2 * (pass.coreEnd - pass.coreStart))
                 found.tries.append(SkateSound.Try(pop: pass.coreStart + inset, landing: pass.coreEnd - inset,
                                                   score: 0.85 * pass.score, made: 0.5, seenFrom: seen.start, seenTo: seen.end,
-                                                  clearBefore: seen.before, clearAfter: seen.after))
+                                                  clearBefore: seen.before, clearAfter: seen.after, isRough: true))
             }
             for index in heard {
                 used.insert(index)
