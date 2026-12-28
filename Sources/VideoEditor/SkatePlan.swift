@@ -558,11 +558,11 @@ enum SkatePlan {
             let pop = item.lastPop ?? item.pop
             var start = max(unit.lower, pop - 0.35 * source.speed)
             var end = item.landing + 0.35 * source.speed
-            if item.seenFrom != nil, end - start > 1.3 * source.speed {
-                // 絵から見つけた技は、始まりと終わりがおおよそなので、まん中の 1.3 秒ほどだけにする
+            if item.seenFrom != nil, end - start > 1.5 * source.speed {
+                // 絵から見つけた技は、始まりと終わりがおおよそなので、まん中の 1.5 秒ほどだけにする
                 let middle = (pop + item.landing) / 2
-                start = max(unit.lower, middle - 0.65 * source.speed)
-                end = min(unit.upper, middle + 0.65 * source.speed)
+                start = max(unit.lower, middle - 0.75 * source.speed)
+                end = min(unit.upper, middle + 0.75 * source.speed)
             }
             let least = max(0.1, (end - start) / rate)
             let most = max(0.1, (unit.upper - start) / rate)
@@ -602,6 +602,8 @@ enum SkatePlan {
             if wish.isExact {
                 var stuck = Set<Int>()
                 var refused: [Detail] = []
+                /// スローを足すと、頼まれた長さを超える挑戦
+                var tired = Set<Int>()
                 var isLoose = false
                 var round = 0
                 while length(of: shots) + period <= goal + 0.01, round < 4_000 {
@@ -622,20 +624,30 @@ enum SkatePlan {
                             extra = longer
                             shots = next
                         }
-                    } else if let added = unused(leftovers, in: shots, except: refused) {
+                        continue
+                    }
+                    let added = unused(leftovers, in: shots, except: refused)
+                    if (added?.score ?? 0) <= SkatePlan.spare, let place = nextReplay(in: parts, except: tired),
+                       case let .unit(unit, _) = parts[place] {
+                        // だれもいない場面を足す前に、ほかの技もスローでもう一度見せる
+                        let wider = inserting(.replay(unit), at: place + 1, into: parts, extra, stuck)
+                        let next = placed(wider.parts, extra: wider.extra, isLoose: isLoose)
+                        if length(of: next) > goal + 0.01 || next.count <= shots.count {
+                            tired.insert(unit.order)
+                        } else {
+                            (parts, extra, stuck) = wider
+                            shots = next
+                        }
+                    } else if let added {
                         // いちばんの技の前に、撮った順のまま足す
                         let place = parts.lastIndex { if case .unit(_, .best) = $0 { return true } else { return false } } ?? parts.count
-                        var wider = parts
-                        wider.insert(.detail(added, .detail), at: place)
-                        let moved = Dictionary(uniqueKeysWithValues: extra.map { ($0.key >= place ? $0.key + 1 : $0.key, $0.value) })
-                        let next = placed(wider, extra: moved, isLoose: isLoose)
+                        let wider = inserting(.detail(added, .detail), at: place, into: parts, extra, stuck)
+                        let next = placed(wider.parts, extra: wider.extra, isLoose: isLoose)
                         if length(of: next) > goal + 0.01 || next.count <= shots.count {
                             refused.append(added)
                         } else {
-                            parts = wider
-                            extra = moved
+                            (parts, extra, stuck) = wider
                             shots = next
-                            stuck = Set(stuck.map { $0 >= place ? $0 + 1 : $0 })
                         }
                     } else if !isLoose {
                         isLoose = true
@@ -647,6 +659,33 @@ enum SkatePlan {
                 if length(of: shots) + period <= goal + 0.01 { shots = filled(shots) }
             }
             return fitted(shots)
+        }
+
+        /// part を place に入れる(場面ごとに覚えている数と、もうのばせない場面の番号も、ずらす)
+        private func inserting(_ part: Part, at place: Int, into parts: [Part], _ extra: [Int: Int],
+                               _ stuck: Set<Int>) -> (parts: [Part], extra: [Int: Int], stuck: Set<Int>) {
+            var wider = parts
+            wider.insert(part, at: place)
+            return (wider, Dictionary(uniqueKeysWithValues: extra.map { ($0.key >= place ? $0.key + 1 : $0.key, $0.value) }),
+                    Set(stuck.map { $0 >= place ? $0 + 1 : $0 }))
+        }
+
+        /// 次に、スローでもう一度見せる挑戦の場所(はっきりした技から。いちばんの技もスローで見せるときだけで、20 秒に 1 回くらいまで)。
+        /// いちばんの技のすぐ前の挑戦は、ほかに無いときだけ
+        private func nextReplay(in parts: [Part], except refused: Set<Int>) -> Int? {
+            var shown = Set<Int>()
+            for case let .replay(unit) in parts { shown.insert(unit.order) }
+            guard !shown.isEmpty, shown.count < 1 + max(1, Int(goal / 20)) else { return nil }
+            var pool: [(place: Int, score: Double, isLast: Bool)] = []
+            for (k, part) in parts.enumerated() {
+                guard case let .unit(unit, role) = part, role == .attempt, !shown.contains(unit.order), !refused.contains(unit.order),
+                      canReplay(unit) else { continue }
+                var isLast = false
+                if k + 1 < parts.count, case .unit(_, .best) = parts[k + 1] { isLast = true }
+                pool.append((k, unit.item.score, isLast))
+            }
+            let far = pool.filter { !$0.isLast }
+            return (far.isEmpty ? pool : far).max { $0.score < $1.score }?.place
         }
 
         /// 素材とほとんど同じ長さを頼まれたとき: 使っていない所を、となりの場面に足す(拍には合わせない)
