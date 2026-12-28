@@ -218,11 +218,38 @@ final class SkateEyesTests: XCTestCase {
         let looks = meter.looks
         XCTAssertEqual(looks.count, 24)
         for look in looks {
-            XCTAssertEqual(look.sharp, 500, accuracy: 0.01)
+            // 薄い絵は、濃さの分だけピントの値を戻す(6.25 倍まで)
+            XCTAssertEqual(look.sharp, looks[0].sharp, accuracy: 0.01)
+            XCTAssertGreaterThanOrEqual(look.sharp, 500)
+            XCTAssertLessThanOrEqual(look.sharp, 3_125)
             XCTAssertLessThan(look.area, 0.03)
             XCTAssertLessThan(look.speed, 0.06)
         }
         XCTAssertTrue(SkateEyes.Meter(seconds: 2).looks.isEmpty)
+    }
+
+    /// 夜に撮った薄い絵でも、明るい絵と同じように、滑っている人とピントが分かる
+    func testAPaleTakeIsReadLikeABrightOne() {
+        func looks(contrast: Float) -> [SkateEyes.Look] {
+            let meter = SkateEyes.Meter(seconds: 4)
+            for k in 0..<48 {
+                let time = Double(k) / SkateEyes.fps
+                let person: (x: Int, y: Int, width: Int, height: Int)? = (12..<36).contains(k) ? (x: 2 + (k - 12), y: 30, width: 12, height: 36) : nil
+                let grid = SkateSample.grid(width: 45, height: 80, x: 0.4 * Double(k), y: 0, person: person).map { 128 + ($0 - 128) * contrast }
+                meter.add(grid: grid, width: 45, height: 80, sharp: 900 * Double(contrast * contrast), at: time)
+            }
+            return meter.looks
+        }
+        let bright = looks(contrast: 1.35)
+        let pale = looks(contrast: 0.45)
+        XCTAssertEqual(bright.count, pale.count)
+        func area(_ list: [SkateEyes.Look], _ range: Range<Int>) -> Double { list[range].map(\.area).reduce(0, +) / Double(range.count) }
+        XCTAssertGreaterThan(area(bright, 14..<34), 0.03)
+        XCTAssertGreaterThan(area(pale, 14..<34), 0.7 * area(bright, 14..<34))
+        XCTAssertLessThan(area(pale, 38..<47), 0.02)
+        // 明るい素材とまざっても、ぼけていることにはならない
+        let reference = SkateEyes.reference(of: [bright, pale])
+        XCTAssertGreaterThan(pale[20].sharp, 0.45 * reference.sharp)
     }
 
     /// 待っている間・カメラを振っている間は数えず、滑っている 3 回だけを見つける

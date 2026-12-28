@@ -35,6 +35,15 @@ final class CompareTests: XCTestCase {
             let shots = SkatePlan.shots(from: sources, wish: .init(length: wish.0, isExact: wish.1, tempo: wish.2, period: wish.3, origin: wish.4))
             for shot in shots { print(String(format: "LAB SHOT %d %d %.3f %.3f %.2f ", n, shot.clip, shot.start, shot.end, shot.slow) + shot.role.rawValue) }
         }
+        for (n, contrast) in [Float(1.35), 0.45, 0.2].enumerated() {
+            let meter = SkateEyes.Meter(seconds: 3)
+            for k in 0..<36 {
+                let person: (x: Int, y: Int, width: Int, height: Int)? = (8..<28).contains(k) ? (x: 2 + (k - 8), y: 30, width: 12, height: 36) : nil
+                let grid = SkateSample.grid(width: 45, height: 80, x: 0.7 * Double(k), y: 0.3 * Double(k), person: person).map { 128 + ($0 - 128) * contrast }
+                meter.add(grid: grid, width: 45, height: 80, sharp: 700, at: Double(k) / SkateEyes.fps)
+            }
+            for (k, look) in meter.looks.enumerated() { print(String(format: "LAB LOOK %d %d %.4f %.4f %.1f", n, k, look.area, look.speed, look.sharp)) }
+        }
         let levels = SkateSample.levels(SkateSample.sound(seconds: 24, tricks: [
             .init(pop: 4, landing: 4.45), .init(pop: 11, landing: 11.6, isMade: false), .init(pop: 19, landing: 19.5)
         ], seed: 5))
