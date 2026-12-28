@@ -272,13 +272,19 @@ struct AutoEditTalk: Equatable {
         return abs(length - current) > 0.9 && (length > current) == change.addsFootage ? length : nil
     }
 
-    /// 「半分にして」「このクリップを半分に」(「前半分」「音を半分に」「最後の場面を半分に」「半分に分けて」は別)
-    private static func wantsHalf(_ order: String) -> Bool {
+    /// 「半分にして」「このクリップを半分に」「3分の1に」なら、その割合(「前半分」「音を半分に」「最後の場面を半分に」「半分に分けて」は別)
+    private static func share(_ order: String) -> Double? {
         let others = "画面|映像|音量|音|曲|声|音楽|bgm|明るさ|速さ|大きさ|サイズ|場面|シーン|所|ところ|とこ|部分|(?<!この|その|今の|いまの)クリップ|カット|冒頭|前半|後半"
             + "|字幕|テロップ|タイトル|文字|写真|無言|無音|沈黙|エフェクト|効果|(?<![時人期瞬])間"
-        let pattern = #"(?<![前後左右上下])(?<!("# + others + #")[をのがは])半分(くらい|ぐらい|ほど)?(の長さ)?(に(?!分|割|切)|まで|で|$)"#
-            + #"|\bhalf (as long|the length)\b|\bin half\b|\ba la mitad\b|\b(pela|na) metade\b"#
-        return order.range(of: pattern, options: .regularExpression) != nil
+        let head = "(?<![前後左右上下])(?<!(?:\(others))[をのがは])"
+        let tail = "(?:くらい|ぐらい|ほど)?(?:の長さ)?(?:に(?!分|割|切)|まで|で|$)"
+        let latin = #"\bhalf (as long|the length)\b|\bin half\b|\ba la mitad\b|\b(pela|na) metade\b"#
+        if AutoEditOrder.found(order, "\(head)半分\(tail)|\(head)半分(?:くらい|ぐらい|ほど)?(?:に)?(?:短く|縮め|カット|削|減ら)|\(latin)") { return 0.5 }
+        guard let regex = try? NSRegularExpression(pattern: "\(head)([2-9]|10)分の([1-9])\(tail)"),
+              let match = regex.firstMatch(in: order, range: NSRange(order.startIndex..., in: order)),
+              let below = Range(match.range(at: 1), in: order), let above = Range(match.range(at: 2), in: order),
+              let whole = Double(order[below]), let part = Double(order[above]), part < whole else { return nil }
+        return part / whole
     }
 
     /// 最初の頼みの「短めに」「長めに」「半分に」「10秒短く」「切らないで」(秒。0 = 全部使う)。
@@ -292,7 +298,7 @@ struct AutoEditTalk: Equatable {
             return AutoEditOrder.refusedLength(in: text).map { $0 == .all && !isAboutLength ? 0 : made }
         }
         let order = AutoEditOrder.asked(text).precomposedStringWithCompatibilityMapping.lowercased()
-        let fromFootage = wantsHalf(order) || changesLength(by: order) != nil
+        let fromFootage = share(order) != nil || changesLength(by: order) != nil
         if let length = followUpLength(text, current: fromFootage ? footage : automatic, footage: footage) { return length }
         switch AutoEditOrder.refusedLength(in: text) {
         case .all: return 0
@@ -304,11 +310,11 @@ struct AutoEditTalk: Equatable {
 
     private static let units = "(?:seconds?|secs?|minutes?|mins?|segundos?|minutos?|s)"
     /// 「10秒短く」「10秒切って」「10秒長い」「cut 10 seconds」
-    private static let lessWords = #"(秒|分|半)\s*(だけ|ほど|くらい|ぐらい|程度)?\s*(もっと|さらに)?(短(?!い|すぎ|過ぎ|か)|長(い|すぎ|過ぎ)|縮|切(?!り替)|カット|削|減ら|詰め)"#
+    private static let lessWords = #"(秒|分|半)\s*(だけ|ほど|くらい|ぐらい|程度)?\s*(もっと|さらに)?(短(?!い|すぎ|過ぎ|か)|長(い|すぎ|過ぎ)|縮|切(?!り替)|カット|削|減ら|詰め|オーバー(?!しない|しても|しちゃ)|超過|はみ出)"#
         + #"|\d\s*\#(units)\s+(shorter|less|menos|más cort[oa]|mais curt[oa])\b"#
         + #"|\b(cut|trim|remove|shave|quita|recorta|corta|tira|tire|corte)\s+((off|out|about|another|unos|uns)\s+)*[\d.]+\s*\#(units)(\s+(off|más|mais))?\s*$"#
     /// 「10秒長く」「10秒足して」「10秒短い」「add 10 seconds」
-    private static let moreWords = #"(秒|分|半)\s*(だけ|ほど|くらい|ぐらい|程度)?\s*(もっと|さらに)?(長(?!い|すぎ|過ぎ|か)|短(い|すぎ|過ぎ)|伸ば|延ば|のば|足|増や|戻)"#
+    private static let moreWords = #"(もう|あと)\s*[\d.]+\s*(秒|分|分半)\s*(だけ|ほど|くらい|ぐらい)?\s*(ほし|欲し|追加|プラス)|"# + #"(秒|分|半)\s*(だけ|ほど|くらい|ぐらい|程度)?\s*(もっと|さらに)?(長(?!い|すぎ|過ぎ|か)|短(い|すぎ|過ぎ)|伸ば|延ば|のば|足|増や|戻)"#
         + #"|\d\s*\#(units)\s+(longer|more|más|mais)\b(?! (cort|curt))"#
         + #"|\b(add|añade|agrega|adicione|acrescente)\s+((about|another|unos|uns)\s+)*[\d.]+\s*\#(units)\s*$"#
 
@@ -321,7 +327,7 @@ struct AutoEditTalk: Equatable {
     }
 
     /// できあがりの長さとして書いてあるか(「1 分 10 秒の所を切って」のような場所の秒は、長さとして読まない)
-    private static let wholeLength = #"(秒|分|半)\s*(くらい|ぐらい|ほど|程度|前後|ちょうど|ぴったり|以内|以下|未満|マックス|max|間(?=の(動画|映像|ビデオ|ムービー|ショート|リール|長さ|尺)))*\s*(に|で(?!切り?替)|まで|が(いい|良い|よい|理想|ベスト)|の?(動画|映像|ビデオ|ムービー|ショート|リール|vlog|バージョン|版|長さ|尺)|を(超え|越え|こえ)|(は|も)?(超え|越え|こえ|オーバーし)(ない|ず)|を?オーバーし|[がを](上限|限度|限界)|希望|です|お願い|ね|よ|$|[\n、。])"#
+    private static let wholeLength = #"(秒|分|半)\s*(くらい|ぐらい|ほど|程度|前後|ちょうど|ちょっと|ちょい|弱|強|あたり|辺り|ぴったり|以上|以内|以下|未満|マックス|max|間(?=の(動画|映像|ビデオ|ムービー|ショート|リール|長さ|尺)))*\s*(に|で(?!切り?替)|まで|が(いい|良い|よい|理想|ベスト)|の?(動画|映像|ビデオ|ムービー|ショート|リール|vlog|バージョン|版|長さ|尺)|の(短い|長い|ループ|縦|横|縦長|かっこいい|かわいい)の?(動画|映像|ムービー|ショート|リール)|を(超え|越え|こえ)|(は|も)?(超え|越え|こえ|オーバーし)(ない|ず)|を?オーバーし|だけ(残し|使っ)|[がを](上限|限度|限界)|希望|です|お願い|ね|よ|$|[\n、。])"#
         + #"|\b(to|into|in|under|within|about|around|and|be|it|lasts?|than|que|most|max|maximum|máximo|a|para|em|en|con|com|de|dure|hasta|até|unos|uns)\s+\d"#
         // 「make this clip 15 seconds」「I want 30 seconds」
         + #"|\bmake (this|the|my)( (whole|entire|full))?( (video|movie|clip|reel|film|thing|edit))?\s+\d|^(i )?(want|need|quiero|quero|necesito|preciso)( only| just| s[oó]lo| só)?\s+\d"#
@@ -375,10 +381,12 @@ struct AutoEditTalk: Equatable {
         // 「最初の30秒まで」「開始から30秒まで」「1分から2分以内」
         let inside = #"(?<!(?:最初|冒頭|はじめ|初め|始め|最後|ラスト|終わり|頭)の?\s?)"#
             + #"(?<!(?:秒|分|半|\d|最初|冒頭|はじめ|初め|始め|開始|頭|途中|ここ|そこ)\s?(?:から|〜|~|-|–)\s?)"#
-        let over = #"(?:超え|越え|こえ|オーバーし)(?:ない|ず|たくない|ちゃ|ては?(?:だめ|ダメ|駄目|いけ)|る(?:の|動画|映像)?は(?:だめ|ダメ|駄目|なし|無し|ng|嫌|いや|困))"#
+        let over = #"(?:超え|越え|こえ|オーバーし)(?:ない|ず|たくない|ちゃ|ては?(?:だめ|ダメ|駄目|いけ)|る(?:の|動画|映像)?は(?:だめ|ダメ|駄目|なし|無し|ng|嫌|いや|困)"#
+            // 「1分を超えてるから短くして」
+            + #"|(?:て(?:い)?る|ちゃ(?:う|った)|た)(?:から|ので|ん|し))"#
         /// 「30秒より短く」「30秒より短い動画に」(「1秒より短い場面」は別)
         let below = "より(?:も)?短(?:く|め|い(?!無言|無音|沈黙|間|場面|シーン|カット|クリップ|ショット|写真|所|ところ|とこ|部分))"
-        let japanese = inside + length + #"\s*(?:以内|以下|未満|"# + below + #"|まで(?!の|を|切|カ|消|削|使|残|飛|とば|スキ|早|そのまま)|に[^、。\n]{0,6}?(?:収|おさ|納)(?!まらな)"#
+        let japanese = inside + length + #"\s*(?:以内|以下|未満|"# + below + #"|まで(?!の|を|切|カ|消|削|使|残|飛|とば|スキ|早|そのまま)|に[^、。\n]{0,6}?(?:収|おさ|納)(?!まらなく(?:て|とも))"#
             + #"|(?:を|は|も)?\s*"# + over + #"|マックス|max(?![a-z])|[がを](?:上限|限度|限界))"#
         let words = #"(?:under|within|at most|less than|shorter than|up to|no more than|no longer than|max(?:imum)?(?: of| length)*"#
             + #"|fit(?: (?:it|this|that|everything|all|the video|the movie))*(?: (?:in|into|within|under|to))?"#
@@ -449,6 +457,9 @@ struct AutoEditTalk: Equatable {
     /// 「長くて退屈」(「長くてもいい」「長くていい」「短くてかわいい」は別)
     private static let unwelcome = #"(?!も|.{0,6}(いい|良い|よい|ok|大丈夫|構わ|かまわ|好き|最高|見やす|楽し|ちょうど))"#
 
+    /// 「短い動画にして」「長いのがいい」(「長い動画を短く」「短い動画に合う曲」は別)
+    private static let movieItself = "((動画|映像|ムービー|ビデオ|やつ|バージョン)(に(し|まと|縮|編集|な(?!い)|$)|で(?!す|も|は)|が(いい|良い|よい|ほし|欲し)|$)|の(にし|で(?!す|も|は)|が(いい|良い|よい|ほし|欲し)))"
+
     /// 長さの言葉のうち、動画の長さのことではない所を除いた文
     private static func aboutMovie(_ order: String) -> String {
         partLengths.reduce(order) { $0.replacingOccurrences(of: $1, with: "", options: .regularExpression) }
@@ -457,20 +468,23 @@ struct AutoEditTalk: Equatable {
     private static let partLengths: [String] = {
         let gap: String = "(?<![時人期瞬])間|無言(の時間)?|無音(の時間)?|沈黙(の時間)?"
         let place: String = "場面|所|ところ|とこ|シーン|部分"
-        let other: String = "クリップ|冒頭|最初|最後|前半|後半|の方|のほう|の辺り?|のあたり|始まり|終わり|締め|オープニング|エンディング|イントロ|アウトロ|出だし"
-            + "|字幕|テロップ|タイトル|題名|文字|写真|画像|曲|音楽|bgm|トランジション|スロー(モーション)?"
+        let other: String = "クリップ|(1|一)(行|文|言)|冒頭|最初|最後|前半|後半|の方|のほう|の辺り?|のあたり|始まり|終わり|締め|オープニング|エンディング|イントロ|アウトロ|出だし"
+            + "|字幕|テロップ|タイトル|題名|文字|写真|画像|曲|音楽|bgm|トランジション|スロー(モーション)?|リプレイ|アップ|景色|風景"
+            + "|着地|助走|技|トリック|ジャンプ|踏み切り|回転|失敗|転倒|(の|た|る)(あと|後|前)"
+        let measure: String = "(の(長さ|表示(時間)?|時間))?"
         let bit: String = "(もっと|もう少し|もうちょっと|もうちょい|もう|少し|ちょっと|さらに|あと)?"
         let span: String = #"\d+(\.\d+)?秒(くらい|ぐらい|ほど|近く)?"#
         /// 「(5秒より長い場面)は短くして」「(間が長すぎる)ので短くして」
         let then: String = "((を|は|が|も)\(bit)(短く|短め|長く|長め))?"
-        let why: String = "((る|た|て)?(ので|から|し|ため|んで)、?\(bit)(短く|短め))?"
+        let why: String = "((る|た|て)?(ので|から|し|ため|んで)、?\(bit)(短く|短め|長く|長め))?"
         // 「短くしすぎないで」「これ以上短くしないで」は、短くする頼みではない
         let refusal: String = "(短く|長く)[^、。]{0,4}(すぎ|過ぎ)ない(で|ように?)"
         // 「2秒より長い無言」「2秒より長く続く」「長すぎる間を詰めて」
         let named: String = "\(span)より(も)?(長|短)(い(\(gap)|\(place))\(then)|く(続|つづ|映|写|話|しゃべ|黙))|(長|短)(い|めの|(すぎ|過ぎ)る)(\(gap)|\(place))\(then)"
         // 「最後の場面をもう少し長く」「字幕を長く」「1場面は3秒より短く」
-        let wished: String = "(\(gap)|\(place)|\(other))(を|は|が|も)\(bit)(\(span)(より(も)?)?)?(短|長)(く|め|い|すぎ|過ぎ)\(why)|(カット|1枚)(を|は|が|も)?\(span)(より(も)?)?(短|長)(く|め)"
+        let wished: String = "(\(gap)|\(place)|\(other))\(measure)(を|は|が|も)\(bit)(\(span)(より(も)?)?)?(短|長)(く|め|い|すぎ|過ぎ)\(why)|(カット|1枚)(を|は|が|も)?\(span)(より(も)?)?(短|長)(く|め)"
         let part: String = "pauses?|silences?|gaps?|breaks?|scenes?|parts?|shots?|bits|sections?|captions?|subtitles?|titles?|intro|outro|ending|opening|transitions?|songs?|music"
+            + "|landings?|tricks?|jumps?|falls?|fails?|run-?ups?|replays?"
             + "|pausas?|silencios?|sil[eê]ncios?|escenas?|cenas?|partes?|introducci[oó]n|introdução|t[ií]tulos?|subt[ií]tulos?|legendas?|m[úu]sica"
         let link: String = #"that|which|are|is|be|should|must|could|need to|last|lasts|lasting|a bit|a little|much|even|\d+(\.\d+)? ?(s|secs?|seconds?|segundos?)|un poco|um pouco|mucho|muito"#
         // 「make the pauses 1 second shorter」「silences longer than 2 seconds」「haz las pausas más cortas」「cut the longest pause」
@@ -486,23 +500,20 @@ struct AutoEditTalk: Equatable {
         let plain = order.replacingOccurrences(of: #"\b(longer|shorter) than (an?|one|two|three|five|ten|\d)"#, with: "", options: .regularExpression)
         func has(_ words: [String]) -> Bool { words.contains { plain.contains($0) } }
         // 「カットを短く」はテンポのこと
-        let aboutCuts = has(["短めのカット", "短いカット", "カットは短", "カットを短", "カットが短", "長めのカット", "長いカット", "カットは長", "カットを長", "カットが長",
-                             "shorter cut", "longer cut"])
+        let aboutCuts = AutoEditOrder.found(plain, "カット(を|は|が|も)(もっと|もう少し|もうちょっと|もうちょい|少し|ちょっと|全部|全体的に)?(短|長)|(短|長)(め|い)の?カット|(shorter|longer) cut")
         // 「短くしすぎ」「短くて物足りない」は、長くしてほしい。「長くて退屈」は、その反対
         let tooShort = AutoEditOrder.found(order, #"短く(し|なり)?(すぎ|過ぎ)|短(すぎ|過ぎ)|短くて"# + unwelcome)
         let tooLong = AutoEditOrder.found(order, #"長く(し|なり)?(すぎ|過ぎ)|長(すぎ|過ぎ)|長くて"# + unwelcome)
-        let isShorter = has(["短く", "短め", "短か", "shorter"]) || AutoEditOrder.found(plain, #"\b(m[aá]s cort|mais curt)[oa]\b"#)
-        let isLonger = has(["長く", "長め", "longer"]) || AutoEditOrder.found(plain, #"\b(m[aá]s larg|mais long)[oa]\b"#)
+        let isShorter = has(["短く", "短め", "短か", "shorter"]) || AutoEditOrder.found(plain, "短い" + movieItself) || AutoEditOrder.found(plain, #"\b(m[aá]s cort|mais curt)[oa]\b"#)
+        let isLonger = has(["長く", "長め", "longer"]) || AutoEditOrder.found(plain, "長い" + movieItself) || AutoEditOrder.found(plain, #"\b(m[aá]s larg|mais long)[oa]\b"#)
         let shorter = !aboutCuts && !tooShort && (tooLong || isShorter)
         let longer = !aboutCuts && !tooLong && (tooShort || isLonger)
         let limit = max(5, footage)
         if AutoEditOrder.requestsAllFootage(order) { return 0 }
         if !aboutCuts, let change = changesLength(by: order) { return min(limit, max(5, current + change)) }
         if let seconds = AutoEditOrder.parseDuration(order), AutoEditOrder.found(order, wholeLength) { return min(limit, max(5, seconds)) }
-        // 「半分にして」「半分くらいの長さに」
-        if wantsHalf(order) {
-            return min(limit, max(5, (current / 2).rounded()))
-        }
+        // 「半分にして」「3分の2くらいの長さに」
+        if let rate = share(order) { return min(limit, max(5, (current * rate).rounded())) }
         // 「倍の長さに」「2倍にして」(「3倍に」「2倍速」「スピードを2倍に」「音を倍に」は別)
         if AutoEditOrder.found(order, #"(^|[、。\n])\s*(もっと|いまの|今の|(この|今の)?(動画|映像|全体)(の(長さ|尺|時間))?[をはの]?|(長さ|尺|時間)[をは]?)*\s*(約)?(2|二)?倍(くらい|ぐらい|ほど)?(の(長さ|尺|時間))?(に(?!速|早)|で|$)|(?<![\d.])(2|二)?倍(くらい|ぐらい|ほど)?の(長さ|尺|時間)|\b(twice as long|double (the |its )?length|el doble de larg[oa]|o dobro)\b"#) { return min(limit, current * 2) }
         if shorter { return Self.shorter(current) }

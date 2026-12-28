@@ -143,7 +143,8 @@ final class AutoEditChatTests: XCTestCase {
             XCTAssertNil(AutoEditOrder.parseDuration(wish), wish)
             XCTAssertTrue(AutoEditOrder.hasSceneTime(wish), wish)
         }
-        XCTAssertEqual(AutoEditOrder.parseDuration("between 30 and 60 seconds"), 60)
+        // 60 秒を超えないように、少し短めにする
+        XCTAssertEqual(AutoEditOrder.parseDuration("between 30 and 60 seconds"), 55)
         XCTAssertEqual(AutoEditOrder.parseDuration("un video de 30 segundos"), 30)
     }
 
@@ -376,6 +377,8 @@ final class AutoEditChatTests: XCTestCase {
             (.cut(.first(5)), ["最初の5秒は使わないで", "最初の5秒は残さなくていい", "just cut the first 5 seconds", "cut only the first 5 seconds", "só corte os primeiros 5 segundos"]),
             (.cut(.between(10, 20)), ["remove the part from 10 to 20 seconds", "cut out the part between 10 and 20 seconds", "quita la parte de 10 a 20 segundos"]),
             (.cut(.first(60)), ["最初の1分を切って"]),
+            (.cut(.first(2)), ["頭を2秒切って", "頭の2秒を切って", "冒頭を2秒カット"]),
+            (.cut(.last(3)), ["後ろを3秒切って", "終わりを3秒短く", "お尻を3秒カット", "最後の3秒を切って"]),
             (.cut(.last(60)), ["cut the last minute"]),
             (.cut(.first(30)), ["開始から30秒までを削って", "最初から30秒までカットして", "最初の30秒までを切って", "30秒より前を切って", "30秒より前はいらない", "30秒までを切って",
                                 "cut everything before 30 seconds", "cut from the start to 0:30", "corta desde el principio hasta 0:30", "corte do início até 0:30"]),
@@ -1208,8 +1211,173 @@ final class AutoEditChatTests: XCTestCase {
         XCTAssertEqual(AutoEditTalk.followUpLength("5秒だけ伸ばして", current: 100, footage: 300), 105)
     }
 
+    /// 「着地は3秒くらい見せて」「転んだ所は2秒で」「助走を短く」は、その場面のこと(前は、5 秒の動画になったり、全体が短くなったりした)。
+    /// 「3分の1にして」は、3 分の動画ではない
+    func testTheLengthOfATrickIsNotTheLengthOfTheVideo() {
+        let parts = phrases("""
+            着地は3秒くらい見せて
+            着地を2秒見せて
+            着地を長く見せて
+            着地のあとを長く
+            着地のあと2秒残して
+            技のあとは1秒残して
+            技のあと1秒残して
+            技の前は2秒くらい
+            技を1つ5秒くらいで
+            技ごとに3秒
+            1人5秒ずつ
+            1つ3秒くらいでつないで
+            場面ごとに3秒
+            ジャンプは5秒くらいのスローで
+            ジャンプを長く見せて
+            転んだ所は2秒で
+            転んだ所は短く
+            転んだ所を短くして
+            失敗は1秒ずつ
+            失敗は短くていい
+            助走は短くして
+            助走を短く
+            助走を長く見せて
+            助走が長い
+            助走が長くて退屈
+            助走が長いから短くして
+            リプレイは3秒で
+            滑ってる所を長めに
+            滑ってる所は10秒以上使って
+            最後に2秒残して
+            3秒止めて
+            字幕の表示時間を長くして
+            曲が短いから長くして
+            カットをもっと短く
+            カットをもう少し長く
+            カットが短すぎる
+            カットが長すぎる
+            30秒の前後を切って
+            画面の3分の1に
+            音を3分の1に
+            show the landing for 3 seconds
+            hold the landing for 2 seconds
+            make the landings longer
+            make the tricks shorter
+            """)
+        for wish in parts {
+            XCTAssertNil(AutoEditOrder.parseDuration(wish), wish)
+            XCTAssertNil(AutoEditTalk.followUpLength(wish, current: 100, footage: 300), wish)
+        }
+        let videos: [(String, Double)] = [
+            ("間を残しつつ1分にして", 60),
+            ("字幕を残しつつ30秒にして", 30),
+            ("曲は残しながら1分にして", 60),
+            ("テンポを上げつつ1分にして", 60),
+            ("30秒前後", 30),
+            ("30秒前後で", 30),
+            ("1分前後の動画にして", 60),
+            ("30秒弱で", 30),
+            ("30秒強で", 30),
+            ("1分ちょっとにして", 60),
+            ("30秒あたりで", 30),
+            ("全体は8秒で", 8),
+            ("動画は8秒で", 8),
+            ("これを8秒にして", 8),
+            ("旅行を8秒にまとめて", 8),
+            ("8秒の動画にして", 8),
+            ("8秒にして", 8),
+            ("長さは8秒", 8),
+            ("5秒だけ残して", 5),
+            ("60秒に収まらないから短くして", 60),
+            ("1分を超えてるから短くして", 60),
+            ("1分を超えちゃうから縮めて", 60),
+            ("間を詰めて1分に", 60),
+            ("keep it under 8 seconds", 8),
+            ("show the video in 30 seconds", 30),
+        ]
+        for (wish, seconds) in videos {
+            XCTAssertEqual(AutoEditOrder.parseDuration(wish), seconds, wish)
+            XCTAssertEqual(AutoEditTalk.followUpLength(wish, current: 100, footage: 300), seconds, wish)
+        }
+        let relative: [(String, Double)] = [
+            ("滑りをもっと長く", 140),
+            ("もっと長く見たい", 140),
+            ("もう少し長く見せて", 140),
+            ("3分の1にして", 33),
+            ("3分の2の長さに", 67),
+            ("4分の1くらいに", 25),
+            ("動画を3分の1に縮めて", 33),
+            ("前より短く", 70),
+        ]
+        for (wish, seconds) in relative {
+            XCTAssertNil(AutoEditOrder.parseDuration(wish), wish)
+            XCTAssertEqual(AutoEditTalk.followUpLength(wish, current: 100, footage: 300), seconds, wish)
+        }
+        // 「1分を超えてるから」「60秒に収まらないから」は、そこまでに収める
+        for wish in ["60秒に収まらないから短くして", "1分を超えてるから短くして", "1分を超えちゃうから縮めて"] { XCTAssertEqual(AutoEditTalk.ceiling(in: wish), 60, wish) }
+    }
+
+    /// 「1分以上にして」は 1 分を下回らないように、「30秒から1分くらい」は 1 分を超えないように(できあがりは、拍に合わせて少し前後する)。
+    /// 「短い動画にして」「もう5秒ほしい」も読む
+    func testMoreWaysToSayTheLength() {
+        let others = phrases("""
+            10秒以上の場面は使わないで
+            1分以上の動画は使わないで
+            10秒から15秒を消して
+            10秒から20秒だけ使って
+            10秒から15秒の字幕を消して
+            短い動画に合う曲にして
+            短いのに見やすい
+            テンポが速いのでゆっくりに
+            テンポが遅いので早くして
+            曲が静かなので変えて
+            """)
+        for wish in others {
+            XCTAssertNil(AutoEditOrder.parseDuration(wish), wish)
+            XCTAssertNil(AutoEditTalk.followUpLength(wish, current: 100, footage: 300), wish)
+        }
+        let videos: [(String, Double)] = [
+            ("30秒だけ使って", 30),
+            ("1分オーバーしないで", 60),
+            ("3分以上の動画にして", 196),
+            ("1分以上にして", 65),
+            ("1分以上で", 65),
+            ("30秒以上で", 33),
+            ("30秒から1分くらい", 55),
+            ("30秒〜1分くらいで", 55),
+            ("30秒から1分で", 55),
+            ("1〜2分で", 110),
+            ("2、3分で", 166),
+            ("1分か2分で", 110),
+            ("make it 30 to 60 seconds", 55),
+            ("between 30 and 60 seconds", 55),
+            ("de 30 a 60 segundos", 55),
+            ("写真は3秒、1分で", 60),
+            ("1枚3秒、30秒で", 30),
+            ("長い動画だから30秒に", 30),
+            ("6秒のループ動画", 6),
+            ("15秒の縦動画", 15),
+        ]
+        for (wish, seconds) in videos {
+            XCTAssertEqual(AutoEditOrder.parseDuration(wish), seconds, wish)
+            XCTAssertEqual(AutoEditTalk.followUpLength(wish, current: 100, footage: 300), seconds, wish)
+        }
+        let relative: [(String, Double)] = [
+            ("もう5秒ほしい", 105),
+            ("あと10秒ほしい", 110),
+            ("5秒足りない", 105),
+            ("3秒オーバーしてる", 97),
+            ("10秒オーバーしてるから切って", 90),
+            ("短い動画にして", 70),
+            ("短い動画がいい", 70),
+            ("短いのがいい", 70),
+            ("長い動画にして", 140),
+            ("長いのがいい", 140),
+            ("長い動画を短くして", 70),
+            ("半分くらい短く", 50),
+            ("半分カットして", 50),
+        ]
+        for (wish, seconds) in relative { XCTAssertEqual(AutoEditTalk.followUpLength(wish, current: 100, footage: 300), seconds, wish) }
+    }
+
     /// 「2秒より長い無言は切って」「長すぎる間を詰めて」は、作り直さずに、間を詰める
-    func testLongPausesAreTightened() {
+    func testLongPausesAreTightened() async {
         let wishes = phrases("""
             2秒より長い無言は切って
             3秒より長い間を切って
@@ -1247,6 +1415,17 @@ final class AutoEditChatTests: XCTestCase {
             corta as pausas mais longas que 2 segundos
             remova os silêncios
             remova silêncios que duram mais de 2 segundos
+            無言が長すぎるから短くして
+            間が長すぎるので詰めて
+            間が長いから切って
+            間が3秒を超えたら切って
+            無言が2秒以上なら切って
+            無言が多いから減らして
+            make the pauses shorter
+            make the pauses a bit shorter
+            keep the pauses under 1 second
+            haz las pausas más cortas
+            deixe as pausas mais curtas
             """)
         for wish in wishes { XCTAssertEqual(AutoEditChat.actions(in: wish), [.tighten(AutoEditOrder.shortName(wish))], wish) }
         let others = phrases("""
@@ -1265,11 +1444,34 @@ final class AutoEditChatTests: XCTestCase {
             2秒の所を切って
             間違えた所を切って
             人間が映る所を切って
+            無音の所だけ使って
+            make the video shorter
+            keep the pauses
+            make it shorter
+            間がいい
             """)
         for wish in others {
             let tightens = (AutoEditChat.actions(in: wish) ?? []).contains { if case .tighten = $0 { return true } else { return false } }
             XCTAssertFalse(tightens, wish)
         }
+        // 「間を詰めて1分に」は、長さも聞く
+        let both = AutoEditChat.split("間を詰めて1分に", tightens: true)
+        XCTAssertEqual(both.actions, [.tighten("間を詰めて")])
+        XCTAssertEqual(both.rest, "1分に")
+        // 最初の頼みでも、間を切る(「shorten」は、ショート動画のことではない)
+        for wish in ["cut the pauses", "remove the long pauses", "shorten the pauses", "quita las pausas largas", "corta as pausas"] {
+            let reading = AutoEditOrder.reading(wish, isChange: false)
+            XCTAssertTrue(reading.unread.isEmpty, wish)
+            XCTAssertTrue(AutoEditOrder.cutsTalk(wish), wish)
+            var settings = AutoEditSettings()
+            settings.cutNonSpeech = false
+            let read = await AutoEditOrder.interpret(wish, current: settings)
+            XCTAssertTrue(read.settings.cutNonSpeech, wish)
+            XCTAssertFalse(read.settings.styleIsExplicit, wish)
+        }
+        XCTAssertTrue(AutoEditOrder.explicitlyRemovesMusic("quita la música"))
+        XCTAssertTrue(AutoEditOrder.explicitlyRemovesMusic("tira a música de fundo"))
+        XCTAssertFalse(AutoEditOrder.explicitlyRemovesMusic("cambia la música"))
         for wish in ["長くて退屈", "ちょっと長くて飽きる", "動画が長くて最後まで見てもらえない"] { XCTAssertEqual(AutoEditChat.actions(in: wish), [.quick(.shorter)], wish) }
         for wish in ["短くて物足りない", "ちょっと短くてつまらない"] { XCTAssertEqual(AutoEditChat.actions(in: wish), [.quick(.longer)], wish) }
     }

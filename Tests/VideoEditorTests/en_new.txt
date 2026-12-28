@@ -174,3 +174,19 @@ cut the video
 remove the music
 trim the ending
 quita la música
+show the landing for 3 seconds
+hold the landing for 2 seconds
+make the landings longer
+make the tricks shorter
+keep it under 8 seconds
+show the video in 30 seconds
+make it 30 to 60 seconds
+de 30 a 60 segundos
+make the pauses shorter
+make the pauses a bit shorter
+keep the pauses under 1 second
+haz las pausas más cortas
+deixe as pausas mais curtas
+make the video shorter
+keep the pauses
+make it shorter
