@@ -77,9 +77,21 @@ enum SkateSample {
 
     /// 模様のある背景を、カメラが (x, y) だけ動いて撮った格子。person: 人のいるマス
     static func grid(width: Int, height: Int, x: Double, y: Double, person: (x: Int, y: Int, width: Int, height: Int)? = nil) -> [Float] {
-        func shade(_ x: Double, _ y: Double) -> Double {
-            128 + 50 * sin(x * 0.55) * cos(y * 0.41) + 35 * sin(x * 0.17 + y * 0.23) + 25 * cos(x * 0.93 - y * 0.71)
+        // くり返しの無い、まだらな模様
+        func corner(_ x: Int, _ y: Int, _ salt: Int) -> Double {
+            var dice = Dice(seed: UInt64(bitPattern: Int64(x &* 73_856_093 ^ y &* 19_349_663 ^ salt &* 83_492_791)))
+            for _ in 0..<3 { _ = dice.next() }
+            return dice.next()
         }
+        func noise(_ x: Double, _ y: Double, _ size: Double, _ salt: Int) -> Double {
+            let (u, v) = (x / size, y / size)
+            let (i, j) = (Int(u.rounded(.down)), Int(v.rounded(.down)))
+            let (a, b) = (u - Double(i), v - Double(j))
+            let top = corner(i, j, salt) * (1 - a) + corner(i + 1, j, salt) * a
+            let bottom = corner(i, j + 1, salt) * (1 - a) + corner(i + 1, j + 1, salt) * a
+            return top * (1 - b) + bottom * b
+        }
+        func shade(_ x: Double, _ y: Double) -> Double { 30 + 130 * noise(x, y, 9, 1) + 70 * noise(x, y, 3.3, 2) }
         return (0..<(width * height)).map { i in
             let column = i % width
             let row = i / width

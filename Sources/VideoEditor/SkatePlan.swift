@@ -287,8 +287,8 @@ enum SkatePlan {
             for (s, source) in sources.enumerated() {
                 let taken = units.filter { $0.source == s }.map { unit -> (Double, Double) in
                     let item = unit.item
-                    guard let from = item.seenFrom, let to = item.seenTo else { return (item.pop - 1.9, item.landing + 1.6) }
-                    return (min(item.pop - 1, from - 0.2), max(item.landing + 0.9, to + 0.2))
+                    guard let from = item.seenFrom, let to = item.seenTo else { return (item.pop - 2.2, item.landing + 1.9) }
+                    return (min(item.pop - 1, from - 0.45), max(item.landing + 0.9, to + 0.45))
                 }
                 var scenes = source.scenes.sorted { $0.score > $1.score }
                 // 見どころが無い所からも、足りないときのために拾えるようにする
@@ -296,9 +296,9 @@ enum SkatePlan {
                 var used = taken
                 for scene in scenes {
                     for free in Self.free(from: max(source.start, scene.start), to: min(source.end, scene.end), without: used)
-                    where free.1 - free.0 >= 0.6 * source.speed {
-                        // 長い所は、4 秒ごとに 1 つ
-                        let count = max(1, Int((free.1 - free.0) / 4))
+                    where free.1 - free.0 >= (scene.score > SkatePlan.spare ? 0.6 : 1) * source.speed {
+                        // 長い所は、3 秒ごとに 1 つ
+                        let count = max(1, Int(((free.1 - free.0) / 3).rounded()))
                         let each = (free.1 - free.0) / Double(count)
                         for k in 0..<count {
                             let start = free.0 + Double(k) * each
@@ -426,16 +426,61 @@ enum SkatePlan {
             }
         }
 
+        /// 部品ごとの、使ってよい範囲(素材の秒)。となりの部品と、同じ所を使わないようにする
+        private func bounds(of parts: [Part]) -> [Int: (lower: Double, upper: Double)] {
+            struct Place {
+                var index: Int
+                var from: Double
+                var to: Double
+                var unit: Unit?
+            }
+            var places: [Int: [Place]] = [:]
+            for (index, part) in parts.enumerated() {
+                switch part {
+                case let .unit(unit, _):
+                    places[unit.source, default: []].append(Place(index: index, from: unit.item.pop, to: unit.item.landing, unit: unit))
+                case let .detail(detail, _):
+                    places[detail.source, default: []].append(Place(index: index, from: detail.start, to: detail.end))
+                case .replay:
+                    break
+                }
+            }
+            func border(_ a: Place, _ b: Place) -> Double {
+                guard let first = a.unit?.item else { return a.to }
+                guard let second = b.unit?.item else { return b.from }
+                var middle = a.to + 0.4 * (b.from - a.to)
+                if let left = first.seenTo, let right = second.seenFrom, left < right { middle = (left + right) / 2 }
+                return min(b.from - 0.1, max(a.to + 0.1, middle))
+            }
+            var result: [Int: (lower: Double, upper: Double)] = [:]
+            for list in places.values {
+                let sorted = list.sorted { $0.from < $1.from }
+                for (k, place) in sorted.enumerated() {
+                    var lower = place.unit?.lower ?? place.from
+                    var upper = place.unit?.upper ?? place.to
+                    if k > 0 { lower = max(lower, border(sorted[k - 1], place)) }
+                    if k + 1 < sorted.count { upper = min(upper, border(place, sorted[k + 1])) }
+                    result[place.index] = (min(lower, place.from), max(upper, place.to))
+                }
+            }
+            return result
+        }
+
         /// 並べた部品を、拍に合わせて場面にする。extra: 場面ごとに、足す拍の数。
         /// isLoose: ほかに足す所が無いとき。人が見えていない所までのばしてよい
         private func placed(_ parts: [Part], extra: [Int: Int] = [:], isLoose: Bool = false) -> [Shot] {
+            let bounds = self.bounds(of: parts)
             var shots: [Shot] = []
             var cursor = 0.0
             for (index, part) in parts.enumerated() {
                 let more = Double(extra[index] ?? 0) * period
                 let shot: Shot
                 switch part {
-                case let .unit(unit, role):
+                case .unit(var unit, let role):
+                    if let range = bounds[index] {
+                        unit.lower = range.lower
+                        unit.upper = range.upper
+                    }
                     shot = place(unit, role, at: cursor, more: more, isLoose: isLoose)
                 case let .replay(unit):
                     shot = place(replayOf: unit, at: cursor, more: more)
@@ -588,8 +633,46 @@ enum SkatePlan {
                         break
                     }
                 }
+                if length(of: shots) + period <= goal + 0.01 { shots = filled(shots) }
             }
             return fitted(shots)
+        }
+
+        /// 素材とほとんど同じ長さを頼まれたとき: 使っていない所を、となりの場面に足す(拍には合わせない)
+        private func filled(_ shots: [Shot]) -> [Shot] {
+            var shots = shots
+            for _ in 0..<3 {
+                let gap = goal - length(of: shots)
+                guard gap > 0.02 else { break }
+                let rooms = shots.indices.map { room(around: $0, in: shots) }
+                let total = rooms.reduce(0) { $0 + $1.before + $1.after }
+                guard total > 0.01 else { break }
+                let share = min(1, gap / total)
+                for (index, room) in rooms.enumerated() {
+                    shots[index].start -= room.before * share * room.rate
+                    shots[index].end += room.after * share * room.rate
+                }
+            }
+            return shots
+        }
+
+        /// この場面の前と後ろにある、まだ使っていない長さ(できあがりの秒。となりの場面との間は半分ずつ)
+        private func room(around index: Int, in shots: [Shot]) -> (before: Double, after: Double, rate: Double) {
+            let shot = shots[index]
+            guard shot.role != .replay, let source = sources.first(where: { $0.clip == shot.clip }) else { return (0, 0, 1) }
+            let rate = max(0.05, source.speed * shot.slow)
+            var lower = source.start
+            var upper = source.end
+            // 使わなかった挑戦の途中には入らない
+            for item in source.tries {
+                if item.landing <= shot.start + 0.01 { lower = max(lower, item.landing + 0.25) }
+                if item.pop >= shot.end - 0.01 { upper = min(upper, item.pop - 0.2) }
+            }
+            for (k, other) in shots.enumerated() where k != index && other.clip == shot.clip && other.role != .replay {
+                if other.end <= shot.start + 0.001 { lower = max(lower, (other.end + shot.start) / 2) }
+                if other.start >= shot.end - 0.001 { upper = min(upper, (other.start + shot.end) / 2) }
+            }
+            return (max(0, shot.start - lower) / rate, max(0, upper - shot.end) / rate, rate)
         }
 
         private func weight(_ part: Part) -> Double {
@@ -626,15 +709,23 @@ enum SkatePlan {
             let gap = goal - length(of: shots)
             guard wish.isExact ? abs(gap) > 0.001 : gap < -0.001 else { return shots }
             let lowest = last.landing.map { $0 + 0.3 * source.speed } ?? last.start + 0.4 * rate
-            let highest = upper(of: last, in: source)
+            let highest = upper(of: last, in: source, among: shots)
             shots[shots.count - 1].end = min(highest, max(min(last.end, lowest), last.end + gap * rate))
             return shots
         }
 
-        /// この場面の終わりを延ばしてよい所(次の挑戦の手前か、素材の終わり)
-        private func upper(of shot: Shot, in source: Source) -> Double {
-            let next = source.tries.map(\.pop).filter { $0 > shot.end - 0.01 }.min()
-            return max(shot.end, min(source.end, (next ?? .infinity) - 0.2))
+        /// 最後の場面の終わりを延ばしてよい所(次の挑戦の手前・もう使った所の手前・素材の終わり)
+        private func upper(of shot: Shot, in source: Source, among shots: [Shot]) -> Double {
+            let next = source.tries.map(\.pop).filter { $0 > shot.end - 0.01 }.min() ?? .infinity
+            var limit = min(source.end, next - 0.2)
+            if shot.role == .replay {
+                // スローは、拍に足りない分だけ
+                limit = min(limit, shot.end + 0.7 * source.speed * shot.slow)
+            } else {
+                let used = shots.filter { $0.clip == shot.clip && $0.role != .replay && $0.start >= shot.end - 0.001 }.map(\.start).min()
+                limit = min(limit, used ?? .infinity)
+            }
+            return max(shot.end, limit)
         }
     }
 }

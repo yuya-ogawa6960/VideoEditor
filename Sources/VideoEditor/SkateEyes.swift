@@ -234,7 +234,8 @@ enum SkateEyes {
     static func reference(of all: [[Look]]) -> Reference {
         let sharp = max(1, share(all.flatMap { $0.map(\.sharp) }, 0.7))
         let level = all.map { share(movement(of: $0, sharp: sharp), 0.98) }.max() ?? 0
-        return Reference(sharp: sharp, level: level)
+        // ほとんど動きの無い素材(待っているだけ など)で、小さな揺れを技にしない
+        return Reference(sharp: sharp, level: max(0.04, level))
     }
 
     /// 動きの広さ。大きく振っている間と、ぼけている間は 0 に近づける
@@ -320,12 +321,13 @@ enum SkateEyes {
                                coreStart: Double(core.lowerBound) / fps, coreEnd: Double(core.upperBound) / fps,
                                score: unit(values[span.peak] / reference.level) * clear * min(1, length / 0.8)))
         }
-        return result.isEmpty ? rides(values, floor: floor, level: reference.level) : result
+        return result.isEmpty ? rides(values, floor: floor, travel: share(pan, 0.5), level: reference.level) : result
     }
 
     /// 後ろから追いかけて撮った動画は、画面全体がずっと動いていて、山が見つからない。6 秒ごとに、いちばん動いた所を選ぶ
-    private static func rides(_ values: [Double], floor: Double, level: Double) -> [Pass] {
-        guard floor >= 0.25 * level, floor > 0.004 else { return [] }
+    /// travel: カメラの動く速さ。手持ちで待っているだけの動画では、どちらも小さい
+    private static func rides(_ values: [Double], floor: Double, travel: Double, level: Double) -> [Pass] {
+        guard floor >= 0.25 * level, floor > 0.03 || (floor > 0.004 && travel > 0.045) else { return [] }
         let seconds = Double(values.count) / fps
         let count = max(1, Int((seconds / 6).rounded(.down)))
         return (0..<count).map { k in
