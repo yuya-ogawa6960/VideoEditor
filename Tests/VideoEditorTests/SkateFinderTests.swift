@@ -489,6 +489,28 @@ final class SkateEyesTests: XCTestCase {
         XCTAssertEqual(SkateFinder.find(looks: close, reference: both, sounds: []).tries.count, 3, "音が分からなければ、どちらも残す")
     }
 
+    /// 弱い音(会場の曲の太鼓・足音かもしれない)は、滑っている人が見えているときだけ、技にする
+    func testAWeakSoundNeedsAVisibleRider() throws {
+        let looks = SkateSample.looks(seconds: 20, near: [(8, 0.8, 0.2)])
+        let reference = SkateEyes.reference(of: [looks])
+        let pass = try XCTUnwrap(SkateEyes.passes(in: looks, reference: reference).first)
+        func tries(_ landing: Double, _ score: Double) -> [SkateSound.Try] {
+            SkateFinder.find(looks: looks, reference: reference, sounds: [.init(pop: landing - 0.4, landing: landing, score: score, made: 0.8)]).tries
+        }
+        // 滑ってくる直前の弱い音: 絵で見つけた技の方を使う
+        XCTAssertEqual(tries(pass.start - 0.2, 0.32).map(\.isRough), [true])
+        XCTAssertEqual(tries(pass.start - 0.2, 0.6).map(\.isRough), [false], "はっきりした音は、少しずれていてもよい")
+        // 滑っている間の弱い音は、技の時刻として使う
+        XCTAssertEqual(tries(8.1, 0.32).map(\.isRough), [false])
+        // だれも見えない所の音
+        XCTAssertEqual(tries(15, 0.32).map(\.isRough), [true])
+        XCTAssertEqual(tries(15, 0.6).count, 2)
+        // 追いかけて撮った動画では、人がずっと見えているので、弱い音も使う
+        let ride = SkateSample.looks(seconds: 8, near: [(4, 0.8, 0.12)], base: 0.16)
+        let sound = SkateSound.Try(pop: 6.9, landing: 7.4, score: 0.32, made: 0.5)
+        XCTAssertEqual(SkateFinder.find(looks: ride, reference: SkateEyes.reference(of: [ride]), sounds: [sound]).tries.map(\.isRough), [true, false])
+    }
+
     /// 絵が読めないときは、音だけで決める
     func testWithoutPicturesTheSoundDecides() {
         let sounds = [SkateSound.Try(pop: 2, landing: 2.5, score: 0.5, made: 0.9)]

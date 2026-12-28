@@ -42,6 +42,8 @@ enum SkateEyes {
         var coreEnd: Double
         /// 0...1。大きく、はっきり写っているほど高い
         var score: Double
+        /// 後ろから追いかけて撮った動画で、いちばん動いた所(滑っている人は、ずっと見えている)
+        var isRide = false
     }
 
     // MARK: - コマを受け取る
@@ -446,7 +448,8 @@ enum SkateEyes {
             for i in core { sum += values[i] }
             let power = unit(sum / Double(max(1, core.count)) / level)
             return Pass(start: max(0, Double(core.lowerBound) / fps - 0.8), end: min(seconds, Double(core.upperBound) / fps + 0.8),
-                        coreStart: Double(core.lowerBound) / fps, coreEnd: Double(core.upperBound) / fps, score: 0.42 + 0.3 * power)
+                        coreStart: Double(core.lowerBound) / fps, coreEnd: Double(core.upperBound) / fps,
+                        score: 0.42 + 0.3 * power, isRide: true)
         }
     }
 
@@ -520,6 +523,14 @@ enum SkateFinder {
 
     /// これより低い場面は、挑戦ではなく、短い場面に使う
     static let clearEnough = 0.42
+    /// これより弱い音は、曲の太鼓や足音かもしれない
+    static let loudEnough = 0.4
+
+    /// 聞こえた技が、その 1 回分の動きの間にあるか。弱い音は、着地のときに、滑っている人が見えているときだけ
+    private static func belongs(_ sound: SkateSound.Try, to pass: SkateEyes.Pass) -> Bool {
+        if sound.score >= loudEnough || pass.isRide { return sound.landing >= pass.start - 0.3 && sound.landing <= pass.end + 0.5 }
+        return sound.landing >= pass.start + 0.1 && sound.landing <= pass.end
+    }
 
     /// sounds: 音から見つけた技。looks が空(絵が読めない)なら、音だけで決める
     static func find(looks: [SkateEyes.Look], reference: SkateEyes.Reference, sounds: [SkateSound.Try]) -> Found {
@@ -531,9 +542,7 @@ enum SkateFinder {
         // 絵の 1 回分ごとの、その間に聞こえた技
         let matches = passes.map { pass -> [Int] in
             guard pass.score >= clearEnough else { return [] }
-            let heard = sounds.indices.filter {
-                !used.contains($0) && sounds[$0].landing >= pass.start - 0.3 && sounds[$0].landing <= pass.end + 0.5
-            }
+            let heard = sounds.indices.filter { !used.contains($0) && belongs(sounds[$0], to: pass) }
             used.formUnion(heard)
             return heard
         }
@@ -570,8 +579,10 @@ enum SkateFinder {
                 found.tries.append(item)
             }
         }
+        let isSeen = passes.contains { $0.score >= clearEnough && !$0.isRide }
         for index in sounds.indices where !used.contains(index) {
             var item = sounds[index]
+            if isSeen, item.score < loudEnough { continue }
             // 絵では動きが見えなかった音は、別の人の技や、物音かもしれない
             if !passes.isEmpty { item.score *= 0.7 }
             found.tries.append(item)

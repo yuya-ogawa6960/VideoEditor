@@ -58,6 +58,23 @@ final class CompareTests: XCTestCase {
             let shots = SkatePlan.shots(from: shortSources, wish: .init(length: wish.0, isExact: wish.1, tempo: wish.2, period: wish.3, origin: 0.05))
             for shot in shots { print(String(format: "LAB SSHOT %d %d %.3f %.3f %.2f ", n, shot.clip, shot.start, shot.end, shot.slow) + shot.role.rawValue) }
         }
+        let near: [[SkateEyes.Look]] = [
+            SkateSample.looks(seconds: 40, near: [(8, 0.8, 0.2), (11, 0.5, 0.2), (28, 0.9, 0.2)]),
+            SkateSample.looks(seconds: 40, near: [(8, 0.8, 0.2), (10, 0.5, 0.2), (28, 0.9, 0.2)], pans: [9.2...9.4]),
+            SkateSample.looks(seconds: 8, near: [(4, 0.8, 0.12)], base: 0.16, seed: 24)
+        ]
+        let nearBase = SkateEyes.reference(of: near)
+        let single: [SkateSound.Try] = [
+            .init(pop: 7.8, landing: 8.3, score: 0.6, made: 0.9), .init(pop: 6.1, landing: 6.55, score: 0.32, made: 0.8), .init(pop: 7.6, landing: 8.1, score: 0.33, made: 0.8),
+            .init(pop: 20, landing: 20.5, score: 0.35, made: 0.8), .init(pop: 20, landing: 20.5, score: 0.5, made: 0.8), .init(pop: 6.9, landing: 7.4, score: 0.32, made: 0.5)
+        ]
+        for k in 0..<3 {
+            for (n, sound) in single.enumerated() where sound.landing <= Double(near[k].count) / SkateEyes.fps {
+                let found = SkateFinder.find(looks: near[k], reference: nearBase, sounds: [sound])
+                for item in found.tries { print(String(format: "LAB NTRY %d %d %.3f %.3f %.3f %.2f %d", k, n, item.pop, item.landing, item.score, item.made, item.isRough ? 1 : 0)) }
+                for scene in found.scenes { print(String(format: "LAB NSCENE %d %d %.3f %.3f %.3f", k, n, scene.start, scene.end, scene.score)) }
+            }
+        }
         for (n, contrast) in [Float(1.35), 0.45, 0.2].enumerated() {
             let meter = SkateEyes.Meter(seconds: 3)
             for k in 0..<36 {
