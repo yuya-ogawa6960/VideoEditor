@@ -836,7 +836,7 @@ struct AutoEditChat: Equatable {
 
     /// 頼まれた長さに届かなかったときの一言(だいたい届いていれば nil)
     static func shortfall(asked: Double, actual: Double) -> String? {
-        guard asked > 0, actual.isFinite, actual < asked * 0.9 else { return nil }
+        guard asked > 0, actual.isFinite, actual < asked - max(2, asked * 0.06) else { return nil }
         return String(localized: "\(AutoEditOrder.durationText(asked))には届かず、\(AutoEditOrder.durationText(max(1, actual.rounded())))です。")
     }
 

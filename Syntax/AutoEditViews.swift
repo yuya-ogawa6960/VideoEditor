@@ -1691,7 +1691,8 @@ struct AutoEditSheetView: View {
                 .map { Remake(change: change, length: $0, startsOver: change.addsFootage) }
         }
         do {
-            let found = try await AutoEditQuickEditor.make(change: change, snapshot: before, seconds: seconds)
+            let found = try await AutoEditQuickEditor.make(change: change, snapshot: before, seconds: seconds,
+                                                           isLimit: seconds != nil && round.most != nil)
             guard !Task.isCancelled else { return nil }
             if found == nil, let wish {
                 chat.say(AutoEditChat.unclear(wish))
@@ -1760,16 +1761,28 @@ struct AutoEditSheetView: View {
     /// added: 長くして足した場面だけに付けるとき(前は、足した所だけ字幕が無かった)。話していなければ、何も言わない
     private func addCaptions(to added: Set<UUID>? = nil) async {
         let present = project.snapshot()
+        var places = added
         if added == nil {
             switch TrendFinisher.CaptionWork(present) {
             case .make: break
             case .align:
-                chat.say(String(localized: "字幕は、もう付いています。"))
-                return
+                // 字幕の無い場面が残っていれば、そこにだけ付ける(足した場面に、付けられなかったときなど)
+                let bare = TrendFinisher.uncaptioned(in: present)
+                guard !bare.isEmpty else {
+                    chat.say(String(localized: "字幕は、もう付いています。"))
+                    return
+                }
+                places = bare
             case .hidden:
                 chat.say(String(localized: "字幕にできる声がありません。"), as: .trouble)
                 return
             }
+        }
+        // 付いている字幕と同じ言語で読む
+        let language = SpokenReader.language(of: present.subtitles)
+        if places != nil, language == nil {
+            chat.say(TrendFinisher.CaptionTrouble.unsupported.shortText, as: .trouble)
+            return
         }
         let making = String(localized: "字幕を作っています。")
         quickWork = AutoEditChatWork(text: making)
@@ -1780,19 +1793,23 @@ struct AutoEditSheetView: View {
                 chat.stage = .reading
             }
         }
-        let reader = SpokenReader(originals: present.clips, captions: present.subtitles,
-                                  options: SpokenTidy.Options(retakes: false, fillers: false)) { title in
+        let reader = SpokenReader(originals: present.clips, captions: [],
+                                  options: SpokenTidy.Options(retakes: false, fillers: false), language: language) { title in
             if quickWork != nil { quickWork?.text = title ?? making }
         }
         do {
             let scopes = CaptionScopes(project: recoveryProjectID, hasBrief: project.sponsorBrief != nil)
-            let made = try await TrendFinisher.captions(for: present, reader: reader, scopes: scopes, only: added, started: {
+            let made = try await TrendFinisher.captions(for: present, reader: reader, scopes: scopes,
+                                                         only: places, followsRest: added != nil, started: {
                 if quickWork != nil { quickWork?.text = making }
             }, progress: { fraction in
                 if quickWork != nil { quickWork?.fraction = fraction }
             })
             guard !Task.isCancelled else { return }
-            if added != nil, made.trouble == .silent { return }
+            if places != nil, made.trouble == .silent {
+                if added == nil { chat.say(String(localized: "字幕は、もう付いています。")) }
+                return
+            }
             guard !made.cues.isEmpty, project.snapshot() == present else {
                 chat.say((made.trouble ?? .failed).shortText, as: .trouble)
                 return
@@ -1802,7 +1819,7 @@ struct AutoEditSheetView: View {
                 project.canvas.burnInSubtitles = true
             }
             // 足した場面の分は、長くしたのと一緒に、1 回で元に戻せる
-            project.subtitles = (present.subtitles + made.cues).sorted { $0.start < $1.start }
+            project.subtitles = present.subtitles.isEmpty ? made.cues : CaptionCleanup.resolveOverlaps(present.subtitles + made.cues)
             VM4Baseline.register(made.cues, in: project)
             follow(from: present)
             EditorHaptics.success()
@@ -3247,6 +3264,8 @@ struct AutoEditSheetView: View {
                     completedSnapshot = result.snapshot
                 }
             }
+            // 切った所に、隠してあった顔などがあれば、つなぎの効果の間に見えないようにする
+            MosaicCarry.removeRevealingEffects(from: &completedSnapshot.clips, original: original)
             let finalLength = CompositionBuilder.playbackDuration(for: completedSnapshot)
             guard !completedSnapshot.clips.isEmpty, finalLength.isFinite, finalLength > 0.05 else {
                 let text = String(localized: "残せる場面がなかったので、変えていません。")

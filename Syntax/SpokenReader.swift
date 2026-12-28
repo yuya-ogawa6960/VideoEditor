@@ -1,4 +1,5 @@
 import Foundation
+import NaturalLanguage
 import Speech
 
 // =====================================================================
@@ -291,6 +292,16 @@ final class SpokenReader {
         let code = Locale.preferredLanguages.first ?? "ja"
         if code.hasPrefix("ja") { return .japanese }
         return code.hasPrefix("en") ? .english : nil
+    }
+
+    /// 付いている字幕の言語。日本語でも英語でもなさそうなら nil(ほかの言語の話を、日本語や英語として読まない)
+    static func language(of captions: [SubtitleCue]) -> TranscriptionLanguage? {
+        let texts = captions.map(\.text).filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        guard !texts.isEmpty else { return nil }
+        if texts.filter({ SubtitleRenderer.containsJapanese($0) }).count * 2 >= texts.count { return .japanese }
+        let recognizer = NLLanguageRecognizer()
+        recognizer.processString(texts.prefix(200).joined(separator: "\n"))
+        return (recognizer.languageHypotheses(withMaximum: 3)[.english] ?? 0) >= 0.3 ? .english : nil
     }
 
     // MARK: - 読んだ言葉

@@ -189,10 +189,13 @@ enum SoundKindFinder {
         }
     }
 
-    /// 何か所かで聞いた結果から選ぶ。音楽の中の声(歌)は音楽。はっきりしなければ、いちばん控えめな「まわりの音」
+    /// 何か所かで聞いた結果から選ぶ。音楽の中の声(歌)は音楽。はっきりしなければ、いちばん控えめな「まわりの音」。
+    /// 拍手・雷・鳴き声などがはっきり聞こえて、音楽かどうかがあやしいときも「まわりの音」(演奏の音づくりをかけない)
     static func choose(_ places: [Hearing]) -> SoundCleanup.Kind {
         let heard = places.filter { $0 != Hearing() }
-        let music = heard.filter { $0.music >= 0.5 && $0.music >= $0.speech - 0.1 }.count
+        let music = heard.filter {
+            $0.music >= 0.5 && $0.music >= $0.speech - 0.1 && ($0.music >= 0.7 || $0.music >= $0.scene - 0.2)
+        }.count
         let speech = heard.filter { $0.speech >= 0.5 && $0.speech - 0.1 > $0.music }.count
         if music > 0, music * 2 >= heard.count { return .music }
         return speech > 0 && speech * 2 >= heard.count ? .voice : .scene

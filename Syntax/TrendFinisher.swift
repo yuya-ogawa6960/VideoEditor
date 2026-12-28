@@ -231,10 +231,10 @@ enum TrendFinisher {
         return seconds >= 1 ? result : []
     }
 
-    /// 字幕の付いた動画に、あとから足した場面のうち、まだ字幕の無いもの(字幕の無い動画なら空)
-    static func uncaptioned(in snapshot: ProjectSnapshot, since before: ProjectSnapshot) -> Set<UUID> {
-        guard !before.subtitles.isEmpty else { return [] }
-        let known = Set(before.clips.map(\.id))
+    /// 字幕の付いた動画の、まだ字幕の無い場面(before があれば、そのあとに足した場面だけ)。字幕の無い動画なら空
+    static func uncaptioned(in snapshot: ProjectSnapshot, since before: ProjectSnapshot? = nil) -> Set<UUID> {
+        guard !(before ?? snapshot).subtitles.isEmpty else { return [] }
+        let known = Set(before?.clips.map(\.id) ?? [])
         var result = Set<UUID>()
         for (clip, place) in zip(snapshot.clips, CompositionBuilder.timelineLayout(for: snapshot)) where !known.contains(clip.id) {
             if !hasCaption(snapshot, from: place.start, to: place.end) { result.insert(clip.id) }
@@ -254,14 +254,15 @@ enum TrendFinisher {
     }
 
     /// 話した言葉を iPhone の中で文字にして、できあがりの時刻の字幕にする。投げるのは、途中で中止したときの CancellationError だけ。
-    /// only: あとから足した場面だけ(ほかの場面に字幕が付いているときだけ作る)。started: 準備が済んで、文字にし始めるとき
+    /// only: この場面だけ(followsRest なら、ほかの話している場面に字幕が付いているときだけ作る)。started: 準備が済んで、文字にし始めるとき
     @MainActor
-    static func captions(for snapshot: ProjectSnapshot, reader: SpokenReader, scopes: CaptionScopes, only: Set<UUID>? = nil,
+    static func captions(for snapshot: ProjectSnapshot, reader: SpokenReader, scopes: CaptionScopes,
+                         only: Set<UUID>? = nil, followsRest: Bool = false,
                          started: () -> Void, progress: @escaping (Double) -> Void) async throws -> Captions {
         try await HighlightAnalyzer.ensureVoiceRuns(snapshot: snapshot, progress: nil)
         var talking = talkingClips(in: snapshot, voice: SpeechGuard(snapshot: snapshot, pad: 0))
         if let only {
-            guard isCaptioned(snapshot, talking: talking.subtracting(only)) else { return Captions(trouble: .silent) }
+            guard !followsRest || isCaptioned(snapshot, talking: talking.subtracting(only)) else { return Captions(trouble: .silent) }
             talking.formIntersection(only)
         }
         let readsNarration = only == nil && hasNarration(snapshot)

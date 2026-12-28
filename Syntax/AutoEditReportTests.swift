@@ -277,6 +277,51 @@ final class AutoEditReportTests: XCTestCase {
         XCTAssertEqual(project.layoutDuration, old + 20, accuracy: 0.05)
     }
 
+    /// 戻した場面のすぐ外に、隠してあった顔があれば、そこには効果を付けない
+    func testRestoredSceneHasNoEffectNextToAHiddenFace() throws {
+        let a = clip("a", seconds: 20), b = clip("b", seconds: 20)
+        func effects(_ items: [TextClip]) throws -> [Bool] {
+            var before = snapshot([a, b])
+            before.textClips = items
+            var first = a
+            first.endTime = 6
+            first.transition = ClipTransition(type: .dissolve, duration: 0.5)
+            let project = EditorProject()
+            project.restore(snapshot([first, b]))
+            let scene = AutoEditScene(clipIndex: 0, clipID: a.id, start: 6, end: 10)
+            XCTAssertNotNil(project.restoreCutScene(scene, from: AutoEditReport(original: before)))
+            return project.clips.map { $0.transition.isActive }
+        }
+        XCTAssertEqual(try effects([]), [false, true, false])
+        XCTAssertEqual(try effects([mosaic(10.1, 3)]), [false, false, false])
+        XCTAssertEqual(try effects([mosaic(9, 3)]), [false, true, false])
+    }
+
+    /// おまかせ編集でも同じ
+    func testAutoEditHasNoEffectNextToAHiddenFace() async throws {
+        let urls = try await FootageLibrary.shared.shortSet()
+        let input = try await AutoEditHarness.loadInput(urls: Array(urls.prefix(2)), bgmURL: nil)
+        var before = input.snapshot
+        before.subtitles = []
+        var settings = AutoEditSettings()
+        settings.useBGMBeats = false
+        settings.style = .family
+        settings.targetDuration = 6
+        settings.planHints = AutoEditPlanHints(shots: before.clips.map { AutoEditShotHint(clipID: $0.id, start: 1, end: 4) },
+                                               exclusiveShots: true)
+        let plain = try await AutoEditor.build(snapshot: before, settings: settings, highlights: [], progress: nil)
+        XCTAssertEqual(plain.clips.count, 2)
+        XCTAssertTrue(plain.clips[0].transition.isActive)
+        let end = plain.clips[0].endTime
+        before.textClips = [mosaic(end + 0.1, 0.5)]
+        let careful = try await AutoEditor.build(snapshot: before, settings: settings, highlights: [], progress: nil)
+        XCTAssertEqual(careful.clips.map(\.endTime), plain.clips.map(\.endTime))
+        XCTAssertFalse(careful.clips[0].transition.isActive, "切った所の顔が、効果の間だけ見える")
+        before.textClips = [mosaic(end - 0.5, 1)]
+        let covered = try await AutoEditor.build(snapshot: before, settings: settings, highlights: [], progress: nil)
+        XCTAssertTrue(covered.clips[0].transition.isActive)
+    }
+
     func testReportDoesNotNestAndUndoKeepsIt() {
         let project = EditorProject()
         project.restore(snapshot([clip("a", seconds: 10)]))
