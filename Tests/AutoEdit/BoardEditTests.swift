@@ -223,6 +223,40 @@ final class BoardEditTests: XCTestCase {
         XCTAssertEqual(talk.project.autoEditReport?.firstOriginal?.clips.map(\.id), original.clips.map(\.id))
     }
 
+    /// 1 回滑るごとに撮った短い動画を、まとめて入れたとき(いちばん多い使い方)
+    @MainActor
+    func testManyShortClipsFromTheChatToTheFile() throws {
+        AutoEditChatFlowTests.forgetDraft()
+        AICutEditor.isClosedForTest = true
+        defer { AICutEditor.isClosedForTest = false }
+        let days: [(samples: [BoardSample], wish: String, name: String, least: Int)] = [
+            (BoardSample.tries, "スケボーの練習をしている風景などをテンポよくカットしたい", "tries", 5),
+            (BoardSample.laps, "スノボの動画にして", "laps", 3)
+        ]
+        for (samples, wish, name, least) in days {
+            let place = AutoEditChatFlowTests.AIPlace()
+            defer { place.leave() }
+            let talk = try AutoEditChatFlowTests.Talk(input(samples), id: place.id)
+            defer { talk.close() }
+            talk.send(wish)
+            XCTAssertEqual(talk.stage, .result, "\(name): \(talk.answers)")
+            let made = talk.project.snapshot()
+            let all = check(made, samples, name)
+            XCTAssertGreaterThanOrEqual(shown(all, samples), least, "\(name): 見つけて見せた技の数")
+            XCTAssertGreaterThan(share(all), 0.85, "\(name): 待っているだけの時間が多い")
+            XCTAssertTrue(all.allSatisfy { $0.share > 0.4 }, "\(name): だれもいない場面がある: \(all.map(\.share))")
+            XCTAssertNotNil(all.first(where: \.isSlow), "\(name): スローが無い")
+            let last = try XCTUnwrap(all.last { !$0.isSlow }, name)
+            // 雪の上では、転んだかどうかまでは分からない
+            XCTAssertTrue(last.sample.runs.contains { ($0.isMade || last.sample.isSnow) && last.shows($0) }, "\(name): 最後が、決まった技でない")
+            try export(made, name)
+            talk.send("15秒にして")
+            XCTAssertEqual(talk.stage, .result, "\(name): \(talk.answers)")
+            XCTAssertEqual(talk.seconds, 15, accuracy: 0.1, name)
+            check(talk.project.snapshot(), samples, "\(name)-15")
+        }
+    }
+
     /// 雪の上では、音に頼らず、絵だけで滑りとジャンプを見つける
     @MainActor
     func testSnowboardVideoFromTheChatToTheFile() throws {

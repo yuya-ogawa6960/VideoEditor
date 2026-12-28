@@ -29,6 +29,8 @@ enum SkateEyes {
         var sharp: Double
         /// 近くを滑っているときの、動きの広さ
         var level: Double
+        /// だれも滑っていないときの、動きの広さ(全部の素材で)
+        var quiet = Double.infinity
     }
 
     /// 滑っている人が見えている 1 回分
@@ -265,9 +267,10 @@ enum SkateEyes {
     /// 作品で使う素材を全部見て決める基準
     static func reference(of all: [[Look]]) -> Reference {
         let sharp = max(1, share(all.flatMap { $0.map(\.sharp) }, 0.7))
-        let level = all.map { share(movement(of: $0, sharp: sharp), 0.98) }.max() ?? 0
+        let values = all.map { movement(of: $0, sharp: sharp) }
+        let level = values.map { share($0, 0.98) }.max() ?? 0
         // ほとんど動きの無い素材(待っているだけ など)で、小さな揺れを技にしない
-        return Reference(sharp: sharp, level: max(0.04, level))
+        return Reference(sharp: sharp, level: max(0.04, level), quiet: share(values.flatMap { $0 }, 0.25))
     }
 
     /// 動きの広さ。大きく振っている間と、ぼけている間は 0 に近づける
@@ -283,9 +286,31 @@ enum SkateEyes {
         return smoothed(values, 3)
     }
 
+    /// だれも滑っていないときの、動きの広さ。短い動画は、技だけでいっぱいになるので、ほかの素材も見て決める
+    /// (後ろから追いかけて撮った、ずっと動いている動画は別)
+    private static func quiet(_ values: [Double], reference: Reference) -> Double {
+        let own = share(values, 0.25)
+        guard Double(values.count) < 12 * fps, share(values, 0.1) <= 0.35 * share(values, 0.98) else { return own }
+        return min(own, reference.quiet, 0.25 * reference.level)
+    }
+
     /// 動きがこれより大きい所を、人が滑っている所の候補にする
     private static func need(_ values: [Double], reference: Reference) -> Double {
-        max(0.004, 2.2 * share(values, 0.25), 0.3 * share(values, 0.98), 0.18 * reference.level)
+        max(0.004, 2.2 * quiet(values, reference: reference), 0.3 * share(values, 0.98), 0.18 * reference.level)
+    }
+
+    /// from〜to の動きのうち、part の割合が終わる時刻
+    static func moment(_ part: Double, in values: [Double], from: Double, to: Double) -> Double {
+        let first = max(0, Int((from * fps).rounded()))
+        let end = min(values.count, Int((to * fps).rounded()))
+        guard end > first else { return from }
+        let goal = part * values[first..<end].reduce(0, +)
+        var sum = 0.0
+        for i in first..<end {
+            if sum >= goal { return Double(i) / fps }
+            sum += values[i]
+        }
+        return Double(end) / fps
     }
 
     /// 着地のときに、絵の中でだれも動いていない音を除く(滑り終わったあとの歓声や、話し始めの声を、技と間違えないため)。
@@ -313,7 +338,7 @@ enum SkateEyes {
         guard n >= 6, reference.level > 0 else { return [] }
         let values = movement(of: looks, sharp: reference.sharp)
         let pan = smoothed(looks.map(\.speed), 2)
-        let floor = share(values, 0.25)
+        let quiet = Self.quiet(values, reference: reference)
         let need = Self.need(values, reference: reference)
         let gap = Int(0.7 * fps)
 
@@ -329,7 +354,7 @@ enum SkateEyes {
             var peak = -1
             for i in 0..<n where !used[i] && (peak < 0 || values[i] > values[peak]) { peak = i }
             guard peak >= 0, values[peak] >= need else { break }
-            let line = max(0.4 * values[peak], 1.3 * floor)
+            let line = max(0.4 * values[peak], 1.3 * quiet)
             func edge(_ step: Int) -> Int {
                 var last = peak
                 var i = peak
@@ -378,7 +403,7 @@ enum SkateEyes {
                                coreStart: Double(core.lowerBound) / fps, coreEnd: Double(core.upperBound) / fps,
                                score: unit(values[span.peak] / reference.level) * clear * min(1, length / 0.8)))
         }
-        return result.isEmpty ? rides(values, floor: floor, travel: share(pan, 0.5), level: reference.level) : result
+        return result.isEmpty ? rides(values, floor: share(values, 0.25), travel: share(pan, 0.5), level: reference.level) : result
     }
 
     /// 見えている範囲の端が、ぼけている・カメラを大きく振っている途中なら、はっきり写る所まで縮める(技のあたりは縮めない)。
@@ -500,33 +525,42 @@ enum SkateFinder {
     static func find(looks: [SkateEyes.Look], reference: SkateEyes.Reference, sounds: [SkateSound.Try]) -> Found {
         let passes = SkateEyes.passes(in: looks, reference: reference)
         let sounds = SkateEyes.heard(sounds, looks: looks, reference: reference)
+        let values = SkateEyes.movement(of: looks, sharp: reference.sharp)
         var found = Found()
         var used = Set<Int>()
-        for pass in passes {
+        // 絵の 1 回分ごとの、その間に聞こえた技
+        let matches = passes.map { pass -> [Int] in
+            guard pass.score >= clearEnough else { return [] }
+            let heard = sounds.indices.filter {
+                !used.contains($0) && sounds[$0].landing >= pass.start - 0.3 && sounds[$0].landing <= pass.end + 0.5
+            }
+            used.formUnion(heard)
+            return heard
+        }
+        func isNext(_ a: SkateEyes.Pass, _ b: SkateEyes.Pass) -> Bool { abs(a.start - b.end) < 0.45 || abs(b.start - a.end) < 0.45 }
+        for (pass, heard) in zip(passes, matches) {
             guard pass.score >= clearEnough else {
                 // 短くて弱い動きは、手前を横切った物などが多い。
                 // はっきりした動きのすぐ前後は、同じ人が入ってくる・出ていく所(それだけ見せると、人が端で消える場面になる)
-                let isEdge = passes.contains {
-                    $0.score >= clearEnough && (abs(pass.start - $0.end) < 0.45 || abs($0.start - pass.end) < 0.45)
-                }
+                let isEdge = passes.contains { $0.score >= clearEnough && isNext(pass, $0) }
                 if pass.end - pass.start >= 1.5, !isEdge {
                     found.scenes.append(SkatePlan.Scene(start: pass.start, end: pass.end, score: 0.3 + 0.5 * pass.score))
                 }
                 continue
             }
-            let heard = sounds.indices.filter {
-                !used.contains($0) && sounds[$0].landing >= pass.start - 0.3 && sounds[$0].landing <= pass.end + 0.5
-            }
+            // 音で分かった技のすぐ前後で、何も聞こえない動きは、同じ人が入ってくる・出ていく所か、カメラを戻している所
+            if heard.isEmpty, zip(passes, matches).contains(where: { !$0.1.isEmpty && isNext(pass, $0.0) }) { continue }
             let seen = SkateEyes.tidied(pass, looks: looks, reference: reference)
             if heard.isEmpty {
                 // 音で分からないときは、決まったか転んだかを決めつけない
                 let inset = min(0.25, 0.2 * (pass.coreEnd - pass.coreStart))
                 found.tries.append(SkateSound.Try(pop: pass.coreStart + inset, landing: pass.coreEnd - inset,
                                                   score: 0.85 * pass.score, made: 0.5, seenFrom: seen.start, seenTo: seen.end,
+                                                  movesFrom: SkateEyes.moment(0.2, in: values, from: seen.start, to: seen.end),
+                                                  movesTo: SkateEyes.moment(0.85, in: values, from: seen.start, to: seen.end),
                                                   clearBefore: seen.before, clearAfter: seen.after, isRough: true))
             }
             for index in heard {
-                used.insert(index)
                 var item = sounds[index]
                 item.score = 1 - (1 - item.score) * (1 - 0.8 * pass.score)
                 item.seenFrom = min(seen.start, item.pop)

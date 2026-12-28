@@ -93,6 +93,8 @@ enum BoardFootage {
             moved.lastPop = item.lastPop.map { $0 + origin }
             moved.seenFrom = item.seenFrom.map { $0 + origin }
             moved.seenTo = item.seenTo.map { $0 + origin }
+            moved.movesFrom = item.movesFrom.map { $0 + origin }
+            moved.movesTo = item.movesTo.map { $0 + origin }
             return moved
         }
         let scenes = all.scenes.map { SkatePlan.Scene(start: $0.start + origin, end: $0.end + origin, score: $0.score) }
