@@ -13,5 +13,5 @@ jobs:
       - uses: actions/checkout@v4
       - run: swift build -c release -Xswiftc -enable-testing --build-tests 2>&1 | grep -v "^\\[" | tail -n 120
         shell: bash
-      - run: swift test -c release -Xswiftc -enable-testing --skip-build 2>&1 | grep -E "error|failed|Executed|LAB|passed" | tail -n 400
+      - run: swift test -c release -Xswiftc -enable-testing --skip-build 2>&1 | grep -E "error|failed|Executed|LAB|passed" | tail -n 900
         shell: bash
