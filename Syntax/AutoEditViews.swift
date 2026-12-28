@@ -509,15 +509,15 @@ struct AutoEditSheetView: View {
                 probe.givesUp = nil
                 confirmsForgetting = false
                 if givesUp { reply(to: .no) }
+            } else if let typed = probe.typed {
+                probe.typed = nil
+                orderText = typed
             } else if canAct, let chosen = probe.styles {
                 // 作り方のシートで選んで、「この作り方で作る」か「完了」を押したのと同じ
                 probe.styles = nil
                 trend = chosen.pick
                 makesAfterStyles = chosen.makes
                 makeAfterStyles()
-            } else if let typed = probe.typed {
-                probe.typed = nil
-                orderText = typed
             } else if canAct, !probe.waiting.isEmpty {
                 probe.isBusy = true
                 let next = probe.waiting.removeFirst()
@@ -1149,7 +1149,7 @@ struct AutoEditSheetView: View {
         // できあがりへの直しとして読んであった頼み。「10秒短くして」の長さや「最初の5秒」は、いまの動画のものなので、読み直さない
         let open = rereads && round.isChange ? round : nil
         // 1 つずつ読む。まとめて読むと、「30秒で」のあとの「5秒短くして」が、30 秒のままになる
-        let wishes = (rereads && open == nil ? [round.wish, wish] : [wish]).flatMap(AutoEditTalk.lines)
+        let wishes = (rereads && open == nil ? [round.wish, wish] : [wish]).flatMap(AutoEditTalk.lines(of:))
         cancelTalk()
         player.pause()
         usesAI = false

@@ -1249,9 +1249,9 @@ extension AutoEditOrder {
         return found(rest, events) || found(rest, otherVideo) || boardOnTheSide.contains { found(whole, $0) }
     }
 
-    /// タイトルに出す文字(「タイトルは「スケボー編集」にして」)は、作り方の話ではない
+    /// タイトルに出す文字(「タイトルは「スケボー編集」にして」)は、作り方の話ではない。大文字と小文字は区別しない
     private static func boardText(_ raw: String) -> String {
-        plainApostrophes(raw.precomposedStringWithCompatibilityMapping)
+        plainApostrophes(raw.precomposedStringWithCompatibilityMapping.lowercased())
             .replacingOccurrences(of: #"(タイトル|題|見出し|文字|テロップ|字幕|テキスト|title|caption|text|t[ií]tulo|legenda)[^「『“"]{0,8}[「『“"][^」』”"]*[」』”"]"#,
                                   with: " ", options: .regularExpression)
             .replacingOccurrences(of: #"[「」『』“”"]"#, with: "", options: .regularExpression)

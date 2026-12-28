@@ -325,7 +325,7 @@ final class AutoEditChatFlowTests: XCTestCase {
         defer { place.leave() }
         let talk = try Talk(sample(), id: place.id)
         defer { talk.close() }
-        talk.send("BGMなしで10秒に")
+        talk.send("BGMなしで15秒に")
         talk.send("7秒にして")
         XCTAssertEqual(talk.stage, .result)
         talk.project.textClips.append(TextClip(text: "手で足した文字", start: 1))
@@ -338,7 +338,6 @@ final class AutoEditChatFlowTests: XCTestCase {
         talk.send("もっと明るく")
         XCTAssertEqual(talk.stage, .offer)
         XCTAssertEqual(talk.answers, [String(localized: "明るくしました。"), loss])
-        // 反対の「もう少し短く」なら、そちらだけをする
         talk.act(.makeFree)
         XCTAssertEqual(talk.stage, .result)
         XCTAssertGreaterThan(talk.seconds, before + 0.4)

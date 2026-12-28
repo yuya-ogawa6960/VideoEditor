@@ -1101,6 +1101,7 @@ final class AutoEditChatTests: XCTestCase {
             Here are a few skate clips, make a 30 second video
             Put some skateboarding clips together
             Edit my skate clips from the summer holidays
+            Edit My Skateboard Clips From The Summer Holidays
             make a video with some skateboard clips
             家族の動画。スケボーの場面だけで作って
             弟の動画。スケボーの場面を多めに
@@ -1199,6 +1200,7 @@ final class AutoEditChatTests: XCTestCase {
             学校の動画。スノボの場面を最後に
             my son growing up, end with the skateboard scene
             a video of our summer, skateboard clips at the end
+            Skateboard Clips at the End, the Rest is Our Summer
             キャンプのスケボーの場面も入れて
             スケボーの場面を切って、もっとテンポよく
             add some skate clips
