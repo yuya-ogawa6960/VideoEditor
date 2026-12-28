@@ -219,6 +219,8 @@ enum ScenePlacement {
         /// 元の作品のクリップの番号と、元素材上の始まり
         var clip: Int
         var start: Double
+        /// 元素材上の終わり(分かるときだけ)
+        var end: Double? = nil
     }
 
     private static func before(_ a: Item, _ b: Item) -> Bool { a.clip != b.clip ? a.clip < b.clip : a.start < b.start }
@@ -227,7 +229,10 @@ enum ScenePlacement {
     static func items(_ clips: [Clip], originals: [Clip]) -> [Item?] {
         zip(clips, ClipOrigin.assign(clips, to: originals)).map { clip, origin in
             // 逆再生のクリップは、元素材の後ろの方から先に映る
-            origin.map { Item(clip: $0, start: originals[$0].showsReversed ? -clip.endTime : clip.startTime) }
+            origin.map {
+                originals[$0].showsReversed ? Item(clip: $0, start: -clip.endTime, end: -clip.startTime)
+                    : Item(clip: $0, start: clip.startTime, end: clip.endTime)
+            }
         }
     }
 
@@ -238,12 +243,29 @@ enum ScenePlacement {
         return before(marks[1], opening)
     }
 
+    /// 終わりに、いちばんの技と、そのスローをもう一度見せているとき(スケボー・スノボ)の、いちばんの技の番号。
+    /// スローのあとには、多くて 1 場面だけ続く
+    static func finale(_ items: [Item?]) -> Int? {
+        for i in items.indices.dropFirst().suffix(2).reversed() {
+            guard let best = items[i - 1], let again = items[i], best.clip == again.clip, let end = best.end,
+                  again.start >= best.start - 0.5, again.start < end - 0.2 else { continue }
+            return i - 1
+        }
+        return nil
+    }
+
     /// 撮った順で前にある切れ端のすぐ後ろ(無ければ、後ろにある切れ端のすぐ前)。
-    /// いちばんの見どころを頭に出しているときは、その 1 つを目印にしない
+    /// いちばんの見どころを頭に出しているときは、その 1 つを目印にしない。終わりのいちばんの技より後ろにも入れない
     static func insertionIndex(_ items: [Item?], clip: Int, start: Double) -> Int {
         let target = Item(clip: clip, start: start)
         var marks = items.enumerated().compactMap { index, item in item.map { (index: index, item: $0) } }
         if opensWithHighlight(items) { marks.removeFirst() }
+        let last = finale(items)
+        if let last {
+            // いちばんの技からそのまま続く所は、そのすぐ後ろ
+            if let best = items[last], best.clip == clip, let end = best.end, abs(start - end) < 0.1 { return last + 1 }
+            marks.removeAll { $0.index >= last }
+        }
         if let previous = marks.filter({ before($0.item, target) }).max(by: { before($0.item, $1.item) }),
            previous.item.clip == clip || !marks.contains(where: { $0.item.clip == clip }) {
             return previous.index + 1
@@ -251,7 +273,7 @@ enum ScenePlacement {
         if let next = marks.filter({ !before($0.item, target) }).min(by: { before($0.item, $1.item) }) {
             return next.index
         }
-        return items.count
+        return last ?? items.count
     }
 
     /// a の終わりから b の頭へ、撮ったままひと続きか

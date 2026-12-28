@@ -978,37 +978,371 @@ final class AutoEditChatTests: XCTestCase {
 
     // MARK: スケボー・スノボ
 
+    /// 1 行に 1 つずつ書いた文
+    private func phrases(_ text: String) -> [String] { text.split(separator: "\n").map(String.init) }
+
+    /// 「スケボー風に」「スノボの動画にして」: 作り方を文で選ぶ
     func testBoardStylesAreChosenByWords() {
-        for text in ["スケボーの動画にして", "スケボー風に", "スケボー", "スラッシャーマガジンみたいな編集をしたい", "スケートボードの練習をテンポよくカットして",
-                     "ストリートスケートの動画を30秒で", "スケートの動画", "友だちとスケボーした日", "make a skate video", "skateboarding practice",
-                     "make it like Thrasher magazine", "a 30 second skate edit", "un video de skate", "vídeo de skate"] {
-            XCTAssertEqual(AutoEditOrder.board(in: text, isChange: false), .skate, text)
+        let skate = phrases("""
+            スケボーの動画
+            スケボーの動画を30秒で
+            友だちとスケボーした日
+            スケボーの練習
+            スケボー練習中
+            公園でスケボーの練習をした動画
+            スケートボードの大会
+            スラッシャーマガジンでよくみるようなエフェクトをかけたい
+            スケボーの練習をしている風景などをテンポよくカットしたい
+            スケボーのかっこいい動画を作りたい
+            skateの動画
+            skate動画
+            my skateboard session
+            skateboard tricks at the park
+            a skate clip with music
+            vídeo de skate de hoy
+            スケボーのパーク練習
+            スケートの練習動画、スケートボードの方
+            スケボー、テンポよく、20秒
+            スケボーの動画にして
+            スケボー風に
+            スケボー
+            スラッシャーマガジンみたいな編集をしたい
+            ストリートスケートの動画を30秒で
+            スケートの動画
+            make it like Thrasher magazine
+            a 30 second skate edit
+            un video de skate
+            """)
+        for text in skate { XCTAssertEqual(AutoEditOrder.board(in: text, isChange: false), .skate, text) }
+        let snow = phrases("""
+            スノボの動画
+            スノボに行った日
+            スノボのジャンプをまとめて
+            グラトリ動画
+            ゲレンデでスノボした動画
+            友達とスノボ
+            snowboard day
+            snowboarding with my friends
+            un día de snowboard
+            スノボの動画にして
+            グラトリの動画を1分で
+            スノーボードの1日をまとめて
+            snowboarding video
+            スケボーじゃなくてスノボの動画
+            """)
+        for text in snow { XCTAssertEqual(AutoEditOrder.board(in: text, isChange: false), .snow, text) }
+        // 氷の上のスケート・旅行や紹介の動画・「〜じゃなくて」・タイトルに出す文字
+        let others = phrases("""
+            家族でスケート
+            子どもとアイススケート
+            フィギュアスケートの大会
+            ローラースケートの動画
+            スケートリンクの動画
+            スケボーじゃなくてサーフィンの動画
+            スケボーのレビュー動画
+            スケボーショップの紹介
+            スノボ旅行の動画
+            カフェの動画
+            スキーの動画
+            犬がスケボーに乗っている動画
+            タイトルを「スケボー日記」にして
+            見出しは「スノボ2026」
+            ice skating with friends
+            how to skateboard
+            my snowboard trip
+            アイスリンクでのスケートの動画
+            フィギュアのスケートの動画
+            スラッシャー映画っぽく
+            ホラーのスラッシャー風に
+            スケボーとカフェの休日
+            スノボ帰りの温泉とごはん
+            スケボーの動画だけど、スケボー風にはしないで
+            スケボーとスノボの動画
+            スケボーの選び方を解説する動画
+            a talk about skateboards
+            すべり台で遊んだ日
+            旅行の動画にして
+            """)
+        for text in others { XCTAssertNil(AutoEditOrder.board(in: text, isChange: false), text) }
+        XCTAssertEqual(AutoEditOrder.board(in: "snowboard edit, triple cork at the end", isChange: false), .snow)
+    }
+
+    /// できあがってからは、作り方を変える頼みだけ。前は「スノボの風の音を小さくして」でも、全部を作り直していた
+    func testAFinishedVideoChangesItsStyleOnlyWhenAsked() {
+        let skate = phrases("""
+            スケボー風にして
+            スケボーの動画にして
+            もっとスケボーっぽく
+            スラッシャーみたいにして
+            make it a skate video
+            スケボー風に編集して
+            スケボー動画にして
+            スケボーの編集にして
+            スケボーっぽい編集にして
+            スケボーっぽい感じで
+            スケボーっぽい感じにして
+            スケボー風の動画にして
+            スラッシャーマガジンみたいな編集にして
+            スラッシャーマガジンみたいな編集をしたい
+            スラッシャー風で
+            スケボーで作って
+            スケボーでお願い
+            スケボーにして
+            スケボーに変えて
+            スケボーのスタイルに変えて
+            作り方をスケボーに変えて
+            スケボー風でお願いします
+            スケートボードの動画に作り直して
+            スケボーの動画みたいにして
+            スケボー
+            スケボー動画
+            スケボー風に15秒で
+            15秒のスケボー動画にして
+            ストリートスケートっぽくして
+            スケボー編集にして
+            スケボーの作品にして
+            スケボーのやつにして
+            turn it into a skateboard video
+            make it like a skate video
+            make this look like a skate edit
+            make it more like a skateboard video
+            make it skateboard style
+            skate style
+            in skate style please
+            a skate video please
+            I want a skate edit
+            make a skate video
+            change it to a skateboard edit
+            like Thrasher magazine
+            make it look like Thrasher
+            make this into a skate edit
+            estilo skate
+            hazlo como un video de skate
+            conviértelo en un video de skate
+            haz un video de skate
+            faça um vídeo de skate
+            deixe isso estilo skate
+            transforme isso em um vídeo de skate
+            スケボー風じゃなくてスラッシャー風にして
+            """)
+        for text in skate { XCTAssertEqual(AutoEditOrder.board(in: text, isChange: true), .skate, text) }
+        let snow = phrases("""
+            スノボの動画にして
+            スノボ風に
+            スノボっぽくして
+            グラトリの動画にして
+            グラトリっぽく
+            スノーボードの動画にして
+            スノボの編集で
+            スノボで作り直して
+            スノボの動画に変えて
+            スケボーじゃなくてスノボの動画にして
+            スケボー風じゃなくてスノボ風にして
+            make it a snowboard video
+            turn this into a snowboarding edit
+            snowboard style
+            haz un video de snowboard
+            """)
+        for text in snow { XCTAssertEqual(AutoEditOrder.board(in: text, isChange: true), .snow, text) }
+        let others = phrases("""
+            スケボーの所を切って
+            スケボーの音を消して
+            スケボーの所をもっと長く
+            スケボーの動画の最初を切って
+            cut the skateboard part
+            スケボーの動画を明るくして
+            スケボーの動画、BGMを消して
+            スケボーの曲にして
+            スケボーの動画のタイトルを変えて
+            スケボーの動画を15秒にして
+            スケボーの動画をもう少し長く
+            スケボーの場面だけにして
+            スケボーの所だけにして
+            スケボーの部分に効果音を入れて
+            スケボー風の文字を入れて
+            スケボー風のタイトルにして
+            スケボーっぽい字幕にして
+            スケボーの動画をインスタに載せたい
+            スケボーの車輪の音を大きく
+            スケボーが映っている所を残して
+            スケボーの動画なので明るくして
+            スケボーの動画だけどもっとゆっくりにして
+            スケボーの動画の色を変えて
+            スケボーの板をアップにして
+            スケボーの動画に写真を足して
+            スケボーの動画に戻して
+            スノボのゴーグルの反射を消して
+            スノボのジャンプの所をスローにして
+            スノボの動画の風の音を消して
+            スノボの動画を縦にして
+            スノボの動画に日付を入れて
+            スノボウェアの色を変えて
+            make the snowboard part slower
+            turn down the skateboard sound
+            make it shorter, it's a skateboard video
+            the skate part is too long
+            change the music of the skate video
+            keep the skateboard scenes
+            is this a skate video?
+            zoom in on the skateboard
+            make the skate video 15 seconds
+            delete the snowboard scene
+            pon música al video de skate
+            corta el video de skate
+            coloque música no vídeo de skate
+            スケボー風にしないで
+            スケボーみたいにしないで
+            スケボーじゃない
+            スケボー編集はいらない
+            not a skate video
+            sin estilo skate
+            スノボの風の音を小さくして
+            スノボの風景をもっと入れて
+            スケボーの動画に字幕を付けて
+            スケボーの動画にBGMを付けて
+            スケボーっぽい曲にして
+            スケボーの編集、もう少し短く
+            スケボーの編集をもう少し短く
+            スケボーの動画に合う曲にして
+            スケボーの映像に合わせて明るくして
+            友達のスケボーみたいに速くして
+            タイトルは「スケボー編集」にして
+            スノボの映像に「初すべり」と入れて
+            スケボーの部分をスローにして
+            the snowboard video is too long
+            Add captions to the skateboard video
+            make the skateboarding video shorter
+            make the skateboard video brighter
+            Make this skateboard video 15 seconds
+            add music to my snowboard video
+            put a title on my snowboard video
+            don't make it like a skateboard video
+            I don't want the skateboard style
+            agrega subtítulos al video de skate
+            deixe o vídeo de skate mais curto
+            """)
+        for text in others { XCTAssertNil(AutoEditOrder.board(in: text, isChange: true), text) }
+    }
+
+    /// 「スケボー風にしないで」「スケボー風じゃなくて普通にして」: 作り方を外す
+    func testABoardStyleCanBeRefused() {
+        let refusals = phrases("""
+            スケボー風にしないで
+            スケボー風じゃなくて普通にして
+            スケボーっぽくしないで
+            スケボーっぽいのはやめて
+            スケボー風はやめて
+            スケボーじゃなくて普通の動画に戻して
+            スノボ風をやめて元に戻して
+            スケボー編集はいらない
+            スケボー風じゃない方がいい
+            don't make it like a skateboard video
+            スケボーじゃなくていつもの編集にして
+            """)
+        for text in refusals {
+            XCTAssertTrue(AutoEditOrder.leavesBoard(text), text)
+            let found = AutoEditOrder.reading(text, isChange: true)
+            XCTAssertTrue(found.unread.isEmpty && found.unsupported.isEmpty && found.unclear.isEmpty, "\(text): \(found)")
         }
-        for text in ["スノボの動画にして", "グラトリの動画を1分で", "スノーボードの1日をまとめて", "snowboarding video"] {
-            XCTAssertEqual(AutoEditOrder.board(in: text, isChange: false), .snow, text)
-        }
-        for text in ["旅行の動画にして", "スケボーとスノボの動画", "スケボーの選び方を解説する動画", "フィギュアスケートの動画", "アイススケートの動画",
-                     "スノボ旅行のvlog", "a talk about skateboards", "ice skate video", "スキーの動画", "すべり台で遊んだ日"] {
-            XCTAssertNil(AutoEditOrder.board(in: text, isChange: false), text)
-        }
-        // できあがってからは、作り方を変える頼みだけ
-        for text in ["スケボー風にして", "スケボーの動画にして", "もっとスケボーっぽく", "スラッシャーみたいにして", "make it a skate video"] {
-            XCTAssertEqual(AutoEditOrder.board(in: text, isChange: true), .skate, text)
-        }
-        for text in ["スケボーの所を切って", "スケボーの音を消して", "スケボーの所をもっと長く", "スケボーの動画の最初を切って", "cut the skateboard part"] {
-            XCTAssertNil(AutoEditOrder.board(in: text, isChange: true), text)
-        }
+        let others = phrases("""
+            スケボーじゃなくて自転車の所を使って
+            スケボーの音はいらない
+            スケボー風にして
+            スケボーの動画に音楽はいらない
+            スケボー風じゃなくてカフェ風にして
+            スケボーの所はいらない
+            スケボーの動画
+            """)
+        for text in others { XCTAssertFalse(AutoEditOrder.leavesBoard(text), text) }
     }
 
     /// 技を探してつなぐのは、作り方の仕事。AI に頼むか聞かない
     func testABoardStyleNeedsNoAIForItsOwnWork() {
-        for text in ["スケボーの動画にして", "スラッシャーマガジンみたいな編集をしたい", "スケボーの練習風景をテンポよくカットして", "失敗も入れて", "技をつないで",
-                     "スノボのジャンプをまとめて", "スケボーの技だけ集めて", "もっとスケボーっぽく", "make a skate video", "put the tricks together"] {
+        let known = phrases("""
+            スケボーの動画にして
+            スラッシャーマガジンみたいな編集をしたい
+            スケボーの練習風景をテンポよくカットして
+            失敗も入れて
+            技をつないで
+            スノボのジャンプをまとめて
+            スケボーの技だけ集めて
+            もっとスケボーっぽく
+            make a skate video
+            put the tricks together
+            スケボーの練習をしている風景などをテンポよくカットしたい
+            スラッシャーマガジンでよくみるようなエフェクトをかけたい
+            技をたくさん見せて
+            いちばんの技を最後に
+            最後にいちばんの技を見せて
+            転んだところも入れて
+            スケボー
+            スケボー風
+            スノボっぽくして
+            滑っている所をつないで
+            滑っているところをまとめて
+            ジャンプをたくさん入れて
+            技を曲に合わせてつないで
+            スケボーをかっこよく編集して
+            迫力のあるスケボー動画に
+            スケボーの練習
+            友だちとスケボーした日
+            公園でスケボーの練習をした動画
+            make it like Thrasher magazine
+            skateboarding practice
+            a 30 second skate edit
+            show all the tricks
+            string my best tricks together
+            un video de skate
+            vídeo de skate
+            junta todos los trucos
+            スノボの1日をまとめて
+            グラトリの動画を1分で
+            スケボー動画を作って
+            技をテンポよく見せて
+            失敗したところも見せて
+            練習の様子をまとめて
+            make it more like a skate video
+            技を短くつないで
+            トリック集にして
+            技の動画にして
+            """)
+        for text in known {
             let found = AutoEditOrder.reading(text, onBoard: true)
             XCTAssertTrue(found.unread.isEmpty && found.unsupported.isEmpty && found.unclear.isEmpty, "\(text): \(found)")
         }
-        // 決まった所だけ・何回目の技などは、自動では選べない。黙って無視しない
-        for text in ["成功した技だけ使って", "2回目のジャンプの所を使って", "転んだ所は切って", "only the tricks I landed"] {
+        // 決まった所だけ・誰かの技だけ・順番などは、自動では選べない。黙って、できたことにしない
+        let others = phrases("""
+            成功した技だけ使って
+            2回目のジャンプの所を使って
+            転んだ所は切って
+            only the tricks I landed
+            友達が滑っている所だけにして
+            失敗を減らして
+            最初にジャンプを見せて
+            スケボーのあとのごはんの場面を入れて
+            start with the biggest jump
+            use the tricks my brother did
+            技の名前を入れて
+            効果音を入れて
+            技の所で効果音を入れて
+            スケボー風の文字を入れて
+            the jump at the red ramp
+            弟のジャンプ
+            いちばん最初の技を使って
+            高いジャンプ
+            滑っている所だけ
+            スケボーの所だけにして
+            練習の前の準備も入れて
+            スケボーの動画に写真を足して
+            失敗は少しだけ
+            技を最初に見せて
+            いちばん高いジャンプから始めて
+            弟の技を最後にして
+            転んでいる所だけ集めて
+            練習の所は短く
+            my friend's tricks at the start
+            """)
+        for text in others {
             let found = AutoEditOrder.reading(text, onBoard: true)
             XCTAssertFalse(found.unread.isEmpty && found.unsupported.isEmpty && found.unclear.isEmpty, "\(text): \(found)")
         }

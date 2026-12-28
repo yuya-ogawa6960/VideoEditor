@@ -26,7 +26,8 @@ final class BoardEditTests: XCTestCase {
         try AutoEditChatFlowTests.waitFor {
             var urls: [URL] = []
             for sample in samples { urls.append(try await Self.file(sample)) }
-            let song = hasSong ? try await FootageLibrary.shared.musicFile() : nil
+            var song: URL?
+            if hasSong { song = try await FootageLibrary.shared.musicFile() }
             return try await AutoEditHarness.loadInput(urls: urls, bgmURL: song).snapshot
         }
     }
@@ -457,6 +458,7 @@ final class BoardEditTests: XCTestCase {
     }
 
     /// 作り方に合う曲を先に選ぶ。全部、曲の一覧にある
+    @MainActor
     func testSongsForTheStyle() throws {
         for style in [TrendStyle.skate, .snow] {
             var settings = style.applying(to: AutoEditSettings())

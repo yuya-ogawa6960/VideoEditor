@@ -47,6 +47,21 @@ enum SkateSample {
         return samples.map { Float($0) }
     }
 
+    /// 会場で流れている曲(太鼓・ベース・人のざわめき)
+    static func song(seconds: Double, beat: Double, loudness: Double = 0.14, seed: UInt64 = 9) -> [Float] {
+        let rate = SkateSound.sampleRate
+        var dice = Dice(seed: seed)
+        var low = 0.0
+        return (0..<Int(seconds * rate)).map { i in
+            let time = Double(i) / rate
+            let since = time.truncatingRemainder(dividingBy: beat)
+            let kick = sin(2 * .pi * 62 * since) * exp(-since / 0.09)
+            let bass = 0.45 * sin(2 * .pi * (since < beat / 2 ? 82 : 98) * time)
+            low += 0.2 * (dice.next() * 2 - 1 - low)
+            return Float(loudness * (kick + bass + 1.6 * low + 0.12 * (dice.next() * 2 - 1)))
+        }
+    }
+
     static func levels(_ samples: [Float]) -> SkateSound.Levels {
         var meter = SkateSound.Meter()
         for first in stride(from: 0, to: samples.count, by: 4_096) {
@@ -152,6 +167,37 @@ final class SkateSoundTests: XCTestCase {
         XCTAssertFalse(SkateSound.isRegular(0, in: few))
     }
 
+    /// 会場で大きな曲が流れていると分かる(足した曲とぶつからないように、撮ったときの音を下げるため)
+    func testLoudMusicAtThePlaceIsNoticed() {
+        for beat in [0.42, 0.5, 0.63] {
+            let song = SkateSample.song(seconds: 20, beat: beat)
+            XCTAssertTrue(SkateSound.hasLoudMusic(in: SkateSample.levels(song)), "\(beat)")
+            // 滑る音が重なっていても分かる
+            let ride = SkateSample.sound(seconds: 20, tricks: [.init(pop: 5, landing: 5.5), .init(pop: 13, landing: 13.6)], seed: 4)
+            XCTAssertTrue(SkateSound.hasLoudMusic(in: SkateSample.levels(zip(song, ride).map { $0 + $1 })), "\(beat)")
+            // 遠くで小さく鳴っている曲は、下げるほどではない
+            XCTAssertFalse(SkateSound.hasLoudMusic(in: SkateSample.levels(song.map { $0 * 0.1 })), "\(beat)")
+        }
+    }
+
+    func testOtherLoudSoundsAreNotMusic() {
+        // 車輪の音だけ・風のような低い音・技の並び・短すぎる音
+        XCTAssertFalse(SkateSound.hasLoudMusic(in: SkateSample.levels(SkateSample.sound(seconds: 20, tricks: [], rolling: 0.2))))
+        for seed: UInt64 in 1...5 {
+            var dice = SkateSample.Dice(seed: seed)
+            var low = 0.0
+            let wind = (0..<320_000).map { _ -> Float in
+                low += 0.03 * (dice.next() * 2 - 1 - low)
+                return Float(1.5 * low + 0.01 * (dice.next() * 2 - 1))
+            }
+            XCTAssertFalse(SkateSound.hasLoudMusic(in: SkateSample.levels(wind)), "\(seed)")
+        }
+        let tricks = (0..<6).map { SkateSample.Trick(pop: 2 + 3 * Double($0), landing: 2.5 + 3 * Double($0)) }
+        XCTAssertFalse(SkateSound.hasLoudMusic(in: SkateSample.levels(SkateSample.sound(seconds: 20, tricks: tricks, rolling: 0.2))))
+        XCTAssertFalse(SkateSound.hasLoudMusic(in: SkateSample.levels(SkateSample.song(seconds: 3, beat: 0.5))))
+        XCTAssertFalse(SkateSound.hasLoudMusic(in: SkateSound.Levels()))
+    }
+
     /// 続けて決めた技は 1 つにつなぐ。転んだあとの挑戦とはつながない
     func testTricksInARowBecomeOne() throws {
         let made = [SkateSound.Try(pop: 1, landing: 1.5, score: 0.6, made: 0.9), SkateSound.Try(pop: 2.6, landing: 3.1, score: 0.7, made: 0.9)]
@@ -218,11 +264,38 @@ final class SkateEyesTests: XCTestCase {
         let looks = meter.looks
         XCTAssertEqual(looks.count, 24)
         for look in looks {
-            XCTAssertEqual(look.sharp, 500, accuracy: 0.01)
+            // 薄い絵は、濃さの分だけピントの値を戻す(6.25 倍まで)
+            XCTAssertEqual(look.sharp, looks[0].sharp, accuracy: 0.01)
+            XCTAssertGreaterThanOrEqual(look.sharp, 500)
+            XCTAssertLessThanOrEqual(look.sharp, 3_125)
             XCTAssertLessThan(look.area, 0.03)
             XCTAssertLessThan(look.speed, 0.06)
         }
         XCTAssertTrue(SkateEyes.Meter(seconds: 2).looks.isEmpty)
+    }
+
+    /// 夜に撮った薄い絵でも、明るい絵と同じように、滑っている人とピントが分かる
+    func testAPaleTakeIsReadLikeABrightOne() {
+        func looks(contrast: Float) -> [SkateEyes.Look] {
+            let meter = SkateEyes.Meter(seconds: 4)
+            for k in 0..<48 {
+                let time = Double(k) / SkateEyes.fps
+                let person: (x: Int, y: Int, width: Int, height: Int)? = (12..<36).contains(k) ? (x: 2 * (k - 12) - 2, y: 30, width: 12, height: 36) : nil
+                let grid = SkateSample.grid(width: 45, height: 80, x: 0.4 * Double(k), y: 0, person: person).map { 128 + ($0 - 128) * contrast }
+                meter.add(grid: grid, width: 45, height: 80, sharp: 900 * Double(contrast * contrast), at: time)
+            }
+            return meter.looks
+        }
+        let bright = looks(contrast: 1.35)
+        let pale = looks(contrast: 0.45)
+        XCTAssertEqual(bright.count, pale.count)
+        func area(_ list: [SkateEyes.Look], _ range: Range<Int>) -> Double { list[range].map(\.area).reduce(0, +) / Double(range.count) }
+        XCTAssertGreaterThan(area(bright, 14..<34), 0.012)
+        XCTAssertGreaterThan(area(pale, 14..<34), 0.7 * area(bright, 14..<34))
+        XCTAssertLessThan(area(pale, 38..<47), 0.004)
+        // 明るい素材とまざっても、ぼけていることにはならない
+        let reference = SkateEyes.reference(of: [bright, pale])
+        XCTAssertGreaterThan(pale[20].sharp, 0.45 * reference.sharp)
     }
 
     /// 待っている間・カメラを振っている間は数えず、滑っている 3 回だけを見つける
@@ -255,6 +328,32 @@ final class SkateEyesTests: XCTestCase {
             XCTAssertGreaterThanOrEqual(pass.start, 0)
             XCTAssertLessThanOrEqual(pass.end, 24)
             XCTAssertGreaterThanOrEqual(pass.score, SkateFinder.clearEnough)
+        }
+    }
+
+    /// 見えている範囲の端が、カメラを振ってぼけた所にかかっていたら、はっきり写る所まで縮める
+    func testBlurredEndsAreLeftOut() throws {
+        let looks = SkateSample.looks(seconds: 30, near: [(8, 1.2, 0.25), (20, 1.2, 0.25)], pans: [5.6...6.4, 9.8...10.6])
+        let reference = SkateEyes.reference(of: [looks])
+        let found = SkateFinder.find(looks: looks, reference: reference, sounds: [])
+        XCTAssertEqual(found.tries.count, 2, "\(found.tries)")
+        let first = try XCTUnwrap(found.tries.first)
+        let from = try XCTUnwrap(first.seenFrom)
+        let to = try XCTUnwrap(first.seenTo)
+        XCTAssertGreaterThan(from, 6.3)
+        XCTAssertLessThan(to, 9.9)
+        XCTAssertGreaterThan(from - first.clearBefore, 6.3)
+        XCTAssertLessThan(to + first.clearAfter, 9.9)
+        XCTAssertLessThan(from, first.pop)
+        XCTAssertGreaterThan(to, first.landing)
+        // 振っていない方は、広く使える
+        XCTAssertGreaterThan(found.tries[1].clearBefore, 0.7)
+        let source = SkatePlan.Source(clip: 0, start: 0, end: 30, speed: 1, tries: found.tries, scenes: [], canSlow: true, frameRate: 60)
+        for wish in [SkatePlan.Wish(length: 20), .init(length: 12, isExact: true), .init(length: 9)] {
+            for shot in SkatePlan.shots(from: [source], wish: wish) where shot.role != .detail && shot.start < 11 {
+                XCTAssertGreaterThan(shot.start, 6.2, "\(wish.length)")
+                XCTAssertLessThan(shot.end, 10, "\(wish.length)")
+            }
         }
     }
 

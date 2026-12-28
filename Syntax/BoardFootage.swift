@@ -17,6 +17,8 @@ enum BoardFootage {
     struct Found {
         /// クリップごとの挑戦と場面(時刻は元素材の秒)
         var sources: [SkatePlan.Source] = []
+        /// 会場の大きな曲が入っているクリップ
+        var loud: Set<Int> = []
 
         var hasTries: Bool { sources.contains { !$0.tries.isEmpty } }
 
@@ -57,6 +59,7 @@ enum BoardFootage {
                                                       scenes: [SkatePlan.Scene(start: clip.startTime, end: end, score: 0.5)], canSlow: false))
             } else if let entry = seen[index] {
                 found.sources.append(source(index, clip, entry, reference: reference))
+                if let levels = entry.levels, SkateSound.hasLoudMusic(in: levels) { found.loud.insert(index) }
             }
         }
         return found
@@ -112,7 +115,9 @@ enum BoardFootage {
             }
             var result = Entry(url: url, lower: clip.startTime, upper: clip.endTime)
             result.looks = cut(looks, 1 / SkateEyes.fps)
-            result.levels = levels.map { SkateSound.Levels(sharp: cut($0.sharp, SkateSound.step), full: cut($0.full, SkateSound.step)) }
+            result.levels = levels.map {
+                SkateSound.Levels(sharp: cut($0.sharp, SkateSound.step), full: cut($0.full, SkateSound.step), low: cut($0.low, SkateSound.step))
+            }
             result.frameRate = frameRate
             return result
         }
@@ -122,13 +127,31 @@ enum BoardFootage {
     /// 調べ終わった素材。作り直すたびに、同じ動画を読み直さない
     private static var known: [Entry] = []
 
+    /// 読み終わったか。失敗したら、もう 1 回だけ試す
+    private static func twice(_ read: () async throws -> Void) async throws -> Bool {
+        for _ in 0..<2 {
+            do {
+                try await read()
+                return true
+            } catch {
+                try Task.checkCancellation()
+                if error is CancellationError { throw error }
+            }
+        }
+        return false
+    }
+
     private static func entry(for clip: Clip, listens: Bool, progress: @escaping (Double) -> Void) async throws -> Entry {
         let stored = lock.withLock { known.first { $0.covers(clip) } }
         var entry = stored ?? Entry(url: clip.url, lower: clip.startTime, upper: clip.endTime)
         let (lower, upper) = (entry.lower, entry.upper)
+        var isComplete = true
         if stored == nil {
-            let meter = SkateEyes.Meter(seconds: upper - lower)
-            do {
+            var looks: [SkateEyes.Look] = []
+            // アプリを閉じたときなど、途中で止まることがあるので、もう 1 回だけ読む。絵を読めない素材は、音だけで決める
+            isComplete = try await twice {
+                let meter = SkateEyes.Meter(seconds: upper - lower)
+                defer { looks = meter.looks }
                 try await AnalysisFrameReader.readFrames(url: clip.url, start: lower, end: upper, fps: SkateEyes.fps,
                                                          maxDimension: 320) { buffer, time in
                     if let frame = ShotQuality.measure(buffer) {
@@ -137,27 +160,25 @@ enum BoardFootage {
                     progress(0.95 * min(1, max(0, (time - lower) / max(0.1, upper - lower))))
                     return true
                 }
-            } catch {
-                // 絵を読めない素材は、音だけで決める
-                try Task.checkCancellation()
-                if error is CancellationError { throw error }
             }
-            entry.looks = meter.looks
+            entry.looks = looks
             entry.frameRate = await FlowSlowRenderer.sourceFrameRate(of: clip.url)
         }
         if listens, clip.hasAudio, entry.levels == nil {
-            var meter = SkateSound.Meter()
-            do {
+            var levels: SkateSound.Levels?
+            let isHeard = try await twice {
+                var meter = SkateSound.Meter()
+                defer { levels = meter.levels }
                 _ = try await AudioAnalysisPCMReader.stream(url: clip.url, sampleRate: SkateSound.sampleRate, start: lower, end: upper) {
                     meter.add($0)
                 }
-            } catch {
-                try Task.checkCancellation()
-                if error is CancellationError { throw error }
             }
-            entry.levels = meter.levels
+            entry.levels = levels
+            isComplete = isComplete && isHeard
         }
         try Task.checkCancellation()
+        // 途中までしか読めなかったものは、覚えておかない(次に作るとき、また読む)
+        guard isComplete else { return entry.part(clip) }
         let ready = entry
         lock.withLock {
             known.removeAll { $0.url == ready.url && $0.lower >= ready.lower - 0.001 && $0.upper <= ready.upper + 0.001 }
