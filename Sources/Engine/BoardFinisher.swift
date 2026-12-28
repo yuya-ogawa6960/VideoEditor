@@ -116,10 +116,13 @@ enum BoardFinisher {
         if !result.contains(where: { $0.type == .photocopy }) {
             // まん中あたりの挑戦の、滑り出しだけ。板を弾く所で色が戻る
             let runs = shots.compactMap { shot -> Shot? in
-                guard shot.role == .attempt, !shot.isClose, let pop = shot.pop, pop - 0.1 - shot.start >= 0.45 else { return nil }
+                guard shot.role == .attempt, !shot.isClose, let pop = shot.pop, pop - 0.1 - shot.start >= 0.3 else { return nil }
                 return Shot(start: shot.start, end: pop - 0.1, role: .attempt)
             }
-            if let run = runs.min(by: { abs($0.start - total / 2) < abs($1.start - total / 2) }) { add(.photocopy, run, 0.7) }
+            let long = runs.filter { $0.end - $0.start >= 0.45 }
+            // どれも短いとき(テンポの速い動画)は、いちばん長い滑り出しに
+            let run = long.min { abs($0.start - total / 2) < abs($1.start - total / 2) } ?? runs.max { $0.end - $0.start < $1.end - $1.start }
+            if let run { add(.photocopy, run, 0.7) }
         }
         return result.sorted { $0.start < $1.start }
     }

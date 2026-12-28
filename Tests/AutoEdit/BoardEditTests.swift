@@ -712,6 +712,12 @@ final class BoardEditTests: XCTestCase {
         XCTAssertEqual(effects[0].duration, 2.5, accuracy: 0.001)
         XCTAssertEqual(effects[1].start, 5.5, "滑り出しが短い挑戦ではなく、まん中あたりの挑戦")
         XCTAssertEqual(effects[1].duration, 1.3, accuracy: 0.001)
+        // テンポが速くて、滑り出しがどれも短い動画は、いちばん長い所に
+        let quick = BoardFinisher.effects(for: [shot(0, 2, .opening, pop: 0.5), shot(2, 4, .attempt, pop: 2.42), shot(4, 6, .attempt, pop: 4.35),
+                                                shot(6, 8, .attempt, pop: 6.5), shot(8, 11, .best, pop: 9.2)])
+        XCTAssertEqual(quick.map(\.type), [.oldCamcorder, .photocopy])
+        XCTAssertEqual(quick[1].start, 6)
+        XCTAssertEqual(quick[1].duration, 0.4, accuracy: 0.001)
         // 冒頭の場面が無い、短い動画
         let short = BoardFinisher.effects(for: [shot(0, 3, .attempt, pop: 1.2), shot(3, 6, .best, pop: 4), shot(6, 8, .replay)])
         XCTAssertEqual(short.map(\.type), [.photocopy])
