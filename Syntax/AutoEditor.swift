@@ -268,7 +268,8 @@ enum AutoEditor {
             pieces = woven(montage: others, talk: talk.pieces)
         }
         guard !pieces.isEmpty else { throw AutoEditorError.noMaterial }
-        var transitions = cutTransitions(pieces: pieces, settings: settings)
+        let shots = shotNumbers(of: snapshot)
+        var transitions = cutTransitions(pieces: pieces, shots: shots, settings: settings)
 
         // AI カットは、AI が選んだ所の外を映さない(長さに合わせて延ばさない。拍には、終わりを少し早めて合わせる)
         let exclusive = settings.planHints?.exclusiveShots == true && settings.targetDuration > 0
@@ -305,21 +306,21 @@ enum AutoEditor {
         if settings.targetDuration > 0, !exclusive {
             if fitToTarget(&pieces, transitions: transitions, target: settings.targetDuration, most: settings.most ?? .infinity,
                            shape: shape, guardSpeech: guardSpeech, clips: snapshot.clips) {
-                transitions = cutTransitions(pieces: pieces, settings: settings)
+                transitions = cutTransitions(pieces: pieces, shots: shots, settings: settings)
             }
         }
         // 1 秒未満のせわしないカットを残さない(話の切れ目に合わせて縮んだ所など)。延ばせなければ外す
         if settings.targetDuration > 0, enforceMinimum(&pieces, clips: snapshot.clips, guardSpeech: guardSpeech, shape: shape) {
-            transitions = cutTransitions(pieces: pieces, settings: settings)
+            transitions = cutTransitions(pieces: pieces, shots: shots, settings: settings)
         }
         // 必ず残す場面は、ここまでの手直しで削れた分も含めて全部入れる(長さより優先)
         if enforceKeeps(&pieces, keeps: settings.planHints?.keeps ?? [], clips: snapshot.clips, guardSpeech: guardSpeech) {
-            transitions = cutTransitions(pieces: pieces, settings: settings)
+            transitions = cutTransitions(pieces: pieces, shots: shots, settings: settings)
         }
         // 最後の確認: ここまでのどの手直しのあとでも、話の途中で切れている所・話の中にあいた短い穴を直す
         // (AI カット・ふつうのおまかせ編集のどちらも通る。長さより話を優先する)
         if settings.targetDuration > 0, sealSpeech(&pieces, clips: snapshot.clips, guardSpeech: guardSpeech, shape: shape) {
-            transitions = cutTransitions(pieces: pieces, settings: settings)
+            transitions = cutTransitions(pieces: pieces, shots: shots, settings: settings)
         }
         progress?(0.85)
         layout(&pieces)
@@ -369,7 +370,7 @@ enum AutoEditor {
             newClips.append(clip)
         }
         // 切った所に、隠してあった顔などがあれば、効果の間に見えないようにする
-        MosaicCarry.removeRevealingEffects(from: &newClips, original: snapshot)
+        MosaicCarry.removeRevealingEffects(from: &newClips, known: MosaicCarry.states(of: snapshot))
         // 話のクリップとして間を詰めた切れ端を覚えておく(このあとの「話の整理」で、同じ所をもう一度詰めない)
         var planned: [TalkPlannedRange] = []
         for (i, piece) in pieces.enumerated() where piece.locked && i < newClips.count {
@@ -1756,7 +1757,7 @@ enum AutoEditor {
     /// おまかせ編集のつなぎ: ほとんどはつなぎ無しのカット。場面(クリップ)が変わる所だけ、スタイルに合わせてときどき入れる
     /// (前はすべてのカットに同じディゾルブ、ドキュメンタリーは 4 カットごとに黒へのフェードが入っていた)。
     /// 途中に黒へのフェードは入れない(最後の黒へのフェードはルックの fadeFromToBlack)
-    private static func cutTransitions(pieces: [Piece], settings: AutoEditSettings) -> [ClipTransition] {
+    private static func cutTransitions(pieces: [Piece], shots: [Int], settings: AutoEditSettings) -> [ClipTransition] {
         let count = pieces.count
         var result = [ClipTransition](repeating: ClipTransition(), count: count)
         guard settings.addTransitions, count >= 2 else { return result }
@@ -1772,7 +1773,7 @@ enum AutoEditor {
         for i in 0..<(count - 1) {
             cursor += pieces[i].outputDuration
             // 同じクリップの中のカットはつなぎ無し
-            guard pieces[i].clipIndex != pieces[i + 1].clipIndex else { continue }
+            guard shots[pieces[i].clipIndex] != shots[pieces[i + 1].clipIndex] else { continue }
             sceneChanges += 1
             let bothLong = pieces[i].outputDuration >= 1.5 && pieces[i + 1].outputDuration >= 1.5
             let flourishReady = bothLong && flourishes < flourishLimit && cursor >= totalOut * 0.25
@@ -1804,6 +1805,13 @@ enum AutoEditor {
             }
         }
         return result
+    }
+
+    /// クリップごとの、撮影の番号。できあがりから続けて直すときは、1 つの撮影が何本にも切れているので、
+    /// いちばん最初の作品で同じクリップだったものを同じ番号にする(前は、直すたびに、話の途中の切れ目にも効果が付いた)
+    private static func shotNumbers(of snapshot: ProjectSnapshot) -> [Int] {
+        guard let first = snapshot.autoEditReport?.original.last else { return Array(snapshot.clips.indices) }
+        return ClipOrigin.assign(snapshot.clips, to: first.clips).enumerated().map { $0.element ?? -1 - $0.offset }
     }
 
     /// スタイルで使うトランジションの最長(秒)。話し声の余白をこの分だけ広げる

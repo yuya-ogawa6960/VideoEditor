@@ -322,6 +322,89 @@ final class AutoEditReportTests: XCTestCase {
         XCTAssertTrue(covered.clips[0].transition.isActive)
     }
 
+    /// できあがりから続けて直しても、1 つの撮影の途中には効果を付けない。前の回に切った所に隠してあった顔も、見せない
+    func testLaterRoundsUseEffectsLikeTheFirst() async throws {
+        let urls = try await FootageLibrary.shared.shortSet()
+        let input = try await AutoEditHarness.loadInput(urls: Array(urls.prefix(2)), bgmURL: nil)
+        var first = input.snapshot
+        first.subtitles = []
+        let a = first.clips[0], b = first.clips[1]
+        var present = snapshot([piece(a, 1, 4), piece(a, 6, 9), piece(b, 1, 4)])
+        var settings = AutoEditSettings()
+        settings.useBGMBeats = false
+        settings.style = .family
+        settings.targetDuration = 9
+        settings.planHints = AutoEditPlanHints(
+            shots: present.clips.map { AutoEditShotHint(clipID: $0.id, start: $0.startTime, end: $0.endTime) }, exclusiveShots: true)
+        func made(_ report: AutoEditReport?) async throws -> [Clip] {
+            present.autoEditReport = report
+            return try await AutoEditor.build(snapshot: present, settings: settings, highlights: [], progress: nil).clips
+        }
+        // 自分で分けて並べた 3 本なら、切り替わりごと
+        let split = try await made(nil)
+        XCTAssertEqual(split.map(\.transition.isActive), [true, true, false])
+        let later = try await made(AutoEditReport(original: first))
+        XCTAssertEqual(later.map(\.transition.isActive), [false, true, false])
+        first.textClips = [mosaic(later[1].endTime + 0.1, 0.5)]
+        let careful = try await made(AutoEditReport(original: first))
+        XCTAssertEqual(careful.map(\.endTime), later.map(\.endTime))
+        XCTAssertEqual(careful.map(\.transition.isActive), [false, false, false], "前の回に切った所の顔が、効果の間だけ見える")
+    }
+
+    /// 字幕の途中までの場面を戻したら、そこで聞こえる言葉だけを出す。残りも戻せば、元の字幕のとおり
+    func testPartOfACaptionShowsOnlyWhatIsHeard() throws {
+        let a = clip("a", seconds: 30)
+        let plain = cue(10, 14, "今日は海で泳いで帰った")
+        var timed = plain
+        timed.translatedText = "We went swimming"
+        timed.words = ["今日は", "海で", "泳いで", "帰った"].enumerated().map {
+            SubtitleWord(text: $0.element, start: 10 + Double($0.offset), end: 10.6 + Double($0.offset))
+        }
+        timed.cutTimed = true
+        var head = a, tail = a.duplicated()
+        head.endTime = 8
+        tail.startTime = 18
+        func captions(_ caption: SubtitleCue, _ parts: [(Double, Double)], fix: String? = nil) throws -> [SubtitleCue] {
+            let project = EditorProject()
+            project.restore(snapshot([head, tail]))
+            let report = AutoEditReport(original: snapshot([a], subtitles: [caption]))
+            for (index, part) in parts.enumerated() {
+                let scene = AutoEditScene(clipIndex: 0, clipID: a.id, start: part.0, end: part.1)
+                XCTAssertNotNil(project.restoreCutScene(scene, from: report))
+                if index == 0, let fix { project.subtitles[0].text = fix }
+            }
+            return project.subtitles
+        }
+
+        let start = try XCTUnwrap(try captions(timed, [(8, 12)]).first)
+        XCTAssertEqual(start.text, "今日は海で")
+        XCTAssertEqual([start.start, start.end], [10, 12])
+        XCTAssertEqual(start.words.map(\.text), ["今日は", "海で"])
+        XCTAssertNil(start.translatedText)
+        XCTAssertTrue(start.cutTimed)
+        XCTAssertFalse(start.cutReview)
+        XCTAssertEqual(try captions(timed, [(12, 18)]).map(\.text), ["泳いで帰った"])
+        XCTAssertEqual(try captions(timed, [(8, 11)]).map(\.text), ["今日は"])
+        // 端が少し欠けただけなら、最初の言葉も聞こえる
+        XCTAssertEqual(try captions(timed, [(10.1, 18)]).map(\.text), [timed.text])
+        // どちらから戻しても、そろえば元のとおり
+        XCTAssertEqual(try captions(timed, [(8, 12), (12, 18)]), [timed])
+        XCTAssertEqual(try captions(timed, [(12, 18), (8, 12)]), [timed])
+        XCTAssertEqual(try captions(timed, [(8, 11), (11, 13)]).map(\.text), ["今日は海で泳いで"])
+        // 手で直した文は変えない
+        let fixed = try captions(timed, [(8, 12), (12, 18)], fix: "今日は海でね")
+        XCTAssertEqual(fixed.map(\.text), ["今日は海でね"])
+        XCTAssertEqual(fixed.map(\.end), [14])
+
+        // 言葉の時刻が分からなければ、半分以上のときだけ、確かめてもらう印を付けて出す
+        XCTAssertEqual(try captions(plain, [(8, 11)]), [])
+        let unsure = try captions(plain, [(8, 12)])
+        XCTAssertEqual(unsure.map(\.text), [plain.text])
+        XCTAssertEqual(unsure.map(\.cutReview), [true])
+        XCTAssertEqual(try captions(plain, [(8, 12), (12, 18)]), [plain])
+        XCTAssertEqual(try captions(plain, [(10.1, 18)]).map(\.cutReview), [false])
+    }
+
     func testReportDoesNotNestAndUndoKeepsIt() {
         let project = EditorProject()
         project.restore(snapshot([clip("a", seconds: 10)]))

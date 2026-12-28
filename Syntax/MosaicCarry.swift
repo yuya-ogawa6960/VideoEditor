@@ -117,14 +117,33 @@ enum MosaicCarry {
                                  newEnd: reachesEnd ? new.end : to + shift) { $0 + shift }]
     }
 
+    /// snapshot と、おまかせ編集をかける前の作品(覚えてあれば)。前の回に切った所に何を隠してあったかは、前の作品にしか残っていない
+    static func states(of snapshot: ProjectSnapshot) -> [ProjectSnapshot] {
+        [snapshot] + (snapshot.autoEditReport?.original ?? [])
+    }
+
+    /// clips のつなぎ目のうち、old には無かったもの(前のクリップの番号)
+    static func newJoins(in clips: [Clip], old: [Clip]) -> [Int] {
+        func mark(_ a: Clip, _ b: Clip) -> String {
+            let end = a.showsReversed ? a.startTime : a.endTime
+            let start = b.showsReversed ? b.endTime : b.startTime
+            return "\(ClipOrigin.key(a))|\(end)|\(ClipOrigin.key(b))|\(start)"
+        }
+        let known = Set(zip(old, old.dropFirst()).map { mark($0, $1) })
+        return clips.indices.dropLast().filter { !known.contains(mark(clips[$0], clips[$0 + 1])) }
+    }
+
     /// 話を消さないつなぎ方では、切り替わりの前後に、クリップの外側(切った所)の映像が少し見える。
-    /// 元の作品 original でそこを隠していたモザイクやスタンプが、効果の間は出ないなら、その効果を外して、ふつうに切り替える
+    /// known(前の作品)のどれかで、そこを隠していたモザイクやスタンプが、効果の間は出ないなら、その効果を外して、ふつうに切り替える
     /// (前は、切った所に映っていた顔が、一瞬だけ見えることがあった)。
     /// joins: 調べるつなぎ目(前のクリップの番号。nil なら全部)
-    static func removeRevealingEffects(from clips: inout [Clip], original: ProjectSnapshot,
-                                       joins: [Int]? = nil, includingStickers: Bool = true) {
+    static func removeRevealingEffects(from clips: inout [Clip], known: [ProjectSnapshot], joins: [Int]? = nil) {
+        for state in known { removeRevealingEffects(from: &clips, original: state, joins: joins) }
+    }
+
+    private static func removeRevealingEffects(from clips: inout [Clip], original: ProjectSnapshot, joins: [Int]?) {
         guard clips.contains(where: { $0.transition.isActive }) else { return }
-        let items = original.textClips.filter { hides($0, includingStickers: includingStickers) && !hidesOnlyOverlay($0, in: original) }
+        let items = original.textClips.filter { hides($0, includingStickers: true) && !hidesOnlyOverlay($0, in: original) }
         guard !items.isEmpty else { return }
         typealias Span = (start: Double, end: Double)
         let places = CompositionBuilder.timelineLayout(for: original)
