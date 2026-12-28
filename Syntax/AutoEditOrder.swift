@@ -201,7 +201,9 @@ enum AutoEditOrder {
     /// 「切り替えを速く」「展開が早い動画に」「カット多めで」と、その反対
     private static let fastCuts = #"(切り?替え|展開|カット|場面転換)(を|が|は|も)?(もっと|もう少し|少し)?(速|早)(く|め|い)|カット(を|は|も)(もっと|もう少し|少し)?(短く|短め|細かく)|カット(の数)?(を|は|が)?(もっと|もう少し|少し)?(多め|多く|増や)"#
         + #"|テンポ(が|の)?(いい|良い|よい|よくて|良くて)[^、。\n]{0,10}(動画|映像|感じ|やつ|編集)(に|で|を|が)"#
+        + #"|(テンポ|スピード)(だけ)?(を|が|も|は)?(もっと|もう少し|少し|ちょっと)?((速|早|良|よ)く|上げ(?!すぎ|過ぎ|ない)|アップ)"#
     private static let slowCuts = #"(切り?替え|展開|カット|場面転換)(を|が|は|も)?(もっと|もう少し|少し)?(遅く|長め|長く)|カット(の数)?(を|は|が)?(もっと|もう少し|少し)?(少な|減ら)|余韻"#
+        + #"|(テンポ|スピード)(だけ)?(を|が|も|は)?(もっと|もう少し|少し|ちょっと)?((遅|おそ)く|落と(?!しすぎ|し過ぎ|さない)|下げ(?!すぎ|過ぎ|ない)|ダウン)"#
     /// 「展開が早いから」「切り替えが速くて見づらい」「カットを増やしすぎ」: 速くて困っている(ゆっくりにする)。tooSlow は、その反対
     private static let tooFast = #"(短い|細かい|細切れの)カット(は|を|が)?(もう)?(なし|無し|減ら|嫌|いや|やめ|苦手|だめ|ダメ|入れな|使わな)|"# + cutsAre + #"((速|早|多|短|細か)く?し?(すぎ|過ぎ)|(増やし|上げ)(すぎ|過ぎ)|(速|早|多|短|細か)い(から|ので|し|けど|んで|んだ)|(速|早|多|短|細か)(くて|いと|い(の|ん)[はがで])[^、。\n]{0,12}"#
         + #"(づら|にく|疲|つかれ|目が回|酔|落ち着か|忙し|せわし|しんど|きつ|ついて(い)?け|苦手|嫌|いや|だめ|ダメ|わからな|分からな|頭に入))|(サクサク|さくさく|テンポが?(良|よ))し?(すぎ|過ぎ)"#
@@ -1270,8 +1272,8 @@ extension AutoEditOrder {
     private static func withReasons(_ parts: [String]) -> [String] {
         var result: [String] = []
         for part in parts {
-            if let last = result.last, found(last, aboutThings) {
-                if found(last, "(から|ので|んで)$"), found(part, bareWish), !found(part, "[をはが]|" + things) {
+            if let last = result.last, matches(last, aboutThings) {
+                if found(last, "(から|ので|んで)$"), matches(part, bareWish), !found(part, "[をはが]|" + things) {
                     result[result.count - 1] = last + part
                 } else {
                     result[result.count - 1] = part
@@ -1286,14 +1288,16 @@ extension AutoEditOrder {
     /// 曲・字幕・画面などの、いまの様子を言っているだけの文
     private static let things: String = "字幕|テロップ|キャプション|タイトル|題名|文字|テキスト|曲|bgm|音楽|歌|効果音|音声|音量|音|声|色味|色|画面|画質|明るさ|写真|画像|トランジション|切り?替え|エフェクト|スロー|リプレイ"
         + "|(?<![時人期瞬])間|無言|無音|沈黙|フォント|スタンプ|ロゴ"
-    private static let aboutThings: String = {
+    private static let aboutThings: NSRegularExpression? = {
         let done: String = "短く|長く|明るく|暗く|大きく|小さく|テンポ|カット"
-        return "^(?:この|その|今の|いまの|後ろの|うしろの|最後の|最初の)?(?:\(things))(?:の[^、。がはもを]{1,6})?(?:が|は|も)[^、。を]{1,16}(?:(?<=[いただるんうくす])から|ので|(?<=[いなるた])んで)$"
-            + "|^[^、。]{0,6}(?:\(things)|\(done))[^、。]{0,10}(?<!かっ)た(?:んだ|んです|の)?(?:けど|けれども?|のに)$"
+        let reason: String = "^(?:この|その|今の|いまの|後ろの|うしろの|最後の|最初の)?(?:\(things))(?:の[^、。がはもを]{1,6})?(?:が|は|も)[^、。を]{1,16}(?<!たい|ほしい|欲しい)(?:(?<=[いただるんうくす])から|ので|(?<=[いなるた])んで)$"
+        let past: String = "^[^、。]{0,6}(?:\(things)|\(done))[^、。]{0,10}(?<!かっ)た(?:んだ|んです|の)?(?:けど|けれども?|のに)$"
+        return pattern(reason + "|" + past)
     }()
     /// 「(曲がうるさいから、)小さくして」: 何を、と言っていない頼み
-    private static let bareWish: String = "^(?:もっと|もう少し|もうちょっと|ちょっと|少し|全部|全体的に|早く)*(?:変え|替え|かえ|換え|変更|小さ|大き|下げ|さげ|上げ|あげ|消し|けし|外し|なくし|無くし|直し|なおし|何とか|なんとか|どうにか|調整|短く|長く|いらな|要らな|やめ"
-        + "|明るく|暗く|静かに|ゆっくり|合うの|違うの|ちがうの|別の|べつの|他の|ほかの|詰め|つめ|切って|カットして|減らし|へらし|増やし|ふやし|きれいに|綺麗に|見やすく|読みやすく|聞きやすく|聞こえるように|見えるように).{0,10}$"
+    private static let bareWish: NSRegularExpression? = pattern("^(?:もっと|もう少し|もうちょっと|ちょっと|少し|全部|全体的に|早く)*(?:変え|替え|かえ|換え|変更|小さ|大き|下げ|さげ|上げ|あげ|消し|けし|外し|なくし|無くし|直し|なおし|何とか|なんとか|どうにか|調整|短く|長く|いらな|要らな|やめ"
+        + "|明るく|暗く|静かに|ゆっくり|合うの|違うの|ちがうの|別の|べつの|他の|ほかの|詰め|つめ|切って|カットして|減らし|へらし|増やし|ふやし|きれいに|綺麗に|見やすく|読みやすく|聞きやすく|聞こえるように|見えるように"
+        + "|入れ|いれ|付け|つけ|足し|たし|載せ|のせ|出し|だし).{0,10}$")
 
     /// 「字幕をつけて笑っている所を多めに」を、「字幕をつけて」と「笑っている所を多めに」に分ける
     private static func splitAfterVerbs(_ part: String) -> [String] {
@@ -1304,10 +1308,10 @@ extension AutoEditOrder {
             return part.replacingOccurrences(of: latinJoint, with: "\n", options: [.regularExpression, .caseInsensitive]).components(separatedBy: "\n")
         }
         // 「このまま曲だけ変えて」「長いけど全部見せて」「曲はいいけどテンポが悪い」
-        if let range = part.range(of: asItIs + "|" + butJoint, options: [.regularExpression, .caseInsensitive]), range.upperBound < part.endIndex {
+        if let match = joints?.firstMatch(in: part, range: NSRange(part.startIndex..., in: part)), let range = Range(match.range, in: part), range.upperBound < part.endIndex {
             return [String(part[..<range.upperBound])] + splitAfterVerbs(String(part[range.upperBound...]))
         }
-        guard let regex = try? NSRegularExpression(pattern: verbEnd + "|" + haveOrNot + "|" + refusalEnd) else { return [part] }
+        guard let regex = verbEnds else { return [part] }
         var result: [String] = []
         var from = part.startIndex
         for match in regex.matches(in: part, range: NSRange(part.startIndex..., in: part)) {
@@ -1316,6 +1320,14 @@ extension AutoEditOrder {
             from = range.upperBound
         }
         return result + [String(part[from...])]
+    }
+
+    private static let joints: NSRegularExpression? = pattern(asItIs + "|" + butJoint)
+    private static let verbEnds: NSRegularExpression? = try? NSRegularExpression(pattern: verbEnd + "|" + haveOrNot + "|" + refusalEnd)
+
+    private static func pattern(_ text: String) -> NSRegularExpression? { WordRule.made(text, ignoresCase: true) }
+    private static func matches(_ text: String, _ regex: NSRegularExpression?) -> Bool {
+        regex?.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) != nil
     }
 
     /// 「このまま(曲だけ変えて)」「今のままでいいから(字幕だけ足して)」
@@ -1833,7 +1845,7 @@ extension AutoEditOrder {
     // MARK: 見分けに使う言葉
 
     static func found(_ text: String, _ pattern: String) -> Bool {
-        text.range(of: pattern, options: [.regularExpression, .caseInsensitive]) != nil
+        matches(text, WordRule.made(pattern, ignoresCase: true))
     }
 
     private static let aiWords = #"^(ai|gpt|chatgpt|エーアイ|アストラ)(で|に|を使って)|\s*\b(with|using|by) ai\b|\buse ai( to)?\b|\s*\bcon (la )?ia\b|\s*\bcom (a )?ia\b"#
@@ -2063,4 +2075,21 @@ extension AutoEditOrder {
         "whatever", "think", "surprise", "anything", "up", "choose", "decide", "don", "t", "not", "try", "again", "bad", "wrong", "another", "different", "version", "something", "else",
         "gusta", "otra", "otro", "vez", "mal", "feo", "fea", "diferente", "distinto", "prueba", "intenta", "não", "nao", "gostei", "gosto", "novo", "outra", "outro", "ruim", "feio", "tente", "tenta",
     ]
+}
+
+/// 言葉の決まり。長いものは作るのに時間がかかるので、一度作ったら取っておく(1 つの文を読むのに、同じ決まりを何度も使う)
+enum WordRule {
+    private static let kept: NSCache<NSString, NSRegularExpression> = {
+        let cache = NSCache<NSString, NSRegularExpression>()
+        cache.countLimit = 3000
+        return cache
+    }()
+
+    static func made(_ pattern: String, ignoresCase: Bool) -> NSRegularExpression? {
+        let key = NSString(string: (ignoresCase ? "i:" : "c:") + pattern)
+        if let rule = kept.object(forKey: key) { return rule }
+        guard let rule = try? NSRegularExpression(pattern: pattern, options: ignoresCase ? [.caseInsensitive] : []) else { return nil }
+        kept.setObject(rule, forKey: key)
+        return rule
+    }
 }

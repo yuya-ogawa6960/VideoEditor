@@ -1626,12 +1626,12 @@ final class AutoEditChatTests: XCTestCase {
     /// できあがりを見て、ふつうに書きそうな感想や頼み
     func testEverydayFeedback() {
         let tables: [(AutoEditChat.Action, [String])] = [
-            (.quick(.shorter), ["この動画は長い", "この動画長くない？", "ちょっと長くない?", "長くないですか？", "説明が長い", "解説が長くて眠い", "長いし退屈", "見どころだけにして", "面白い所だけ使って",
+            (.quick(.shorter), ["この動画は長い", "この動画は時間が長い", "この動画長くない？", "ちょっと長くない?", "長くないですか？", "説明が長い", "解説が長くて眠い", "長いし退屈", "見どころだけにして", "面白い所だけ使って",
                                 "いい所だけ残して", "もう少し短くしたい", "短くしたけど、まだ長い", "いいけど長い", "いい感じだけど長い", "いい感じ。でも長い", "曲はいいけど、長い", "テンポはいいけど長い",
                                 "it's a bit long", "a bit long", "it's long", "es un poco largo", "está um pouco longo"]),
             (.quick(.longer), ["この動画は短い", "短くない？", "it's a bit short"]),
             (.quick(.faster), ["テンポいまいち", "テンポだけ上げて", "全体的にいいけどテンポが悪い", "見てて眠くなる", "退屈。眠くなる", "it's boring", "it's a bit slow"]),
-            (.quick(.slower), ["ちょっと早くない？", "it's a bit fast"]),
+            (.quick(.slower), ["ちょっと早くない？", "テンポだけ下げて", "テンポをもう少し落として", "it's a bit fast"]),
             (.touch(.brighter), ["暗いから明るくして", "暗いから、明るくして", "暗くない？", "暗くて見えない", "暗くて顔がよく見えない", "画面が暗いので直して", "画面が見づらいから明るくして", "曲を変えたけど、まだ暗い",
                                  "いい感じだけど暗い", "it's too dark to see", "the video is dark", "está muy oscuro", "o vídeo está um pouco escuro"]),
             (.touch(.darker), ["明るすぎて見えない", "まぶしいから暗くして"]),

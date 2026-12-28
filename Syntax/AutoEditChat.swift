@@ -351,7 +351,7 @@ struct AutoEditChat: Equatable {
     /// 「この動画は長い」「説明が長い」「退屈」: 困っていることしか言っていない文の、直し方。どう直すか分からなければ nil(「見てて疲れる」)
     private static func cure(_ text: String) -> Action? {
         guard isOnlyTrouble(text), !AutoEditOrder.found(text, "(から|ので|んで|ため)$") else { return nil }
-        if AutoEditOrder.found(text, "(間|無言|無音|沈黙)(が|は|も)?\(bit)(長|多)") { return .quick(.faster) }
+        if AutoEditOrder.found(text, "((?<![時人期瞬])間|無言|無音|沈黙)(が|は|も)?\(bit)(長|多)") { return .quick(.faster) }
         if AutoEditOrder.found(text, #"長|\b(long|larg[oa]s?|long[oa]s?)\b"#) { return .quick(.shorter) }
         if AutoEditOrder.found(text, #"短|\b(short|cort[oa]s?|curt[oa]s?)\b"#) { return .quick(.longer) }
         if AutoEditOrder.found(text, #"速|早|\b(fast|r[áa]pid[oa]s?)\b"#) { return .quick(.slower) }
@@ -443,7 +443,7 @@ struct AutoEditChat: Equatable {
         let and: String = "く(て|なりすぎて)\(AutoEditTalk.complaint)[ぁ-んー]{0,8}?"
         let length: String = "((尺|長さ|時間|話|しゃべり|喋り|トーク|会話|説明|解説)(が|は|も)?\(bit))?(長|短)(\(how)|\(and))"
         let pace: String = "((テンポ|展開|スピード)(が|は|も)?\(bit)(悪|遅|おそ|速|早)|遅|おそ|速|早|だる)(\(how)|\(and))|(テンポ|展開)(が|は|も)?\(bit)(いまいち|イマイチ|今ひとつ|微妙|(良|よ)くない)"
-        let gap: String = "(間|無言|無音|沈黙)(が|は|も)?\(bit)(長|多)\(how)"
+        let gap: String = "((?<![時人期瞬])間|無言|無音|沈黙)(が|は|も)?\(bit)(長|多)\(how)"
         let drags: String = "(間延び|だらだら|ダラダラ|もたもた|モタモタ|ぐだぐだ|グダグダ)(する|し(て(い)?る|ちゃう|すぎ(る)?)?|感がある)?|冗長|単調"
         return "^\(about)(\(length)|\(pace)|\(gap)|\(drags)|\(boredom))"
     }()
@@ -616,7 +616,7 @@ struct AutoEditChat: Equatable {
 
     /// 合ったところ(0 番)と、() の中身
     private static func groups(_ pattern: String, in text: String) -> [String?]? {
-        guard let regex = try? NSRegularExpression(pattern: pattern),
+        guard let regex = WordRule.made(pattern, ignoresCase: false),
               let match = regex.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) else { return nil }
         return (0..<match.numberOfRanges).map { index in Range(match.range(at: index), in: text).map { String(text[$0]) } }
     }
@@ -977,7 +977,7 @@ struct AutoEditChat: Equatable {
         let isSlow = "\(tempo)\(bit)(悪い|遅い|おそい|遅\(over))|\(bit)(遅い|おそい|遅\(over)|だるい|もたもたする|モタモタする|だらだら(する|して(い)?る)|ダラダラ(する|して(い)?る)|間延び(する|してる|している)?)"
             + "|\(gap)が\(bit)(長い|長\(over)|多い|多\(over)|空(いて(い)?る|き\(over)|く))|\(oneCut)\(bit)(長(い|\(over)|くて\(reason))|\(more)(短く|短め(に|で)?))|\(tempo)\(bit)(落とし|下げ|遅くし|ゆっくりし)\(over)|\(bit)(ゆっくり|ゆったり)し?\(over)"
             + "|\(cutCount)\(bit)(減らし\(over)|長(い|\(over)))|\(tempo)\(bit)(遅|長|少な|悪)くて\(reason)"
-        let wantsSlow = "\(more)(ゆっくり|ゆったり)め?(に|と|で)?|\(tempo)\(more)(ゆっくり(に)?|ゆったり|遅く|長く|長め(に|で)?)|\(cutCount)\(more)(減らし?(て)?|少なく|少なめ(に|で)?)"
+        let wantsSlow = "\(more)(ゆっくり|ゆったり)め?(に|と|で)?|(テンポ|スピード)(だけ)?(を|が|も|は)?\(more)(落と(し(て)?|す)|下げ(て|る)?|ゆっくり|遅く)|\(tempo)\(more)(ゆっくり(に)?|ゆったり|遅く|長く|長め(に|で)?)|\(cutCount)\(more)(減らし?(て)?|少なく|少なめ(に|で)?)"
             + "|\(oneCut)\(more)(長く|長め(に|で)?)|\(more)(間|余韻)(を|が)\(more)(空け|あけ|開け|取|とっ|入れ|作|残|持たせ|足し|ほしい|足りない).{0,3}"
         let isFast = "(\(bit)|\(tempo)\(bit))((速|早)(い|\(over))|せわしない|慌ただしい|せかせか(し(て(い)?る)?|する)?)|\(tempo)\(bit)(速|早|多|細か|短)くて\(reason)"
             + "|\(oneCut)\(bit)短(い|\(over)|くて\(reason))|\(cutCount)\(bit)(多い|多\(over)|短い|短\(over)|細かい|細か\(over))|詰め\(over)|間が\(bit)(ない|無い|短い|短\(over)|足りない)|\(gone)"

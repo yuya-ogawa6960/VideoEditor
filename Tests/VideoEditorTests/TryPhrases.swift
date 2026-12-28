@@ -35,7 +35,8 @@ final class TryPhrases: XCTestCase {
 
     func testAFirst() async {
         say("TRY N count \(lines("new.txt").count) \(lines("en_new.txt").count)")
-        for file in ["new.txt", "en_new.txt"] {
+        for file in ["new.txt", "en_new.txt", "first.txt"] {
+            let tag = file == "first.txt" ? "Q" : "N"
             for wish in lines(file) {
                 let began = Date()
                 var base = AutoEditSettings()
@@ -51,7 +52,7 @@ final class TryPhrases: XCTestCase {
                 out += words(r)
                 let nothing = r.scenes.isEmpty && r.others.count + r.unsupported.count + r.unclear.count == AutoEditOrder.parts(wish).count
                 if let reply = AutoEditChat.reply(to: wish, isRead: !nothing) { out.append("REPLY \(reply)") }
-                say("TRY N | \(wish) | " + out.joined(separator: " | "))
+                say("TRY \(tag) | \(wish) | " + out.joined(separator: " | "))
                 spent(began, wish)
             }
         }
@@ -70,13 +71,14 @@ final class TryPhrases: XCTestCase {
     }
 
     func testBChange() async {
-        for file in ["change.txt", "en_change.txt"] {
+        for file in ["change.txt", "en_change.txt", "pairs.txt"] {
+            let tag = file == "pairs.txt" ? "P" : "C"
             for wish in lines(file) {
                 let began = Date()
                 let s = AutoEditChat.split(wish)
                 var out: [String] = []
                 if let sport = AutoEditOrder.board(in: wish, isChange: true) {
-                    say("TRY C | \(wish) | BOARD \(sport) | " + words(AutoEditOrder.reading(wish, onBoard: true)).joined(separator: " | "))
+                    say("TRY \(tag) | \(wish) | BOARD \(sport) | " + words(AutoEditOrder.reading(wish, onBoard: true)).joined(separator: " | "))
                     continue
                 }
                 if !s.actions.isEmpty { out.append("DO \(s.actions.map { "\($0)".replacingOccurrences(of: "VideoEditor.AutoEditTalk.QuickChange.", with: "").replacingOccurrences(of: "VideoEditor.AutoEditChat.", with: "") })") }
@@ -92,7 +94,7 @@ final class TryPhrases: XCTestCase {
                     let nothing = r.scenes.isEmpty && r.others.count + r.unsupported.count + r.unclear.count == AutoEditOrder.parts(s.rest).count
                     if let reply = AutoEditChat.reply(to: s.rest, isRead: !nothing) { out.append("REPLY \(reply)") }
                 }
-                say("TRY C | \(wish) | " + out.joined(separator: " | "))
+                say("TRY \(tag) | \(wish) | " + out.joined(separator: " | "))
                 spent(began, wish)
             }
         }
