@@ -324,6 +324,32 @@ enum SkateEyes {
         return result.isEmpty ? rides(values, floor: floor, travel: share(pan, 0.5), level: reference.level) : result
     }
 
+    /// 見えている範囲の端が、ぼけている・カメラを大きく振っている途中なら、はっきり写る所まで縮める(技のあたりは縮めない)。
+    /// before・after: その外側で、はっきり写っている長さ(秒)
+    static func tidied(_ pass: Pass, looks: [Look], reference: Reference) -> (start: Double, end: Double, before: Double, after: Double) {
+        let n = looks.count
+        guard n > 0 else { return (pass.start, pass.end, 0, 0) }
+        var first = min(n - 1, max(0, Int((pass.start * fps).rounded())))
+        var end = min(n, max(first + 1, Int((pass.end * fps).rounded())))
+        let coreFirst = Int((pass.coreStart * fps).rounded())
+        let coreEnd = Int((pass.coreEnd * fps).rounded())
+        let line = 0.35 * reference.sharp
+        for _ in 0..<6 {
+            if first + 1 < coreFirst, looks[first].sharp < line || looks[first].speed > 0.15 { first += 1 }
+            if end - 2 >= coreEnd, looks[end - 1].sharp < line || looks[end - 1].speed > 0.15 { end -= 1 }
+        }
+        func clear(from place: Int, step: Int) -> Double {
+            var count = 0
+            while count < 10 {
+                let i = place + step * (count + 1)
+                guard looks.indices.contains(i), looks[i].sharp >= line, looks[i].speed <= 0.12 else { break }
+                count += 1
+            }
+            return Double(count) / fps
+        }
+        return (Double(first) / fps, Double(end) / fps, clear(from: first, step: -1), clear(from: end - 1, step: 1))
+    }
+
     /// 後ろから追いかけて撮った動画は、画面全体がずっと動いていて、山が見つからない。6 秒ごとに、いちばん動いた所を選ぶ
     /// travel: カメラの動く速さ。手持ちで待っているだけの動画では、どちらも小さい
     private static func rides(_ values: [Double], floor: Double, travel: Double, level: Double) -> [Pass] {
@@ -429,18 +455,22 @@ enum SkateFinder {
             let heard = sounds.indices.filter {
                 !used.contains($0) && sounds[$0].landing >= pass.start - 0.3 && sounds[$0].landing <= pass.end + 0.5
             }
+            let seen = SkateEyes.tidied(pass, looks: looks, reference: reference)
             if heard.isEmpty {
                 // 音で分からないときは、決まったか転んだかを決めつけない
                 let inset = min(0.25, 0.2 * (pass.coreEnd - pass.coreStart))
                 found.tries.append(SkateSound.Try(pop: pass.coreStart + inset, landing: pass.coreEnd - inset,
-                                                  score: 0.85 * pass.score, made: 0.5, seenFrom: pass.start, seenTo: pass.end))
+                                                  score: 0.85 * pass.score, made: 0.5, seenFrom: seen.start, seenTo: seen.end,
+                                                  clearBefore: seen.before, clearAfter: seen.after))
             }
             for index in heard {
                 used.insert(index)
                 var item = sounds[index]
                 item.score = 1 - (1 - item.score) * (1 - 0.8 * pass.score)
-                item.seenFrom = min(pass.start, item.pop)
-                item.seenTo = max(pass.end, item.landing)
+                item.seenFrom = min(seen.start, item.pop)
+                item.seenTo = max(seen.end, item.landing)
+                item.clearBefore = seen.before
+                item.clearAfter = seen.after
                 found.tries.append(item)
             }
         }
