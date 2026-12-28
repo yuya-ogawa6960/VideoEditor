@@ -564,16 +564,19 @@ enum AutoEditQuickEditor {
         var target = seconds ?? little
         /// 足してよい、いちばん長い秒数
         var room = isLimit ? target : Double.infinity
-        // 「1分以内で」と頼まれた動画を少し長くするときは、その長さまで
+        // 「1分以内で」と頼まれた動画を少し長くするときは、その長さまで。もう余りが無ければ、「もう少し長く」だけは超えてよい
+        // (「ゆったり」は、長さの頼みではないので、いつも守る)
         if seconds == nil, let most = recipe.settings.most {
             let left = most - CompositionBuilder.playbackDuration(for: snapshot)
-            if left >= 2 {
+            if change == .slower, left < 0.5 { return nil }
+            if change == .slower || left >= 2 {
                 room = left
                 target = min(target, left)
             }
         }
         let musicLevel = loweredLevel(snapshot.clips)
         let detached = Set(snapshot.narration.filter { $0.track != nil }.map(\.url))
+        let lines = AutoEditScenes.lines(in: original)
 
         let draft = EditorProject()
         draft.restore(snapshot)
@@ -613,6 +616,7 @@ enum AutoEditQuickEditor {
                 slack: seconds == nil ? max(1, little / 2) : 0.3,
                 room: room - added,
                 source: source,
+                lines: lines[item.scene.clipIndex],
                 current: mainLine(draft.clips, originals: original.clips),
                 allowed: allowed
             ) else {
@@ -748,7 +752,7 @@ enum AutoEditQuickEditor {
 
     // MARK: 戻す長さ
 
-    /// これより短い間は、戻す場面とつなげる(前に戻した場面が、言葉の切れ目で少し早く終わっていることがある)
+    /// これより短い間(出力の秒)は、戻す場面とつなげる(前に戻した場面が、言葉の切れ目で少し早く終わっていることがある)
     private static let smallGap = 1.1
 
     /// 始まりに出した見どころ(撮った順でない、先頭の 1 つ)を除いた並び
@@ -765,6 +769,7 @@ enum AutoEditQuickEditor {
         slack: Double,
         room: Double,
         source: Clip,
+        lines: [AutoEditScenes.Line],
         current: [Clip],
         allowed: [AutoEditShotHint]
     ) async -> (scene: AutoEditScene, isCut: Bool)? {
@@ -784,50 +789,54 @@ enum AutoEditQuickEditor {
         // 残っている場面の、すぐ前とすぐ後ろ
         let key = ClipOrigin.key(source)
         let same = current.filter { ClipOrigin.key($0) == key }
-        let before = same.map(\.endTime).filter { $0 < item.start + 0.08 }.max() ?? -Double.infinity
-        let after = same.map(\.startTime).filter { $0 > item.end - 0.08 }.min() ?? Double.infinity
+        let before = same.map(\.endTime).filter { $0 < item.start + 0.08 }.max()
+        let after = same.map(\.startTime).filter { $0 > item.end - 0.08 }.min()
         var joined = item
-        if item.start - before <= smallGap { joined.start = max(before, source.startTime) }
-        if after - item.end <= smallGap { joined.end = min(after, source.endTime) }
+        if let before, offset(item.start) - offset(before) <= smallGap { joined.start = max(before, source.startTime) }
+        if let after, offset(after) - offset(item.end) <= smallGap { joined.end = min(after, source.endTime) }
         if joined.end > joined.start, isCovered(joined, by: allowed) { scene = joined }
 
-        let followsBefore = abs(scene.start - before) < 0.08
-        let leadsAfter = abs(after - scene.end) < 0.08
+        let followsBefore = before.map { abs(scene.start - $0) < 0.08 } ?? false
+        let leadsAfter = after.map { abs($0 - scene.end) < 0.08 } ?? false
         // 途中で終わっている(絵が切り替わる)端
         var opensStart = !followsBefore && scene.start > source.startTime + 0.05
         var opensEnd = !leadsAfter && scene.end < source.endTime - 0.05
-        let length = offset(scene.end) - offset(scene.start)
+        let last = offset(scene.end)
+        let length = last - offset(scene.start)
         let isCut = length > seconds + slack
         // 言葉の切れ目が、頼まれた長さの少し先にあれば、そこまで
-        var spareStart = 0.0, spareEnd = 0.0
+        var spareStart = 0.0
         if isCut {
-            let spare = min(0.5, over, length - seconds)
             if leadsAfter, !followsBefore {
-                scene.start = time(offset(scene.end) - seconds)
-                (opensStart, spareStart) = (true, spare)
+                scene.start = time(last - seconds)
+                (opensStart, spareStart) = (true, min(0.5, over, length - seconds))
             } else {
                 scene.end = time(offset(scene.start) + seconds)
-                (opensEnd, spareEnd) = (true, spare)
+                opensEnd = true
             }
         }
         // 全部戻すときは、あとで続きも戻るので、探さない
         if seconds.isFinite {
             let reach = min(1, min(length, seconds) * 0.35)
-            if opensEnd {
-                let end = offset(scene.end)
-                scene.end = await calmPlace(in: source, from: time(end - reach), to: time(end + spareEnd), near: scene.end)
-            }
             if opensStart {
                 let start = offset(scene.start)
-                scene.start = await calmPlace(in: source, from: time(start - spareStart), to: time(start + reach), near: scene.start)
+                scene.start = await calmPlace(in: source, lines: lines, from: time(start - spareStart), to: time(start + reach),
+                                              near: scene.start)
+                // 始まりを遅らせた分は、終わりをのばす
+                if isCut, opensEnd { scene.end = time(min(offset(scene.start) + seconds, last)) }
+            }
+            if opensEnd {
+                let end = offset(scene.end)
+                let spare = isCut ? min(0.5, over, last - end) : 0
+                scene.end = await calmPlace(in: source, lines: lines, from: time(end - reach), to: time(end + spare), near: scene.end)
             }
         }
         if isCut, offset(scene.end) - offset(scene.start) < (followsBefore || leadsAfter ? 0.3 : 1.2) { return nil }
         return (scene, isCut)
     }
 
-    /// from〜to(元素材の秒)の中の、言葉の切れ目。near に近いほどよい。音を読めなければ near
-    private static func calmPlace(in clip: Clip, from: Double, to: Double, near: Double) async -> Double {
+    /// from〜to(元素材の秒)の中の、言葉の切れ目。near に近いほどよい。音を読めなければ near。lines: 付いていた字幕(元素材の秒)
+    private static func calmPlace(in clip: Clip, lines: [AutoEditScenes.Line], from: Double, to: Double, near: Double) async -> Double {
         // 端そのものも選べるように、少し外まで調べる
         let half = Double(calmWidth) / 2 * AudioAnalysis.silenceWindow
         let start = max(clip.startTime, from - half)
@@ -836,21 +845,22 @@ enum AutoEditQuickEditor {
         let levels = try? await AudioAnalysis.levels(in: clip.url, start: start, end: end) else {
             return near
         }
-        return min(max(calmPlace(levels, from: start, near: near), from), to)
+        return min(max(calmPlace(levels, from: start, near: near, lines: lines), from), to)
     }
 
     /// 静かかどうかを見る長さ(20 ms の窓の数)
     private static let calmWidth = 8
 
-    /// levels: from 秒から 20 ms ごとの音の大きさ(dBFS)。1 秒離れるのは、8 dB うるさいのと同じに数える
-    static func calmPlace(_ levels: [Float], from: Double, near: Double) -> Double {
+    /// levels: from 秒から 20 ms ごとの音の大きさ(dBFS)。1 秒離れるのは 8 dB、字幕の途中なのは 15 dB うるさいのと同じに数える
+    static func calmPlace(_ levels: [Float], from: Double, near: Double, lines: [AutoEditScenes.Line] = []) -> Double {
         guard levels.count >= calmWidth else { return near }
         var place = near
         var least = Double.greatestFiniteMagnitude
         for start in 0...(levels.count - calmWidth) {
             let loudest = levels[start..<(start + calmWidth)].max() ?? 0
             let time = from + (Double(start) + Double(calmWidth) / 2) * AudioAnalysis.silenceWindow
-            let score = Double(max(loudest, -55)) + abs(time - near) * 8
+            let isInside = lines.contains { time > $0.start + 0.1 && time < $0.end - 0.1 }
+            let score = Double(max(loudest, -55)) + abs(time - near) * 8 + (isInside ? 15 : 0)
             if score < least {
                 least = score
                 place = time

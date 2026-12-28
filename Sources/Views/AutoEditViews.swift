@@ -1687,8 +1687,11 @@ struct AutoEditSheetView: View {
                 if !change.addsFootage { return Remake(change: change, length: max(5, present - seconds)) }
                 return Remake(change: change, length: seconds.isFinite ? min(present + seconds, whole) : 0, startsOver: true)
             }
+            // 「1分以内で」と頼まれた動画は、まだ余りがあれば、その長さまで
+            let most = before.autoEditReport?.recipe?.settings.most ?? .infinity
+            let limit = most - present >= 2 ? most : .infinity
             return AutoEditTalk.remakeLength(change, current: present, footage: whole)
-                .map { Remake(change: change, length: $0, startsOver: change.addsFootage) }
+                .map { Remake(change: change, length: min($0, limit), startsOver: change.addsFootage) }
         }
         do {
             let found = try await AutoEditQuickEditor.make(change: change, snapshot: before, seconds: seconds,
@@ -1811,13 +1814,19 @@ struct AutoEditSheetView: View {
                 chat.say((made.trouble ?? .failed).shortText, as: .trouble)
                 return
             }
+            // 付いている字幕は変えない(変えると、手で直した字幕に見える)
+            let cues = present.subtitles.isEmpty ? made.cues : CaptionCleanup.fitted(made.cues, around: present.subtitles)
+            guard !cues.isEmpty else {
+                if added == nil { chat.say(String(localized: "字幕は、もう付いています。")) }
+                return
+            }
+            // 足した場面の分は、長くしたのと一緒に、1 回で元に戻せる
             if added == nil {
                 history.record(project)
                 project.canvas.burnInSubtitles = true
             }
-            // 足した場面の分は、長くしたのと一緒に、1 回で元に戻せる
-            project.subtitles = present.subtitles.isEmpty ? made.cues : CaptionCleanup.resolveOverlaps(present.subtitles + made.cues)
-            VM4Baseline.register(made.cues, in: project)
+            project.subtitles = (present.subtitles + cues).sorted { $0.start < $1.start }
+            VM4Baseline.register(cues, in: project)
             follow(from: present)
             EditorHaptics.success()
             if added == nil { chat.say(String(localized: "字幕を付けました。")) }
@@ -3262,7 +3271,8 @@ struct AutoEditSheetView: View {
                 }
             }
             // 切った所に、隠してあった顔などがあれば、つなぎの効果の間に見えないようにする
-            MosaicCarry.removeRevealingEffects(from: &completedSnapshot.clips, original: original)
+            MosaicCarry.removeRevealingEffects(from: &completedSnapshot.clips,
+                                               known: [original] + MosaicCarry.states(of: beforeBuilding))
             let finalLength = CompositionBuilder.playbackDuration(for: completedSnapshot)
             guard !completedSnapshot.clips.isEmpty, finalLength.isFinite, finalLength > 0.05 else {
                 let text = String(localized: "残せる場面がなかったので、変えていません。")

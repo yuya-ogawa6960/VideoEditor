@@ -175,6 +175,24 @@ enum CaptionCleanup {
         return sorted
     }
 
+    /// 新しい字幕 new を、付いている字幕 old の間に入れるための時刻に直す(old は変えない)。入る所が無いものは外す
+    static func fitted(_ new: [SubtitleCue], around old: [SubtitleCue]) -> [SubtitleCue] {
+        resolveOverlaps(new).compactMap { item in
+            let middle = (item.start + item.end) / 2
+            let before = old.filter { $0.start < middle }.map(\.end).max() ?? -Double.infinity
+            let after = old.filter { $0.start >= middle }.map(\.start).min() ?? Double.infinity
+            var cue = item
+            cue.start = max(item.start, before + minimumGap)
+            cue.end = min(item.end, after - minimumGap)
+            guard cue.end - cue.start >= min(minimumDuration, item.duration) - 0.001 else { return nil }
+            if cue.start != item.start || cue.end != item.end {
+                cue.words = SubtitleSegmenter.clampWords(item.words, start: cue.start, end: cue.end)
+                syncRemovedFillers(&cue)
+            }
+            return cue
+        }
+    }
+
     /// 字幕の表示の時刻だけを直したとき、取り除いた言いよどみの記録(RemovedSubtitleFillers)の字幕の時刻も今の値にする。
     /// 音声は動いていないので、言いよどみの時刻はそのまま言いよどみカットの候補に使える
     /// (記録の時刻が字幕と違うと、FillerDetector はタイムラインを編集したものとみなして使わない)

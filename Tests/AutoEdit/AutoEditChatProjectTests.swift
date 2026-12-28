@@ -537,6 +537,103 @@ final class AutoEditChatProjectTests: XCTestCase {
         XCTAssertGreaterThan(longer, 9)
     }
 
+    private func sounding(_ kind: SyntheticSound, seconds: Double) async throws -> Clip {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("chat-\(kind.rawValue)-\(UUID().uuidString).mov")
+        let spec = SyntheticClipSpec(name: kind.rawValue, width: 180, height: 320, duration: seconds,
+                                     visuals: [(.flat, seconds)], sounds: [(kind, seconds)], seed: 7)
+        try await SyntheticFootage.writeClip(spec, to: url)
+        addTeardownBlock { try? FileManager.default.removeItem(at: url) }
+        return try await MediaStore.makeClip(from: url)
+    }
+
+    /// 前後が切れている場面だけを足すときも、言葉の切れ目を探したあとの長さが、頼まれた長さ
+    func testALooseSceneIsAsLongAsAsked() async throws {
+        // 2.6 秒話して、0.5 秒休む
+        let talk = try await sounding(.speechLike, seconds: 24)
+        let other = clip("other", seconds: 4)
+        var current = edited([other], from: [other, talk])
+        // 言葉のある場面(8〜18.1 秒)から戻す
+        current.autoEditReport?.original[0].subtitles = [SubtitleCue(start: 21, end: 22, text: "海がきれい")]
+        let result = try await lengthened(current, by: 6.4)
+        XCTAssertEqual(result.clips.count, 2)
+        let added = try XCTUnwrap(result.clips.last)
+        XCTAssertEqual(added.outputDuration, 6.4, accuracy: 0.3)
+        for place in [added.startTime, added.endTime] {
+            XCTAssertGreaterThan(place.truncatingRemainder(dividingBy: 3.1), 2.55, "\(place) 秒は、話の途中")
+        }
+    }
+
+    /// 早送りの素材でも、戻した場面の間に、短い穴を残さない
+    func testFastFootageComesBackWithoutHoles() async throws {
+        var talk = try await sounding(.speechLike, seconds: 31)
+        talk.speed = 2
+        var head = talk, tail = talk.duplicated()
+        head.endTime = 9
+        tail.startTime = 27
+        let result = try await lengthened(edited([head, tail], from: [talk]), by: 9)
+        XCTAssertEqual(CompositionBuilder.totalDuration(for: result), talk.outputDuration, accuracy: 0.1)
+        for (left, right) in zip(result.clips, result.clips.dropFirst()) {
+            XCTAssertEqual(left.endTime, right.startTime, accuracy: 0.09)
+        }
+    }
+
+    /// 「1分以内で」と頼まれた動画は、「ゆったり」にしても超えない。「もう少し長く」は、もう余りが無ければ超えてよい
+    func testARememberedLimitHoldsWhenSlowingDown() async throws {
+        let a = clip("a", seconds: 30)
+        var head = a, tail = a.duplicated()
+        head.endTime = 8
+        tail.startTime = 22
+        func length(_ change: AutoEditTalk.QuickChange, most: Double?) async throws -> Double? {
+            var current = edited([head, tail], from: [a])
+            if let most { current.autoEditReport?.recipe?.settings.limit(to: most) }
+            let made = try await AutoEditQuickEditor.expand(snapshot: current, change: change)
+            return made.map { CompositionBuilder.totalDuration(for: $0.snapshot) }
+        }
+        let free = try await length(.slower, most: nil)
+        XCTAssertGreaterThan(try XCTUnwrap(free), 17.5)
+        let close = try await length(.slower, most: 17)
+        XCTAssertGreaterThan(try XCTUnwrap(close), 16.4)
+        XCTAssertLessThanOrEqual(try XCTUnwrap(close), 17.01)
+        let full = try await length(.slower, most: 16.2)
+        XCTAssertNil(full)
+        let longer = try await length(.longer, most: 16.2)
+        XCTAssertGreaterThan(try XCTUnwrap(longer), 18)
+    }
+
+    /// 足した場面の字幕は、付いている字幕の間に入れる。付いている字幕は変えない
+    func testCaptionsOfAddedScenesFitBetweenTheOthers() {
+        func cue(_ start: Double, _ end: Double, _ text: String) -> SubtitleCue {
+            var cue = SubtitleCue(start: start, end: end, text: text)
+            cue.words = [SubtitleWord(text: text, start: start, end: end)]
+            return cue
+        }
+        let old = [cue(5, 7, "海へ"), cue(0, 2, "今日は")]
+        let made = CaptionCleanup.fitted([cue(8, 9, "帰った"), cue(1.5, 4, "電車で"), cue(4.2, 5.4, "着いた"), cue(5.2, 6.5, "波")], around: old)
+        XCTAssertEqual(made.map(\.text), ["電車で", "着いた", "帰った"])
+        for (cue, range) in zip(made, [(2.05, 4.0), (4.2, 4.95), (8.0, 9.0)]) {
+            XCTAssertEqual(cue.start, range.0, accuracy: 0.001)
+            XCTAssertEqual(cue.end, range.1, accuracy: 0.001)
+            XCTAssertEqual(cue.words[0].start, cue.start, accuracy: 0.001)
+            XCTAssertEqual(cue.words[0].end, cue.end, accuracy: 0.001)
+        }
+        XCTAssertEqual(CaptionCleanup.fitted([], around: old), [])
+    }
+
+    /// 足した場面で話していなければ、ほかの長い場面までは調べない
+    @MainActor
+    func testOnlyTheAddedSceneIsListenedTo() async throws {
+        let talk = try await sounding(.speechLike, seconds: 4), quiet = try await sounding(.silence, seconds: 3)
+        let present = snapshot([talk, quiet], subtitles: [SubtitleCue(start: 0, end: 4, text: "今日は海に来ました")])
+        let reader = SpokenReader(originals: present.clips, captions: [], options: SpokenTidy.Options(retakes: false, fillers: false),
+                                  language: .japanese)
+        let made = try await TrendFinisher.captions(for: present, reader: reader, scopes: CaptionScopes(), only: [quiet.id],
+                                                    followsRest: true, started: { XCTFail("話していない") }, progress: { _ in })
+        XCTAssertEqual(made.trouble, .silent)
+        XCTAssertTrue(made.cues.isEmpty)
+        XCTAssertTrue(HighlightAnalyzer.hasVoiceAnalysis(for: quiet))
+        XCTAssertFalse(HighlightAnalyzer.hasVoiceAnalysis(for: talk))
+    }
+
     /// 曲の下で小さくしてある動画に戻した場面も、同じだけ小さい。音を分けてある素材の消音は、写さない
     func testAddedScenesFollowTheLoudnessOfTheRest() async throws {
         let a = clip("a", seconds: 10), b = clip("b", seconds: 5)
@@ -603,6 +700,12 @@ final class AutoEditChatProjectTests: XCTestCase {
         let steady = [Float](repeating: -30, count: 75)
         XCTAssertEqual(AutoEditQuickEditor.calmPlace(steady, from: 10, near: 11.42), 11.42, accuracy: 0.011)
         XCTAssertEqual(AutoEditQuickEditor.calmPlace([], from: 10, near: 11.5), 11.5)
+        // 字幕の途中の間より、字幕と字幕の間
+        var pauses = [Float](repeating: -20, count: 75)
+        for index in Array(25..<35) + Array(55..<65) { pauses[index] = -50 }
+        XCTAssertEqual(AutoEditQuickEditor.calmPlace(pauses, from: 10, near: 11.5), 11.22, accuracy: 0.03)
+        let line = AutoEditScenes.Line(start: 10.8, end: 12.5, text: "海がきれい")
+        XCTAssertEqual(AutoEditQuickEditor.calmPlace(pauses, from: 10, near: 11.5, lines: [line]), 10.62, accuracy: 0.03)
     }
 
     /// 戻した場面の音は、となりの同じ素材と同じ。はじめて出てくる素材なら、全部の場面で同じものだけ

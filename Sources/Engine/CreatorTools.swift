@@ -259,8 +259,9 @@ extension EditorProject {
                 newClips.append(piece)
             }
         }
-        // 切った所をモザイクで隠してあれば、つなぎの効果の間に見えないようにする
-        MosaicCarry.removeRevealingEffects(from: &newClips, original: before, includingStickers: false)
+        // 切った所に、隠してあった顔などがあれば、つなぎの効果の間に見えないようにする(切ってできたつなぎ目だけ)
+        MosaicCarry.removeRevealingEffects(from: &newClips, known: MosaicCarry.states(of: before),
+                                           joins: MosaicCarry.newJoins(in: newClips, old: clips))
         clips = newClips
 
         // 部品を詰める区間: 1 本のクリップだけが映っている所はそのクリップで取り除いた所。トランジションの重なりは、

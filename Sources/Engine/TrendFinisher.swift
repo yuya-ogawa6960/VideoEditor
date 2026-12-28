@@ -216,8 +216,8 @@ enum TrendFinisher {
         var trouble: CaptionTrouble? = nil
     }
 
-    /// できあがりで人が話しているクリップ(話し声の合計が 1 秒に満たなければ空)
-    static func talkingClips(in snapshot: ProjectSnapshot, voice: SpeechGuard) -> Set<UUID> {
+    /// できあがりで人が話しているクリップ(話し声の合計が minimum 秒に満たなければ空)
+    static func talkingClips(in snapshot: ProjectSnapshot, voice: SpeechGuard, minimum: Double = 1) -> Set<UUID> {
         var result = Set<UUID>()
         var seconds = 0.0
         for (index, clip) in snapshot.clips.enumerated()
@@ -228,7 +228,7 @@ enum TrendFinisher {
             seconds += spoken
             result.insert(clip.id)
         }
-        return seconds >= 1 ? result : []
+        return seconds >= minimum ? result : []
     }
 
     /// 字幕の付いた動画の、まだ字幕の無い場面(before があれば、そのあとに足した場面だけ)。字幕の無い動画なら空
@@ -260,11 +260,25 @@ enum TrendFinisher {
     static func captions(for snapshot: ProjectSnapshot, reader: SpokenReader, scopes: CaptionScopes,
                          only: Set<UUID>? = nil, followsRest: Bool = false, canRead: Bool = true,
                          started: () -> Void, progress: @escaping (Double) -> Void) async throws -> Captions {
-        try await HighlightAnalyzer.ensureVoiceRuns(snapshot: snapshot, progress: nil)
-        var talking = talkingClips(in: snapshot, voice: SpeechGuard(snapshot: snapshot, pad: 0))
+        var talking: Set<UUID>
         if let only {
-            guard !followsRest || isCaptioned(snapshot, talking: talking.subtracting(only)) else { return Captions(trouble: .silent) }
-            talking.formIntersection(only)
+            // 長い動画では時間がかかるので、その場面だけを調べる
+            var part = snapshot
+            part.clips = snapshot.clips.filter { only.contains($0.id) }
+            part.subtitles = []
+            try await HighlightAnalyzer.ensureVoiceRuns(snapshot: part, progress: nil)
+            talking = talkingClips(in: part, voice: SpeechGuard(snapshot: part, pad: 0), minimum: 0)
+            guard !talking.isEmpty else { return Captions(trouble: .silent) }
+            // ほとんどの場面に字幕があれば、それで十分。無ければ、話している場面だけで見る
+            let rest = Set(snapshot.clips.map(\.id)).subtracting(only)
+            if followsRest, !isCaptioned(snapshot, talking: rest) {
+                try await HighlightAnalyzer.ensureVoiceRuns(snapshot: snapshot, progress: nil)
+                let spoken = talkingClips(in: snapshot, voice: SpeechGuard(snapshot: snapshot, pad: 0))
+                guard isCaptioned(snapshot, talking: spoken.subtracting(only)) else { return Captions(trouble: .silent) }
+            }
+        } else {
+            try await HighlightAnalyzer.ensureVoiceRuns(snapshot: snapshot, progress: nil)
+            talking = talkingClips(in: snapshot, voice: SpeechGuard(snapshot: snapshot, pad: 0))
         }
         let readsNarration = only == nil && hasNarration(snapshot)
         guard !talking.isEmpty || readsNarration else { return Captions(trouble: .silent) }

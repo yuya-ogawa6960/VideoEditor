@@ -870,7 +870,7 @@ extension EditorProject {
         }
         clips.insert(clip, at: index)
         // まだ切ったままの所に、隠してあった顔などがあれば、効果の間に見えないようにする
-        MosaicCarry.removeRevealingEffects(from: &clips, original: before, joins: [index - 1, index])
+        MosaicCarry.removeRevealingEffects(from: &clips, known: [before] + report.original.dropFirst(), joins: [index - 1, index])
         let newLayout = CompositionBuilder.timelineLayout(for: snapshot())
         guard index < newLayout.count else { return nil }
         let placed = newLayout[index]
@@ -975,31 +975,19 @@ extension EditorProject {
         // 字幕
         for cue in before.subtitles {
             guard let part = overlap(cue.start, cue.end), part.to - part.from >= 0.15 else { continue }
-            var moved = cue
-            moved.start = place(part.from)
-            moved.end = place(part.to)
-            guard moved.end - moved.start > 0.05 else { continue }
-            moved.words = cue.words.compactMap { word in
-                var w = word
-                w.start += shift
-                w.end += shift
-                return w.start >= moved.start - 0.05 && w.end <= moved.end + 0.05 ? w : nil
-            }
-            if let i = subtitles.firstIndex(where: { $0.id == cue.id }) {
+            let from = place(part.from), to = place(part.to)
+            guard to - from > 0.05 else { continue }
+            let left = subtitles.firstIndex { $0.id == cue.id }
+            if let left, abs(subtitles[left].end - from) < 0.15 || abs(subtitles[left].start - to) < 0.15 {
                 // 途中で切られていた字幕は、つながるならのばす
-                if abs(subtitles[i].end - moved.start) < 0.15 {
-                    subtitles[i].end = moved.end
-                    subtitles[i].words = (subtitles[i].words + moved.words).sorted { $0.start < $1.start }
-                    continue
-                }
-                if abs(subtitles[i].start - moved.end) < 0.15 {
-                    subtitles[i].start = moved.start
-                    subtitles[i].words = (subtitles[i].words + moved.words).sorted { $0.start < $1.start }
-                    continue
-                }
-                guard part.to - part.from >= cue.duration * 0.5 else { continue }
-                moved.id = UUID()
+                subtitles[left] = CutCaption.extended(subtitles[left], with: cue, from: part.from, to: part.to, map: place)
+                continue
             }
+            // 途中から・途中までのときは、そこで話している言葉だけにする(前は、話していない言葉まで出た)
+            guard var moved = CutCaption.part(of: cue, from: part.from, to: part.to, map: place) else { continue }
+            // 言葉の時刻が分からない字幕は、半分以上がこの場面にあるときだけ
+            if left != nil || !moved.cutTimed { guard part.to - part.from >= cue.duration * 0.5 else { continue } }
+            if left != nil { moved.id = UUID() }
             subtitles.append(moved)
         }
 

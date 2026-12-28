@@ -671,13 +671,13 @@ final class MosaicCarryTests: XCTestCase {
     func testEffectsDoNotUncoverWhatWasHidden() {
         let a = clip("a", seconds: 20), b = clip("b", seconds: 20)
         /// 元の作品では a が 0〜20 秒、b が 20〜40 秒。効果の間だけ見えるのは、a の 10〜10.25 秒と b の 4.75〜5 秒
-        func keepsEffect(_ items: [TextClip], stickers: Bool = true) -> Bool {
+        func keepsEffect(_ items: [TextClip]) -> Bool {
             var first = a, second = b
             first.endTime = 10
             second.startTime = 5
             first.transition = ClipTransition(type: .dissolve, duration: 0.5)
             var clips = [first, second]
-            MosaicCarry.removeRevealingEffects(from: &clips, original: snapshot([a, b], items), includingStickers: stickers)
+            MosaicCarry.removeRevealingEffects(from: &clips, known: [snapshot([a, b], items)])
             return clips[0].transition.isActive
         }
         XCTAssertTrue(keepsEffect([]))
@@ -692,7 +692,6 @@ final class MosaicCarryTests: XCTestCase {
         XCTAssertFalse(keepsEffect([sticker(10.1, 1)]))
         XCTAssertTrue(keepsEffect([sticker(0, 40)]))
         XCTAssertTrue(keepsEffect([sticker(8, 2)]))
-        XCTAssertTrue(keepsEffect([sticker(8, 4)], stickers: false))
     }
 
     /// 顔が映り始める手前まで切ったとき
@@ -706,8 +705,38 @@ final class MosaicCarryTests: XCTestCase {
             return project.clips[0].transition.isActive
         }
         XCTAssertFalse(keepsEffect(mosaic(15.1, 2)))
+        XCTAssertFalse(keepsEffect(sticker(15.1, 2)))
         XCTAssertTrue(keepsEffect(mosaic(14, 4)))
         XCTAssertTrue(keepsEffect(mosaic(2, 4)))
+    }
+
+    /// 前の回に切った所に隠してあった顔は、前の作品にしか残っていない。続けて直しても、効果の間に見せない
+    func testFacesHiddenInAnEarlierRoundStayHidden() {
+        let a = clip("a", seconds: 20), b = clip("b", seconds: 10), c = clip("c", seconds: 10)
+        var first = a, middle = b, last = c
+        first.endTime = 10
+        last.startTime = 3
+        first.transition = ClipTransition(type: .dissolve, duration: 0.5)
+        middle.transition = first.transition
+        var present = snapshot([first, middle, last], [])
+        // 元の作品では、a が 0〜20 秒、c が 30〜40 秒。c の 1〜2.9 秒の顔を隠してあった
+        func effects(_ items: [TextClip]) -> [Bool] {
+            present.autoEditReport = AutoEditReport(original: snapshot([a, b, c], items))
+            var clips = present.clips
+            MosaicCarry.removeRevealingEffects(from: &clips, known: MosaicCarry.states(of: present))
+            return clips.map(\.transition.isActive)
+        }
+        XCTAssertEqual(effects([]), [true, true, false])
+        XCTAssertEqual(effects([mosaic(10.1, 2)]), [false, true, false])
+        XCTAssertEqual(effects([mosaic(10.1, 2), mosaic(31, 1.9)]), [false, false, false])
+
+        // 手で切ったときに見るのは、切ってできたつなぎ目だけ(ほかの所の効果は、自分で付けたもの)
+        XCTAssertEqual(effects([mosaic(8.1, 1), mosaic(31, 1.9)]), [true, false, false])
+        let project = EditorProject()
+        project.restore(present)
+        XCTAssertEqual(project.removeOutputRanges([(start: 8, end: 10)]), 2, accuracy: 0.01)
+        XCTAssertEqual(project.clips.map(\.endTime), [8, 10, 10])
+        XCTAssertEqual(project.clips.map(\.transition.isActive), [false, true, false])
     }
 
     // MARK: もう隠れているか
