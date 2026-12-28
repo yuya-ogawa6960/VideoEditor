@@ -300,3 +300,5 @@ está muito lento
 make it very slow
 it's a bit fast
 too slow, show more of my dog
+between 30 seconds and 1 minute
+entre 30 segundos y 1 minuto

@@ -654,6 +654,8 @@ struct AutoEditChat: Equatable {
                 again = true
             }
         }
+        // 「hazlo más corto」「deixa mais claro」「ponlo en vertical」は、「más corto」「mais claro」「en vertical」(「deixe as pausas mais curtas」は、そのまま)
+        text = text.replacingOccurrences(of: #"^(hazlo|hazla|ponlo|ponla|déjalo|que sea|que quede|deixa|deixe|faça|faz|fica) (?=(más|mais|menos|en|na|un poco|um pouco|muy|muito|bem) )"#, with: "", options: .regularExpression)
         // 「もう少し短いといいな」「短い方がいい」「もうちょっと明るかったら嬉しい」は、「短く」「明るく」
         text = text.replacingOccurrences(of: Self.wouldBeNice, with: "$1く", options: .regularExpression)
         // 「長くない方がいい」は「短く」。「前より長くなった」「暗くなってる」は、長い・暗いということ
@@ -676,8 +678,6 @@ struct AutoEditChat: Equatable {
     private static let openings = [
         "この動画を", "この動画は", "この動画が", "この動画って", "動画を", "動画が", "動画は", "動画って", "全体を", "全体的に", "さっきより", "前より", "さっきよりも", "前よりも", "やっぱり", "やっぱ", "じゃあ", "それと", "それから", "そして", "あと", "次は", "今度は", "なんか", "とりあえず",
         "please ", "can you ", "could you ", "puedes ", "pode ",
-        // 「hazlo más corto」「deixa mais claro」は、「más corto」「mais claro」
-        "hazlo ", "hazla ", "ponlo ", "ponla ", "déjalo ", "que sea ", "que quede ", "deixa ", "deixe ", "faça ", "faz ", "fica ",
     ]
     /// 頼みに添える言葉やつなぎの言葉だけか(「お願いします」「あと」)。読み飛ばす
     static func saysNothing(_ part: String) -> Bool {

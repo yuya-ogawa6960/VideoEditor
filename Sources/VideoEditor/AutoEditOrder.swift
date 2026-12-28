@@ -1338,7 +1338,7 @@ extension AutoEditOrder {
     private static let bareTrouble: String = "暗い|暗すぎる|明るすぎる|うるさい|うるさすぎる|まぶしい|眩しい|見づらい|見にくい|聞こえない|聞こえにくい|聞こえづらい|聞き取れない|聞きづらい|聞きにくい|寂しい|物足りない|小さい|大きい|合わない"
     /// 「曲が合わない」「字幕が邪魔」: ものの、困っている様子だけの文
     private static let badThings: NSRegularExpression? = pattern("^(?:この|今の|いまの)?(?:\(things))(?:が|は|も)[^、。を]{0,6}(?:邪魔|じゃま|うるさ|合わな|合って(?:い)?な|暗|明る|まぶし|眩し|小さ|大き|長|短|早|速|遅|多|少な|見づら|見にく|読め|読みづら|読みにく|見え|聞こえ|聞き取|聞きづら|聞きにく"
-        + "|いまいち|イマイチ|微妙|いや|嫌|好きじゃ|ずれ|ズレ|おかし|変|間違|悪|ひど|気にな)[^、。をがはも]{0,6}(?<!けど|から|ので|んで|し)$")
+        + "|いまいち|イマイチ|微妙|いや|嫌|好きじゃ|ずれ|ズレ|おかし|変(?![えわ更])|間違|悪|ひど|気にな)[^、。をがはも]{0,6}(?<!けど|から|ので|んで|し|たい|ほしい|欲しい)$")
     /// 「(曲がうるさいから、)小さくして」: 何を、と言っていない頼み
     private static let bareWish: NSRegularExpression? = pattern("^(?:もっと|もう少し|もうちょっと|ちょっと|少し|全部|全体的に|早く)*(?:変え|替え|かえ|換え|変更|小さ|大き|下げ|さげ|上げ|あげ|消し|けし|外し|なくし|無くし|直し|なおし|何とか|なんとか|どうにか|調整|短[くめ]|長[くめ]|いらな|要らな|やめ|控えめ|ひかえめ|抑え|おさえ|弱[くめ]|選び直|選びなお"
         + "|明る[くめ]|暗[くめ]|静かに|ゆっくり|合うの|違うの|ちがうの|別の|べつの|他の|ほかの|詰め|つめ|切って|カットして|減らし|へらし|増やし|ふやし|きれいに|綺麗に|見やすく|読みやすく|聞きやすく|聞こえるように|見えるように"
@@ -1439,10 +1439,12 @@ extension AutoEditOrder {
     }()
     /// 「(make it faster and) brighter」「(hazlo más corto y) más claro」
     private static let latinSize: String = #"(?:(?:a bit |a little |much )?(?:shorter|longer|faster|slower|brighter|darker|louder|quieter)\b|(?:vertical|horizontal)\b(?! (?:video|format))|with(?:out)? (?:captions?|subtitles?|music|sound|a title)\b|no (?:captions?|subtitles?|music|sound)\b"#
-        + #"|(?:un poco |um pouco )?(?:m[áa]s|mais) (?:cort|curt|larg|long|r[áa]pid|lent|clar|oscur|escur)[oa]\b|(?:con|sin|com|sem) (?:subt[íi]tulos|legendas|m[úu]sica|sonido|som)\b|(?:en|na) vertical\b)"#
+        + #"|(?:un poco |um pouco )?(?:m[áa]s|mais) (?:cort|curt|larg|long|r[áa]pid|lent|clar|oscur|escur)[oa]\b|(?:con|sin|com|sem) (?:subt[íi]tulos|legendas|m[úu]sica|sonido|som)\b|(?:en|na) vertical\b"#
+        + #"|(?:con|com) \d+ ?(?:seg|segundos?|min|minutos?)\b|(?:menos de|m[áa]ximo|no m[áa]ximo|como m[áa]ximo|hasta|at[ée]) \d)"#
     private static let latinThen: NSRegularExpression? = {
         let joint: String = "(and then|and|then|but|so|y luego|y|e depois|e|luego|depois|pero|mas|así que|por eso|então|por isso)"
-        let english: String = #"(?:make|keep|turn|leave|add|use|put|insert|include|remove|delete|cut(?! to\b)|trim|drop|mute|lower|raise|increase|decrease|reduce|change|switch|replace|brighten|darken|shorten|lengthen|export|save|undo|fix|crop|speed|slow|show (?:more|less|only)|focus on)\b"#
+        let english: String = #"(?:make|keep|turn|leave|add|use|put|insert|include|remove|delete|cut(?! to\b)|trim|drop|mute|lower|raise|increase|decrease|reduce|change|switch|replace|brighten|darken|shorten|lengthen|export|save|undo|fix|crop|speed|slow|show (?:more|less|only)|focus on)\b|(?:more|less|fewer) (?:of )?(?:the|my|our|his|her|their)\b|only (?:the|my|our)\b"#
+            + #"|(?:under|within|at most|up to|less than|no more than|no longer than) (?:\d|a |an |one |two |half )"#
         let spanish: String = #"(?:haz(?:lo|la)?|pon(?:lo|la|le|me)?|añad[ea](?:le)?|agrega(?:le)?|agréga(?:le)|quita(?:le)?|quíta(?:le)|elimina|corta|córta(?:lo|le)|acorta|acórta(?:lo)|recorta|cambia(?:le)?|cámbia(?:le)|sube(?:le)?|súbe(?:le)|baja(?:le)?|bája(?:le)|usa|deja|guarda|exporta|aclara|oscurece|acelera|ralentiza|que (?:dure|sea))\b"#
         let portuguese: String = #"(?:faça|faz|deix[ae]|coloqu?e|coloca|põe|ponha|bota|adicion[ae]|tir[ae]|remov[ae]|cort[ae]|encurt[ae]|mud[ae]|troque|troca|aument[ae]|abaix[ae]|diminu[aí]|use|salv[ae]|export[ae]|clarei[ae]|escureç[ae]|escurece|aceler[ae])\b"#
         let commands: String = [english, spanish, portuguese, latinSize].joined(separator: "|")
