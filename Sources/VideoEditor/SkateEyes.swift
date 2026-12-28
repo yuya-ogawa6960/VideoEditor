@@ -85,6 +85,9 @@ enum SkateEyes {
             previous = (grid, width, height, time)
         }
 
+        /// 最後に測ったコマの時刻。まだなら -1
+        var reached: Double { previous?.time ?? -1 }
+
         /// 測れなかったマスは、となりの値で埋める。1 コマも測れなければ空。
         /// 薄い絵はピントの値も小さく出るので、明るい所で撮った素材とまざっても比べられるように、濃さの分を戻す
         var looks: [Look] {
