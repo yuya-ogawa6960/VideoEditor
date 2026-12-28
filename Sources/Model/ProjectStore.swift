@@ -2017,6 +2017,8 @@ private struct StoredClip: Codable {
     var audioVolume: Float?
     /// 曲の下で小さくする前の音量(ClipAudioSettings.ownVolume)。後から追加したので省略可能
     var audioOwnVolume: Float?
+    /// 場面の音を曲より前に出すか(ClipAudioSettings.leadsMusic)。後から追加したので省略可能(nil = false)
+    var audioLeadsMusic: Bool?
     var audioLeadIn: Double?
     var audioTailOut: Double?
     // 第3弾(すべて省略可能)
@@ -2078,6 +2080,7 @@ private struct StoredClip: Codable {
         audioGain = c.audio.gain
         audioVolume = c.audio.volume
         audioOwnVolume = c.audio.ownVolume
+        audioLeadsMusic = c.audio.leadsMusic ? true : nil
         audioLeadIn = c.audio.audioLeadIn
         audioTailOut = c.audio.audioTailOut
         audioEffects = StoredAudioEffects(c.audio.effects)
@@ -2151,6 +2154,7 @@ private struct StoredClip: Codable {
         clipAudio.gain = audioGain ?? 1
         clipAudio.volume = audioVolume ?? 1
         clipAudio.ownVolume = audioOwnVolume
+        clipAudio.leadsMusic = audioLeadsMusic ?? false
         clipAudio.audioLeadIn = audioLeadIn ?? 0
         clipAudio.audioTailOut = audioTailOut ?? 0
         clipAudio.effects = audioEffects?.value ?? AudioEffects()

@@ -8,7 +8,7 @@ import Foundation
 // =====================================================================
 
 enum TrendStyle: String, CaseIterable, Identifiable {
-    case miniVlog, outing, cafe, poko, pets
+    case miniVlog, outing, cafe, poko, pets, skate, snow
 
     var id: String { rawValue }
 
@@ -25,6 +25,8 @@ enum TrendStyle: String, CaseIterable, Identifiable {
         case .cafe: return String(localized: "グルメ・カフェ")
         case .poko: return String(localized: "ぽこぽこ")
         case .pets: return String(localized: "ペットの日常")
+        case .skate: return String(localized: "スケボー")
+        case .snow: return String(localized: "スノボ")
         }
     }
 
@@ -36,6 +38,8 @@ enum TrendStyle: String, CaseIterable, Identifiable {
         case .cafe: return String(localized: "おいしそうな場面から始まる")
         case .poko: return String(localized: "泡の音と、ぷっくりした文字")
         case .pets: return String(localized: "しぐさをゆっくり見せる")
+        case .skate: return String(localized: "失敗もつないで、最後にいちばんの技")
+        case .snow: return String(localized: "1日の滑りを、最後のジャンプまで")
         }
     }
 
@@ -47,6 +51,8 @@ enum TrendStyle: String, CaseIterable, Identifiable {
         case .cafe: return String(localized: "例: いちごのパフェ")
         case .poko: return String(localized: "例: 今日のおやつ")
         case .pets: return String(localized: "例: おひるね中")
+        case .skate: return String(localized: "例: 夜のパーク")
+        case .snow: return String(localized: "例: 初すべり")
         }
     }
 
@@ -63,15 +69,28 @@ enum TrendStyle: String, CaseIterable, Identifiable {
             return String(localized: "作り方: やわらかくてかわいい雰囲気の動画。1カットは1〜2秒くらい。暗い場面や激しい場面は少なめにしてください。")
         case .pets:
             return String(localized: "作り方: ペットの日常の動画。しぐさや表情が見える場面を多めに、撮った順に。おもしろいことが起きる直前の間は切らないでください。")
+        case .skate:
+            return String(localized: "作り方: スケートボードの動画。挑戦を撮った順にテンポよくつなぎ、いちばんの技を最後にしてください。失敗も少し入れます。技は、滑り出しから着地のあとまで切らないでください。")
+        case .snow:
+            return String(localized: "作り方: スノーボードの動画。1日の滑りを撮った順にテンポよくつなぎ、いちばんのジャンプを最後にしてください。技は、踏み切りの前から着地のあとまで切らないでください。")
         }
     }
 
     // MARK: - 組み立て
 
+    /// 板に乗って滑る動画。技の始まりから終わりまでを探して並べる
+    var board: BoardSport? {
+        switch self {
+        case .skate: return .skate
+        case .snow: return .snow
+        default: return nil
+        }
+    }
+
     /// 組み立ての元にするスタイル
     var base: AutoEditStyle {
         switch self {
-        case .miniVlog, .cafe: return .short
+        case .miniVlog, .cafe, .skate, .snow: return .short
         case .outing, .poko: return .vlog
         case .pets: return .family
         }
@@ -80,14 +99,14 @@ enum TrendStyle: String, CaseIterable, Identifiable {
     var pace: AutoEditPace {
         switch self {
         case .miniVlog, .cafe: return .fast
-        case .outing, .poko, .pets: return .normal
+        case .outing, .poko, .pets, .skate, .snow: return .normal
         }
     }
 
     private var order: AutoEditStoryOrder {
         switch self {
         case .outing, .cafe: return .hookFirst
-        case .miniVlog, .poko, .pets: return .chronological
+        case .miniVlog, .poko, .pets, .skate, .snow: return .chronological
         }
     }
 
@@ -98,6 +117,8 @@ enum TrendStyle: String, CaseIterable, Identifiable {
         case .miniVlog: seconds = 1.2
         case .cafe, .poko: seconds = 1.5
         case .outing: seconds = 2
+        case .skate: seconds = 2.2
+        case .snow: seconds = 2.6
         case .pets: seconds = 3
         }
         let order: [AutoEditPace] = [.slow, .normal, .fast]
@@ -113,6 +134,8 @@ enum TrendStyle: String, CaseIterable, Identifiable {
         case .cafe: return 15...30
         case .poko: return 25...50
         case .pets: return 10...30
+        case .skate: return 20...60
+        case .snow: return 20...40
         }
     }
 
@@ -133,9 +156,14 @@ enum TrendStyle: String, CaseIterable, Identifiable {
         result.addTitleCard = false
         // 色は、スタイルの色味の代わりに、この作り方の色を付ける(TrendFinisher)
         result.applyLook = true
-        result.preferFaces = subject == nil
+        result.preferFaces = subject == nil && board == nil
         result.preferSpeech = false
         result.cutLookups = false
+        if board != nil {
+            // 話していない所(滑っている所)が主役なので、話の整理はしない
+            result.cutNonSpeech = false
+            result.cutRetakes = false
+        }
         return result
     }
 
@@ -153,6 +181,8 @@ enum TrendStyle: String, CaseIterable, Identifiable {
         hints.shotSeconds = shotSeconds(for: chosen)
         hints.ambientLevel = ambientLevel
         hints.subject = subject
+        hints.board = board
+        hints.songs = songs
     }
 
     /// 優先して選ぶ、映っているもの
@@ -161,7 +191,7 @@ enum TrendStyle: String, CaseIterable, Identifiable {
         case .outing: return .scenery
         case .cafe: return .food
         case .pets: return .animal
-        case .miniVlog, .poko: return nil
+        case .miniVlog, .poko, .skate, .snow: return nil
         }
     }
 
@@ -174,6 +204,19 @@ enum TrendStyle: String, CaseIterable, Identifiable {
         case .cafe: return .meal
         case .poko: return .slowLiving
         case .pets: return .natural
+        case .skate, .snow: return .energetic
+        }
+    }
+
+    /// 先に選ぶ曲(BGMTrack の id)。スケボーは速いロック・パンク、スノボはドラムンベースなど。どちらも、始まってすぐ盛り上がる曲
+    var songs: [String] {
+        switch self {
+        case .skate:
+            return ["upbeat.hashiridasu", "everyday.after-school", "event_sports_relay", "daily_school_road", "energy_jump", "upbeat.vlogday"]
+        case .snow:
+            return ["energy_dash", "energy_run", "upbeat.hashiridasu", "energy_jump", "upbeat.vlogday"]
+        default:
+            return []
         }
     }
 
@@ -185,6 +228,10 @@ enum TrendStyle: String, CaseIterable, Identifiable {
         case .cafe: return 0.9
         case .poko: return 0.7
         case .pets: return 1
+        // 滑る音と、着地の音を聞かせる
+        case .skate: return 1
+        // 風の音ばかりなので、下げる
+        case .snow: return 0.3
         }
     }
 
@@ -194,6 +241,8 @@ enum TrendStyle: String, CaseIterable, Identifiable {
         case .miniVlog, .outing: return 0.5
         case .cafe, .poko: return 0.35
         case .pets: return 0.3
+        case .skate: return 0.4
+        case .snow: return 0.8
         }
     }
 
@@ -225,6 +274,16 @@ enum TrendStyle: String, CaseIterable, Identifiable {
             value.brightness = 0.02
             value.saturation = 1.05
             value.temperature = 0.08
+        case .skate:
+            value.contrast = 1.12
+            value.saturation = 0.92
+            value.sharpness = 0.15
+        case .snow:
+            // 雪を白く飛ばさず、空の青を濃く見せる
+            value.contrast = 1.06
+            value.saturation = 1.1
+            value.highlights = -0.35
+            value.temperature = -0.05
         }
         return value
     }
@@ -265,6 +324,14 @@ enum TrendStyle: String, CaseIterable, Identifiable {
             style.sizeRatio = 0.056
             style.position = .bottom
             style.sound = CaptionSound(kind: .powan, volume: 0.45)
+        case .skate:
+            style.fontName = "DelaGothicOne-Regular"
+            style.sizeRatio = 0.046
+            style.position = .bottom
+        case .snow:
+            style.fontName = "HiraginoSans-W6"
+            style.sizeRatio = 0.046
+            style.position = .bottom
         }
         return style
     }
@@ -323,8 +390,40 @@ enum TrendStyle: String, CaseIterable, Identifiable {
             item.style.shadow.colorHex = Self.brown
             item.style.shadow.opacity = 0.6
             item.sound = CaptionSound(kind: .powan)
+        case .skate:
+            // 大きな白い文字を、動かさずに短く
+            item.template = .plain
+            item.style = TextStyle.preset(.plain)
+            item.style.fontName = "DelaGothicOne-Regular"
+            item.style.bold = false
+            item.style.sizeRatio = 0.13
+            item.center.y = 0.24
+            item.duration = min(1.6, item.duration)
+            item.animIn = .none
+            item.animOut = .none
+        case .snow:
+            item.template = .plain
+            item.style = TextStyle.preset(.plain)
+            item.style.fontName = "HiraginoSans-W6"
+            item.style.sizeRatio = 0.08
+            item.style.letterSpacing = 0.12
+            item.center.y = 0.24
+            item.duration = min(2, item.duration)
+            item.animIn = .fade
+            item.animInDuration = 0.4
         }
         return item
+    }
+}
+
+extension TrendStyle {
+    /// 文で頼まれた作り方。板に乗って滑る動画だけ(ほかは、カードで選ぶ)
+    static func asked(in text: String, isChange: Bool) -> TrendStyle? {
+        switch AutoEditOrder.board(in: text, isChange: isChange) {
+        case .skate: return .skate
+        case .snow: return .snow
+        case nil: return nil
+        }
     }
 }
 
@@ -339,6 +438,9 @@ struct TrendPick: Equatable {
     var title = ""
     /// 話した言葉を字幕にする(もう字幕があれば、見た目をそろえる)
     var captions = true
+
+    /// 無い字幕を作るか。滑る動画の声は、掛け声ばかりなので作らない(「字幕を付けて」と頼まれたら作る)
+    var makesCaptions: Bool { captions && style?.board == nil }
 }
 
 /// 作り方で優先する、映っているもの(HighlightAnalyzer が、見どころを選ぶときの点数に足す)

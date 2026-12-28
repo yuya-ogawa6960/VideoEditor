@@ -247,18 +247,22 @@ enum AutoEditHarness {
     /// できあがりを .mp4 に書き出す(720p・15 fps・H.264。見て確かめる用なので軽くする)。
     /// 戻り値: 気になったこと(読めなかった素材など)。無ければ nil
     static func export(_ outcome: AutoEditOutcome, to url: URL) async throws -> String? {
-        var snapshot = outcome.finalSnapshot
+        try await export(outcome.finalSnapshot, to: url, frameRate: 15)
+    }
+
+    static func export(_ made: ProjectSnapshot, to url: URL, frameRate: Int, bitrate: Int = 1_500_000) async throws -> String? {
+        var snapshot = made
         snapshot.canvas.resolution = .hd720
-        snapshot.canvas.frameRate = 15
+        snapshot.canvas.frameRate = frameRate
         snapshot.canvas.codec = .h264
         snapshot.canvas.preserveHDR = false
         let built = try await CompositionBuilder.build(snapshot, purpose: .export)
         try? FileManager.default.removeItem(at: url)
         let pipeline = ExportPipeline(built: built,
                                       outputURL: url,
-                                      videoBitrate: 1_500_000,
+                                      videoBitrate: bitrate,
                                       preferHEVC: false,
-                                      frameRate: 15,
+                                      frameRate: frameRate,
                                       fileType: .mp4,
                                       onProgress: { _ in })
         switch await pipeline.run() {

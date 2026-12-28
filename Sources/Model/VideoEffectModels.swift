@@ -52,6 +52,8 @@ enum VideoEffectType: String, CaseIterable, Identifiable {
     case mirror
     case split2
     case split4
+    case oldCamcorder
+    case photocopy
 
     var id: String { rawValue }
 
@@ -78,6 +80,8 @@ enum VideoEffectType: String, CaseIterable, Identifiable {
         case .mirror: return String(localized: "ミラー")
         case .split2: return String(localized: "2分割")
         case .split4: return String(localized: "4分割")
+        case .oldCamcorder: return String(localized: "昔のビデオ")
+        case .photocopy: return String(localized: "白黒コピー")
         }
     }
 
@@ -104,13 +108,15 @@ enum VideoEffectType: String, CaseIterable, Identifiable {
         case .mirror: return "arrow.left.and.right.righttriangle.left.righttriangle.right"
         case .split2: return "rectangle.split.1x2"
         case .split4: return "rectangle.split.2x2"
+        case .oldCamcorder: return "video"
+        case .photocopy: return "printer"
         }
     }
 
     var category: VideoEffectCategory {
         switch self {
         case .shake, .zoomPulse, .beatShake, .fisheye: return .motion
-        case .vhs, .rgbSplit, .noise, .filmScratch: return .retro
+        case .vhs, .rgbSplit, .noise, .filmScratch, .oldCamcorder, .photocopy: return .retro
         case .lightLeak, .lensFlare, .sparkles, .neonGlow, .strobe: return .light
         case .blur, .zoomBlur, .motionBlur: return .blur
         case .monoToColor, .vignette: return .color

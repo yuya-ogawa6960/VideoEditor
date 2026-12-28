@@ -36,6 +36,9 @@ struct SyntheticClipSpec {
     /// 音の並び(最後まで行ったら頭からくり返す)
     var sounds: [(kind: SyntheticSound, seconds: Double)]
     var seed: UInt64
+    /// 絵と音を自分で描くとき(時刻 → コマ・音の値。BoardSample)。原点は左下
+    var painter: ((CGContext, Double) -> Void)? = nil
+    var sound: ((Double) -> Float)? = nil
 
     var orientationLabel: String { width >= height ? "\(width)x\(height) landscape" : "\(width)x\(height) portrait" }
 }
@@ -127,8 +130,9 @@ enum SyntheticFootage {
         let sounds = spec.sounds
         let seed = spec.seed
         let video = VideoFrameProducer(spec: spec, adaptor: adaptor)
+        let own = spec.sound
         let audio = try AudioChunkProducer(input: audioInput, duration: spec.duration, sampleRate: audioSampleRate) { t in
-            SyntheticSoundSynth.clipSample(sounds: sounds, seed: seed, t: t)
+            own?(t) ?? SyntheticSoundSynth.clipSample(sounds: sounds, seed: seed, t: t)
         }
         await pump([PumpJob(input: videoInput, producer: video), PumpJob(input: audioInput, producer: audio)])
         try await finish(writer, name: url.lastPathComponent)
@@ -293,6 +297,11 @@ private enum SyntheticPainter {
         let w = CGFloat(width)
         let h = CGFloat(height)
         let t = Double(frame) / Double(spec.fps)
+        if let painter = spec.painter {
+            painter(ctx, t)
+            drawLabel(ctx, w: w, h: h, text: "\(spec.name) \(String(format: "%.1f", t))s")
+            return
+        }
         let segment = SyntheticTimeline.segment(spec.visuals, at: t)
 
         switch segment.kind {

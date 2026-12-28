@@ -198,6 +198,21 @@ struct VideoEffectPreview: View {
                     .frame(width: 1, height: h)
                     .offset(x: x)
             }
+        case .oldCamcorder:
+            ZStack {
+                sample.saturation(1.2).contrast(1.2).blur(radius: 0.5)
+                sample.colorMultiply(.red).offset(x: 1.5).blendMode(.screen).opacity(0.25)
+                EffectPreviewNoise(seed: floor(t * 20)).opacity(0.35)
+                RadialGradient(colors: [Color.clear, Color.black.opacity(0.9)], center: .center,
+                               startRadius: hypot(w, h) * 0.38, endRadius: hypot(w, h) * 0.51)
+            }
+        case .photocopy:
+            let slot = floor(t * 8)
+            ZStack {
+                sample.saturation(0).contrast(1.9)
+                    .offset(x: CGFloat(VideoEffectRenderer.rand(slot, 1) * 1.6 - 0.8), y: CGFloat(VideoEffectRenderer.rand(slot, 2) * 1.6 - 0.8))
+                EffectPreviewNoise(seed: slot).saturation(0)
+            }
         default:
             sample
         }

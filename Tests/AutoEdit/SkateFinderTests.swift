@@ -394,7 +394,26 @@ final class SkatePlanTests: XCTestCase {
         XCTAssertEqual(shots.last?.clip, 5)
         XCTAssertEqual(best, shots.count - 2)
         XCTAssertEqual(shots.first?.role, .opening)
-        XCTAssertLessThan(try XCTUnwrap(shots.last?.slow), 0.6)
+        XCTAssertEqual(try XCTUnwrap(shots.last?.slow), 0.7, accuracy: 0.001)
+    }
+
+    /// スローの速さは、1 秒のコマ数で決める。コマの足りない動画では、スローにしない
+    func testSlowMotionFollowsTheFrameRate() {
+        func last(_ rate: Double) -> SkatePlan.Shot? {
+            let sources = (0..<4).map { source($0, 8, [item(4, 0.9, score: 0.9, length: 0.45)], frameRate: rate) }
+            return SkatePlan.shots(from: sources, wish: .init(length: 30)).last
+        }
+        XCTAssertEqual(last(240)?.slow, 0.35)
+        XCTAssertEqual(last(60)?.slow, 0.5)
+        XCTAssertEqual(last(30)?.slow, 0.7)
+        XCTAssertNotEqual(last(24)?.role, .replay)
+    }
+
+    /// 決まったか分からない技は、はっきり写っているときだけスローにする。雪の上では、もう少しゆるく
+    func testUnclearTricksAreSlowedOnlyWhenAsked() {
+        let sources = (0..<4).map { source($0, 8, [item(4, 0.5, score: 0.45, length: 0.8)], seen: true, frameRate: 60) }
+        XCTAssertFalse(SkatePlan.shots(from: sources, wish: .init(length: 30)).contains { $0.role == .replay })
+        XCTAssertTrue(SkatePlan.shots(from: sources, wish: .init(length: 30, likesSlow: true)).contains { $0.role == .replay })
     }
 
     /// 転んでばかりの日は、転んだ所をスローで見せず、ほかの場面で終わる

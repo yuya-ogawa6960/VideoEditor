@@ -143413,6 +143413,305 @@
           }
         }
       }
+    },
+    "スケボー": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Skateboarding"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Skate"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Skate"
+          }
+        }
+      }
+    },
+    "スノボ": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Snowboarding"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Snowboard"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Snowboard"
+          }
+        }
+      }
+    },
+    "失敗もつないで、最後にいちばんの技": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bails and all, ending on the best trick"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Con caídas y el mejor truco al final"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Com os tombos e a melhor manobra no fim"
+          }
+        }
+      }
+    },
+    "1日の滑りを、最後のジャンプまで": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your day of riding, up to the last jump"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tu día en la nieve, hasta el último salto"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seu dia na neve, até o último salto"
+          }
+        }
+      }
+    },
+    "例: 夜のパーク": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "e.g. Night park"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "p. ej., El park de noche"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ex.: Pista à noite"
+          }
+        }
+      }
+    },
+    "例: 初すべり": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "e.g. First ride of the season"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "p. ej., Primera bajada del año"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ex.: Primeira descida do ano"
+          }
+        }
+      }
+    },
+    "作り方: スケートボードの動画。挑戦を撮った順にテンポよくつなぎ、いちばんの技を最後にしてください。失敗も少し入れます。技は、滑り出しから着地のあとまで切らないでください。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Style: a skateboarding video. Cut the attempts together at a good pace in the order filmed, and end with the best trick. Include a few bails. Don't cut a trick anywhere between the roll-up and just after the landing."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Estilo: un video de skate. Une los intentos con buen ritmo en el orden grabado y termina con el mejor truco. Incluye algunas caídas. No cortes ningún truco entre el impulso y justo después del aterrizaje."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Estilo: um vídeo de skate. Junte as tentativas com bom ritmo na ordem gravada e termine com a melhor manobra. Inclua alguns tombos. Não corte nenhuma manobra entre a embalada e logo depois da aterrissagem."
+          }
+        }
+      }
+    },
+    "作り方: スノーボードの動画。1日の滑りを撮った順にテンポよくつなぎ、いちばんのジャンプを最後にしてください。技は、踏み切りの前から着地のあとまで切らないでください。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Style: a snowboarding video. Cut the day's riding together at a good pace in the order filmed, and end with the best jump. Don't cut a trick anywhere between the takeoff and just after the landing."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Estilo: un video de snowboard. Une las bajadas del día con buen ritmo en el orden grabado y termina con el mejor salto. No cortes ningún truco entre el despegue y justo después del aterrizaje."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Estilo: um vídeo de snowboard. Junte as descidas do dia com bom ritmo na ordem gravada e termine com o melhor salto. Não corte nenhuma manobra entre a decolagem e logo depois da aterrissagem."
+          }
+        }
+      }
+    },
+    "昔のビデオ": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Old Camcorder"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Videocámara antigua"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Filmadora antiga"
+          }
+        }
+      }
+    },
+    "白黒コピー": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Photocopy"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fotocopia"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fotocópia"
+          }
+        }
+      }
+    },
+    "「%@」の作り方で作ります。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Using the “%@” style."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Con el estilo “%@”."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No estilo “%@”."
+          }
+        }
+      }
+    },
+    "ラスト1本": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "LAST TRY"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ÚLTIMO"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ÚLTIMA"
+          }
+        }
+      }
+    },
+    "最高の1本": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Best run"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La mejor"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A melhor"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

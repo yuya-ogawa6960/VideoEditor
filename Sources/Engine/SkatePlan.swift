@@ -65,6 +65,8 @@ enum SkatePlan {
         /// 曲の 1 拍の長さと、最初の拍の位置(できあがりの秒)
         var period = 0.5
         var origin = 0.0
+        /// 決まったと言い切れない技も、スローでもう一度見せるか(雪の上では、音で確かめられない)
+        var likesSlow = false
         /// いちばんの技・冒頭に使うクリップ(頼まれたとき)
         var bestClip: Int?
         var openingClip: Int?
@@ -98,6 +100,13 @@ enum SkatePlan {
     static func output(of shot: Shot, sources: [Source]) -> Double {
         let speed = sources.first { $0.clip == shot.clip }?.speed ?? 1
         return max(0, shot.end - shot.start) / max(0.05, speed * shot.slow)
+    }
+
+    /// スローの速さ。コマの少ない動画をゆっくりにすると、カクカクするので、かけない
+    static func slow(frameRate: Double) -> Double? {
+        if frameRate >= 100 { return 0.35 }
+        if frameRate >= 45 { return 0.5 }
+        return frameRate >= 28 ? 0.7 : nil
     }
 
     /// 曲の拍を、カットに使いやすい長さ(0.34〜0.68 秒)にそろえる
@@ -276,9 +285,9 @@ enum SkatePlan {
 
         private func canReplay(_ best: Unit) -> Bool {
             let source = sources[best.source]
-            guard source.canSlow, source.speed > 0.9 else { return false }
+            guard source.canSlow, source.speed > 0.9, SkatePlan.slow(frameRate: source.frameRate * source.speed) != nil else { return false }
             // 転んだと分かっているときは見せない。決まったか分からないときは、大きくはっきり写っているときだけ
-            return best.item.made >= 0.6 ? best.item.score >= 0.4 : best.item.made >= 0.45 && best.item.score >= 0.6
+            return best.item.made >= 0.6 ? best.item.score >= 0.4 : best.item.made >= 0.45 && best.item.score >= (wish.likesSlow ? 0.35 : 0.6)
         }
 
         /// 挑戦にかからない、短い場面に使える所(点数の高い順。クリップが偏らないように 1 つずつ)
@@ -541,7 +550,7 @@ enum SkatePlan {
         /// スロー: 最後の技だけを、弾く少し前から着地の少しあとまで
         private func place(replayOf unit: Unit, at cursor: Double, more: Double) -> Shot {
             let source = sources[unit.source]
-            let slow = source.frameRate >= 100 ? 0.35 : 0.5
+            let slow = SkatePlan.slow(frameRate: source.frameRate * source.speed) ?? 1
             let rate = max(0.05, source.speed * slow)
             let item = unit.item
             let pop = item.lastPop ?? item.pop

@@ -1045,7 +1045,13 @@ enum CompositionBuilder {
                             .map { (start: $0.start, end: $0.end) }
                         speechRanges.append(contentsOf: narrationRanges)
                         if snapshot.documentary.autoDucking {
-                            speechRanges.append(contentsOf: await clipVoiceRanges(snapshot, layout: layout, purpose: purpose))
+                            // 音を前に出すと決めた場面があれば、そこだけで下げる(ClipAudioSettings.leadsMusic)
+                            let leading = heardRanges(snapshot, layout: layout) { $0.audio.leadsMusic ? [$0.startTime...max($0.startTime, $0.endTime)] : [] }
+                            if leading.isEmpty {
+                                speechRanges.append(contentsOf: await clipVoiceRanges(snapshot, layout: layout, purpose: purpose))
+                            } else {
+                                speechRanges.append(contentsOf: leading)
+                            }
                         }
                         let duckIntervals: [(start: Double, end: Double)] = snapshot.documentary.autoDucking
                             ? compositionDuckIntervals(speechRanges, total: totalSeconds)

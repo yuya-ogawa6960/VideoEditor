@@ -63,12 +63,13 @@ enum AutoEditMusicPicker {
         // 動画の雰囲気に合いにくい曲(頼まれたときだけ使う)
         let avoided: Set<BGMMood> = [.horror, .tense, .mysterious, .classical, .seasonal, .lifeEvent]
         let wantBPM = preferredBPM(style: settings.style, pace: settings.pace)
+        let favourites = Set(settings.planHints?.songs ?? [])
         var scored: [(track: BGMTrack, score: Double)] = []
         for track in tracks {
             guard track.duration >= 15 else { continue }
             let mood = track.moodKind
-            if let mood, avoided.contains(mood), mood != hinted { continue }
-            var score = 0.0
+            if let mood, avoided.contains(mood), mood != hinted, !favourites.contains(track.id) { continue }
+            var score = favourites.contains(track.id) ? 5.0 : 0
             if let mood, let rank = moods.firstIndex(of: mood) {
                 score += max(0.6, 3.0 - Double(rank) * 0.4)
             }

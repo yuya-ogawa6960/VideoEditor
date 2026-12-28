@@ -66,6 +66,9 @@ struct ClipAudioSettings: Equatable {
     }
     /// おまかせ編集が、曲を聞かせるために小さくする前の音量。そのあとで音量を変えたら nil(自分で決めた音量になる)
     var ownVolume: Float? = nil
+    /// この場面の間は、曲を下げて、場面の音を前に出す(「話している間 BGM を下げる」がオンのとき)。技の音を聞かせる動画で使う。
+    /// こう決めた場面のある作品では、ほかの場面の話し声では曲を下げない(掛け声のたびに曲が揺れないように)
+    var leadsMusic = false
     /// J カット: このクリップの映像より何秒早く音声を始めるか。
     /// 音声は元素材の (startTime - audioLeadIn) から取る。
     var audioLeadIn: Double = 0

@@ -173,6 +173,12 @@ enum VideoEffectRenderer {
             let rects = [CGRect(x: 0, y: 0, width: w, height: h), CGRect(x: w, y: 0, width: w, height: h),
                          CGRect(x: 0, y: h, width: w, height: h), CGRect(x: w, y: h, width: w, height: h)]
             return tiled(image, rects: rects, canvas: canvas)
+
+        case .oldCamcorder:
+            return oldCamcorder(image, k: k, time: t, minSide: minSide, canvas: canvas)
+
+        case .photocopy:
+            return photocopy(image, k: k, time: t, minSide: minSide, canvas: canvas)
         }
     }
 
@@ -304,6 +310,60 @@ enum VideoEffectRenderer {
             .cropped(to: canvas)
         let blended = gray.applyingFilter("CISoftLightBlendMode", parameters: [kCIInputBackgroundImageKey: image])
         return mix(image, blended, amount: amount)
+    }
+
+    /// 昔のビデオカメラ(テープ)の画。細かい所は少し甘く、輪郭には白い縁、色は横へにじみ、四すみは丸く暗い
+    private static func oldCamcorder(_ image: CIImage, k: Double, time t: Double, minSide: Double, canvas: CGRect) -> CIImage {
+        let base = image.clampedToExtent()
+        let sharp = base.applyingGaussianBlur(sigma: max(0.1, minSide * 0.0018 * k))
+            .applyingFilter("CIUnsharpMask", parameters: [
+                kCIInputRadiusKey: NSNumber(value: max(0.5, minSide * 0.0045)),
+                kCIInputIntensityKey: NSNumber(value: 1.4 * k)
+            ])
+            .cropped(to: canvas)
+        // 色だけを、明るさより遅れて出す
+        let colour = base.applyingFilter("CIMotionBlur", parameters: [
+            kCIInputRadiusKey: NSNumber(value: max(0.1, minSide * 0.009 * k)),
+            kCIInputAngleKey: NSNumber(value: 0)
+        ])
+        .transformed(by: CGAffineTransform(translationX: CGFloat(minSide * 0.005 * k), y: 0))
+        .cropped(to: canvas)
+        var img = colour.applyingFilter("CIColorBlendMode", parameters: [kCIInputBackgroundImageKey: sharp])
+        img = img.applyingFilter("CIColorControls", parameters: [
+            kCIInputSaturationKey: NSNumber(value: 1 + 0.15 * k),
+            kCIInputContrastKey: NSNumber(value: 1 + 0.12 * k),
+            kCIInputBrightnessKey: NSNumber(value: 0)
+        ])
+        img = grain(img, amount: 0.2 * k, time: t, canvas: canvas)
+        let half = Double(hypot(canvas.width, canvas.height)) / 2
+        guard let corners = CIFilter(name: "CIRadialGradient", parameters: [
+            kCIInputCenterKey: CIVector(x: canvas.midX, y: canvas.midY),
+            "inputRadius0": NSNumber(value: half * (1 - 0.2 * k)),
+            "inputRadius1": NSNumber(value: half * 1.03),
+            "inputColor0": CIColor(red: 0, green: 0, blue: 0, alpha: 0),
+            "inputColor1": CIColor(red: 0, green: 0, blue: 0, alpha: CGFloat(0.95 * k))
+        ])?.outputImage?.cropped(to: canvas) else { return img }
+        return corners.composited(over: img)
+    }
+
+    /// 白黒のコピー機で刷ったような、濃い白黒と網点。1 秒に 8 回だけ、紙がわずかにずれる
+    private static func photocopy(_ image: CIImage, k: Double, time t: Double, minSide: Double, canvas: CGRect) -> CIImage {
+        let slot = floor(t * 8)
+        let amp = minSide * 0.005 * k
+        let moved = transformed(image, scale: 1 + 0.02 * k, rotation: 0.008 * k * (rand(slot, 11) - 0.5),
+                                dx: amp * (rand(slot, 12) * 2 - 1), dy: amp * (rand(slot, 13) * 2 - 1), canvas: canvas)
+        let mono = moved.applyingFilter("CIColorControls", parameters: [
+            kCIInputSaturationKey: NSNumber(value: 1 - k),
+            kCIInputContrastKey: NSNumber(value: 1 + 0.8 * k),
+            kCIInputBrightnessKey: NSNumber(value: 0.04 * k)
+        ])
+        let dots = mono.clampedToExtent().applyingFilter("CIDotScreen", parameters: [
+            kCIInputCenterKey: CIVector(x: canvas.midX, y: canvas.midY),
+            kCIInputAngleKey: NSNumber(value: 0.5),
+            kCIInputWidthKey: NSNumber(value: max(2, minSide / 150)),
+            kCIInputSharpnessKey: NSNumber(value: 0.6)
+        ]).cropped(to: canvas)
+        return grain(mix(mono, dots, amount: 0.4 * k), amount: 0.5 * k, time: t, canvas: canvas)
     }
 
     /// 丸いぼんやりした光(中心 color → 外側は透明)

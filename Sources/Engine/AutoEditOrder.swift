@@ -818,8 +818,9 @@ extension AutoEditOrder {
         fileprivate var missed: Int { unread.count + unsupported.count + unclear.count }
     }
 
-    /// isChange: できあがったあとの直しか。inClip: クリップ 1 つの編集か(長さ・テンポ・残す所だけを変えられる)
-    static func reading(_ raw: String, isChange: Bool = false, inClip: Bool = false) -> Reading {
+    /// isChange: できあがったあとの直しか。inClip: クリップ 1 つの編集か(長さ・テンポ・残す所だけを変えられる)。
+    /// onBoard: 作り方「スケボー」「スノボ」で作るか(技を探してつなぐことは、頼まれなくてもする)
+    static func reading(_ raw: String, isChange: Bool = false, inClip: Bool = false, onBoard: Bool = false) -> Reading {
         var result = Reading()
         for whole in parts(raw) {
             var part = whole
@@ -894,6 +895,8 @@ extension AutoEditOrder {
             } else if let wants = captionWish(text) {
                 result.captions = wants
             } else if touched.cutSilence || touched.cutRetakes || touched.cutLookups || subject(in: wish) != nil {
+                continue
+            } else if onBoard, isBoardWork(wish) {
                 continue
             } else if let scene = sceneName(wish) {
                 result.scenes.append(scene)
@@ -1088,6 +1091,43 @@ extension AutoEditOrder {
 
     /// 「BGMなしで字幕あり」の切れ目(「BGMなしで作って」「BGMなしでお願い」は分けない)
     private static let haveOrNot = #"(なし|無し|あり|有り)で(?=[^\s!?]{2})(?!お願|おね|いい|良い|よい|よろ|作|つく|編集|まとめ|大丈夫|す|き|け|も|は|の)"#
+
+    // MARK: 板に乗って滑る動画
+
+    private static let skateWords = #"スケボ|スケートボード|ストリートスケート|スケートパーク|(?<!フィギュア|アイス|スピード|ローラー)スケート(?=の?(動画|ビデオ|映像|編集|クリップ)|風|っぽ|みたい|$)"#
+        + #"|スラッシャー|skateboard|thrasher|monopat[ií]n|patineta|(?<![a-z]|ice |figure )skate (video|edit|clip|part|park|style|movie)"#
+        + #"|(v[ií]deo|clip|estilo|edici[oó]n|edi[cç][aã]o) (de |do )?skate(?![a-z])"#
+    private static let snowWords = "スノボ|スノーボード|グラトリ|snowboard"
+
+    /// 「スケボー風に」「スノボの動画にして」のように、文で頼まれた作り方。
+    /// isChange: できあがりへの頼みか(「スケボーの所を切って」では、作り方を変えない)
+    static func board(in raw: String, isChange: Bool) -> BoardSport? {
+        let text = raw.precomposedStringWithCompatibilityMapping.lowercased()
+        let isSkate = found(text, skateWords)
+        guard isSkate != found(text, snowWords) else { return nil }
+        // 話や旅行が中心の動画は、技を並べる作り方にしない
+        guard !found(text, "旅行|vlog|ブイログ|話|トーク|解説|説明|紹介|レビュー|しゃべ|喋|インタビュー|講座|ハウツー|選び方|教え"
+            + #"|(?<![a-z])(travel|trip|talk|interview|review|tutorial|how to|explain|viaje|viagem|entrevista|rese[nñ]a|hablar|falar)"#) else { return nil }
+        if isChange {
+            guard found(text, #"風|みたい|っぽ|編集|作り方|スタイル|(動画|ビデオ|映像)に|(?<![a-z])(style|like an?|edit|video|estilo|v[ií]deo)(?![a-z])"#),
+                  !found(text, #"切っ|切る|消|削|外し|(?<![a-z])(cut|remove|delete)(?![a-z])"#) else { return nil }
+        }
+        return isSkate ? .skate : .snow
+    }
+
+    /// 作り方「スケボー」「スノボ」が、頼まれなくてもすること(「技をつないで」「失敗も入れて」「もっとスケボーっぽく」)。
+    /// 決まった所だけ・何回目の技などは、自動では選べないので入れない
+    static func isBoardWork(_ part: String) -> Bool {
+        let text = part.precomposedStringWithCompatibilityMapping.lowercased()
+        let names = found(text, skateWords + "|" + snowWords)
+        let refused = #"切っ|切る|消|削|除|外|抜|なし|以外|(?<!つ)ない(で|よう)|(?<![a-z])(remove|delete|without|except|no|sin|sem)(?![a-z])"#
+        if names, found(text, #"風|っぽ|みたい|らし|(?<![a-z])(style|like|look|estilo|como)(?![a-z])"#) { return !found(text, refused) }
+        guard names || found(text, #"技|トリック|ジャンプ|オーリー|メイク|滑|すべ(り|る|って)|失敗|転ん|こけ|練習"#
+            + #"|(?<![a-z])(tricks?|jumps?|bails?|lands?|landings?|ride|riding|trucos?|saltos?|manobras?|tombos?|ca[ií]das?)(?![a-z])"#) else { return false }
+        return !found(text, refused
+            + #"|成功|決ま|決め|(失敗|転んだ)(した)?(の|所|ところ|場面)?(だけ|は|しか|のみ)|スロー|もっと|多め|少な|回目|番目"#
+            + #"|(?<![a-z])(only|just|slow|more|less|solo|s[oó]lo|apenas|m[aá]s|mais)(?![a-z])"#)
+    }
 
     /// 優先して選んでほしい、映っているもの(「料理を多めに」「猫を中心に」)。端末の中で見分けられるものだけ
     static func subject(in raw: String) -> AutoEditSubject? {

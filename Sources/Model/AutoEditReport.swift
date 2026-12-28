@@ -164,6 +164,11 @@ struct AutoEditReport: Equatable {
         var openingMark: Data? = nil
         /// 泡の音を足したか
         var bed: Bool? = nil
+        /// 足した映像エフェクトと、全体にかけた粒子・四すみの暗さ(スケボー)、風の音を消したか(スノボ)
+        var effects: [UUID]? = nil
+        var grain: Double? = nil
+        var vignette: Double? = nil
+        var cleaned: Bool? = nil
 
         /// この回に足したもの(now)と、前の回に足してまだ残っているもの(before)を合わせる。result: できあがり
         static func merged(_ now: Additions?, _ before: Additions?, in result: ProjectSnapshot) -> Additions? {
@@ -178,6 +183,12 @@ struct AutoEditReport: Equatable {
                 all.openingMark = before?.openingMark
             }
             if result.audio.bed != nil { all.bed = now?.bed ?? before?.bed }
+            let shown = Set(result.videoEffects.map(\.id))
+            let effects = ((before?.effects ?? []) + (now?.effects ?? [])).filter { shown.contains($0) }
+            if !effects.isEmpty { all.effects = effects }
+            all.grain = [now?.grain, before?.grain].compactMap { $0 }.first { $0 == result.documentary.filmGrain }
+            all.vignette = [now?.vignette, before?.vignette].compactMap { $0 }.first { $0 == result.documentary.vignette }
+            all.cleaned = now?.cleaned ?? before?.cleaned
             let song = result.audio.bgmURL?.lastPathComponent
             if song != nil, song == now?.song || song == before?.song { all.song = song }
             return all == Additions() ? nil : all

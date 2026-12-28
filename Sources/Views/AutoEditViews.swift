@@ -845,8 +845,22 @@ struct AutoEditSheetView: View {
     private func send(_ text: String, startsNew: Bool = false) {
         guard canAct else { return }
         let wish = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        // 「スケボー風に」: 作り方のカードを選んだときと同じにする
+        var asked: TrendStyle?
+        if onlyClipID == nil, !startsNew, !isPending, !changesStyle, showsMade || trend.style == nil,
+           let style = TrendStyle.asked(in: wish, isChange: showsMade), style != trend.style {
+            trend.style = style
+            if showsMade, hasHandEdits {
+                // 手で直した所が消えるので、作り方のシートで確かめてもらう
+                orderText = wish
+                openStyles()
+                return
+            }
+            asked = style
+        }
         let isNew = startsNew || !showsMade || changesStyle
         chat.say(wish.isEmpty ? emptyWish(isNew: isNew) : wish, as: .user)
+        if let asked { chat.say(String(localized: "「\(asked.name)」の作り方で作ります。")) }
         orderText = ""
         // 選んでもらっているときの「やめて」は、その頼みをやめるだけ(できあがりは戻さない)。「はい」「無料で」も、ボタンと同じ
         if !startsNew, let answer = AutoEditChat.answer(wish), isPending || (answer == .no && !showsMade) {
@@ -1203,7 +1217,7 @@ struct AutoEditSheetView: View {
             talk.inferredPurpose = purpose
             understood.append(purpose.label)
         }
-        var found = AutoEditOrder.reading(wish, isChange: round.isChange, inClip: onlyClipID != nil)
+        var found = AutoEditOrder.reading(wish, isChange: round.isChange, inClip: onlyClipID != nil, onBoard: talk.trend?.board != nil)
         // 1 つだけの頼みを、端末の中の AI が読み取れたとき
         if found.scenes.isEmpty, !understood.isEmpty || length != nil, AutoEditOrder.parts(wish).count == 1 { found.others = [] }
         reading.scenes += found.scenes
@@ -1663,10 +1677,17 @@ struct AutoEditSheetView: View {
         }
     }
 
+    /// 技を並べて作った動画(スケボー・スノボ)か。長さやテンポは、いまの動画を詰めたり、のばしたりせずに、元の動画から並べ直す
+    /// (その場で直すと、技と曲の拍がずれる)。手で直した所があれば、いまの動画のまま直す
+    private var rearrangesTricks: Bool {
+        used.trend.style?.board != nil && first != nil && !hasHandEdits && project.autoEditReport?.isFromAI != true
+    }
+
     /// 声の無い所や切った場面だけでは直せなかったとき: 残す所を選び直して作り直す(無料)
     private func make(_ remake: Remake) {
         startChange(Round(isChange: true, startsOver: remake.startsOver, length: remake.length, quick: remake.change))
         if remake.change == .faster { settings.pace = .fast }
+        if remake.change == .slower { settings.pace = .slow }
         talk = followUp(remake.change.label)
         makeFree()
     }
@@ -1692,6 +1713,15 @@ struct AutoEditSheetView: View {
             let limit = most - present >= 2 ? most : .infinity
             return AutoEditTalk.remakeLength(change, current: present, footage: whole)
                 .map { Remake(change: change, length: min($0, limit), startsOver: change.addsFootage) }
+        }
+        if wish == nil, rearrangesTricks {
+            if change == .slower, whole > present + 1 {
+                return Remake(change: change, length: min(whole, (present * 1.2).rounded()), startsOver: true)
+            }
+            if var again = remake {
+                again.startsOver = true
+                return again
+            }
         }
         do {
             let found = try await AutoEditQuickEditor.make(change: change, snapshot: before, seconds: seconds,
@@ -1943,7 +1973,10 @@ struct AutoEditSheetView: View {
         var wanted = settings
         var hints = wanted.planHints ?? AutoEditPlanHints()
         activeTrend?.apply(to: &hints, pace: wanted.pace)
-        if let mood { hints.musicMood = mood.rawValue }
+        if let mood {
+            hints.musicMood = mood.rawValue
+            hints.songs = []
+        }
         wanted.planHints = hints
         do {
             let length = CompositionBuilder.totalDuration(for: present)
@@ -2019,6 +2052,7 @@ struct AutoEditSheetView: View {
             buildClip(onlyClipID)
             return
         }
+        if round.isChange, rearrangesTricks { round.startsOver = true }
         if round.isChange, !round.startsOver, let length = round.length {
             // 長くするときは、切った場面を戻す(いまの動画から作り直しても、長くはならない)
             let present = CompositionBuilder.playbackDuration(for: project.snapshot())
@@ -2884,10 +2918,16 @@ struct AutoEditSheetView: View {
         var hints = settings.planHints ?? AutoEditPlanHints()
         hints.keeps = all
         activeTrend?.apply(to: &hints, pace: settings.pace)
-        if let mood { hints.musicMood = mood.rawValue }
+        if let mood {
+            hints.musicMood = mood.rawValue
+            hints.songs = []
+        }
         if let subject { hints.subject = subject }
-        // 手直しを守る作り直しは、前に作った作品がそのまま元になる。曲の下で小さくした音を、もう一度小さくしない
-        if protected != nil { hints.ambientLevel = 1 }
+        // 手直しを守る作り直しは、前に作った作品がそのまま元になる。曲の下で小さくした音を、もう一度小さくしない。技も並べ直さない
+        if protected != nil {
+            hints.ambientLevel = 1
+            hints.board = nil
+        }
         var result = settings
         result.planHints = hints
         return result
@@ -2949,7 +2989,7 @@ struct AutoEditSheetView: View {
         /// 作り方で付けた字幕を、編集画面で消してあるか
         let deletedCaptions = submittedTalk.isFollowUp && !hadCaptions && HandEdits.exist(in: beforeBuilding)
         let wantsCaptions = !submittedReading.removesCaptions
-            && (submittedReading.wantsCaptions || hadCaptions || (pick.style != nil && pick.captions && !deletedCaptions))
+            && (submittedReading.wantsCaptions || hadCaptions || (pick.style != nil && pick.makesCaptions && !deletedCaptions))
         let makesCaptions = wantsCaptions && TrendFinisher.CaptionWork(original) == .make
         let captionScopes = CaptionScopes(project: recoveryProjectID, hasBrief: project.sponsorBrief != nil)
         let usesTrend = activeTrend != nil
@@ -3116,6 +3156,8 @@ struct AutoEditSheetView: View {
             let buildSettings = current
             let buildHighlights = candidates
             var missedBeats = false
+            /// スケボー・スノボで、技を並べて作ったときの、場面の役割など
+            var board: BoardCut? = nil
             let made = try await AutoEditor.build(snapshot: buildSnapshot,
                                                   settings: buildSettings,
                                                   highlights: buildHighlights,
@@ -3125,6 +3167,7 @@ struct AutoEditSheetView: View {
                                                       }
                                                   },
                                                   foundBeats: { missedBeats = !$0 },
+                                                  foundBoard: { board = $0 },
                                                   progress: { fraction in
                                                       report(buildStart + (buildEnd - buildStart) * fraction)
                                                   })
@@ -3230,8 +3273,11 @@ struct AutoEditSheetView: View {
                 if !captions.cues.isEmpty { completedSnapshot.canvas.burnInSubtitles = true }
                 captionTrouble = captions.trouble
             }
-            let finished = TrendFinisher.finish(completedSnapshot, pick: pick, colors: colorsClips,
-                                                pickedMusic: pickedSong != nil, addsBed: !submittedTalk.isFollowUp)
+            var close = Set<UUID>()
+            if let board { close = await BoardFinisher.closeShots(in: completedSnapshot, cut: board) }
+            try Task.checkCancellation()
+            let finished = TrendFinisher.finish(completedSnapshot, pick: pick, colors: colorsClips, pickedMusic: pickedSong != nil,
+                                                addsBed: !submittedTalk.isFollowUp, board: board, close: close)
             completedSnapshot = finished.snapshot
             var added = finished.added ?? AutoEditReport.Additions()
             added.song = pickedSong
@@ -3260,7 +3306,8 @@ struct AutoEditSheetView: View {
             // 動画の型に合わせて切ったときは、型をくずさない
             let goals = [appliedPattern == nil ? submittedRound.stated : nil, most].compactMap { $0 }
             for goal in Set(goals).sorted() where goal > 0 && CompositionBuilder.playbackDuration(for: completedSnapshot) > goal + 0.04 {
-                let untouched = AutoEditScenes.merged(keptScenes + aiPauses + LengthFit.hints(for: moments, in: original.clips))
+                let untouched = AutoEditScenes.merged(keptScenes + aiPauses + LengthFit.hints(for: moments, in: original.clips)
+                    + (board?.tries ?? []))
                 let fitted = try await LengthFit.fit(completedSnapshot, to: goal,
                                                      keeps: AutoEditScenes.outputRanges(of: untouched, originals: original.clips, in: completedSnapshot),
                                                      onBeat: current.useBGMBeats)
