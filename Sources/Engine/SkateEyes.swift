@@ -1,0 +1,461 @@
+import Foundation
+
+// =====================================================================
+// SkateEyes.swift — スケボー・スノボの動画の絵から、滑っている場面を探す
+//
+// 会場に大きな音楽が流れている・風が強い・遠くから撮ったときは、板の音が聞こえない。そこで 1 秒に 12 コマを見て、
+// カメラの動きを打ち消したあとに、まだ動いている所の広さを測る。滑っている人が近くを通ると広くなり、
+// 待っている間は狭くなる。カメラを大きく振っている間と、床を向いてぼけている間は数えない。
+// 計算は端末の中だけで終わる。時刻は、調べた範囲の先頭からの秒。
+// =====================================================================
+
+enum SkateEyes {
+    /// 1 秒に調べるコマ数
+    static let fps = 12.0
+
+    /// 1 マス(1/12 秒)に見えたもの
+    struct Look: Equatable {
+        /// カメラの動きを打ち消しても、まだ動いている所の広さ(画面に対する割合)
+        var area = 0.0
+        /// カメラの速さ(1/12 秒に動いた、画面に対する割合)
+        var speed = 0.0
+        /// ピント(大きいほどはっきり)
+        var sharp = 0.0
+    }
+
+    /// 作品全体でそろえるための基準
+    struct Reference: Equatable {
+        /// はっきり写っている所のピント
+        var sharp: Double
+        /// 近くを滑っているときの、動きの広さ
+        var level: Double
+    }
+
+    /// 滑っている人が見えている 1 回分
+    struct Pass: Equatable {
+        var start: Double
+        var end: Double
+        /// 動きがいちばん集まっている所(技のあたり)
+        var coreStart: Double
+        var coreEnd: Double
+        /// 0...1。大きく、はっきり写っているほど高い
+        var score: Double
+    }
+
+    // MARK: - コマを受け取る
+
+    /// 縮めたコマ(4×4 画素を平均した明るさの格子)を順に受け取って、マスごとの値にする
+    final class Meter {
+        private var cells: [Look?]
+        private var previous: (grid: [Float], width: Int, height: Int, time: Double)?
+
+        init(seconds: Double) {
+            cells = [Look?](repeating: nil, count: max(1, Int((max(0, seconds) * SkateEyes.fps).rounded(.up))))
+        }
+
+        /// time: 調べる範囲の先頭からの秒
+        func add(grid: [Float], width: Int, height: Int, sharp: Double, at time: Double) {
+            guard width > 0, height > 0, grid.count == width * height, time.isFinite else { return }
+            var look = Look(area: 0, speed: 0, sharp: sharp)
+            if let previous, previous.width == width, previous.height == height, time > previous.time {
+                let shift = SkateEyes.camera(from: previous.grid, to: grid, width: width, height: height)
+                let share = max(0.5, (time - previous.time) * SkateEyes.fps)
+                let dx = Double(shift.x) / Double(width)
+                let dy = Double(shift.y) / Double(height)
+                look.speed = (dx * dx + dy * dy).squareRoot() / share
+                look.area = SkateEyes.moving(from: previous.grid, to: grid, width: width, height: height, shift: shift)
+            }
+            let slot = min(cells.count - 1, max(0, Int(time * SkateEyes.fps + 0.01)))
+            // 最初のコマは比べる相手がいない。次のコマの値を使う
+            if previous == nil { look.area = -1 }
+            if let already = cells[slot], already.area >= 0 {
+                look.area = max(look.area, already.area)
+                look.speed = max(look.speed, already.speed)
+                look.sharp = (look.sharp + already.sharp) / 2
+            }
+            cells[slot] = look
+            previous = (grid, width, height, time)
+        }
+
+        /// 測れなかったマスは、となりの値で埋める。1 コマも測れなければ空
+        var looks: [Look] {
+            guard let known = cells.first(where: { ($0?.area ?? -1) >= 0 }), let first = known else { return [] }
+            var last = first
+            return cells.map { cell in
+                if var cell {
+                    if cell.area < 0 {
+                        cell.area = first.area
+                        cell.speed = first.speed
+                    }
+                    last = cell
+                }
+                return last
+            }
+        }
+    }
+
+    /// 画面全体のずれ(格子のマス)と、明るさの差
+    struct Shift {
+        var x: Int
+        var y: Int
+        var offset: Float
+    }
+
+    /// カメラの動き。4 分の 1 の粗さで広く探し、半分・元の粗さで 1 マスずつ詰める
+    static func camera(from previous: [Float], to current: [Float], width: Int, height: Int) -> Shift {
+        let offset = mean(current) - mean(previous)
+        var levels: [(old: [Float], new: [Float], width: Int, height: Int)] = [(previous, current, width, height)]
+        for _ in 0..<2 {
+            guard let last = levels.last, last.width >= 8, last.height >= 8 else { break }
+            levels.append((halved(last.old, last.width, last.height), halved(last.new, last.width, last.height),
+                           last.width / 2, last.height / 2))
+        }
+        var x = 0
+        var y = 0
+        guard let coarse = levels.last else { return Shift(x: 0, y: 0, offset: offset) }
+        let reachX = max(2, Int(Double(coarse.width) * 0.4))
+        let reachY = max(2, Int(Double(coarse.height) * 0.3))
+        var best = Float.greatestFiniteMagnitude
+        for dy in -reachY...reachY {
+            for dx in -reachX...reachX {
+                // 同じくらいなら、動いていない方を選ぶ
+                let cost = difference(coarse.old, coarse.new, coarse.width, coarse.height, dx, dy, offset)
+                    + 0.05 * Float(abs(dx) + abs(dy))
+                if cost < best {
+                    best = cost
+                    x = dx
+                    y = dy
+                }
+            }
+        }
+        for level in levels.dropLast().reversed() {
+            let centerX = x * 2
+            let centerY = y * 2
+            x = centerX
+            y = centerY
+            best = .greatestFiniteMagnitude
+            for dy in -1...1 {
+                for dx in -1...1 {
+                    let cost = difference(level.old, level.new, level.width, level.height, centerX + dx, centerY + dy, offset)
+                    if cost < best {
+                        best = cost
+                        x = centerX + dx
+                        y = centerY + dy
+                    }
+                }
+            }
+        }
+        return Shift(x: x, y: y, offset: offset)
+    }
+
+    /// ずらして重なる所だけを比べた、差の平均。大きな差は 40 で止める(動いている人に引っぱられないため)
+    private static func difference(_ old: [Float], _ new: [Float], _ width: Int, _ height: Int,
+                                   _ dx: Int, _ dy: Int, _ offset: Float) -> Float {
+        let left = max(0, dx)
+        let right = min(width, width + dx)
+        let top = max(0, dy)
+        let bottom = min(height, height + dy)
+        guard right > left, bottom > top else { return .greatestFiniteMagnitude }
+        var sum: Float = 0
+        old.withUnsafeBufferPointer { p in
+            new.withUnsafeBufferPointer { c in
+                for y in top..<bottom {
+                    let row = y * width
+                    let other = (y - dy) * width - dx
+                    for x in left..<right { sum += min(40, abs(c[row + x] - p[other + x] - offset)) }
+                }
+            }
+        }
+        return sum / Float((right - left) * (bottom - top))
+    }
+
+    /// カメラの動きを打ち消しても合わない所の広さ(0...1)。1 マスまでのずれ(回転・奥行きの差)は、動いたことにしない
+    static func moving(from previous: [Float], to current: [Float], width: Int, height: Int, shift: Shift) -> Double {
+        let unknown: Float = 1_000_000
+        var least = [Float](repeating: unknown, count: width * height)
+        previous.withUnsafeBufferPointer { p in
+            current.withUnsafeBufferPointer { c in
+                least.withUnsafeMutableBufferPointer { out in
+                    for oy in -1...1 {
+                        for ox in -1...1 {
+                            let dx = shift.x + ox
+                            let dy = shift.y + oy
+                            let left = max(0, dx)
+                            let right = min(width, width + dx)
+                            let top = max(0, dy)
+                            let bottom = min(height, height + dy)
+                            guard right > left, bottom > top else { continue }
+                            for y in top..<bottom {
+                                let row = y * width
+                                let other = (y - dy) * width - dx
+                                for x in left..<right {
+                                    let gap = abs(c[row + x] - p[other + x] - shift.offset)
+                                    if gap < out[row + x] { out[row + x] = gap }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        var known = 0
+        var moved = 0
+        for value in least where value < unknown {
+            known += 1
+            if value > 16 { moved += 1 }
+        }
+        return known > 0 ? Double(moved) / Double(known) : 0
+    }
+
+    private static func halved(_ grid: [Float], _ width: Int, _ height: Int) -> [Float] {
+        let w = width / 2
+        let h = height / 2
+        var out = [Float](repeating: 0, count: w * h)
+        for y in 0..<h {
+            for x in 0..<w {
+                let top = 2 * y * width + 2 * x
+                let bottom = top + width
+                out[y * w + x] = (grid[top] + grid[top + 1] + grid[bottom] + grid[bottom + 1]) * 0.25
+            }
+        }
+        return out
+    }
+
+    private static func mean(_ values: [Float]) -> Float {
+        guard !values.isEmpty else { return 0 }
+        var sum: Float = 0
+        for value in values { sum += value }
+        return sum / Float(values.count)
+    }
+
+    // MARK: - 滑っている場面
+
+    /// 作品で使う素材を全部見て決める基準
+    static func reference(of all: [[Look]]) -> Reference {
+        let sharp = max(1, share(all.flatMap { $0.map(\.sharp) }, 0.7))
+        let level = all.map { share(movement(of: $0, sharp: sharp), 0.98) }.max() ?? 0
+        // ほとんど動きの無い素材(待っているだけ など)で、小さな揺れを技にしない
+        return Reference(sharp: sharp, level: max(0.04, level))
+    }
+
+    /// 動きの広さ。大きく振っている間と、ぼけている間は 0 に近づける
+    static func movement(of looks: [Look], sharp: Double) -> [Double] {
+        let speed = smoothed(looks.map(\.speed), 2)
+        let focus = smoothed(looks.map(\.sharp), 2)
+        var values = [Double](repeating: 0, count: looks.count)
+        for i in looks.indices {
+            let still = unit((0.24 - speed[i]) / 0.10)
+            let clear = unit((focus[i] / max(1, sharp) - 0.12) / 0.25)
+            values[i] = looks[i].area * still * clear
+        }
+        return smoothed(values, 3)
+    }
+
+    static func passes(in looks: [Look], reference: Reference) -> [Pass] {
+        let n = looks.count
+        guard n >= 6, reference.level > 0 else { return [] }
+        let values = movement(of: looks, sharp: reference.sharp)
+        let pan = smoothed(looks.map(\.speed), 2)
+        let floor = share(values, 0.25)
+        let need = max(0.004, 2.2 * floor, 0.3 * share(values, 0.98), 0.18 * reference.level)
+        let gap = Int(0.7 * fps)
+
+        // 動きの大きい所から順に、小さくなるまでを 1 回分にする
+        struct Span {
+            var first: Int
+            var last: Int
+            var peak: Int
+        }
+        var used = [Bool](repeating: false, count: n)
+        var found: [Span] = []
+        while found.count < 200 {
+            var peak = -1
+            for i in 0..<n where !used[i] && (peak < 0 || values[i] > values[peak]) { peak = i }
+            guard peak >= 0, values[peak] >= need else { break }
+            let line = max(0.4 * values[peak], 1.3 * floor)
+            func edge(_ step: Int) -> Int {
+                var last = peak
+                var i = peak
+                var low = 0
+                while i + step >= 0, i + step < n, !used[i + step] {
+                    i += step
+                    // カメラを大きく振った所は、場面の切れ目
+                    if pan[i] > 0.2 { break }
+                    if values[i] >= line {
+                        last = i
+                        low = 0
+                    } else {
+                        low += 1
+                        if low > gap { break }
+                    }
+                }
+                return last
+            }
+            let span = Span(first: edge(-1), last: edge(1), peak: peak)
+            for i in span.first...span.last { used[i] = true }
+            found.append(span)
+        }
+        found.sort { $0.first < $1.first }
+
+        // すぐ隣で、間にカメラの大きな振りが無ければ、同じ 1 回
+        var joined: [Span] = []
+        for span in found {
+            if let last = joined.last, span.first - last.last <= Int(0.6 * fps),
+               !(last.last...max(last.last, span.first)).contains(where: { pan[$0] > 0.2 }),
+               Double(span.last - last.first) / fps <= 6 {
+                joined[joined.count - 1] = Span(first: last.first, last: max(last.last, span.last),
+                                                peak: values[last.peak] >= values[span.peak] ? last.peak : span.peak)
+            } else {
+                joined.append(span)
+            }
+        }
+        var result: [Pass] = []
+        for span in joined where span.last + 1 - span.first >= 4 {
+            let count = span.last + 1 - span.first
+            var focus = 0.0
+            for i in span.first...span.last { focus += looks[i].sharp }
+            let clear = unit(focus / Double(count) / reference.sharp / 0.55)
+            let length = Double(count) / fps
+            let core = busiest(values, from: span.first, to: span.last + 1, seconds: min(2.4, max(1.2, 0.5 * length)))
+            result.append(Pass(start: Double(span.first) / fps, end: Double(span.last + 1) / fps,
+                               coreStart: Double(core.lowerBound) / fps, coreEnd: Double(core.upperBound) / fps,
+                               score: unit(values[span.peak] / reference.level) * clear * min(1, length / 0.8)))
+        }
+        return result.isEmpty ? rides(values, floor: floor, travel: share(pan, 0.5), level: reference.level) : result
+    }
+
+    /// 後ろから追いかけて撮った動画は、画面全体がずっと動いていて、山が見つからない。6 秒ごとに、いちばん動いた所を選ぶ
+    /// travel: カメラの動く速さ。手持ちで待っているだけの動画では、どちらも小さい
+    private static func rides(_ values: [Double], floor: Double, travel: Double, level: Double) -> [Pass] {
+        guard floor >= 0.25 * level, floor > 0.03 || (floor > 0.004 && travel > 0.045) else { return [] }
+        let seconds = Double(values.count) / fps
+        let count = max(1, Int((seconds / 6).rounded(.down)))
+        return (0..<count).map { k in
+            let first = values.count * k / count
+            let last = values.count * (k + 1) / count
+            let core = busiest(values, from: first, to: last, seconds: min(2, 0.6 * Double(last - first) / fps))
+            var sum = 0.0
+            for i in core { sum += values[i] }
+            let power = unit(sum / Double(max(1, core.count)) / level)
+            return Pass(start: max(0, Double(core.lowerBound) / fps - 0.8), end: min(seconds, Double(core.upperBound) / fps + 0.8),
+                        coreStart: Double(core.lowerBound) / fps, coreEnd: Double(core.upperBound) / fps, score: 0.42 + 0.3 * power)
+        }
+    }
+
+    /// first〜last の中で、動きの合計がいちばん大きい、seconds 秒の範囲
+    private static func busiest(_ values: [Double], from first: Int, to last: Int, seconds: Double) -> Range<Int> {
+        let size = max(1, Int((seconds * fps).rounded()))
+        guard last - first > size else { return first..<min(values.count, max(first + 1, first + size)) }
+        var sum = 0.0
+        for i in first..<(first + size) { sum += values[i] }
+        var best = sum
+        var start = first
+        for i in (first + 1)...(last - size) {
+            sum += values[i + size - 1] - values[i - 1]
+            if sum > best {
+                best = sum
+                start = i
+            }
+        }
+        return start..<(start + size)
+    }
+
+    /// 大きく振っていない・ぼけていない所(長さが足りないときに使う)
+    static func calmParts(in looks: [Look], reference: Reference) -> [(start: Double, end: Double)] {
+        let speed = smoothed(looks.map(\.speed), 3)
+        let focus = smoothed(looks.map(\.sharp), 3)
+        var result: [(start: Double, end: Double)] = []
+        var first: Int?
+        for i in 0...looks.count {
+            let isCalm = i < looks.count && speed[i] < 0.07 && focus[i] > 0.35 * reference.sharp
+            if isCalm {
+                if first == nil { first = i }
+            } else if let start = first {
+                if i - start >= Int(fps) { result.append((Double(start) / fps, Double(i) / fps)) }
+                first = nil
+            }
+        }
+        return result
+    }
+
+    // MARK: - 計算の部品
+
+    private static func unit(_ value: Double) -> Double { value.isFinite ? min(1, max(0, value)) : 0 }
+
+    /// 小さい方から share の所の値
+    private static func share(_ values: [Double], _ share: Double) -> Double {
+        let sorted = values.sorted()
+        return sorted.isEmpty ? 0 : sorted[Int(share * Double(sorted.count - 1))]
+    }
+
+    /// 前後 reach マスの平均
+    private static func smoothed(_ values: [Double], _ reach: Int) -> [Double] {
+        var totals = [0.0]
+        totals.reserveCapacity(values.count + 1)
+        for value in values { totals.append(totals[totals.count - 1] + value) }
+        return values.indices.map { i in
+            let lower = max(0, i - reach)
+            let upper = min(values.count, i + reach + 1)
+            return (totals[upper] - totals[lower]) / Double(upper - lower)
+        }
+    }
+}
+
+// MARK: - 絵と音を合わせる
+
+/// 絵から見つけた場面と、音から見つけた技を合わせて、挑戦と短い場面にする
+enum SkateFinder {
+    struct Found {
+        var tries: [SkateSound.Try] = []
+        var scenes: [SkatePlan.Scene] = []
+    }
+
+    /// これより低い場面は、挑戦ではなく、短い場面に使う
+    static let clearEnough = 0.42
+
+    /// sounds: 音から見つけた技。looks が空(絵が読めない)なら、音だけで決める
+    static func find(looks: [SkateEyes.Look], reference: SkateEyes.Reference, sounds: [SkateSound.Try]) -> Found {
+        let passes = SkateEyes.passes(in: looks, reference: reference)
+        var found = Found()
+        var used = Set<Int>()
+        for pass in passes {
+            guard pass.score >= clearEnough else {
+                // 短くて弱い動きは、手前を横切った物などが多い
+                if pass.end - pass.start >= 1.5 {
+                    found.scenes.append(SkatePlan.Scene(start: pass.start, end: pass.end, score: 0.3 + 0.5 * pass.score))
+                }
+                continue
+            }
+            let heard = sounds.indices.filter {
+                !used.contains($0) && sounds[$0].landing >= pass.start - 0.3 && sounds[$0].landing <= pass.end + 0.5
+            }
+            if heard.isEmpty {
+                // 音で分からないときは、決まったか転んだかを決めつけない
+                let inset = min(0.25, 0.2 * (pass.coreEnd - pass.coreStart))
+                found.tries.append(SkateSound.Try(pop: pass.coreStart + inset, landing: pass.coreEnd - inset,
+                                                  score: 0.85 * pass.score, made: 0.5, seenFrom: pass.start, seenTo: pass.end))
+            }
+            for index in heard {
+                used.insert(index)
+                var item = sounds[index]
+                item.score = 1 - (1 - item.score) * (1 - 0.8 * pass.score)
+                item.seenFrom = min(pass.start, item.pop)
+                item.seenTo = max(pass.end, item.landing)
+                found.tries.append(item)
+            }
+        }
+        for index in sounds.indices where !used.contains(index) {
+            var item = sounds[index]
+            // 絵では動きが見えなかった音は、別の人の技や、物音かもしれない
+            if !passes.isEmpty { item.score *= 0.7 }
+            found.tries.append(item)
+        }
+        found.tries.sort { $0.pop < $1.pop }
+        // 撮るのをやめたのは、決まったからのことが多い
+        if found.tries.count > 1 { found.tries[found.tries.count - 1].isLast = true }
+        for part in SkateEyes.calmParts(in: looks, reference: reference) {
+            found.scenes.append(SkatePlan.Scene(start: part.start, end: part.end, score: SkatePlan.spare))
+        }
+        return found
+    }
+}
