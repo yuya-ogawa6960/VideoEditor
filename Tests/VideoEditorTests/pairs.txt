@@ -3298,3 +3298,338 @@ make it vertical and cut the silences
 make it vertical, cut the silences
 make it vertical and cut the last 5 seconds
 make it vertical, cut the last 5 seconds
+make it shorter and brighter
+make it shorter and louder
+make it brighter and shorter
+make it brighter and faster
+make it brighter and louder
+make it faster and brighter
+make it faster and louder
+make it louder and shorter
+make it louder and brighter
+make it louder and faster
+cambia la música y añade subtítulos
+cambia la música, añade subtítulos
+cambia la música y quita los subtítulos
+cambia la música, quita los subtítulos
+cambia la música y hazlo más claro
+cambia la música, hazlo más claro
+cambia la música y hazlo más corto
+cambia la música, hazlo más corto
+cambia la música y corta los silencios
+cambia la música, corta los silencios
+cambia la música y corta los últimos 5 segundos
+cambia la música, corta los últimos 5 segundos
+cambia la música y ponlo en vertical
+cambia la música, ponlo en vertical
+añade subtítulos y cambia la música
+añade subtítulos, cambia la música
+añade subtítulos y hazlo más claro
+añade subtítulos, hazlo más claro
+añade subtítulos y hazlo más corto
+añade subtítulos, hazlo más corto
+añade subtítulos y corta los silencios
+añade subtítulos, corta los silencios
+añade subtítulos y corta los últimos 5 segundos
+añade subtítulos, corta los últimos 5 segundos
+añade subtítulos y ponlo en vertical
+añade subtítulos, ponlo en vertical
+quita los subtítulos y cambia la música
+quita los subtítulos, cambia la música
+quita los subtítulos y hazlo más claro
+quita los subtítulos, hazlo más claro
+quita los subtítulos y hazlo más corto
+quita los subtítulos, hazlo más corto
+quita los subtítulos y corta los silencios
+quita los subtítulos, corta los silencios
+quita los subtítulos y corta los últimos 5 segundos
+quita los subtítulos, corta los últimos 5 segundos
+quita los subtítulos y ponlo en vertical
+quita los subtítulos, ponlo en vertical
+hazlo más claro y cambia la música
+hazlo más claro, cambia la música
+hazlo más claro y añade subtítulos
+hazlo más claro, añade subtítulos
+hazlo más claro y quita los subtítulos
+hazlo más claro, quita los subtítulos
+hazlo más claro y hazlo más corto
+hazlo más claro, hazlo más corto
+hazlo más claro y corta los silencios
+hazlo más claro, corta los silencios
+hazlo más claro y corta los últimos 5 segundos
+hazlo más claro, corta los últimos 5 segundos
+hazlo más claro y ponlo en vertical
+hazlo más claro, ponlo en vertical
+hazlo más corto y cambia la música
+hazlo más corto, cambia la música
+hazlo más corto y añade subtítulos
+hazlo más corto, añade subtítulos
+hazlo más corto y quita los subtítulos
+hazlo más corto, quita los subtítulos
+hazlo más corto y hazlo más claro
+hazlo más corto, hazlo más claro
+hazlo más corto y corta los silencios
+hazlo más corto, corta los silencios
+hazlo más corto y corta los últimos 5 segundos
+hazlo más corto, corta los últimos 5 segundos
+hazlo más corto y ponlo en vertical
+hazlo más corto, ponlo en vertical
+corta los silencios y cambia la música
+corta los silencios, cambia la música
+corta los silencios y añade subtítulos
+corta los silencios, añade subtítulos
+corta los silencios y quita los subtítulos
+corta los silencios, quita los subtítulos
+corta los silencios y hazlo más claro
+corta los silencios, hazlo más claro
+corta los silencios y hazlo más corto
+corta los silencios, hazlo más corto
+corta los silencios y corta los últimos 5 segundos
+corta los silencios, corta los últimos 5 segundos
+corta los silencios y ponlo en vertical
+corta los silencios, ponlo en vertical
+corta los últimos 5 segundos y cambia la música
+corta los últimos 5 segundos, cambia la música
+corta los últimos 5 segundos y añade subtítulos
+corta los últimos 5 segundos, añade subtítulos
+corta los últimos 5 segundos y quita los subtítulos
+corta los últimos 5 segundos, quita los subtítulos
+corta los últimos 5 segundos y hazlo más claro
+corta los últimos 5 segundos, hazlo más claro
+corta los últimos 5 segundos y hazlo más corto
+corta los últimos 5 segundos, hazlo más corto
+corta los últimos 5 segundos y corta los silencios
+corta los últimos 5 segundos, corta los silencios
+corta los últimos 5 segundos y ponlo en vertical
+corta los últimos 5 segundos, ponlo en vertical
+ponlo en vertical y cambia la música
+ponlo en vertical, cambia la música
+ponlo en vertical y añade subtítulos
+ponlo en vertical, añade subtítulos
+ponlo en vertical y quita los subtítulos
+ponlo en vertical, quita los subtítulos
+ponlo en vertical y hazlo más claro
+ponlo en vertical, hazlo más claro
+ponlo en vertical y hazlo más corto
+ponlo en vertical, hazlo más corto
+ponlo en vertical y corta los silencios
+ponlo en vertical, corta los silencios
+ponlo en vertical y corta los últimos 5 segundos
+ponlo en vertical, corta los últimos 5 segundos
+es muy largo. cambia la música
+es muy largo pero cambia la música
+es muy largo. añade subtítulos
+es muy largo pero añade subtítulos
+es muy largo. quita los subtítulos
+es muy largo pero quita los subtítulos
+es muy largo. hazlo más claro
+es muy largo pero hazlo más claro
+es muy largo. hazlo más corto
+es muy largo pero hazlo más corto
+es muy largo. corta los silencios
+es muy largo pero corta los silencios
+es muy largo. corta los últimos 5 segundos
+es muy largo pero corta los últimos 5 segundos
+es muy largo. ponlo en vertical
+es muy largo pero ponlo en vertical
+está oscuro. cambia la música
+está oscuro pero cambia la música
+está oscuro. añade subtítulos
+está oscuro pero añade subtítulos
+está oscuro. quita los subtítulos
+está oscuro pero quita los subtítulos
+está oscuro. hazlo más claro
+está oscuro pero hazlo más claro
+está oscuro. hazlo más corto
+está oscuro pero hazlo más corto
+está oscuro. corta los silencios
+está oscuro pero corta los silencios
+está oscuro. corta los últimos 5 segundos
+está oscuro pero corta los últimos 5 segundos
+está oscuro. ponlo en vertical
+está oscuro pero ponlo en vertical
+troca a música e adicione legendas
+troca a música, adicione legendas
+troca a música e tira as legendas
+troca a música, tira as legendas
+troca a música e deixa mais claro
+troca a música, deixa mais claro
+troca a música e deixa mais curto
+troca a música, deixa mais curto
+troca a música e corta os silêncios
+troca a música, corta os silêncios
+troca a música e corta os últimos 5 segundos
+troca a música, corta os últimos 5 segundos
+troca a música e deixa na vertical
+troca a música, deixa na vertical
+adicione legendas e troca a música
+adicione legendas, troca a música
+adicione legendas e deixa mais claro
+adicione legendas, deixa mais claro
+adicione legendas e deixa mais curto
+adicione legendas, deixa mais curto
+adicione legendas e corta os silêncios
+adicione legendas, corta os silêncios
+adicione legendas e corta os últimos 5 segundos
+adicione legendas, corta os últimos 5 segundos
+adicione legendas e deixa na vertical
+adicione legendas, deixa na vertical
+tira as legendas e troca a música
+tira as legendas, troca a música
+tira as legendas e deixa mais claro
+tira as legendas, deixa mais claro
+tira as legendas e deixa mais curto
+tira as legendas, deixa mais curto
+tira as legendas e corta os silêncios
+tira as legendas, corta os silêncios
+tira as legendas e corta os últimos 5 segundos
+tira as legendas, corta os últimos 5 segundos
+tira as legendas e deixa na vertical
+tira as legendas, deixa na vertical
+deixa mais claro e troca a música
+deixa mais claro, troca a música
+deixa mais claro e adicione legendas
+deixa mais claro, adicione legendas
+deixa mais claro e tira as legendas
+deixa mais claro, tira as legendas
+deixa mais claro e deixa mais curto
+deixa mais claro, deixa mais curto
+deixa mais claro e corta os silêncios
+deixa mais claro, corta os silêncios
+deixa mais claro e corta os últimos 5 segundos
+deixa mais claro, corta os últimos 5 segundos
+deixa mais claro e deixa na vertical
+deixa mais claro, deixa na vertical
+deixa mais curto e troca a música
+deixa mais curto, troca a música
+deixa mais curto e adicione legendas
+deixa mais curto, adicione legendas
+deixa mais curto e tira as legendas
+deixa mais curto, tira as legendas
+deixa mais curto e deixa mais claro
+deixa mais curto, deixa mais claro
+deixa mais curto e corta os silêncios
+deixa mais curto, corta os silêncios
+deixa mais curto e corta os últimos 5 segundos
+deixa mais curto, corta os últimos 5 segundos
+deixa mais curto e deixa na vertical
+deixa mais curto, deixa na vertical
+corta os silêncios e troca a música
+corta os silêncios, troca a música
+corta os silêncios e adicione legendas
+corta os silêncios, adicione legendas
+corta os silêncios e tira as legendas
+corta os silêncios, tira as legendas
+corta os silêncios e deixa mais claro
+corta os silêncios, deixa mais claro
+corta os silêncios e deixa mais curto
+corta os silêncios, deixa mais curto
+corta os silêncios e corta os últimos 5 segundos
+corta os silêncios, corta os últimos 5 segundos
+corta os silêncios e deixa na vertical
+corta os silêncios, deixa na vertical
+corta os últimos 5 segundos e troca a música
+corta os últimos 5 segundos, troca a música
+corta os últimos 5 segundos e adicione legendas
+corta os últimos 5 segundos, adicione legendas
+corta os últimos 5 segundos e tira as legendas
+corta os últimos 5 segundos, tira as legendas
+corta os últimos 5 segundos e deixa mais claro
+corta os últimos 5 segundos, deixa mais claro
+corta os últimos 5 segundos e deixa mais curto
+corta os últimos 5 segundos, deixa mais curto
+corta os últimos 5 segundos e corta os silêncios
+corta os últimos 5 segundos, corta os silêncios
+corta os últimos 5 segundos e deixa na vertical
+corta os últimos 5 segundos, deixa na vertical
+deixa na vertical e troca a música
+deixa na vertical, troca a música
+deixa na vertical e adicione legendas
+deixa na vertical, adicione legendas
+deixa na vertical e tira as legendas
+deixa na vertical, tira as legendas
+deixa na vertical e deixa mais claro
+deixa na vertical, deixa mais claro
+deixa na vertical e deixa mais curto
+deixa na vertical, deixa mais curto
+deixa na vertical e corta os silêncios
+deixa na vertical, corta os silêncios
+deixa na vertical e corta os últimos 5 segundos
+deixa na vertical, corta os últimos 5 segundos
+está muito longo. troca a música
+está muito longo mas troca a música
+está muito longo. adicione legendas
+está muito longo mas adicione legendas
+está muito longo. tira as legendas
+está muito longo mas tira as legendas
+está muito longo. deixa mais claro
+está muito longo mas deixa mais claro
+está muito longo. deixa mais curto
+está muito longo mas deixa mais curto
+está muito longo. corta os silêncios
+está muito longo mas corta os silêncios
+está muito longo. corta os últimos 5 segundos
+está muito longo mas corta os últimos 5 segundos
+está muito longo. deixa na vertical
+está muito longo mas deixa na vertical
+está escuro. troca a música
+está escuro mas troca a música
+está escuro. adicione legendas
+está escuro mas adicione legendas
+está escuro. tira as legendas
+está escuro mas tira as legendas
+está escuro. deixa mais claro
+está escuro mas deixa mais claro
+está escuro. deixa mais curto
+está escuro mas deixa mais curto
+está escuro. corta os silêncios
+está escuro mas corta os silêncios
+está escuro. corta os últimos 5 segundos
+está escuro mas corta os últimos 5 segundos
+está escuro. deixa na vertical
+está escuro mas deixa na vertical
+cambia la música
+añade subtítulos
+quita los subtítulos
+hazlo más claro
+hazlo más corto
+corta los silencios
+corta los últimos 5 segundos
+ponlo en vertical
+troca a música
+adicione legendas
+tira as legendas
+deixa mais claro
+deixa mais curto
+corta os silêncios
+corta os últimos 5 segundos
+deixa na vertical
+change the music
+add captions
+remove the captions
+make it brighter
+make it 30 seconds
+make it shorter
+cut the silences
+cut the last 5 seconds
+make it vertical
+the music is too loud so turn it down
+the music is too loud. turn it down
+it's too dark. fix it
+it's too long. fix it
+it's too dark, fix it
+曲が合わない。変えて
+曲がうるさい。小さくして
+字幕が邪魔。消して
+画面が暗い。明るくして
+声が小さい。大きくして
+曲が邪魔。消して
+前より長くなった
+さっきより暗い
+暗くなってる
+前の方が短くてよかった
+曲がほしい
+曲がない
+音だけ消して
+弟だけ使って
+弟だけ
