@@ -330,6 +330,10 @@ enum CanvasAspect: String, CaseIterable, Identifiable {
     }
 }
 
+enum BoardSport: String, Equatable {
+    case skate, snow
+}
+
 enum SoundCleanup {
 enum Kind: String, CaseIterable, Identifiable {
         case voice, music, scene

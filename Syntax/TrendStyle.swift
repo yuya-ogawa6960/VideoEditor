@@ -417,20 +417,13 @@ enum TrendStyle: String, CaseIterable, Identifiable {
 }
 
 extension TrendStyle {
-    /// 「スケボー風に」「スノボの動画にして」のように、文で頼まれた作り方。板に乗って滑る動画だけ(ほかは、カードで選ぶ)。
-    /// isChange: できあがりへの頼みか(「スケボーの所を切って」では、作り方を変えない)
+    /// 文で頼まれた作り方。板に乗って滑る動画だけ(ほかは、カードで選ぶ)
     static func asked(in text: String, isChange: Bool) -> TrendStyle? {
-        let line = text.lowercased()
-        func has(_ pattern: String) -> Bool { line.range(of: pattern, options: .regularExpression) != nil }
-        let skate = has("スケボ|スケートボード|スケートパーク|スラッシャー|skateboard|thrasher|monopat[ií]n|patineta"
-            + "|(?<![a-z])skate (video|edit|clip|part|park|style)|(v[ií]deo|estilo|edici[oó]n|edi[cç][aã]o) (de |do )?skate(?![a-z])")
-        let snow = has("スノボ|スノーボード|グラトリ|snowboard")
-        guard skate != snow else { return nil }
-        // 話や旅行が中心の動画では、技を並べる作り方にしない
-        guard !has("旅行|vlog|ブイログ|話|トーク|解説|説明|紹介|レビュー|しゃべ|喋|インタビュー|講座|ハウツー"
-            + "|travel|(?<![a-z])trip|talk|interview|review|tutorial|how to|explain|viaje|viagem|entrevista|rese[nñ]a|hablar|falar") else { return nil }
-        if isChange, !has("風|みたい|っぽ|編集|作り方|スタイル|(動画|ビデオ|映像)に|style|like an?(?![a-z])|edit|estilo") { return nil }
-        return skate ? .skate : .snow
+        switch AutoEditOrder.board(in: text, isChange: isChange) {
+        case .skate: return .skate
+        case .snow: return .snow
+        case nil: return nil
+        }
     }
 }
 

@@ -35,8 +35,10 @@ final class TryPhrases: XCTestCase {
                 base.automaticLength = true
                 base.styleIsExplicit = false
                 let i = await AutoEditOrder.interpret(wish, current: base)
-                let r = AutoEditOrder.reading(wish)
+                let sport = AutoEditOrder.board(in: wish, isChange: false)
+                let r = AutoEditOrder.reading(wish, onBoard: sport != nil)
                 var out = i.summary.isEmpty ? [] : ["= " + i.summary.joined(separator: " / ")]
+                if let sport { out.insert("BOARD \(sport)", at: 0) }
                 if !i.settings.automaticLength { out.append("LEN \(i.settings.targetDuration)") }
                 else if let l = AutoEditTalk.firstLength(wish, automatic: 60, footage: 300) { out.append("firstLen \(l)") }
                 out += words(r)
@@ -52,6 +54,10 @@ final class TryPhrases: XCTestCase {
             for wish in lines(file) {
                 let s = AutoEditChat.split(wish)
                 var out: [String] = []
+                if let sport = AutoEditOrder.board(in: wish, isChange: true) {
+                    say("TRY C | \(wish) | BOARD \(sport) | " + words(AutoEditOrder.reading(wish, onBoard: true)).joined(separator: " | "))
+                    continue
+                }
                 if !s.actions.isEmpty { out.append("DO \(s.actions.map { "\($0)".replacingOccurrences(of: "VideoEditor.AutoEditTalk.QuickChange.", with: "").replacingOccurrences(of: "VideoEditor.AutoEditChat.", with: "") })") }
                 if s.leaves { out.append("leaves") }
                 if !s.keepTimes.isEmpty { out.append("keep \(s.keepTimes)") }

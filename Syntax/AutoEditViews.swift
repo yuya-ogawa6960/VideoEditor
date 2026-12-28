@@ -1217,7 +1217,7 @@ struct AutoEditSheetView: View {
             talk.inferredPurpose = purpose
             understood.append(purpose.label)
         }
-        var found = AutoEditOrder.reading(wish, isChange: round.isChange, inClip: onlyClipID != nil)
+        var found = AutoEditOrder.reading(wish, isChange: round.isChange, inClip: onlyClipID != nil, onBoard: talk.trend?.board != nil)
         // 1 つだけの頼みを、端末の中の AI が読み取れたとき
         if found.scenes.isEmpty, !understood.isEmpty || length != nil, AutoEditOrder.parts(wish).count == 1 { found.others = [] }
         reading.scenes += found.scenes
