@@ -454,7 +454,9 @@ struct AutoEditTalk: Equatable {
             .replacingOccurrences(of: #"\b(make|keep|haz|deja|fa[cç]a|deixe)( (the|all|my|those|these|las|los|as|os|todas|todos))* (pauses|silences|gaps|breaks|pausas|silencios|sil[eê]ncios)"#
                                     + #"( (a bit|a little|much|even|\d+(\.\d+)? ?(s|secs?|seconds?|segundos?)))* (shorter|longer|tighter|m[aá]s cort[ao]s|m[aá]s larg[ao]s|mais curt[ao]s|mais long[ao]s)"#,
                                   with: "", options: .regularExpression)
-        func has(_ words: [String]) -> Bool { words.contains { order.contains($0) } }
+        // 「cut pauses longer than 2 seconds」は、動画を長くする頼みではない
+        let plain = order.replacingOccurrences(of: #"\b(longer|shorter) than (an?|one|two|three|five|ten|\d)"#, with: "", options: .regularExpression)
+        func has(_ words: [String]) -> Bool { words.contains { plain.contains($0) } }
         // 「カットを短く」はテンポのこと
         let aboutCuts = has(["短めのカット", "短いカット", "カットは短", "カットを短", "長めのカット", "長いカット", "カットは長", "カットを長",
                              "shorter cut", "longer cut"])

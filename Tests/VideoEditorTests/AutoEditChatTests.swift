@@ -959,6 +959,8 @@ final class AutoEditChatTests: XCTestCase {
             cut pauses longer than 20 seconds
             cut pauses over 15 seconds
             silences over 20 seconds should go
+            remove silences longer than 2 seconds
+            cut pauses longer than a second
             corta las pausas de más de 15 segundos
             corta los silencios de más de 20 segundos
             corte as pausas de mais de 15 segundos
