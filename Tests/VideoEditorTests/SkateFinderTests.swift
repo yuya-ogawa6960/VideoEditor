@@ -492,6 +492,22 @@ final class SkatePlanTests: XCTestCase {
         }
     }
 
+    /// 長い技が入らない短い動画にも、余った長さに入る短い技は入れる
+    func testShortTricksFillAShortMovie() {
+        let runs: [Try] = [item(5, 0, score: 0.9), item(14, 0.5, score: 0.95, length: 1.8), item(24, 0.5, score: 0.9, length: 1.8),
+                           item(34, 0.5, score: 0.45, length: 0.3), item(44, 1, score: 0.9, length: 0.6)]
+        let take = [source(0, 60, runs, seen: true)]
+        for isExact in [false, true] {
+            for tempo in [0.75, 1] {
+                for period in [0.469, 0.5128, 0.6] {
+                    let shots = SkatePlan.shots(from: take, wish: .init(length: 13, isExact: isExact, tempo: tempo, period: period))
+                    let shown = runs.filter { run in shots.contains { $0.role != .replay && $0.start <= run.pop && $0.end >= run.landing } }
+                    XCTAssertEqual(shown.count, 4, "\(isExact) \(tempo) \(period)")
+                }
+            }
+        }
+    }
+
     /// 「テンポよく」なら、技の終わりは残したまま、1 場面が短くなる
     func testABriskTempoShortensTheScenes() {
         func pace(_ tempo: Double, _ period: Double) -> Double {

@@ -181,39 +181,47 @@ enum SkatePlan {
             let hasReplay = goal >= 14 && canReplay(best)
 
             // 入るだけの挑戦と、その 9 割ほどの数の短い場面
-            func parts(_ tries: Int, _ shorts: Int, replay: Bool, opens: Bool) -> [Part] {
-                arrange(tries: Array(ranked.prefix(tries)).sorted { $0.order < $1.order }, details: details, count: shorts,
+            func parts(_ tries: [Unit], _ shorts: Int, replay: Bool, opens: Bool) -> [Part] {
+                arrange(tries: tries.sorted { $0.order < $1.order }, details: details, count: shorts,
                         opening: opens ? opening : nil, best: best, replay: replay)
             }
             func seconds(_ list: [Part]) -> Double { length(of: placed(list)) }
 
-            var count = ranked.count
+            var picked = ranked
             var chosen: [Part] = []
             var shorts = 0
             while true {
-                shorts = min(details.count, count == 0 ? 2 : max(1, Int((Double(count) * 0.9).rounded())))
-                chosen = parts(count, shorts, replay: hasReplay, opens: true)
-                if seconds(chosen) <= goal + 0.01 || count == 0 { break }
-                count -= 1
+                shorts = min(details.count, picked.isEmpty ? 2 : max(1, Int((Double(picked.count) * 0.9).rounded())))
+                chosen = parts(picked, shorts, replay: hasReplay, opens: true)
+                if seconds(chosen) <= goal + 0.01 || picked.isEmpty { break }
+                picked.removeLast()
             }
+            let rest = Array(ranked.dropFirst(picked.count))
             var replays = hasReplay
             var opens = true
             // 短い動画では、短い場面・冒頭・スローの順に外す
             while seconds(chosen) > goal + 0.01, shorts > 0 {
                 shorts -= 1
-                chosen = parts(count, shorts, replay: replays, opens: opens)
+                chosen = parts(picked, shorts, replay: replays, opens: opens)
             }
             if seconds(chosen) > goal + 0.01, opening != nil {
                 opens = false
-                chosen = parts(count, shorts, replay: replays, opens: opens)
+                chosen = parts(picked, shorts, replay: replays, opens: opens)
             }
             if seconds(chosen) > goal + 0.01, replays {
                 replays = false
-                chosen = parts(count, shorts, replay: replays, opens: opens)
+                chosen = parts(picked, shorts, replay: replays, opens: opens)
             }
-            // 余った長さに、短い場面を足す(挑戦の 2 倍 + 4 まで)
-            while shorts < min(details.count, 2 * count + 4) {
-                let wider = parts(count, shorts + 1, replay: replays, opens: opens)
+            // 入りきらなかった挑戦のうち、余った長さに入るものを足す
+            for unit in rest {
+                let wider = parts(picked + [unit], shorts, replay: replays, opens: opens)
+                guard seconds(wider) <= goal + 0.01 else { continue }
+                picked.append(unit)
+                chosen = wider
+            }
+            // まだ余っていれば、短い場面も足す(挑戦の 2 倍 + 4 まで)
+            while shorts < min(details.count, 2 * picked.count + 4) {
+                let wider = parts(picked, shorts + 1, replay: replays, opens: opens)
                 guard seconds(wider) <= goal + 0.01 else { break }
                 shorts += 1
                 chosen = wider
