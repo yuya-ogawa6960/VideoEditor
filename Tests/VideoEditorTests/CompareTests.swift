@@ -35,6 +35,29 @@ final class CompareTests: XCTestCase {
             let shots = SkatePlan.shots(from: sources, wish: .init(length: wish.0, isExact: wish.1, tempo: wish.2, period: wish.3, origin: wish.4))
             for shot in shots { print(String(format: "LAB SHOT %d %d %.3f %.3f %.2f ", n, shot.clip, shot.start, shot.end, shot.slow) + shot.role.rawValue) }
         }
+        func even(_ first: Double, _ last: Double, _ size: Double) -> [(center: Double, width: Double, size: Double)] {
+            stride(from: first, through: last + 0.01, by: 0.5).map { (center: $0, width: 0.45, size: size) }
+        }
+        let shortSeconds = [4.0, 3.5, 4.5, 6, 8, 26]
+        let shortRuns: [[(center: Double, width: Double, size: Double)]] = [even(0.8, 3.3, 0.13), even(0.8, 2.8, 0.13), even(0.9, 3.9, 0.12), [(2, 0.5, 0.25), (3.1, 0.7, 0.13), (4.2, 0.6, 0.1)], [(4, 0.8, 0.12)], [(9, 0.8, 0.1)]]
+        var short: [[SkateEyes.Look]] = []
+        for k in 0..<6 { short.append(SkateSample.looks(seconds: shortSeconds[k], near: shortRuns[k], base: k > 3 ? 0.16 : 0.012, seed: UInt64(20 + k))) }
+        let base = SkateEyes.reference(of: short)
+        print(String(format: "LAB SREF %.2f %.5f %.5f", base.sharp, base.level, base.quiet))
+        var shortSources: [SkatePlan.Source] = []
+        for k in 0..<6 {
+            for pass in SkateEyes.passes(in: short[k], reference: base) {
+                print(String(format: "LAB SPASS %d %.3f %.3f %.3f %.3f %.3f", k, pass.start, pass.end, pass.coreStart, pass.coreEnd, pass.score))
+            }
+            let found = SkateFinder.find(looks: short[k], reference: base, sounds: k == 1 ? [.init(pop: 1.6, landing: 2.1, score: 0.6, made: 0.9)] : [])
+            for item in found.tries { print(String(format: "LAB STRY %d %.3f %.3f %.3f %.2f %.3f %.3f", k, item.pop, item.landing, item.score, item.made, item.movesFrom ?? -1, item.movesTo ?? -1)) }
+            for scene in found.scenes { print(String(format: "LAB SSCENE %d %.3f %.3f %.3f", k, scene.start, scene.end, scene.score)) }
+            shortSources.append(SkatePlan.Source(clip: k, start: 0, end: shortSeconds[k], speed: 1, tries: found.tries, scenes: found.scenes, frameRate: 60))
+        }
+        for (n, wish) in [(8.0, true, 0.75, 0.469), (10, true, 0.75, 0.5), (12, true, 0.75, 0.4), (15, true, 0.75, 0.6), (15, true, 1, 0.469), (20, false, 0.75, 0.5), (30, false, 1, 0.44), (30, true, 0.75, 0.469)].enumerated() {
+            let shots = SkatePlan.shots(from: shortSources, wish: .init(length: wish.0, isExact: wish.1, tempo: wish.2, period: wish.3, origin: 0.05))
+            for shot in shots { print(String(format: "LAB SSHOT %d %d %.3f %.3f %.2f ", n, shot.clip, shot.start, shot.end, shot.slow) + shot.role.rawValue) }
+        }
         for (n, contrast) in [Float(1.35), 0.45, 0.2].enumerated() {
             let meter = SkateEyes.Meter(seconds: 3)
             for k in 0..<36 {

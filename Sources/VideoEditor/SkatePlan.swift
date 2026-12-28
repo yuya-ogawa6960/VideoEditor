@@ -423,8 +423,13 @@ enum SkatePlan {
             // 人がまだいない・もういない所は、のばして見せない
             let head = max(0.15, seen.before - seen.trick + min(0.35, seen.lead))
             let tail = max(0.3, seen.after + min(0.3, seen.tail))
-            // 絵で見つけた着地は、本当の終わりより少し早い
-            return (min(wide.beforePop, head), min(wide.beforeLanding, seen.trick + head), min(max(wide.after, 0.8), tail))
+            var before = wide.beforePop
+            var after = max(wide.after, 0.8)
+            // 弾く所と着地がおおよそのときは、動きの始まりから、おさまる所まで
+            let speed = max(0.05, sources[unit.source].speed)
+            if let from = unit.item.movesFrom { before = max(before, min(0.8, (unit.item.pop - from) / speed + 0.05)) }
+            if let to = unit.item.movesTo { after = max(after, min(1.2, (to - unit.item.landing) / speed + 0.05)) }
+            return (min(before, head), min(wide.beforeLanding, seen.trick + head), min(after, tail))
         }
 
         /// 滑っている人が見えている長さ(できあがりの秒。着地の前と後ろ)。lead・tail: その外側で、はっきり写っている長さ
@@ -789,6 +794,21 @@ enum SkatePlan {
             let lowest = last.landing.map { $0 + 0.3 * source.speed } ?? last.start + 0.4 * rate
             let highest = upper(of: last, in: source, among: shots)
             shots[shots.count - 1].end = min(highest, max(min(last.end, lowest), last.end + gap * rate))
+            let short = goal - length(of: shots)
+            guard wish.isExact, short > 0.02 else { return shots }
+            // 最後の場面が、素材の終わりまで来ている: 近くの場面から順に、続き(無ければ手前)を見せる
+            for index in shots.indices.dropLast().reversed() {
+                let room = self.room(around: index, in: shots)
+                guard room.after >= short else { continue }
+                shots[index].end += short * room.rate
+                return shots
+            }
+            for index in shots.indices.dropLast().reversed() {
+                let room = self.room(around: index, in: shots)
+                guard room.before >= short else { continue }
+                shots[index].start -= short * room.rate
+                return shots
+            }
             return shots
         }
 

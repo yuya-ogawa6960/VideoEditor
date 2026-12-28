@@ -331,6 +331,40 @@ final class SkateEyesTests: XCTestCase {
         }
     }
 
+    /// 技 1 つだけの短い動画でも、滑っている間を全部見つける(短い動画は、技だけでいっぱいになる)
+    func testShortClipsFullOfOneTrickAreRead() {
+        func even(_ first: Double, _ last: Double, _ size: Double) -> [(center: Double, width: Double, size: Double)] {
+            stride(from: first, through: last + 0.01, by: 0.5).map { (center: $0, width: 0.45, size: size) }
+        }
+        let seconds = [4.0, 3.5, 4.5]
+        let runs = [even(0.8, 3.3, 0.13), even(0.8, 2.8, 0.13), even(0.9, 3.9, 0.12)]
+        let takes = seconds.indices.map { SkateSample.looks(seconds: seconds[$0], near: runs[$0], seed: UInt64(20 + $0)) }
+        let together = SkateEyes.reference(of: takes)
+        for (k, looks) in takes.enumerated() {
+            for reference in [together, SkateEyes.reference(of: [looks])] {
+                let found = SkateEyes.passes(in: looks, reference: reference)
+                XCTAssertEqual(found.count, 1, "\(k)")
+                XCTAssertGreaterThan(found.first?.score ?? 0, 0.8, "\(k)")
+                XCTAssertGreaterThan((found.first?.end ?? 0) - (found.first?.start ?? 0), seconds[k] - 1.35, "\(k)")
+            }
+        }
+        // 後ろから追いかけて撮った短い動画は、ずっと動いていても、いちばん動いた所だけにする
+        let follow = SkateSample.looks(seconds: 8, near: [(4, 0.8, 0.2)], base: 0.3)
+        let rides = SkateEyes.passes(in: follow, reference: SkateEyes.reference(of: [follow]))
+        XCTAssertEqual(rides.count, 1)
+        XCTAssertLessThan((rides.first?.end ?? 8) - (rides.first?.start ?? 0), 4)
+    }
+
+    /// 動きの始まりと、おさまる所
+    func testMomentsOfTheMovement() {
+        let values: [Double] = [0, 0, 1, 1, 4, 4, 1, 1, 0, 0]
+        let end = Double(values.count) / SkateEyes.fps
+        XCTAssertEqual(SkateEyes.moment(0.2, in: values, from: 0, to: end), 5 / SkateEyes.fps, accuracy: 0.001)
+        XCTAssertEqual(SkateEyes.moment(0.85, in: values, from: 0, to: end), 7 / SkateEyes.fps, accuracy: 0.001)
+        XCTAssertEqual(SkateEyes.moment(0.85, in: values, from: 0.2, to: 0.2), 0.2)
+        XCTAssertEqual(SkateEyes.moment(0.85, in: [], from: 0, to: 3), 0)
+    }
+
     /// 見えている範囲の端が、カメラを振ってぼけた所にかかっていたら、はっきり写る所まで縮める
     func testBlurredEndsAreLeftOut() throws {
         let looks = SkateSample.looks(seconds: 30, near: [(8, 1.2, 0.25), (20, 1.2, 0.25)], pans: [5.6...6.4, 9.8...10.6])
@@ -504,6 +538,60 @@ final class SkatePlanTests: XCTestCase {
                         }
                     }
                 }
+            }
+        }
+    }
+
+    /// 絵から見つけた着地は、本当の着地より早いことがある。動きがおさまる所まで見せる
+    func testAPictureTrickIsShownUntilItSettles() {
+        func trick(_ start: Double, settles: Double?) -> Try {
+            var found = Try(pop: 4 + start, landing: 4.7 + start, score: 0.7, made: 0.5)
+            found.seenFrom = 2.4 + start
+            found.seenTo = 6.8 + start
+            found.movesFrom = settles == nil ? nil : 3.4 + start
+            found.movesTo = settles.map { $0 + start }
+            found.isRough = true
+            return found
+        }
+        for speed in [1.0, 1.5] {
+            for tempo in [0.75, 1] {
+                func shots(_ settles: Double?) -> [SkatePlan.Shot] {
+                    let take = source(0, 40, [0.0, 10, 20, 30].map { trick($0, settles: settles) }, speed: speed, frameRate: 60)
+                    return SkatePlan.shots(from: [take], wish: .init(length: 14, tempo: tempo, period: 0.4))
+                }
+                let tricks = shots(5.7).filter { $0.role == .attempt || $0.role == .best }
+                XCTAssertGreaterThanOrEqual(tricks.count, 2)
+                for shot in tricks {
+                    let start = (shot.start / 10).rounded(.down) * 10
+                    XCTAssertLessThanOrEqual(shot.start - start, 3.45, "\(speed) \(tempo)")
+                    XCTAssertGreaterThanOrEqual(shot.end - start, 5.65, "\(speed) \(tempo)")
+                }
+            }
+        }
+    }
+
+    /// 最後の場面が素材の終わりまで来ていても、頼まれた長さにする(前は、0.1〜0.2 秒 足りないことがあった)
+    func testTheAskedLengthIsMetAtTheEndOfAClip() {
+        let days: [[(end: Double, pop: Double, score: Double)]] = [
+            [(7, 2.3, 0.9), (4.9, 1.6, 0.57), (4.3, 2.6, 0.87)],
+            [(4.2, 2.5, 0.81), (6.5, 2.8, 0.63), (6, 2.9, 0.5)],
+            [(5.3, 2.1, 0.62), (4.1, 2, 0.55), (6.4, 4.7, 0.84), (5.9, 4, 0.53)],
+            [(6.1, 3.9, 0.85), (6.6, 2.9, 0.64), (4.8, 1.8, 0.75), (6.9, 5.2, 0.71)]
+        ]
+        for (d, day) in days.enumerated() {
+            let takes = day.enumerated().map { k, clip -> SkatePlan.Source in
+                var found = Try(pop: clip.pop, landing: clip.pop + 0.5, score: clip.score, made: 0.9)
+                found.seenFrom = max(0, clip.pop - 1.4)
+                found.seenTo = min(clip.end, clip.pop + 1.6)
+                found.clearBefore = 0.4
+                found.clearAfter = 0.4
+                return source(k, clip.end, [found], frameRate: 60)
+            }
+            let shots = SkatePlan.shots(from: takes, wish: .init(length: 10, isExact: true, tempo: 0.75, period: 0.469))
+            XCTAssertEqual(SkatePlan.length(of: shots, sources: takes), 10, accuracy: 0.02, "\(d)")
+            for shot in shots {
+                XCTAssertGreaterThanOrEqual(shot.start, 0, "\(d)")
+                XCTAssertLessThanOrEqual(shot.end, day[shot.clip].end + 0.001, "\(d)")
             }
         }
     }
