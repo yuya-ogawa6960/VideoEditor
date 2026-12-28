@@ -17,6 +17,8 @@ enum BoardFootage {
     struct Found {
         /// クリップごとの挑戦と場面(時刻は元素材の秒)
         var sources: [SkatePlan.Source] = []
+        /// 会場の大きな曲が入っているクリップ
+        var loud: Set<Int> = []
 
         var hasTries: Bool { sources.contains { !$0.tries.isEmpty } }
 
@@ -57,6 +59,7 @@ enum BoardFootage {
                                                       scenes: [SkatePlan.Scene(start: clip.startTime, end: end, score: 0.5)], canSlow: false))
             } else if let entry = seen[index] {
                 found.sources.append(source(index, clip, entry, reference: reference))
+                if let levels = entry.levels, SkateSound.hasLoudMusic(in: levels) { found.loud.insert(index) }
             }
         }
         return found
@@ -112,7 +115,9 @@ enum BoardFootage {
             }
             var result = Entry(url: url, lower: clip.startTime, upper: clip.endTime)
             result.looks = cut(looks, 1 / SkateEyes.fps)
-            result.levels = levels.map { SkateSound.Levels(sharp: cut($0.sharp, SkateSound.step), full: cut($0.full, SkateSound.step)) }
+            result.levels = levels.map {
+                SkateSound.Levels(sharp: cut($0.sharp, SkateSound.step), full: cut($0.full, SkateSound.step), low: cut($0.low, SkateSound.step))
+            }
             result.frameRate = frameRate
             return result
         }

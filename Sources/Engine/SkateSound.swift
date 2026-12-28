@@ -20,6 +20,8 @@ enum SkateSound {
         var sharp: [Double] = []
         /// ふつうの大きさ
         var full: [Double] = []
+        /// 低い音(ベース・太鼓)だけの大きさ
+        var low: [Double] = []
 
         var duration: Double { Double(sharp.count) * SkateSound.step }
     }
@@ -30,8 +32,12 @@ enum SkateSound {
         private var previous: Float?
         private var sharpSum = 0.0
         private var fullSum = 0.0
+        private var lowSum = 0.0
+        private var low = (first: 0.0, second: 0.0)
         private var count = 0
         private let frame = Int(SkateSound.sampleRate * SkateSound.step)
+        /// 150 Hz より高い音を弱める割合
+        private let ease = 1 - exp(-2 * Double.pi * 150 / SkateSound.sampleRate)
 
         mutating func add(_ chunk: [Float]) {
             for sample in chunk {
@@ -40,12 +46,17 @@ enum SkateSound {
                 previous = value
                 sharpSum += change * change
                 fullSum += Double(value) * Double(value)
+                low.first += ease * (Double(value) - low.first)
+                low.second += ease * (low.first - low.second)
+                lowSum += low.second * low.second
                 count += 1
                 guard count == frame else { continue }
                 levels.sharp.append(10 * log10(sharpSum / Double(frame) + 1e-10))
                 levels.full.append(10 * log10(fullSum / Double(frame) + 1e-10))
+                levels.low.append(10 * log10(lowSum / Double(frame) + 1e-10))
                 sharpSum = 0
                 fullSum = 0
+                lowSum = 0
                 count = 0
             }
         }
@@ -82,6 +93,50 @@ enum SkateSound {
 
         var isMade: Bool { made >= 0.65 }
         var isMissed: Bool { made <= 0.35 }
+    }
+
+    // MARK: - 会場の曲
+
+    /// 会場で大きな曲が流れ続けているか。静かになる間が無く、低い音の強弱が、同じ間隔でくり返している。
+    /// 車輪・風・人の声は、ずっと大きくても、低い音の強弱がそろわない
+    static func hasLoudMusic(in levels: Levels) -> Bool {
+        let (n, size) = (levels.low.count, 600)
+        guard n >= size, levels.full.count == n, SkateEyes.share(levels.full, 0.05) > -32 else { return false }
+        guard SkateEyes.share(zip(levels.low, levels.full).map { $0 - $1 }, 0.5) > -14 else { return false }
+        let beats = stride(from: 0, through: n - size, by: size / 2).map { beat(in: levels.low[$0..<($0 + size)]) }
+        return SkateEyes.share(beats, 0.5) >= 0.2
+    }
+
+    /// 音が大きくなる所が、同じ間隔(0.28〜1 秒)で並んでいる度合い(ばらばらなら 0 に近い)
+    static func beat(in part: ArraySlice<Double>) -> Double {
+        let level = Array(part)
+        let n = level.count
+        guard n > 320 else { return 0 }
+        let smooth = level.indices.map { (level[max(0, $0 - 1)] + level[$0] + level[min(n - 1, $0 + 1)]) / 3 }
+        var rise = (4..<n).map { min(12, max(0, smooth[$0] - smooth[$0 - 4])) }
+        let middle = rise.reduce(0, +) / Double(rise.count)
+        for i in rise.indices { rise[i] -= middle }
+        var power = 1e-9
+        for value in rise { power += value * value }
+        let count = rise.count
+        let reach = min(count - 200, 420)
+        let same = (0..<reach).map { lag -> Double in
+            var sum = 0.0
+            for i in lag..<count { sum += rise[i] * rise[i - lag] }
+            return sum / power * Double(count) / Double(count - lag)
+        }
+        var best = 0.0
+        for lag in 28...100 where 4 * lag + 3 <= reach {
+            var on = 0.0
+            for k in 1...4 { on += (same[(k * lag - 2)...(k * lag + 2)].max() ?? 0) / 4 }
+            var off = 0.0
+            for k in 1...3 {
+                let between = k * lag + lag / 2
+                off += same[(between - 2)...(between + 2)].reduce(0, +) / 15
+            }
+            best = max(best, on - off)
+        }
+        return best
     }
 
     // MARK: - 急な音

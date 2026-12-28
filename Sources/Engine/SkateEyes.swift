@@ -48,6 +48,9 @@ enum SkateEyes {
     final class Meter {
         private var cells: [Look?]
         private var previous: (grid: [Float], width: Int, height: Int, time: Double)?
+        /// 絵の濃さ(明るさのばらつき)。夜や逆光の薄い絵でも、同じように動きを拾うために使う
+        private var spread: Double?
+        private var spreads: [Double] = []
 
         init(seconds: Double) {
             cells = [Look?](repeating: nil, count: max(1, Int((max(0, seconds) * SkateEyes.fps).rounded(.up))))
@@ -57,13 +60,18 @@ enum SkateEyes {
         func add(grid: [Float], width: Int, height: Int, sharp: Double, at time: Double) {
             guard width > 0, height > 0, grid.count == width * height, time.isFinite else { return }
             var look = Look(area: 0, speed: 0, sharp: sharp)
+            let contrast = SkateEyes.contrast(of: grid)
+            let level = spread.map { $0 + 0.08 * (contrast - $0) } ?? contrast
+            spread = level
+            spreads.append(contrast)
             if let previous, previous.width == width, previous.height == height, time > previous.time {
                 let shift = SkateEyes.camera(from: previous.grid, to: grid, width: width, height: height)
                 let share = max(0.5, (time - previous.time) * SkateEyes.fps)
                 let dx = Double(shift.x) / Double(width)
                 let dy = Double(shift.y) / Double(height)
                 look.speed = (dx * dx + dy * dy).squareRoot() / share
-                look.area = SkateEyes.moving(from: previous.grid, to: grid, width: width, height: height, shift: shift)
+                look.area = SkateEyes.moving(from: previous.grid, to: grid, width: width, height: height, shift: shift,
+                                             line: Float(min(16, max(6, 0.32 * level))))
             }
             let slot = min(cells.count - 1, max(0, Int(time * SkateEyes.fps + 0.01)))
             // 最初のコマは比べる相手がいない。次のコマの値を使う
@@ -77,9 +85,20 @@ enum SkateEyes {
             previous = (grid, width, height, time)
         }
 
-        /// 測れなかったマスは、となりの値で埋める。1 コマも測れなければ空
+        /// 測れなかったマスは、となりの値で埋める。1 コマも測れなければ空。
+        /// 薄い絵はピントの値も小さく出るので、明るい所で撮った素材とまざっても比べられるように、濃さの分を戻す
         var looks: [Look] {
             guard let known = cells.first(where: { ($0?.area ?? -1) >= 0 }), let first = known else { return [] }
+            let typical = 50 / max(1, SkateEyes.share(spreads, 0.5))
+            let lift = min(6.25, max(1, typical * typical))
+            return filled(from: first).map { look in
+                var look = look
+                look.sharp *= lift
+                return look
+            }
+        }
+
+        private func filled(from first: Look) -> [Look] {
             var last = first
             return cells.map { cell in
                 if var cell {
@@ -169,8 +188,9 @@ enum SkateEyes {
         return sum / Float((right - left) * (bottom - top))
     }
 
-    /// カメラの動きを打ち消しても合わない所の広さ(0...1)。1 マスまでのずれ(回転・奥行きの差)は、動いたことにしない
-    static func moving(from previous: [Float], to current: [Float], width: Int, height: Int, shift: Shift) -> Double {
+    /// カメラの動きを打ち消しても合わない所の広さ(0...1)。1 マスまでのずれ(回転・奥行きの差)は、動いたことにしない。
+    /// line: 明るさがこれより変わった所を、動いたと数える
+    static func moving(from previous: [Float], to current: [Float], width: Int, height: Int, shift: Shift, line: Float = 16) -> Double {
         let unknown: Float = 1_000_000
         var least = [Float](repeating: unknown, count: width * height)
         previous.withUnsafeBufferPointer { p in
@@ -202,7 +222,7 @@ enum SkateEyes {
         var moved = 0
         for value in least where value < unknown {
             known += 1
-            if value > 16 { moved += 1 }
+            if value > line { moved += 1 }
         }
         return known > 0 ? Double(moved) / Double(known) : 0
     }
@@ -219,6 +239,15 @@ enum SkateEyes {
             }
         }
         return out
+    }
+
+    /// 明るさのばらつき(標準偏差)
+    static func contrast(of values: [Float]) -> Double {
+        guard !values.isEmpty else { return 0 }
+        let middle = mean(values)
+        var sum: Float = 0
+        for value in values { sum += (value - middle) * (value - middle) }
+        return Double(sum / Float(values.count)).squareRoot()
     }
 
     private static func mean(_ values: [Float]) -> Float {
@@ -409,7 +438,7 @@ enum SkateEyes {
     private static func unit(_ value: Double) -> Double { value.isFinite ? min(1, max(0, value)) : 0 }
 
     /// 小さい方から share の所の値
-    private static func share(_ values: [Double], _ share: Double) -> Double {
+    static func share(_ values: [Double], _ share: Double) -> Double {
         let sorted = values.sorted()
         return sorted.isEmpty ? 0 : sorted[Int(share * Double(sorted.count - 1))]
     }

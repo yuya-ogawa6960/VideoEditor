@@ -239,12 +239,16 @@ enum AutoEditor {
         // スケボー・スノボ: 見どころの点数ではなく、技の始まりから終わりまでを探す(見つからなければ、ふつうに選ぶ)
         let sport = settings.targetDuration > 0 ? settings.planHints?.board : nil
         var tricks: [SkatePlan.Source] = []
+        var loudClips: Set<Int> = []
         if let sport {
             // 掛け声を、板の音と間違えないように、声の区間を先に調べる
             if sport == .skate { try await HighlightAnalyzer.ensureVoiceRuns(snapshot: snapshot) { progress?(0.02 + 0.06 * $0) } }
             let found = try await BoardFootage.find(in: snapshot, sport: sport,
                                                     excluded: Set(settings.planHints?.excludedClipIDs ?? [])) { progress?(0.08 + 0.57 * $0) }
-            if !boardPieces(found.sources, sport: sport, grid: nil, clips: snapshot.clips, settings: settings).isEmpty { tricks = found.sources }
+            if !boardPieces(found.sources, sport: sport, grid: nil, clips: snapshot.clips, settings: settings).isEmpty {
+                tricks = found.sources
+                loudClips = found.loud
+            }
         }
         let isBoard = !tricks.isEmpty && !exclusive
 
@@ -360,8 +364,11 @@ enum AutoEditor {
         var anySpeechUnderMusic = false
         // 会場の大きな音楽が入っている素材では、撮ったときの音を小さくする(付けた曲とぶつかって、聞きづらい)
         if !tricks.isEmpty, hasMusic { await SoundKindFinder.learn(Set(pieces.map(\.clipIndex)).sorted().map { snapshot.clips[$0] }) }
-        func isLoud(_ clip: Clip) -> Bool { !tricks.isEmpty && hasMusic && clip.hasAudio && SoundKindFinder.kind(of: clip.url) == .music }
-        let loudLength = pieces.filter { isLoud(snapshot.clips[$0.clipIndex]) }.reduce(0) { $0 + $1.outputDuration }
+        func isLoud(_ index: Int) -> Bool {
+            let clip = snapshot.clips[index]
+            return !tricks.isEmpty && hasMusic && clip.hasAudio && (loudClips.contains(index) || SoundKindFinder.kind(of: clip.url) == .music)
+        }
+        let loudLength = pieces.filter { isLoud($0.clipIndex) }.reduce(0) { $0 + $1.outputDuration }
         let isLoudPlace = loudLength > 0.5 * pieces.reduce(0) { $0 + $1.outputDuration }
 
         // クリップ
@@ -388,7 +395,7 @@ enum AutoEditor {
                 applyClipLook(&clip, style: settings.style)
             }
             /// 曲の下での、撮ったときの音の大きさ
-            let level = isLoud(original) ? 0.2 : settings.planHints?.ambientLevel ?? clipAudioUnderMusic(for: settings.style)
+            let level = isLoud(piece.clipIndex) ? 0.2 : settings.planHints?.ambientLevel ?? clipAudioUnderMusic(for: settings.style)
             // BGM があるときは、話していない切れ端の音(風・雑音・周りの音)を下げて曲を聞かせる。
             // 話している切れ端はそのまま(BGM の方を話の間だけ下げる。下の autoDucking)
             if isBoard {
@@ -404,7 +411,7 @@ enum AutoEditor {
                 let share = max(guardSpeech.speechCoverage(start: piece.start, end: piece.end, clip: piece.clipIndex),
                                 guardSpeech.soundCoverage(start: piece.start, end: piece.end, clip: piece.clipIndex))
                 // 長い切れ端(「全部使う」など)は、少しでも話していれば下げない(話の所まで小さくなるため)
-                let quiet = !piece.locked && (isLoud(original) || (piece.outputDuration > 12 ? share < 0.1 : share < 0.3))
+                let quiet = !piece.locked && (isLoud(piece.clipIndex) || (piece.outputDuration > 12 ? share < 0.1 : share < 0.3))
                 if quiet {
                     clip.audio.lower(to: level)
                 } else {
