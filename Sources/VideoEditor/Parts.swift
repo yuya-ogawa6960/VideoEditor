@@ -111,11 +111,6 @@ struct AutoEditSettings: Equatable, Codable {
         return result
     }
 
-    /// ちょうどの長さを頼まれているか(おまかせの長さと、「1分以内で」のような上限だけのときは、短めでもよい)
-    var asksExactLength: Bool {
-        !automaticLength && targetDuration > 0 && targetDuration < (most ?? .infinity) - 0.04
-    }
-
     /// できあがりを、seconds 秒より長くしない
     mutating func limit(to seconds: Double?) {
         if let seconds, targetDuration > seconds { targetDuration = seconds }

@@ -613,6 +613,10 @@ final class AutoEditChatFlowTests: XCTestCase {
         XCTAssertEqual(talk.stage, .result)
         XCTAssertEqual(talk.answers, [AutoEditChat.done(.longer)])
         XCTAssertEqual(talk.seconds, Double(length + 1), accuracy: 0.4)
+        // 「倍の長さに」は、数字で言っていなくても、長くする頼み
+        talk.send("倍の長さにして")
+        XCTAssertEqual(talk.stage, .result)
+        XCTAssertGreaterThan(talk.seconds, Double(length) * 1.6, "\(talk.answers)")
         checkLinesAreShort(talk)
     }
 

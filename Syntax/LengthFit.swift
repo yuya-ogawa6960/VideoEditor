@@ -521,3 +521,12 @@ enum LengthFit {
         return report
     }
 }
+
+extension AutoEditSettings {
+    /// ちょうどの長さを頼まれているか。おまかせの長さと、「1分以内で」のような上限だけのときは、短めでもよい
+    /// (上限の少し手前を目ざすので、その長さより短く頼まれているときだけ)
+    var asksExactLength: Bool {
+        guard !automaticLength, targetDuration > 0 else { return false }
+        return most.map { targetDuration < LengthFit.aim(under: $0) - 0.04 } ?? true
+    }
+}

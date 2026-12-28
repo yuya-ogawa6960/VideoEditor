@@ -2512,10 +2512,14 @@ struct AutoEditSheetView: View {
     }
 
     /// 動画がもう、頼まれた長さか。「5秒短くして」は、選んでもらっている間に、それより短くなっていてもよい
+    /// (「30秒にして」「倍の長さに」は、その長さまで長くする)
     private func hasLength(_ length: Double, at present: Double) -> Bool {
         guard length > 0, length >= present - 0.02 else { return false }
-        let wantsLonger = round.waiting?.change.addsFootage == true || AutoEditTalk.wantsLonger(round.wish)
-        return length <= present + 0.3 || round.stated == nil && !wantsLonger
+        if length <= present + 0.3 { return true }
+        guard round.stated == nil, round.waiting?.change.addsFootage != true else { return false }
+        let footage = max(present, firstBase.map { CompositionBuilder.playbackDuration(for: $0) } ?? 0)
+        guard let again = AutoEditTalk.askedLength(in: round.wish, current: present, footage: footage).length else { return round.waiting != nil }
+        return again > 0 && again < present
     }
 
     /// 長さのほかにも、作り直して変えることがあるか

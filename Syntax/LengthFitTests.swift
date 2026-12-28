@@ -80,6 +80,33 @@ final class LengthFitTests: XCTestCase {
         }
     }
 
+    /// 「20秒で」はちょうど。「30秒以内で」だけなら、短めでもよい(埋めるために、見どころの無い場面を足さない)
+    func testALimitAloneIsNotAnExactLength() {
+        var settings = AutoEditSettings()
+        settings.automaticLength = false
+        settings.targetDuration = 20
+        XCTAssertTrue(settings.asksExactLength)
+        // 20 秒の動画に、あとから「30秒以内で」
+        settings.limit(to: 30)
+        XCTAssertTrue(settings.asksExactLength)
+        for limit in [15.0, 30, 60, 300] {
+            var most = AutoEditSettings()
+            most.automaticLength = false
+            most.targetDuration = limit
+            most.limit(to: limit)
+            XCTAssertFalse(most.asksExactLength)
+            // 作るときは、上限の少し手前を目ざす
+            most.targetDuration = min(most.targetDuration, LengthFit.aim(under: limit))
+            XCTAssertEqual(most.most, limit)
+            XCTAssertFalse(most.asksExactLength)
+        }
+        settings.targetDuration = 0
+        XCTAssertFalse(settings.asksExactLength)
+        settings.targetDuration = 20
+        settings.automaticLength = true
+        XCTAssertFalse(settings.asksExactLength)
+    }
+
     func testVoicesKeptScenesAndCaptionsAreGuarded() {
         let place = edge(0, 10, 13)
         // 触れてはいけない所
