@@ -528,21 +528,28 @@ enum SkateFinder {
         let values = SkateEyes.movement(of: looks, sharp: reference.sharp)
         var found = Found()
         var used = Set<Int>()
-        for pass in passes {
+        // 絵の 1 回分ごとの、その間に聞こえた技
+        let matches = passes.map { pass -> [Int] in
+            guard pass.score >= clearEnough else { return [] }
+            let heard = sounds.indices.filter {
+                !used.contains($0) && sounds[$0].landing >= pass.start - 0.3 && sounds[$0].landing <= pass.end + 0.5
+            }
+            used.formUnion(heard)
+            return heard
+        }
+        func isNext(_ a: SkateEyes.Pass, _ b: SkateEyes.Pass) -> Bool { abs(a.start - b.end) < 0.45 || abs(b.start - a.end) < 0.45 }
+        for (pass, heard) in zip(passes, matches) {
             guard pass.score >= clearEnough else {
                 // 短くて弱い動きは、手前を横切った物などが多い。
                 // はっきりした動きのすぐ前後は、同じ人が入ってくる・出ていく所(それだけ見せると、人が端で消える場面になる)
-                let isEdge = passes.contains {
-                    $0.score >= clearEnough && (abs(pass.start - $0.end) < 0.45 || abs($0.start - pass.end) < 0.45)
-                }
+                let isEdge = passes.contains { $0.score >= clearEnough && isNext(pass, $0) }
                 if pass.end - pass.start >= 1.5, !isEdge {
                     found.scenes.append(SkatePlan.Scene(start: pass.start, end: pass.end, score: 0.3 + 0.5 * pass.score))
                 }
                 continue
             }
-            let heard = sounds.indices.filter {
-                !used.contains($0) && sounds[$0].landing >= pass.start - 0.3 && sounds[$0].landing <= pass.end + 0.5
-            }
+            // 音で分かった技のすぐ前後で、何も聞こえない動きは、同じ人が入ってくる・出ていく所か、カメラを戻している所
+            if heard.isEmpty, zip(passes, matches).contains(where: { !$0.1.isEmpty && isNext(pass, $0.0) }) { continue }
             let seen = SkateEyes.tidied(pass, looks: looks, reference: reference)
             if heard.isEmpty {
                 // 音で分からないときは、決まったか転んだかを決めつけない
@@ -554,7 +561,6 @@ enum SkateFinder {
                                                   clearBefore: seen.before, clearAfter: seen.after, isRough: true))
             }
             for index in heard {
-                used.insert(index)
                 var item = sounds[index]
                 item.score = 1 - (1 - item.score) * (1 - 0.8 * pass.score)
                 item.seenFrom = min(seen.start, item.pop)

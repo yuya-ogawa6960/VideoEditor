@@ -441,6 +441,26 @@ final class SkateEyesTests: XCTestCase {
         XCTAssertGreaterThan(try XCTUnwrap(scenes.first).start, 25)
     }
 
+    /// 音で分かった技のすぐあとの、何も聞こえない動き(カメラを戻している所など)は、技にしない。離れた所の動きは、技かもしれない
+    func testSilentMovementNextToAHeardTrickIsNotATrick() throws {
+        let looks = SkateSample.looks(seconds: 40, near: [(8, 0.8, 0.2), (11, 0.5, 0.2), (28, 0.9, 0.2)])
+        let reference = SkateEyes.reference(of: [looks])
+        let passes = SkateEyes.passes(in: looks, reference: reference)
+        XCTAssertEqual(passes.count, 3, "\(passes)")
+        let gap = passes[1].start - passes[0].end
+        XCTAssertGreaterThan(gap, 0.45)
+        let sound = SkateSound.Try(pop: 7.8, landing: 8.3, score: 0.6, made: 0.9)
+        XCTAssertEqual(SkateFinder.find(looks: looks, reference: reference, sounds: [sound]).tries.count, 3, "離れていれば、別の技")
+        // すぐあとに続く動き
+        let close = SkateSample.looks(seconds: 40, near: [(8, 0.8, 0.2), (10, 0.5, 0.2), (28, 0.9, 0.2)], pans: [9.2...9.4])
+        let both = SkateEyes.reference(of: [close])
+        let parts = SkateEyes.passes(in: close, reference: both)
+        XCTAssertEqual(parts.count, 3, "\(parts)")
+        XCTAssertLessThan(parts[1].start - parts[0].end, 0.45)
+        XCTAssertEqual(SkateFinder.find(looks: close, reference: both, sounds: [sound]).tries.map(\.isRough), [false, true])
+        XCTAssertEqual(SkateFinder.find(looks: close, reference: both, sounds: []).tries.count, 3, "音が分からなければ、どちらも残す")
+    }
+
     /// 絵が読めないときは、音だけで決める
     func testWithoutPicturesTheSoundDecides() {
         let sounds = [SkateSound.Try(pop: 2, landing: 2.5, score: 0.5, made: 0.9)]
