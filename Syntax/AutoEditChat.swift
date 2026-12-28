@@ -653,7 +653,7 @@ struct AutoEditChat: Equatable {
     }
 
     /// 合ったところ(0 番)と、() の中身
-    private static func groups(_ pattern: String, in text: String) -> [String?]? {
+    static func groups(_ pattern: String, in text: String) -> [String?]? {
         guard let regex = WordRule.made(pattern, ignoresCase: false),
               let match = regex.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) else { return nil }
         return (0..<match.numberOfRanges).map { index in Range(match.range(at: index), in: text).map { String(text[$0]) } }
@@ -702,6 +702,8 @@ struct AutoEditChat: Equatable {
     private static let openings = [
         "この動画を", "この動画は", "この動画が", "この動画って", "動画を", "動画が", "動画は", "動画って", "全体を", "全体的に", "さっきより", "前より", "さっきよりも", "前よりも", "やっぱり", "やっぱ", "じゃあ", "それと", "それから", "そして", "あと", "次は", "今度は", "なんか", "とりあえず",
         "please ", "can you ", "could you ", "puedes ", "pode ",
+        // 「hazlo más corto」「deixa mais claro」は、「más corto」「mais claro」
+        "hazlo ", "hazla ", "ponlo ", "ponla ", "déjalo ", "que sea ", "que quede ", "deixa ", "deixe ", "faça ", "faz ", "fica ",
     ]
     /// 頼みに添える言葉やつなぎの言葉だけか(「お願いします」「あと」)。読み飛ばす
     static func saysNothing(_ part: String) -> Bool {
@@ -716,7 +718,7 @@ struct AutoEditChat: Equatable {
 
     private static let courtesies: Set<String> = [
         "お願いします", "おねがいします", "お願い", "よろしく", "よろしくお願いします",
-        "あと", "それと", "それから", "そして", "じゃあ", "では", "やっぱり", "やっぱ", "次は", "今度は", "なんか", "とりあえず", "さらに", "ついでに", "はい", "うん", "うーん", "えっと", "正直", "この動画", "動画", "これ", "今の動画",
+        "あと", "それと", "それから", "そして", "じゃあ", "では", "やっぱり", "やっぱ", "やはり", "でも", "だけど", "ただ", "ただし", "できれば", "できたら", "次は", "今度は", "なんか", "とりあえず", "さらに", "ついでに", "はい", "うん", "うーん", "えっと", "正直", "この動画", "動画", "これ", "今の動画",
         "please", "also", "then", "and", "por favor", "también", "además", "também", "além disso",
     ]
 
@@ -968,7 +970,7 @@ struct AutoEditChat: Equatable {
 
     /// 決まった言い方(plain でそろえたあとの形)
     private static let phrases: [(Action, Set<String>)] = [
-        (.thanks, ["ありがとう", "ありがと", "ありがとうございます", "ありがとうございました", "いい", "良い", "いい感じ", "良い感じ", "すごく良い", "すごくいい", "最高", "完璧", "すごい", "ばっちり", "バッチリ",
+        (.thanks, ["良くなった", "よくなった", "だいぶ良くなった", "だいぶよくなった", "かなり良くなった", "かなりよくなった", "ありがとう", "ありがと", "ありがとうございます", "ありがとうございました", "いい", "良い", "いい感じ", "良い感じ", "すごく良い", "すごくいい", "最高", "完璧", "すごい", "ばっちり", "バッチリ",
                    "いいじゃん", "良いじゃん", "いいじゃない", "いいかんじ", "素晴らしい", "すばらしい", "ナイス", "さすが", "気に入った", "気に入りました", "好き", "うまい", "上手",
                    "大丈夫", "問題ない", "十分", "面白い", "おもしろい", "楽しい", "悪くない", "終わり", "おわり", "おしまい", "終了", "that's perfect", "this is perfect", "it's perfect", "i love it", "i like it", "awesome", "good", "very good", "that's good",
                    "that's great", "this is great", "cool", "amazing", "beautiful", "wow", "me encanta", "muy bien", "adorei", "amei", "muito bom", "ficou ótimo",
@@ -1043,7 +1045,7 @@ struct AutoEditChat: Equatable {
         let and = "( (and|y|e) (too |a bit |muy |muito )?\(latinDull))?"
         let undo = "^(さっき|前|まえ|元|もと|ひとつ前|一つ前|1つ前)(の|に)?(ほう|方|やつ|まま|動画)?(が|で)?(いい|良い|よい|よかった|良かった|好き|戻す|戻し(て|たい)?)$|^戻し(て|たい)$"
             // 「前の方が短くてよかった」
-            + "|^(さっき|前|まえ|元|もと|最初)の?(ほう|方|やつ)が[^、。]{1,10}(よかった|良かった|いい|良い|好き|好きだった|まし(だった)?|マシ(だった)?)$"
+            + "|^(さっき|前|まえ|元|もと)の?(ほう|方|やつ)が[^、。]{0,10}(よかった|良かった|いい|良い|好き|好きだった|まし(だった)?|マシ(だった)?)$"
         let cutPlace = "(さっき|前に|勝手に)?(切|カットし|削|消し|外し)(った|た|ちゃった)(場面|所|ところ|とこ|部分|シーン|もの|やつ)"
         let cuts = "^(\(cutPlace)(を|は|が)?(全部|すべて|もう一度)?(見せ.{0,2}|見たい|見る|見れる|確認.{0,3}|どこ.{0,3}|教えて|戻.{0,4}|復活.{0,3}|直.{0,2})?"
             + "|(動画|映像|話|最後)?(が|は)?途中で(終わって|切れて)(い)?る"
@@ -1124,7 +1126,7 @@ struct AutoEditChat: Equatable {
         let voice = "\(more)(声|話し声|話|しゃべり|喋り)\(size)"
         let sound = "\(more)((動画|全体)の)?(音声|音量|音|ボリューム)(を|が|は|も)?"
         let up = "\(more)(大きく|大きめ(に|で)?|上げて?)|\(bit)(小さい|(小さ(くし|くなり)?|下げ)\(over)|聞こえない)"
-        let down = "\(more)(小さく|小さめ(に|で)?|下げて?|控えめ(に|で)?)|\(bit)(大きい|(大き(くし|くなり)?|上げ)\(over)|うるさい|うるさ\(over))"
+        let down = "\(more)(小さく|小さめ(に|で)?|下げて?|落として?|控えめ(に|で)?)|\(bit)(大きい|(大き(くし|くなり)?|上げ)\(over)|うるさい|うるさ\(over))"
         let turn = "(向き|長|動画|画面)?(に|で)(変えて?|変更)?$"
         let ratio = "((画面|動画|比率|サイズ|アスペクト比|縦横比)(を|は)?)?"
         // 「it's a bit dark」「the music is too loud」「está oscuro」「la música está muy alta」
@@ -1143,7 +1145,7 @@ struct AutoEditChat: Equatable {
             // 「何を言ってるか分からない」「i can't hear the voice because of the music」
             (.louderVoice, "^(全然|ぜんぜん|よく|あまり|あんまり)?聞(こえ|き取れ)(ない|づらい|にくい)$|^(何|なに)(を|て|って)?(言|い|しゃべ|喋|話し)って(い)?るか(全然|ぜんぜん|よく|あまり)?(わからない|分からない|聞き取れない|聞こえない)$"),
             (.quieterMusic, "^(i |we |you )?(can.?t|cannot|can not|couldn.?t) (really )?hear .{2,30} (because of|over|with) the (music|song)$"),
-            (.louderVoice, "^(i |we |you )?(can.?t|cannot|can not|couldn.?t) (really )?hear (the |my |his |her |their )?(voices?|speech|talking|him|her|them|me|us|anything|it)$"),
+            (.louderVoice, "^(i |we |you )?(can.?t|cannot|can not|couldn.?t) (really )?hear (the |my |his |her |their )?(voices?|speech|talking|him|her|them|me|us|anything|it|what (he|she|they|i|we|you)(.?s|.?re| is| are| am)? (say(s|ing)?|said|talk(s|ing)? about))$"),
             (.quieterMusic, "^\(music)(\(down))$"),
             (.louderMusic, "^\(music)(\(up))$"),
             (.louderVoice, "^\(voice)(\(up)|\(bit)(聞こえにくい|聞き取れない|聞き取りにくい|聞き取りづらい|聞こえづらい))$"),

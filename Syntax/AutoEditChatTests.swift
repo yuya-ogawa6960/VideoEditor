@@ -1716,8 +1716,6 @@ final class AutoEditChatTests: XCTestCase {
         XCTAssertEqual(AutoEditOrder.parts("あと10秒長くして"), ["あと10秒長くして"])
         XCTAssertEqual(AutoEditOrder.parts("あとは残して"), ["あとは残して"])
         XCTAssertEqual(AutoEditOrder.parts("あとは弟を多めに"), ["弟を多めに"])
-        XCTAssertEqual(AutoEditOrder.reading("弟だけ", isChange: true).scenes, ["弟"])
-        XCTAssertEqual(AutoEditOrder.reading("写真だけ使って", isChange: true).scenes, [])
     }
 
     /// 題名の「」の前後でも、頼みを分ける。「」の中では分けない

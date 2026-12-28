@@ -291,3 +291,12 @@ mas corto
 deixa mais curto e mais claro
 com legendas e sem música
 con subtítulos y sin música
+it's too fast
+it's too slow
+very fast
+not too fast
+es demasiado lento
+está muito lento
+make it very slow
+it's a bit fast
+too slow, show more of my dog
