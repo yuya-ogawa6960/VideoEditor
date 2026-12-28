@@ -708,6 +708,32 @@ final class AutoEditChatProjectTests: XCTestCase {
         XCTAssertEqual(AutoEditQuickEditor.calmPlace(pauses, from: 10, near: 11.5, lines: [line]), 10.62, accuracy: 0.03)
     }
 
+    /// 字幕の途中まで戻した動画も、もう一度長くできる(前は、字幕の続きの言葉が戻ると、直した字幕が変わったと数えて、戻せなかった)
+    func testLengtheningCompletesACaption() async throws {
+        let a = clip("a", seconds: 40)
+        var head = a, tail = a.duplicated()
+        head.endTime = 10
+        tail.startTime = 30
+        var line = SubtitleCue(start: 12, end: 28, text: "今日は海で泳いで帰った")
+        line.words = [("今日は", 12.0), ("海で", 16), ("泳いで", 20), ("帰った", 25)].map {
+            SubtitleWord(text: $0.0, start: $0.1, end: $0.1 + 1)
+        }
+        line.cutTimed = true
+        var current = edited([head, tail], from: [a])
+        current.autoEditReport?.original[0].subtitles = [line]
+        let project = EditorProject()
+        project.restore(current)
+        let report = try XCTUnwrap(current.autoEditReport)
+        XCTAssertNotNil(project.restoreCutScene(AutoEditScene(clipIndex: 0, clipID: a.id, start: 10, end: 19), from: report))
+        XCTAssertEqual(project.subtitles.map(\.text), ["今日は海で"])
+        let result = try await lengthened(project.snapshot())
+        XCTAssertEqual(CompositionBuilder.totalDuration(for: result), 40, accuracy: 0.1)
+        XCTAssertEqual(result.subtitles.map(\.text), [line.text])
+        XCTAssertEqual(result.subtitles.map(\.cutTimed), [true])
+        XCTAssertEqual(try XCTUnwrap(result.subtitles.first).start, 12, accuracy: 0.01)
+        XCTAssertEqual(try XCTUnwrap(result.subtitles.first).end, 28, accuracy: 0.01)
+    }
+
     /// 戻した場面の音は、となりの同じ素材と同じ。はじめて出てくる素材なら、全部の場面で同じものだけ
     func testAddedScenesSoundLikeTheRest() {
         // 全部消してある

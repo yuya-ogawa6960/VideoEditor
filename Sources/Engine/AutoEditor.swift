@@ -425,6 +425,8 @@ enum AutoEditor {
                 }
             }
             moved.words = words
+            // 全部残っていれば、言葉の時刻は合ったまま(このあとの直しで、切った言葉だけを外せる)
+            moved.cutTimed = cue.cutTimed && words.count == cue.words.count && abs(moved.duration - cue.duration) < 0.02
             subtitles.append(moved)
         }
         var markers: [TimelineMarker] = []

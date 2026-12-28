@@ -501,7 +501,7 @@ enum LengthFit {
 
     /// 詰めた所を書き足した記録。書いておかないと、自分で切った所と見分けが付かない
     private static func noted(_ cuts: [Range], before: ProjectSnapshot, after: ProjectSnapshot) -> AutoEditReport? {
-        guard var report = before.autoEditReport, let original = report.original.first, !cuts.isEmpty else { return after.autoEditReport }
+        guard var report = after.autoEditReport, let original = report.original.first, !cuts.isEmpty else { return after.autoEditReport }
         let found = reasons(for: cuts, in: before, originals: original.clips)
         if var recipe = report.recipe {
             let known = AutoEditQuickEditor.remainingAutomaticCuts(

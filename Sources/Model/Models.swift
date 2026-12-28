@@ -1055,6 +1055,8 @@ final class EditorProject {
     @discardableResult
     func removeClip(id: UUID) -> (from: Double, to: Double)? {
         guard index(of: id) != nil else { return nil }
+        let before = snapshot()
+        defer { rememberHidden(in: before) }
         let range = outputRange(ofClip: id)
         let oldTotal = CompositionBuilder.totalDuration(for: snapshot())
         clips.removeAll { $0.id == id }

@@ -515,12 +515,12 @@ final class FormatKitStore {
         project.extendChapterLabels(forInsertionAt: time, length: delta, oldVideoEnd: project.layoutDuration)
         let threshold = time - 1e-6
         for i in project.subtitles.indices where project.subtitles[i].start >= threshold {
-            project.subtitles[i].start += delta
-            project.subtitles[i].end += delta
-            for j in project.subtitles[i].words.indices {
-                project.subtitles[i].words[j].start += delta
-                project.subtitles[i].words[j].end += delta
-            }
+            var cue = project.subtitles[i]
+            cue.start += delta
+            cue.end += delta
+            cue.words = cue.words.map { SubtitleWord(text: $0.text, start: $0.start + delta, end: $0.end + delta) }
+            cue.cutTimed = project.subtitles[i].cutTimed
+            project.subtitles[i] = cue
         }
         for i in project.titleCards.indices where project.titleCards[i].start >= threshold {
             project.titleCards[i].start += delta

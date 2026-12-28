@@ -347,6 +347,7 @@ extension EditorProject {
         for correction in corrections.reversed() {
             shiftTimelineItems(from: correction.time, by: correction.delta)
         }
+        rememberHidden(in: before)
         // 実際に短くなった長さ
         let lengthBefore = oldLayout.last?.end ?? 0
         let lengthAfter = newLayout.last?.end ?? 0
@@ -358,12 +359,13 @@ extension EditorProject {
         guard abs(delta) > 0.001 else { return }
         func move(_ t: Double) -> Double { t >= time - 0.001 ? max(0, t + delta) : t }
         for i in subtitles.indices {
-            subtitles[i].start = move(subtitles[i].start)
-            subtitles[i].end = move(subtitles[i].end)
-            for w in subtitles[i].words.indices {
-                subtitles[i].words[w].start = move(subtitles[i].words[w].start)
-                subtitles[i].words[w].end = move(subtitles[i].words[w].end)
-            }
+            var cue = subtitles[i]
+            cue.start = move(cue.start)
+            cue.end = move(cue.end)
+            cue.words = cue.words.map { SubtitleWord(text: $0.text, start: move($0.start), end: move($0.end)) }
+            // 映像と一緒にずれるだけなので、言葉の時刻は合ったまま
+            cue.cutTimed = subtitles[i].cutTimed
+            subtitles[i] = cue
         }
         for i in textClips.indices { textClips[i].start = move(textClips[i].start) }
         for i in narration.indices { narration[i].start = move(narration[i].start) }

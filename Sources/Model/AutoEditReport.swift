@@ -241,12 +241,14 @@ struct AutoEditReport: Equatable {
     /// 外しておかないと、そのあとに別の作り方で作り直したとき、前の回の文字や色が残って二重になる
     mutating func inheritFirst(from previous: AutoEditReport?) {
         guard let start = original.first, let previous else { return }
-        let first: ProjectSnapshot
+        var first: ProjectSnapshot
         if let before = previous.firstOriginal, TrendFinisher.canRestart(from: before, present: start.clips) {
             first = before
         } else {
             first = TrendFinisher.removing(previous.additions, from: start)
         }
+        // 前の回に切った場面を隠していたモザイクも引きつぐ(この回を始めたときの作品には、もう無い)
+        if let earlier = previous.original.first { first = MosaicCarry.remembering(earlier, in: first, present: start) }
         // 曲や画面の形は、作り直すときにいまのものを使う。そのほかが同じなら、1 つだけ持つ
         if TrendFinisher.restart(from: first, present: start, added: nil) != start { original = [start, first] }
     }
@@ -265,10 +267,13 @@ struct AutoEditReport: Equatable {
         }
         var result = self
         result.original[0] = fresh
+        // 読み込んでいる間に覚えたモザイク(rememberHidden)を、無くさない
+        result.original[0].textClips = old.textClips
         // いちばん最初の作品も、同じものが読めたときだけ入れ替える
         if original.count > 1, loaded.original.count == original.count, let first = original.last, let read = loaded.original.last,
            first.clips.map(\.id) == read.clips.map(\.id) {
             result.original[original.count - 1] = read
+            result.original[original.count - 1].textClips = first.textClips
         }
         return result
     }
@@ -721,6 +726,7 @@ extension EditorProject {
         let known = Set(clips.map(\.id))
         let seconds = removeOutputRanges([place])
         guard seconds > 0.05 else { return nil }
+        report.original = autoEditReport?.original ?? report.original
         report.recipe?.followSplits(in: clips, before: known)
         report.doubts?[index].removed = true
         report.reasons.append(doubt.reason)
@@ -952,14 +958,14 @@ extension EditorProject {
 
         // 4) その場面にあった部品を戻す
         for id in spanning { coverOverlay(id, from: edge, as: before) }
-        restoreItems(of: before, from: shownFrom, to: shownTo,
+        restoreItems(of: before, from: shownFrom, to: shownTo, at: index,
                      newStart: placed.start, newEnd: placed.end, title: title)
         return placed.start
     }
 
-    /// 元の作品の old〜oldEnd にあった部品を、newStart から置き直す。まだ残っている部品(同じ id)は二重に入れない。
+    /// 元の作品の old〜oldEnd にあった部品を、newStart から置き直す(戻した場面は clips[index])。まだ残っている部品(同じ id)は二重に入れない。
     /// title: おまかせ編集が出した「最初の文字」(1 つだけ出すので、残っていれば何もしない)
-    private func restoreItems(of before: ProjectSnapshot, from old: Double, to oldEnd: Double,
+    private func restoreItems(of before: ProjectSnapshot, from old: Double, to oldEnd: Double, at index: Int,
                               newStart: Double, newEnd: Double, title: UUID?) {
         let shift = newStart - old
         func overlap(_ start: Double, _ end: Double) -> (from: Double, to: Double)? {
@@ -973,21 +979,25 @@ extension EditorProject {
         func place(_ time: Double) -> Double { min(max(time + shift, newStart), newEnd) }
 
         // 字幕
-        for cue in before.subtitles {
-            guard let part = overlap(cue.start, cue.end), part.to - part.from >= 0.15 else { continue }
-            let from = place(part.from), to = place(part.to)
-            guard to - from > 0.05 else { continue }
-            let left = subtitles.firstIndex { $0.id == cue.id }
-            if let left, abs(subtitles[left].end - from) < 0.15 || abs(subtitles[left].start - to) < 0.15 {
+        let spoken = before.subtitles.filter { cue in overlap(cue.start, cue.end).map { $0.to - $0.from >= 0.15 } ?? false }
+        let footage = spoken.isEmpty ? nil : CaptionFootage(before, in: snapshot())
+        for cue in spoken {
+            // 前に戻した場面と続いていれば、そこも合わせて考える
+            guard let (parts, added) = footage?.shown(cue, around: index, beside: subtitles.filter { $0.id != cue.id }),
+                  let first = parts.first, let last = parts.last, last.end - first.start > 0.05 else { continue }
+            if let left = subtitles.firstIndex(where: { $0.id == cue.id && $0.start < last.end + 0.15 && $0.end > first.start - 0.15 }) {
                 // 途中で切られていた字幕は、つながるならのばす
-                subtitles[left] = CutCaption.extended(subtitles[left], with: cue, from: part.from, to: part.to, map: place)
+                subtitles[left] = CutCaption.completed(subtitles[left], with: cue, parts: parts, added: added)
                 continue
             }
             // 途中から・途中までのときは、そこで話している言葉だけにする(前は、話していない言葉まで出た)
-            guard var moved = CutCaption.part(of: cue, from: part.from, to: part.to, map: place) else { continue }
-            // 言葉の時刻が分からない字幕は、半分以上がこの場面にあるときだけ
-            if left != nil || !moved.cutTimed { guard part.to - part.from >= cue.duration * 0.5 else { continue } }
-            if left != nil { moved.id = UUID() }
+            guard var moved = CutCaption.part(of: cue, in: parts) else { continue }
+            let isElsewhere = subtitles.contains { $0.id == cue.id }
+            // 言葉の時刻が分からない字幕は、半分以上が映るときだけ
+            if isElsewhere || !moved.cutTimed {
+                guard parts.reduce(0.0, { $0 + $1.to - $1.from }) >= cue.duration * 0.5 else { continue }
+            }
+            if isElsewhere { moved.id = UUID() }
             subtitles.append(moved)
         }
 
