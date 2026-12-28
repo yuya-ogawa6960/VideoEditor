@@ -200,7 +200,10 @@ enum AutoEditOrder {
 
     /// 「切り替えを速く」「展開が早い動画に」「カット多めで」と、その反対
     private static let fastCuts = #"(切り?替え|展開|カット|場面転換)(を|が|は|も)?(もっと|もう少し|少し)?(速|早)(く|め|い)|カット(を|は|も)(もっと|もう少し|少し)?(短く|短め|細かく)|カット(の数)?(を|は|が)?(もっと|もう少し|少し)?(多め|多く|増や)"#
+        + #"|テンポ(が|の)?(いい|良い|よい|よくて|良くて)[^、。\n]{0,10}(動画|映像|感じ|やつ|編集)(に|で|を|が)"#
+        + #"|(テンポ|スピード)(だけ)?(を|が|も|は)?(もっと|もう少し|少し|ちょっと)?((速|早)く(?!て)|(良|よ)く|上げ(?!すぎ|過ぎ|ない)|アップ)"#
     private static let slowCuts = #"(切り?替え|展開|カット|場面転換)(を|が|は|も)?(もっと|もう少し|少し)?(遅く|長め|長く)|カット(の数)?(を|は|が)?(もっと|もう少し|少し)?(少な|減ら)|余韻"#
+        + #"|(テンポ|スピード)(だけ)?(を|が|も|は)?(もっと|もう少し|少し|ちょっと)?((遅|おそ)く|落と(?!しすぎ|し過ぎ|さない)|下げ(?!すぎ|過ぎ|ない)|ダウン)"#
     /// 「展開が早いから」「切り替えが速くて見づらい」「カットを増やしすぎ」: 速くて困っている(ゆっくりにする)。tooSlow は、その反対
     private static let tooFast = #"(短い|細かい|細切れの)カット(は|を|が)?(もう)?(なし|無し|減ら|嫌|いや|やめ|苦手|だめ|ダメ|入れな|使わな)|"# + cutsAre + #"((速|早|多|短|細か)く?し?(すぎ|過ぎ)|(増やし|上げ)(すぎ|過ぎ)|(速|早|多|短|細か)い(から|ので|し|けど|んで|んだ)|(速|早|多|短|細か)(くて|いと|い(の|ん)[はがで])[^、。\n]{0,12}"#
         + #"(づら|にく|疲|つかれ|目が回|酔|落ち着か|忙し|せわし|しんど|きつ|ついて(い)?け|苦手|嫌|いや|だめ|ダメ|わからな|分からな|頭に入))|(サクサク|さくさく|テンポが?(良|よ))し?(すぎ|過ぎ)"#
@@ -209,6 +212,16 @@ enum AutoEditOrder {
     private static let cutsAre = #"(切り?替え|展開|カット|場面転換|テンポ|スピード)(の数)?(を|が|は|も)?(ちょっと|少し|すこし|かなり|けっこう|結構|もう)?"#
     /// 「間を詰めすぎて聞きづらい」「間が消えてる」: 間を残してほしい
     private static let tooTight = #"(無音|無言|沈黙|(?<![時人期瞬])間|静かな(所|ところ|とこ|部分))[^、。\n]{0,4}((詰め|つめ|切り|カットし|削り|消し|なくし|減らし)(すぎ|過ぎ)|(消え|(な|無)くなっ|切られ|カットされ|削られ|消され|詰まりすぎ))"#
+
+    /// 「it's too slow」「es demasiado lento」: 困っていること(「make it very slow」「very fast」は、頼み)
+    private static func latinPace(_ english: String, _ romance: String) -> String {
+        let much: String = "(?:(?:way too|too|so|very|really|pretty|quite|a bit|a little|kind of) )?"
+        return #"\b(?:way )?too \#(english)\b|\bdemasiado \#(romance)\b|\b\#(romance) demais\b"#
+            + #"|\b(?:it|this|that|video|movie)(?:'s|’s| is| feels| seems| looks) \#(much)\#(english)\b"#
+            + #"|\b(?:es|est[áa]|queda|qued[óo]|é|t[áa]|ficou) (?:muy |demasiado |muito |un poco |um pouco |bem )?\#(romance)\b"#
+    }
+    private static let latinTooSlow: String = latinPace("slow", "lent[oa]s?")
+    private static let latinTooFast: String = latinPace("fast", "r[áa]pid[oa]s?")
 
     /// 場面のつなぎ方(「場面の切り替えを速く」は、テンポのこと)
     private static let joinWords = #"トランジション|\btransitions?\b|\btransici[oó]n(es)?\b|\btransiç(ão|ões)\b"#
@@ -380,9 +393,13 @@ enum AutoEditOrder {
 
         // テンポ: 「テンポよく」「サクサク」は 1 カットを短く・つなぎ無しのカットを多めに。「ゆっくり」「じっくり」は長めに。
         // 「曲のテンポを上げて」は、曲のこと
-        let pace = text.replacingOccurrences(of: #"(曲|bgm|音楽)のテンポ[^、。\n]{0,10}"#, with: "", options: [.regularExpression, .caseInsensitive])
-        let isTooFast = found(pace, tooFast)
-        if !isTooFast, found(pace, tooSlow) || contains(pace, ["テンポよく", "テンポ良く", "テンポいい", "テンポのいい", "テンポの良い", "テンポ速め", "テンポ早め",
+        let paceText = text.replacingOccurrences(of: #"(曲|bgm|音楽)のテンポ[^、。\n]{0,10}"#, with: "", options: [.regularExpression, .caseInsensitive])
+        // 「it's too slow」は、ゆっくりにする頼みではなく、速くする頼み
+        let latinSlow = found(paceText, Self.latinTooSlow)
+        let latinFast = !latinSlow && found(paceText, Self.latinTooFast)
+        let pace = paceText.replacingOccurrences(of: Self.latinTooSlow + "|" + Self.latinTooFast, with: "", options: [.regularExpression, .caseInsensitive])
+        let isTooFast = found(pace, tooFast) || latinFast
+        if !isTooFast, found(pace, tooSlow) || latinSlow || contains(pace, ["テンポよく", "テンポ良く", "テンポいい", "テンポのいい", "テンポの良い", "テンポ速め", "テンポ早め",
                            "テンポを速", "テンポを早", "サクサク", "さくさく", "短めのカット", "短いカット", "カットは短",
                            "スピーディ", "スピード感", "fast", "speed it up", "speed up", "pick up the pace", "snappy", "quick cut", "fast-paced", "rápido", "rapido", "dinámico", "dinâmico", "ágil"]) || found(pace, fastCuts) {
             s.pace = .fast
@@ -440,7 +457,7 @@ enum AutoEditOrder {
 
         let positive = [
             #"全部\s*(使|つか)(って|う|いたい|い切|え)"#,
-            #"^(動画|映像|場面)?(は|を)?全部\s*(残し|のこし)"#,
+            #"^(動画|映像|場面)?(は|を)?全部\s*(残し|のこし|見せて|みせて)"#,
             #"フル尺"#,
             // 「10秒を超えるカットはなしで」「長いカットはなし」は、全部使う頼みではない
             #"ノーカット|(?<!ジャンプ|い|る|な|(以上|以下|以内|未満|超|超え|秒)の)カット(は)?(なし|無し)"#,
@@ -996,7 +1013,7 @@ extension AutoEditOrder {
                 result.wantsAI = true
                 part = part.replacingCharacters(in: range, with: "").trimmingCharacters(in: .whitespaces)
             }
-            guard !part.isEmpty, !isNumbered(part) else { continue }
+            guard !part.isEmpty, !isNumbered(part), all.count == 1 || !AutoEditChat.isPraise(part) else { continue }
             let said = withoutTitle(part)
             var settings = AutoEditSettings()
             var touched = Touched()
@@ -1066,7 +1083,7 @@ extension AutoEditOrder {
                 } else {
                     result.unclear.append(shortName(part))
                 }
-            } else if !keepsPlace, found(text, shakyPlaces) {
+            } else if !keepsPlace, found(text, shakyPlaces), !found(text, "(明る|暗)く") {
                 // 最初に作るときは、いつも避けて選んでいる
                 if isChange { result.scenes.append(sceneName(wish) ?? shortName(part)) }
             } else if !keepsPlace, found(text, dullPlaces) {
@@ -1231,8 +1248,13 @@ extension AutoEditOrder {
     }
 
     /// 「、」「。」や改行、「〜して」の切れ目で分けた頼み(「」や()の中では分けない)。「お願いします」「あと」だけの所は除く
-    static func parts(_ raw: String) -> [String] {
-        let characters = Array(raw.precomposedStringWithCompatibilityMapping)
+    static func parts(_ raw: String) -> [String] { pieces(raw).parts }
+
+    /// isWhole: わけだけの所を除いたり、つないだりしていないか
+    static func pieces(_ raw: String) -> (parts: [String], isWhole: Bool) {
+        // 「退屈じゃない?」は、退屈だということ(「?」は、分けたあとに残らない)
+        let characters = Array(raw.precomposedStringWithCompatibilityMapping
+            .replacingOccurrences(of: #"(退屈|単調|冗長|微妙|だめ|ダメ)じゃない(です)?(か)?(な|ね)?\s*\?"#, with: "$1。", options: .regularExpression))
         var parts: [String] = []
         var current = ""
         var depth = 0
@@ -1252,19 +1274,100 @@ extension AutoEditOrder {
             }
         }
         parts.append(current)
-        return parts.flatMap(splitAfterVerbs).map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .filter { !$0.isEmpty && !AutoEditChat.saysNothing($0) }
+        parts = parts.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.flatMap(splitAfterVerbs).map {
+            // 「でも、やっぱり弟は残して」のように、2 つ続くこともある
+            (0..<2).reduce($0) { text, _ in
+                text.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: opening, with: "", options: [.regularExpression, .caseInsensitive])
+            }
+        }
+        parts = parts.filter { !$0.isEmpty && !AutoEditChat.saysNothing($0) }
+        let joined = withReasons(parts)
+        return (joined, joined.count == parts.count)
     }
 
-    /// 「字幕をつけて笑っている所を多めに」を、「字幕をつけて」と「笑っている所を多めに」に分ける
-    private static func splitAfterVerbs(_ part: String) -> [String] {
-        guard !part.contains(where: { "「『“\"([".contains($0) }) else { return [part] }
-        if isLatin(part) {
-            // 「don't remove the captions but make it shorter」
-            guard refusal(in: part) != nil || found(part, #"\b(too|muy|demasiado|muito) [a-zà-ÿ]+ (and|y|e) "#) else { return [part] }
-            return part.replacingOccurrences(of: latinJoint, with: "\n", options: [.regularExpression, .caseInsensitive]).components(separatedBy: "\n")
+    /// 「でも弟は残して」「あと弟は残して」の「でも」「あと」(「あと10秒長くして」「あとは残して」は、そのまま)
+    private static let opening: String = "^(?:(?:でも|ただし|だけど|けれど|けど|それと|それから|そして|さらに|ついでに|やっぱり|やっぱ|やはり|じゃあ|できれば|できたら)(?=[^\\s]{2})"
+        + "|あと(?=[^\\s]{3})(?!は|で|に|を|が|の|から|[0-9]|[一二三四五六七八九十数半何]|少し|すこし|もう|ちょ|ほんの|味|片|ろ)"
+        + "|あとは(?=[^、。]{1,10}(?:を|は|が|も|だけ))(?!全部|ぜんぶ|すべて|残り|そのまま)"
+        + "|(?:but|pero|although|also|and|then) (?=\\S+ \\S)|mas (?=\\S+ \\S)(?!cort|larg|long|clar|oscur|escur|r[aá]pid|lent|alt|baj|baix))"
+
+    /// 「曲がうるさいから、小さくして」は、1 つの頼みにする。「字幕があるから、曲は小さくして」の「字幕があるから」と、
+    /// 「短くしたけど、まだ長い」の「短くしたけど」は、頼みではないので除く
+    private static func withReasons(_ parts: [String]) -> [String] {
+        var result: [String] = []
+        for part in parts {
+            if let last = result.last, matches(last, aboutThings) {
+                result[result.count - 1] = found(last, "(から|ので|んで)$") && isBare(part, after: last) ? last + part : part
+            } else if let last = result.last, matches(last, badThings), isBare(part, after: last) {
+                // 「曲が合わない。変えて」「字幕が邪魔。消して」
+                result[result.count - 1] = last + (found(last, "[いるたうくす]$") ? "から" : "だから") + part
+            } else {
+                result.append(part)
+            }
         }
-        guard let regex = try? NSRegularExpression(pattern: verbEnd + "|" + haveOrNot + "|" + refusalEnd) else { return [part] }
+        return result
+    }
+
+    /// 「(曲がうるさいから、)小さくして」の「小さくして」: 何を、と言わずに、そのわけの直し方だけを言っているか。
+    /// 「(曲がうるさいから、)もっと明るくして」の「明るく」は、わけとつながらないので、画面のこと
+    private static func isBare(_ wish: String, after state: String) -> Bool {
+        guard matches(wish, bareWish), !found(wish, "[をはが]|" + things), refusal(in: wish) == nil else { return false }
+        // どんな様子か分からないわけ(「写真がぶれてるから長くして」)は、そのもののこととして、まとめて読む
+        guard found(state, knownTroubles) else { return true }
+        return cures.allSatisfy { !found(wish, $0.wish) || found(state, $0.trouble) }
+    }
+    private static let cures: [(wish: String, trouble: String)] = [
+        ("短[くめ]", "長|だらだら|間延び|くど|しつこ"), ("長[くめ]", "短|早|速|読め|読み|見え|消え|足りな|終わ|切れ|途切|止ま|変わ|すぐ|一瞬"),
+        ("明る[くめ]", "暗|見え|見づら|見にく|寂し|さみし|悲し|重|地味|静か|怖|黒"), ("暗[くめ]", "明る|まぶし|眩し|白|派手"),
+        ("ゆっくり", "早|速|急|読め|見え|せわし|追え|変わ|すぐ|一瞬"), ("小さく", "大き|うるさ|邪魔|じゃま|目立|聞こえ|聞き|強|でか|かぶ|被|隠"),
+        ("大きく", "小さ|聞こえ|聞き|読め|読み|見え|見づら|見にく|弱|細か"),
+    ]
+    private static let knownTroubles: String = "暗|明る|まぶし|眩し|うるさ|聞こえ|聞き|静か|小さ|大き|読め|読み|見え|見づら|見にく|長|短|すぐ|一瞬|終わ|切れ|消え|変わ|早|速|遅|合わな|合って|邪魔|じゃま"
+        + "|いまいち|イマイチ|微妙|嫌|いや|好きじゃ|寂し|さみし|悲し|地味|派手|怖|重|多|少な"
+
+    /// 曲・字幕・画面などの、いまの様子を言っているだけの文
+    private static let things: String = "字幕|テロップ|キャプション|タイトル|題名|文字|テキスト|曲|bgm|音楽|歌|効果音|音声|音量|音|声|色味|色|画面|画質|明るさ|写真|画像|トランジション|切り?替え|エフェクト|スロー|リプレイ"
+        + "|(?<![時人期瞬])間|無言|無音|沈黙|フォント|スタンプ|ロゴ"
+    private static let aboutThings: NSRegularExpression? = {
+        let done: String = "短く|長く|明るく|暗く|大きく|小さく|テンポ|カット"
+        let reason: String = "^(?:この|その|今の|いまの|後ろの|うしろの|最後の|最初の)?(?:\(things))(?:の[^、。がはもを]{1,6})?(?:が|は|も)[^、。を]{1,16}(?<!たい|ほしい|欲しい)(?:(?<=[いただるんうくす])から|ので|(?<=[いなるた])んで)$"
+        let past: String = "^[^、。]{0,6}(?:\(things)|\(done))[^、。]{0,10}(?<!かっ)た(?:んだ|んです|の)?(?:けど|けれども?|のに)$"
+        return pattern(reason + "|" + past + "|^(?:\(bareTrouble))(?:なの?|んだ|です)?(?:から|ので|んで)$")
+    }()
+    /// 「暗い」「うるさい」: 何が、と言わずに、困っていること(長さとテンポは、AutoEditChat で読む)
+    private static let bareTrouble: String = "暗い|暗すぎる|明るすぎる|うるさい|うるさすぎる|まぶしい|眩しい|見づらい|見にくい|聞こえない|聞こえにくい|聞こえづらい|聞き取れない|聞きづらい|聞きにくい|寂しい|物足りない|小さい|大きい|合わない"
+    /// 「曲が合わない」「字幕が邪魔」: ものの、困っている様子だけの文
+    private static let badThings: NSRegularExpression? = pattern("^(?:この|今の|いまの)?(?:\(things))(?:が|は|も)[^、。を]{0,6}(?:邪魔|じゃま|うるさ|合わな|合って(?:い)?な|暗|明る|まぶし|眩し|小さ|大き|長|短|早|速|遅|多|少な|見づら|見にく|読め|読みづら|読みにく|見え|聞こえ|聞き取|聞きづら|聞きにく"
+        + "|いまいち|イマイチ|微妙|いや|嫌|好きじゃ|ずれ|ズレ|おかし|変(?![えわ更])|間違|悪|ひど|気にな)[^、。をがはも]{0,6}(?<!けど|から|ので|んで|し|たい|ほしい|欲しい)$")
+    /// 「(曲がうるさいから、)小さくして」: 何を、と言っていない頼み
+    private static let bareWish: NSRegularExpression? = pattern("^(?:もっと|もう少し|もうちょっと|ちょっと|少し|全部|全体的に|早く)*(?:変え|替え|かえ|換え|変更|小さ|大き|下げ|さげ|上げ|あげ|消し|けし|外し|なくし|無くし|直し|なおし|何とか|なんとか|どうにか|調整|短[くめ]|長[くめ]|いらな|要らな|やめ|控えめ|ひかえめ|抑え|おさえ|弱[くめ]|選び直|選びなお"
+        + "|明る[くめ]|暗[くめ]|静かに|ゆっくり|合うの|違うの|ちがうの|別の|べつの|他の|ほかの|詰め|つめ|切って|カットして|減らし|へらし|増やし|ふやし|きれいに|綺麗に|見やすく|読みやすく|聞きやすく|聞こえるように|見えるように"
+        + "|入れ|いれ|付け|つけ|足し|たし|載せ|のせ|出し|だし|なし|無し|不要|オフ|ミュート).{0,10}$")
+
+    /// 「字幕をつけて笑っている所を多めに」を、「字幕をつけて」と「笑っている所を多めに」に分ける。
+    /// 「タイトルを「夏」にして曲を変えて」の「夏」のような、「」や()の中は、1 文字に置きかえておいて、中では分けない
+    private static func splitAfterVerbs(_ raw: String) -> [String] {
+        var part = raw
+        var quotes: [(mark: String, text: String)] = []
+        while quotes.count < 30, let range = part.range(of: quoted, options: .regularExpression), let scalar = UnicodeScalar(UInt32(0xE000 + quotes.count)) {
+            let mark = String(Character(scalar))
+            quotes.append((mark, String(part[range])))
+            part.replaceSubrange(range, with: mark)
+        }
+        guard !part.contains(where: { "「『“\"([".contains($0) }) else { return [raw] }
+        let pieces = isLatin(part) ? latinPieces(part) : japanesePieces(part)
+        return pieces.map { piece in quotes.reversed().reduce(piece) { $0.replacingOccurrences(of: $1.mark, with: $1.text) } }
+    }
+    private static let quoted = #"「[^「」]*」|『[^『』]*』|“[^“”]*”|"[^"]*"|\([^()]*\)|\[[^\[\]]*\]"#
+
+    private static func japanesePieces(_ part: String) -> [String] {
+        // 「画面が暗いからもっと短くして」
+        if let at = afterReason(part) { return [String(part[..<at])] + japanesePieces(String(part[at...])) }
+        // 「このまま曲だけ変えて」「長いけど全部見せて」「曲はいいけどテンポが悪い」
+        if let match = joints?.firstMatch(in: part, range: NSRange(part.startIndex..., in: part)), let range = Range(match.range, in: part), range.upperBound < part.endIndex {
+            return [String(part[..<range.upperBound])] + japanesePieces(String(part[range.upperBound...]))
+        }
+        guard let regex = verbEnds else { return [part] }
         var result: [String] = []
         var from = part.startIndex
         for match in regex.matches(in: part, range: NSRange(part.startIndex..., in: part)) {
@@ -1275,7 +1378,111 @@ extension AutoEditOrder {
         return result + [String(part[from...])]
     }
 
-    private static let verbEnd = #"((?<=[間言音黙][をはも])(詰め|つめ)(?!て(もっと|もう少し|ちょっと|少し|全体(を|的に)?)?短)|付け|つけ|入れ|いれ|切っ|消し|けし|削っ|外し|残し|変え|かえ|替え|減らし|増やし|まとめ|カットし|載せ|のせ|なくし|上げ|下げ|(?<!どう)[にくを]し)て"#
+    /// 「画面が暗いから(もっと短くして)」「うるさいので(縦にして)」: わけと、そのあとの頼みの切れ目。
+    /// 「曲がうるさいから小さくして」「字幕が小さいから読めない」は、1 つの文のまま
+    private static func afterReason(_ part: String) -> String.Index? {
+        guard let match = reasonJoint?.firstMatch(in: part, range: NSRange(part.startIndex..., in: part)), let range = Range(match.range, in: part) else { return nil }
+        let next = String(part[range.upperBound...])
+        guard next.count > 1, !isBare(next, after: String(part[..<range.upperBound])) else { return nil }
+        let isState = found(next, "(?:い|だ|です|疲れる|飽きる|困る|くなる|になる|見える|聞こえる)(?:よ|ね|な|なあ)*$") && !found(next, "(?:たい|ほしい|欲しい|いい|良い|よい|お願い|いらない|要らない)(?:です|んだ)?(?:よ|ね|な|なあ)*$")
+        return isState ? nil : range.upperBound
+    }
+    private static let reasonJoint: NSRegularExpression? = pattern("^(?:\(bareTrouble))(?:なの?|んだ|です)?(?:から|ので|んで)"
+        + "|^(?:この|今の|いまの)?(?:\(things))(?:が|は|も)[^、。を]{1,10}?(?:(?<=[いただるんうくす])から|ので|(?<=[いなるた])んで)")
+
+    /// 「add captions and make it shorter」「ponle subtítulos y hazlo más corto」: 続けて書いた頼みを分ける(うしろが、直し方の言葉で始まるときだけ)
+    private static func latinPieces(_ part: String) -> [String] {
+        if let found = AutoEditChat.groups(latinTwoThings, in: part.lowercased()), let verb = found[1], let first = found[2], let second = found[3] {
+            return [verb + " " + first, verb + " " + second]
+        }
+        // 「don't remove the captions but make it shorter」
+        if refusal(in: part) != nil || found(part, #"\b(too|muy|demasiado|muito) [a-zà-ÿ]+ (and|y|e) "#) || found(part, latinPraise) {
+            return part.replacingOccurrences(of: latinJoint, with: "\n", options: [.regularExpression, .caseInsensitive]).components(separatedBy: "\n")
+        }
+        guard let regex = latinThen else { return [part] }
+        var pieces: [String] = []
+        var from = part.startIndex
+        for match in regex.matches(in: part, range: NSRange(part.startIndex..., in: part)) {
+            guard let range = Range(match.range, in: part), let joint = Range(match.range(at: 1), in: part), range.lowerBound > from else { continue }
+            let (before, after) = (String(part[from..<range.lowerBound]), String(part[range.upperBound...]))
+            // 「the part where we sing and cut the cake」は、場面のこと
+            if found(before, latinPlace), !found(after, "^" + latinPolite + latinMethod) { continue }
+            if found(String(part[joint]), "^(so|así que|por eso|então|por isso)$") {
+                // 「it's too long so change the music」は、AutoEditChat で分ける。「the music is too loud so turn it down」は、1 つの頼み
+                if AutoEditChat.withoutReason(before).isEmpty || found(after, latinFix) { continue }
+                // 「it's too dark so make it vertical」の「it's too dark」は、わけ
+                if !found(before, latinTrouble) { pieces.append(before) }
+            } else {
+                pieces.append(before)
+            }
+            from = range.upperBound
+        }
+        return pieces + [String(part[from...])]
+    }
+
+    private static let latinTwoThings: String = {
+        let thing: String = "(?:(?:the|my|all the|any|la|el|los|las|a|o|as|os) )?(?:music|song|captions|subtitles|title|sound|audio|m[úu]sica|subt[íi]tulos|t[íi]tulo|sonido|legendas|som)"
+        return "^(remove|delete|drop|no|without|quita|elimina|sin|tir[ae]|remov[ae]|sem) (\(thing)) (?:and|or|y|e|ni|nem) (?:no |sin |sem )?(\(thing))$"
+    }()
+    private static let latinPolite: String = "(?:(?:please|also|just|then|can you|could you|también|además|também|por favor) )*"
+    private static let latinPlace: String = #"\b(where|when|while|who|whose|donde|cuando|mientras|quien|onde|quando|enquanto|(partes?|escenas?|cenas?|momentos?) (en |em )?que)\b"#
+    private static let latinTrouble: String = #"\b(too|very|really|so|a bit|a little|kind of|muy|demasiado|muito|un poco|um pouco) [a-zà-ÿ]+$|\b(dark|loud|quiet|bright|low|noisy|bad|oscur[oa]|escur[oa]|alt[oa]|baj[oa]|baix[oa])$|\b(doesn't|don't|does not|do not|no|não) (fit|match|work|like|pega|combina|queda)\b"#
+    /// 「turn it down」「fix it」: 何を、と言っていない頼み
+    private static let latinFix: String = "^" + latinPolite + "(turn|lower|raise|change|fix|remove|reduce|increase|make|cut|trim|shorten) (it|them|that)( (up|down|off|out))?( please)?$"
+    /// 直し方だとはっきり分かる言い方
+    private static let latinMethod: String = {
+        let thing: String = #"(?:music|songs?|captions?|subtitles?|titles?|text|sound|audio|volume|silences?|pauses?|videos?|movie|colou?rs?|voices?|transitions?|filters?|first|last|beginning|end|ending|intro|outro|m[úu]sica|canci[óo]n|sonido|subt[íi]tulos?|legendas?|t[íi]tulo|silencios|silêncios|pausas|som|[áa]udio|voz|v[íi]deo|[úu]ltim[oa]s?|primer[oa]s?|primeir[oa]s?)\b"#
+        let any: String = #"(?:(?:the|some|a|an|all|any|my|another|different|new|no|out|off|up|down|la|el|los|las|o|os|as|una?|uma?|otra|outra|más|mais|de) )*"#
+        let verb: String = "(?:add|use|put|insert|include|remove|delete|cut|trim|mute|lower|raise|increase|decrease|reduce|change|switch|replace|turn|añade|agrega|pon|ponle|quita|elimina|corta|recorta|cambia|sube|baja|adicion[ae]|coloqu?[ae]|põe|ponha|tir[ae]|remov[ae]|cort[ae]|mud[ae]|troqu?[ae]|troca|coloca|aument[ae]|abaix[ae]|diminu[aí])"
+        let whole: String = #"(?:make|keep|turn|leave) (?:it|this|the video|everything)\b|speed (?:it |this )?up\b|slow (?:it |this )?down\b|hazlo\b|haz que\b|ponlo\b|que (?:dure|sea)\b|(?:faça|faz|deix[ae]) (?:o v[íi]deo |com |ele )?(?:mais|ter|durar|em|na|no)\b"#
+        return "(?:\(verb) \(any)\(thing)|\(whole)|\(latinSize))"
+    }()
+    /// 「(make it faster and) brighter」「(hazlo más corto y) más claro」
+    private static let latinSize: String = #"(?:(?:a bit |a little |much )?(?:shorter|longer|faster|slower|brighter|darker|louder|quieter)\b|(?:vertical|horizontal)\b(?! (?:video|format))|with(?:out)? (?:captions?|subtitles?|music|sound|a title)\b|no (?:captions?|subtitles?|music|sound)\b"#
+        + #"|(?:un poco |um pouco )?(?:m[áa]s|mais) (?:cort|curt|larg|long|r[áa]pid|lent|clar|oscur|escur)[oa]\b|(?:con|sin|com|sem) (?:subt[íi]tulos|legendas|m[úu]sica|sonido|som)\b|(?:en|na) vertical\b"#
+        + #"|(?:con|com) \d+ ?(?:seg|segundos?|min|minutos?)\b|(?:menos de|m[áa]ximo|no m[áa]ximo|como m[áa]ximo|hasta|at[ée]) \d)"#
+    private static let latinThen: NSRegularExpression? = {
+        let joint: String = "(and then|and|then|but|so|y luego|y|e depois|e|luego|depois|pero|mas|así que|por eso|então|por isso)"
+        let english: String = #"(?:make|keep|turn|leave|add|use|put|insert|include|remove|delete|cut(?! to\b)|trim|drop|mute|lower|raise|increase|decrease|reduce|change|switch|replace|brighten|darken|shorten|lengthen|export|save|undo|fix|crop|speed|slow|show (?:more|less|only)|focus on)\b|(?:more|less|fewer) (?:of )?(?:the|my|our|his|her|their)\b|only (?:the|my|our)\b"#
+            + #"|(?:under|within|at most|up to|less than|no more than|no longer than) (?:\d|a |an |one |two |half )"#
+        let spanish: String = #"(?:haz(?:lo|la)?|pon(?:lo|la|le|me)?|añad[ea](?:le)?|agrega(?:le)?|agréga(?:le)|quita(?:le)?|quíta(?:le)|elimina|corta|córta(?:lo|le)|acorta|acórta(?:lo)|recorta|cambia(?:le)?|cámbia(?:le)|sube(?:le)?|súbe(?:le)|baja(?:le)?|bája(?:le)|usa|deja|guarda|exporta|aclara|oscurece|acelera|ralentiza|que (?:dure|sea))\b"#
+        let portuguese: String = #"(?:faça|faz|deix[ae]|coloqu?e|coloca|põe|ponha|bota|adicion[ae]|tir[ae]|remov[ae]|cort[ae]|encurt[ae]|mud[ae]|troque|troca|aument[ae]|abaix[ae]|diminu[aí]|use|salv[ae]|export[ae]|clarei[ae]|escureç[ae]|escurece|aceler[ae])\b"#
+        let commands: String = [english, spanish, portuguese, latinSize].joined(separator: "|")
+        return pattern("\\s+\(joint)\\s+(?=\(latinPolite)(?:\(commands)))")
+    }()
+
+    private static let joints: NSRegularExpression? = pattern(asItIs + "|" + butJoint)
+    private static let verbEnds: NSRegularExpression? = try? NSRegularExpression(pattern: verbEnd + "|" + haveOrNot + "|" + refusalEnd)
+
+    private static func pattern(_ text: String) -> NSRegularExpression? { WordRule.made(text, ignoresCase: true) }
+    private static func matches(_ text: String, _ regex: NSRegularExpression?) -> Bool {
+        regex?.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) != nil
+    }
+
+    /// 「i like it but it's too long」「me gusta pero es muy largo」
+    private static let latinPraise = #"^((i|we) (really )?(like|love) (it|this)|(it|this|that)( i|.?)s (really |pretty |very |so )?(good|nice|great|ok|okay|fine|cool|perfect)|(it |this )?looks (good|great|nice)|good|nice|great|perfect"#
+        + #"|me (gusta|encanta)( mucho)?|est[áa] (muy |muito )?(bien|bom|genial)|es genial|gostei( muito)?|adorei|ficou (muito )?(bom|legal))[^,.]{0,12}? (but|pero|mas) "#
+
+    /// 「このまま(曲だけ変えて)」「今のままでいいから(字幕だけ足して)」
+    private static let asItIs: String = "^(?:この|その|今の|いまの|元の)まま(?:の(?:長さ|尺|感じ|テンポ|雰囲気))?(?:で)?(?:いい|良い|よい|ok|大丈夫)?(?:なの?|です|だ)?(?:から|ので|けど)?"
+        + "(?=(?:bgm|曲|音楽|字幕|テロップ|タイトル|題名|文字|色|画面|テンポ)(?:だけ|を|は|も|に|の)|[0-9]+(?:秒|分)|もっと|もう少し|もうちょっと|(?:明るく|暗く|短く|長く|縦に|横に)(?:し|な)"
+        + "|(?:音|声)(?:だけ)?(?:を|は|も)?(?:もっと|もう少し|少し)?(?:大きく|小さく|下げ|上げ|消し|きれいに|綺麗に))"
+        // 「これでいいから(書き出して)」
+        + "|^これで(?:いい|良い|よい|ok|大丈夫|十分|完璧|問題ない)(?:です)?(?:から|ので)(?=[^\\s、。]{2})"
+        // 「字幕を入れてから(明るくして)」
+        + "|^(?:[^、。]{1,10}(?:を|も|は|だけ)(?:入れ|いれ|付け|つけ|消し|変え|かえ|替え|切っ|外し|詰め|下げ|上げ|大きくし|小さくし)|[^、。]{0,10}(?:短|長|明る|暗|大き|小さ)くし)てから(?=[^\\s、。]{2})"
+
+    /// 「長いけど(全部見せて)」「曲はいいけど(テンポが悪い)」「短くしたいけど(弟は残して)」。「転んだけど笑ってる所」のような、場面のことは分けない
+    private static let butJoint: String = {
+        let state: String = "たい|ほしい|欲しい|いい|良い|よい|好き|最高|完璧|感じ|大丈夫|気に入った|気に入って(?:い)?る|悪くない|長い|短い|遅い|速い|早い|悪い|退屈|つまらない|暗い|明るい|うるさい|合わない|(?:長|短|遅|速|早)すぎる|(?:だらだら|ダラダラ|もたもた|モタモタ|間延び)(?:する|し(?:て(?:い)?る|すぎ))"
+        let done: String = "短く|長く|明るく|暗く|大きく|小さく|テンポ|カット|\(things)"
+        return "^(?:[^、。0-9]{0,12}(?:\(state))|(?:この|今の|いまの)?(?:\(things))(?:が|は|も)[^、。0-9]{1,10}|[^、。]{0,6}(?:\(done))[^、。]{0,8}た)"
+            + "(?:なん|ん)?(?:だ|です)?(?:けど|けれども?)(?=[^\\s、。]{2})"
+    }()
+
+    private static let verbEnd = #"((?<=[間言音黙][をはも])(詰め|つめ)(?!て(もっと|もう少し|ちょっと|少し|全体(を|的に)?)?短)|付け|つけ|入れ|いれ|切っ|消し|けし|削っ|外し|残し|変え|かえ|替え|減らし|増やし|まとめ|カットし|載せ|のせ|なくし|上げ|下げ|(?<=(テンポ|スピード|ペース|音量|ボリューム|音|声|曲|bgm|BGM|明るさ|彩度)[をはも])落とし|(?<!どう)[にくを]し"#
+        // 「転んだ所は使って字幕をつけて」(「写真を使って作って」は、分けない)
+        + #"|使っ(?=て(?:(?:字幕|テロップ|タイトル|曲|bgm|BGM|音楽|音|声|画面|色)(?:を|は|も|だけ|なし|あり|に|の)|(?:もっと|もう少し)?(?:明る|暗|短|長|大き|小さ)く|縦に|横に|[0-9]|テンポ|最後の|最初の|冒頭|無言|スケボ|スノボ|ゆっくり|ゆったり)))て"#
         // 「〜してください」「〜していた」「〜してみて」などは、続きの言葉
         + #"(?=[^\s!?]{2})(?!くださ|下さ|ほし|欲し|もら|くれ|いただ|頂|み[てたよる]|見て|見せ|みせ|おい|おく|おき|い[るたまなくきっ]|ある|あげ|や[っる]|き[たてま]|く[るだ]|から|しま|しょ"#
         + #"|お願|おね|けど|は(?!じめ)|も(?!う|っと)|の(?!んび)|た(?!くさん)|ね(?!こ)|よ(?!く)|る)"#
@@ -1761,7 +1968,7 @@ extension AutoEditOrder {
             (.calm, #"(曲|bgm|音楽)のテンポ(を|が|は)?(もっと|もう少し|少し|ちょっと)?(下げ|さげ|落と|遅く|ゆっくり|速い|早い|速すぎ|早すぎ)"#),
             (.energetic, #"(曲|bgm|音楽)のテンポ(を|が|は)?(もっと|もう少し|少し|ちょっと)?(上げ|あげ|速く|早く|遅い|おそい|遅すぎ)|\bmore energy\b|元気|派手|豪華|迫力|盛り上げ|ノリノリ|ノリのいい|ノリの良い|テンション|激しい|激しく|熱い|アツい|疾走感|パワフル|盛り上がる(曲|感じ)|\b(energetic|upbeat|epic|enérgic[oa]|animad[oa])\b"#),
             (.calm, #"落ち着|静かな|癒|穏やか|おだやか|しっとり|ほのぼの|のんびり|まったり|ゆるい|ゆるく|ゆるっと|チル|\b(calm|relaxing|chill|tranquil[oa]|calm[oa]|suave)\b"#),
-            (.bright, #"明るい|明るく|楽しい|楽しく|楽しげ|楽しそう|ポップ|爽やか|さわやか|にぎやか|賑やか|ワクワク|わくわく|\b(bright|happy|cheerful|fun|alegre|feliz|divertid[oa])\b"#),
+            (.bright, #"明るい|明るく(?!な[いかっ])|楽しい|楽しく(?!な[いかっ])|楽しげ|楽しそう|ポップ|爽やか|さわやか|にぎやか|賑やか|ワクワク|わくわく|\b(bright|happy|cheerful|fun|alegre|feliz|divertid[oa])\b"#),
         ]
         return words.first { found(text, $0.1) }?.0
     }
@@ -1777,7 +1984,7 @@ extension AutoEditOrder {
     // MARK: 見分けに使う言葉
 
     static func found(_ text: String, _ pattern: String) -> Bool {
-        text.range(of: pattern, options: [.regularExpression, .caseInsensitive]) != nil
+        matches(text, WordRule.made(pattern, ignoresCase: true))
     }
 
     private static let aiWords = #"^(ai|gpt|chatgpt|エーアイ|アストラ)(で|に|を使って)|\s*\b(with|using|by) ai\b|\buse ai( to)?\b|\s*\bcon (la )?ia\b|\s*\bcom (a )?ia\b"#
@@ -1791,7 +1998,7 @@ extension AutoEditOrder {
         + #"|\b(con|com|pon|usa|use|coloca|quiero|quero)\b.*\b(música|canción|trilha)\b|\b(música|canción|trilha)$"#
 
     /// 会話ではできない編集(編集画面でできる)
-    private static let notHere = hiddenFaces + #"|顔を(アップ|大き|拡大)|(色|色味|明るさ|音量|大きさ|向き|形)(を|は)?(元|もと|前)(に|の)|\b(better|higher|improve|increase)\b.*\b(quality|resolution)\b"# + #"|(ナンバー|車番|名札|住所|表札|個人情報|電話番号)[^、。]{0,8}(隠|消|見えない|伏せ)"#
+    private static let notHere = hiddenFaces + #"|(暗|明る)い(所|ところ|とこ|場面|シーン|部分|クリップ)(だけ)?(を|は)?(もっと|もう少し|少し)?(明る|暗)く|顔を(アップ|大き|拡大)|(色|色味|明るさ|音量|大きさ|向き|形)(を|は)?(元|もと|前)(に|の)|\b(better|higher|improve|increase)\b.*\b(quality|resolution)\b"# + #"|(ナンバー|車番|名札|住所|表札|個人情報|電話番号)[^、。]{0,8}(隠|消|見えない|伏せ)"#
         + #"|画質|解像度|(?<![a-z0-9])4k(?![a-z0-9])|カラーに|(風|風切り|周り|まわり|周囲|車|電車|環境|生活|背景|後ろ)の?(切り)?音(を|が|は|も)|音(声)?(が|は|の|と)?(映像と|動画と|口と)?(ずれ|ズレ)|口と(音|声)"#
         + #"|(字幕|テロップ|キャプション)(が|を|は|の)(?![^、。]{0,6}(付|つけ|入|いれ|あり))[^、。]{0,6}(長|短|早|速|遅|読め|はみ|改行|切れ|消える|出ない)"#
         + #"|\b(change|move|fix|edit|restyle)( the| my)? (captions?|subtitles?)\b|\b(bigger|larger|smaller|different)( \w+)? (captions?|subtitles?)\b"#
@@ -1810,7 +2017,7 @@ extension AutoEditOrder {
     private static let pointer = #"^(ここ(?!最近|数|[0-9一二三四五])|そこ(?!そこ)|あそこ|(この|その|あの|今の)(場面|シーン|部分|所|ところ|辺|へん|あたり))"#
 
     /// 何秒かが書いていない所(「最初」「最後の場面」「2番目のクリップ」「1分20秒の所」)
-    private static let vaguePlaces = #"(一番)?(最初|冒頭|はじめ|初め|始め|頭|出だし|オープニング|最後|終わり|おわり|ラスト|末尾|エンディング|真ん中|途中|前半|後半)(の(所|ところ|とこ|部分|場面|シーン|方|ほう|辺|へん|あたり|クリップ|カット|動画))?"#
+    private static let vaguePlaces = #"(一番)?(最初|冒頭|はじめ|初め|始め|頭|出だし|オープニング|最後|終わり|おわり|ラスト|末尾|エンディング|真ん中|途中|前半|後半|前置き|前フリ|前ふり|前振り)(の(所|ところ|とこ|部分|場面|シーン|方|ほう|辺|へん|あたり|クリップ|カット|動画))?"#
         + #"|([0-9]+|[一二三四五六七八九十]+)(番目|つ目|個目|本目|枚目|シーン目|カット目)(の(所|ところ|部分|場面|シーン|クリップ|カット|動画|写真))?"#
         + #"|([0-9]+分([0-9]+秒)?|[0-9]+秒|[0-9]{1,2}:[0-5][0-9])(目|くらい|ぐらい|あたり|ごろ|頃)*の?(所|ところ|とこ|場面|シーン|部分|あたり|辺|へん)"#
 
@@ -1926,9 +2133,11 @@ extension AutoEditOrder {
             return found(part, #"\b(keep(?! (it|this|the video)\b)|remove|skip|drop|delete|quita|elimina|corta|conserva|remova|tire|mantenha|corte)\b"#)
                 && !isGeneric(part) ? shortName(part) : nil
         }
-        guard let range = part.range(of: #"(を|は)(全部|すべて|必ず|絶対(に)?|絶対)?(切|カット|消|削|抜|除|省|残)"#, options: .regularExpression) else { return nil }
+        guard let range = part.range(of: #"(を|は|だけ(は|を)?)(全部|すべて|必ず|絶対(に)?|絶対)?(切|カット|消|削|抜|除|省|残)"#, options: .regularExpression) else { return nil }
         let target = String(part[..<range.lowerBound])
-        return isGeneric(target) ? nil : shortName(target)
+        if part[range].hasPrefix("だけ"), found(target, "[0-9]|" + methodWords) || found(target, knownPlaces) { return nil }
+        // 「弟は残して」「犬を切って」の 1 文字は、助詞ではない
+        return isGeneric(target) && !found(target, "^(?![他次前後今何頭端])[一-龥]$") ? nil : shortName(target)
     }
 
     static func isLatin(_ text: String) -> Bool {
@@ -2005,4 +2214,21 @@ extension AutoEditOrder {
         "whatever", "think", "surprise", "anything", "up", "choose", "decide", "don", "t", "not", "try", "again", "bad", "wrong", "another", "different", "version", "something", "else",
         "gusta", "otra", "otro", "vez", "mal", "feo", "fea", "diferente", "distinto", "prueba", "intenta", "não", "nao", "gostei", "gosto", "novo", "outra", "outro", "ruim", "feio", "tente", "tenta",
     ]
+}
+
+/// 言葉の決まり。長いものは作るのに時間がかかるので、一度作ったら取っておく(1 つの文を読むのに、同じ決まりを何度も使う)
+enum WordRule {
+    private static let kept: NSCache<NSString, NSRegularExpression> = {
+        let cache = NSCache<NSString, NSRegularExpression>()
+        cache.countLimit = 3000
+        return cache
+    }()
+
+    static func made(_ pattern: String, ignoresCase: Bool) -> NSRegularExpression? {
+        let key = NSString(string: (ignoresCase ? "i:" : "c:") + pattern)
+        if let rule = kept.object(forKey: key) { return rule }
+        guard let rule = try? NSRegularExpression(pattern: pattern, options: ignoresCase ? [.caseInsensitive] : []) else { return nil }
+        kept.setObject(rule, forKey: key)
+        return rule
+    }
 }

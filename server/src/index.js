@@ -1125,7 +1125,7 @@ const PAGE_STYLE = `<meta name="viewport" content="width=device-width, initial-s
 
 const PRIVACY_HTML = `<!doctype html><html lang="ja"><head><meta charset="utf-8"><title>Video Mania プライバシーポリシー</title>${PAGE_STYLE}</head><body>
 <h1>Video Mania プライバシーポリシー</h1>
-<p>最終更新日: 2026年12月27日</p>
+<p>最終更新日: 2026年12月28日</p>
 <h2>1. 動画・写真</h2>
 <p>編集する動画・写真・プロジェクトは、お使いの iPhone の中で処理・保存されます。外に送られるのは、次の「クラウド AI」を選んだときだけです。</p>
 <h2>2. クラウド AI を使う場合</h2>

@@ -472,7 +472,7 @@ struct AutoEditTalk: Equatable {
 
     /// 「短く」「短くていい」「短くてかっこいい動画に」(「短くてわかりやすい」は、ほめているだけ)
     private static func wish(_ word: String) -> String {
-        "\(word)(?!て)|\(word)ても?(いい(?!ね)|良い(?!ね)|よい|ok|大丈夫|構わ|かまわ|問題)"
+        "\(word)(?!て|ない|なかった|なくて|なった|なって(い)?る|なっちゃ|なってしま)|\(word)ても?(いい(?!ね)|良い(?!ね)|よい|ok|大丈夫|構わ|かまわ|問題)"
             + "|\(word)て[^、。\\n]{1,16}(動画|映像|ムービー|ビデオ|ショート|リール|感じ|やつ|もの|バージョン)"
             // 「短くて見やすくして」「短くてかっこよく」
             + "|\(word)て(?!も)[^、。\\n]{1,12}(く|に)(し(て|たい|た方)|お?願い|おねがい|頼|まと|仕上|編集|作|$|[、。\\n])"
@@ -505,15 +505,21 @@ struct AutoEditTalk: Equatable {
         return pieces.joined()
     }
 
+    /// 「長くない?」「暗くないですか」は、長い・暗いということ(「そんなに長くない」は別)
+    static func asStatement(_ text: String) -> String {
+        text.replacingOccurrences(of: #"(?<!そんなに|あまり|あんまり|そこまで|別に|べつに|全然|ぜんぜん|決して)(長|短|遅|速|早|暗|うるさ|小さ|大き|多|少な|だる|眠|見づら|見にく|聞きづら|聞きにく|読みづら|読みにく)くない(です|っす)?(か|よね|よ|ね)?(な|ね)?(?=\s*([?!、。\n]|$))"#,
+                                  with: "$1い", options: .regularExpression)
+    }
+
     /// 長さの言葉のうち、動画の長さのことではない所を除いた文
     private static func aboutMovie(_ order: String) -> String {
         partLengths.reduce(order) { $0.replacingOccurrences(of: $1, with: "", options: .regularExpression) }
     }
 
     private static let partLengths: [String] = {
-        let gap: String = "(?<![時人期瞬秒分])間|無言(の時間)?|無音(の時間)?|沈黙(の時間)?"
+        let gap: String = "(?<![時人期瞬秒分])間|無言(の時間)?|無音(の時間)?|沈黙(の時間)?|(話して|しゃべって|喋って)(い)?ない(時間|所|ところ|とこ|部分)"
         let place: String = "場面|所|ところ|とこ|シーン|部分"
-        let other: String = "クリップ|(1|一)(行|文|言)|冒頭|最初|最後|前半|後半|の方|のほう|の辺り?|のあたり|始まり|終わり|締め|オープニング|エンディング|イントロ|アウトロ|出だし"
+        let other: String = "クリップ|(1|一)(行|文|言)|冒頭|最初|最後|前半|後半|の方|のほう|の辺り?|のあたり|始まり|終わり|締め|オープニング|エンディング|イントロ|アウトロ|出だし|前置き|前フリ|前ふり|前振り"
             + "|字幕|テロップ|タイトル|題名|文字|写真|画像|曲|音楽|bgm|トランジション|スロー(モーション)?|リプレイ|アップ|景色|風景"
             + "|着地|助走|技|トリック|ジャンプ|踏み切り|回転|失敗|転倒|(の|た|る)(あと|後|前)"
         let measure: String = "(の(長さ|表示(時間)?|時間))?"
@@ -526,11 +532,15 @@ struct AutoEditTalk: Equatable {
         let refusal: String = "(短く|長く)[^、。]{0,4}(すぎ|過ぎ)ない(で|ように?)"
         // 「2秒より長い無言」「2秒より長く続く」「長すぎる間を詰めて」
         let named: String = "\(span)より(も)?(長|短)(い(\(gap)|\(place))\(then)|く(続|つづ|映|写|話|しゃべ|黙))|(長|短)(い|めの|(すぎ|過ぎ)る)(\(gap)|\(place))\(then)"
+            // 「長く回してる所」「長くしゃべってる所」
+            + "|(長|短)く(続|つづ|映|写|話|しゃべ|喋|黙|回し|回って|撮っ|撮れ|止ま|座|立っ|歩|走|見え|残っ)[^、。\\n]{0,8}(所|ところ|とこ|場面|シーン|部分|動画|クリップ|やつ|もの)"
         // 「最後の場面をもう少し長く」「字幕を長く」「1場面は3秒より短く」
         let wished: String = "(\(gap)|\(place)|\(other))\(measure)(を|は|が|も|だけ)\(bit)(\(span)(より(も)?)?)?(短|長)(く|め|い|すぎ|過ぎ)\(why)|(カット|1枚)(を|は|が|も)?\(span)(より(も)?)?(短|長)(く|め)"
         // 「字幕が読めないから長くして」「写真が早くて見えないから長くして」
         let reasoned: String = "(字幕|テロップ|タイトル|題名|文字|写真|画像|曲|音楽|bgm|トランジション|リプレイ|着地|技)(が|は|も)[^、。\\n]{0,10}?(読め|読みづら|読みにく|見え(ない|なく)|見づら|見にく|見れ|早|速|短|一瞬|消え|終わ|間に合わ)"
             + "[^、。\\n]{0,6}?(から|ので|んで|ため)、?\(bit)(短|長)(く|め)"
+            // 「後半が退屈だから短くして」
+            + "|(冒頭|最初|最後|前半|後半|途中|真ん中|中盤|終盤|序盤|始まり|終わり|出だし|前置き)(の(方|ほう|部分|所|ところ|場面|シーン))?(が|は|も)[^、。\\n]{0,12}?(から|ので|んで|ため)、?\(bit)(短|長)(く|め)"
         let part: String = "pauses?|silences?|gaps?|breaks?|scenes?|parts?|shots?|bits|sections?|captions?|subtitles?|titles?|intro|outro|ending|opening|transitions?|songs?|music"
             + "|landings?|tricks?|jumps?|falls?|fails?|run-?ups?|replays?"
             + "|pausas?|silencios?|sil[eê]ncios?|escenas?|cenas?|partes?|introducci[oó]n|introdução|t[ií]tulos?|subt[ií]tulos?|legendas?|m[úu]sica"
@@ -543,7 +553,7 @@ struct AutoEditTalk: Equatable {
 
     /// 直しの文から、新しい長さ(秒。0 = 全部使う)を決める。長さのことを言っていなければ nil
     static func followUpLength(_ text: String, current: Double, footage: Double) -> Double? {
-        let order = withoutReason(aboutMovie(AutoEditOrder.asked(text).precomposedStringWithCompatibilityMapping.lowercased()))
+        let order = withoutReason(aboutMovie(asStatement(AutoEditOrder.asked(text).precomposedStringWithCompatibilityMapping.lowercased())))
         // 「longer than 2 seconds」だけでは、長くする頼みではない
         let plain = order.replacingOccurrences(of: #"\b(longer|shorter) than (an?|one|two|three|five|ten|\d)"#, with: "", options: .regularExpression)
         func has(_ words: [String]) -> Bool { words.contains { plain.contains($0) } }
@@ -554,8 +564,8 @@ struct AutoEditTalk: Equatable {
         let since: String = "いん?(です)?(から|んで|ので(?!お?願|おね|頼|たの[むみ]|いい|良い|よい|ok|大丈夫))"
         let tooShort = AutoEditOrder.found(order, #"短く(し|なり)?(すぎ|過ぎ)|短(すぎ|過ぎ)|短\#(since)|短くて"# + complaint)
         let tooLong = AutoEditOrder.found(order, #"長く(し|なり)?(すぎ|過ぎ)|長(すぎ|過ぎ)|長\#(since)|長くて"# + complaint)
-        let isShorter = AutoEditOrder.found(plain, wish("短く")) || has(["短め", "短か", "shorter"]) || AutoEditOrder.found(plain, "短い" + movieItself) || AutoEditOrder.found(plain, #"\b(m[aá]s cort|mais curt)[oa]\b"#)
-        let isLonger = AutoEditOrder.found(plain, wish("長く")) || has(["長め", "longer"]) || AutoEditOrder.found(plain, "長い" + movieItself) || AutoEditOrder.found(plain, #"\b(m[aá]s larg|mais long)[oa]\b"#)
+        let isShorter = AutoEditOrder.found(plain, wish("短く")) || has(["短め", "短か", "shorter"]) || AutoEditOrder.found(plain, "短い" + movieItself + "|長くない(方|ほう)が") || AutoEditOrder.found(plain, #"\b(m[aá]s cort|mais curt)[oa]\b"#)
+        let isLonger = AutoEditOrder.found(plain, wish("長く")) || has(["長め", "longer"]) || AutoEditOrder.found(plain, "長い" + movieItself + "|短くない(方|ほう)が") || AutoEditOrder.found(plain, #"\b(m[aá]s larg|mais long)[oa]\b"#)
         let shorter = !aboutCuts && !tooShort && (tooLong || isShorter)
         let longer = !aboutCuts && !tooLong && (tooShort || isLonger)
         let limit = max(5, footage)
