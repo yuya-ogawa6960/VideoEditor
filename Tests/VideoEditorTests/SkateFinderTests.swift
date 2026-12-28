@@ -167,35 +167,63 @@ final class SkateSoundTests: XCTestCase {
         XCTAssertFalse(SkateSound.isRegular(0, in: few))
     }
 
+    private func hasLoudMusic(_ samples: [Float]) -> Bool { SkateSound.loudMusic(in: [SkateSample.levels(samples)]) == [true] }
+
+    private func wind(seconds: Double, seed: UInt64) -> [Float] {
+        var dice = SkateSample.Dice(seed: seed)
+        var low = 0.0
+        return (0..<Int(seconds * SkateSound.sampleRate)).map { _ in
+            low += 0.03 * (dice.next() * 2 - 1 - low)
+            return Float(1.5 * low + 0.01 * (dice.next() * 2 - 1))
+        }
+    }
+
+    /// 短い動画は、全部まとめて聞けば、会場の曲に気づける
+    func testLoudMusicIsNoticedInManyShortClips() {
+        func parts(of samples: [Float], _ seconds: [Double]) -> [SkateSound.Levels] {
+            var first = 0
+            return seconds.map { length in
+                let end = min(samples.count, first + Int(length * SkateSound.sampleRate))
+                defer { first = end + 5_000 }
+                return SkateSample.levels(Array(samples[first..<end]))
+            }
+        }
+        let lengths = [5.4, 4.2, 6.5, 5.1, 7.8, 3.5]
+        for beat in [0.42, 0.5, 0.63] {
+            let clips = parts(of: SkateSample.song(seconds: 36, beat: beat), lengths)
+            XCTAssertEqual(SkateSound.loudMusic(in: clips), lengths.map { _ in true }, "\(beat)")
+            // 曲の無い所で撮った動画は、下げない
+            let ride = SkateSample.levels(SkateSample.sound(seconds: 6, tricks: [.init(pop: 2.6, landing: 3.1)]))
+            XCTAssertEqual(SkateSound.loudMusic(in: clips + [ride]).last, false, "\(beat)")
+        }
+        for seed: UInt64 in 1...5 {
+            let clips = parts(of: wind(seconds: 36, seed: seed), lengths)
+            XCTAssertEqual(SkateSound.loudMusic(in: clips), lengths.map { _ in false }, "\(seed)")
+        }
+        XCTAssertEqual(SkateSound.loudMusic(in: []), [])
+    }
+
     /// 会場で大きな曲が流れていると分かる(足した曲とぶつからないように、撮ったときの音を下げるため)
     func testLoudMusicAtThePlaceIsNoticed() {
         for beat in [0.42, 0.5, 0.63] {
             let song = SkateSample.song(seconds: 20, beat: beat)
-            XCTAssertTrue(SkateSound.hasLoudMusic(in: SkateSample.levels(song)), "\(beat)")
+            XCTAssertTrue(hasLoudMusic(song), "\(beat)")
             // 滑る音が重なっていても分かる
             let ride = SkateSample.sound(seconds: 20, tricks: [.init(pop: 5, landing: 5.5), .init(pop: 13, landing: 13.6)], seed: 4)
-            XCTAssertTrue(SkateSound.hasLoudMusic(in: SkateSample.levels(zip(song, ride).map { $0 + $1 })), "\(beat)")
+            XCTAssertTrue(hasLoudMusic(zip(song, ride).map { $0 + $1 }), "\(beat)")
             // 遠くで小さく鳴っている曲は、下げるほどではない
-            XCTAssertFalse(SkateSound.hasLoudMusic(in: SkateSample.levels(song.map { $0 * 0.1 })), "\(beat)")
+            XCTAssertFalse(hasLoudMusic(song.map { $0 * 0.1 }), "\(beat)")
         }
     }
 
     func testOtherLoudSoundsAreNotMusic() {
         // 車輪の音だけ・風のような低い音・技の並び・短すぎる音
-        XCTAssertFalse(SkateSound.hasLoudMusic(in: SkateSample.levels(SkateSample.sound(seconds: 20, tricks: [], rolling: 0.2))))
-        for seed: UInt64 in 1...5 {
-            var dice = SkateSample.Dice(seed: seed)
-            var low = 0.0
-            let wind = (0..<320_000).map { _ -> Float in
-                low += 0.03 * (dice.next() * 2 - 1 - low)
-                return Float(1.5 * low + 0.01 * (dice.next() * 2 - 1))
-            }
-            XCTAssertFalse(SkateSound.hasLoudMusic(in: SkateSample.levels(wind)), "\(seed)")
-        }
+        XCTAssertFalse(hasLoudMusic(SkateSample.sound(seconds: 20, tricks: [], rolling: 0.2)))
+        for seed: UInt64 in 1...5 { XCTAssertFalse(hasLoudMusic(wind(seconds: 20, seed: seed)), "\(seed)") }
         let tricks = (0..<6).map { SkateSample.Trick(pop: 2 + 3 * Double($0), landing: 2.5 + 3 * Double($0)) }
-        XCTAssertFalse(SkateSound.hasLoudMusic(in: SkateSample.levels(SkateSample.sound(seconds: 20, tricks: tricks, rolling: 0.2))))
-        XCTAssertFalse(SkateSound.hasLoudMusic(in: SkateSample.levels(SkateSample.song(seconds: 3, beat: 0.5))))
-        XCTAssertFalse(SkateSound.hasLoudMusic(in: SkateSound.Levels()))
+        XCTAssertFalse(hasLoudMusic(SkateSample.sound(seconds: 20, tricks: tricks, rolling: 0.2)))
+        XCTAssertFalse(hasLoudMusic(SkateSample.song(seconds: 3, beat: 0.5)))
+        XCTAssertEqual(SkateSound.loudMusic(in: [SkateSound.Levels()]), [false])
     }
 
     /// 続けて決めた技は 1 つにつなぐ。転んだあとの挑戦とはつながない
